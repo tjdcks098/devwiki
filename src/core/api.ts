@@ -1,5 +1,5 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, type Config } from './config/index.ts';
@@ -8,12 +8,17 @@ import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
 import { createTranslator, resolveLang, type Lang, type Translate } from './i18n/index.ts';
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
-import { intentStatus, resolveStale, syncIntent, type IntentStatus, type SyncResult } from './intent/sync.ts';
+import { intentStatus, resolveStale, syncIntent, type IntentStatus, type ResolveInput, type SyncResult } from './intent/sync.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
+import { onAfterEdit, onBeforeEdit, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
+import { editsSince, pruneSessions } from './push/session.ts';
+import { addRequest, closeRequest, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
+import { gitChangedFiles, isExcluded } from './code/files.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
-import { logUsage, type UsageEvent } from './usage/log.ts';
+import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
+import { computeReport, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
 export type InitMode = (typeof INIT_MODES)[number];
@@ -90,7 +95,7 @@ export function getIndexStatus(wiki: Wiki): IndexStatus {
 
 // ── 의도 문서 ──────────────────────────────────────────────
 
-export type { DocHit, DocInput, IntentStatus, SyncResult, WrittenDoc };
+export type { DocHit, DocInput, IntentStatus, ResolveInput, SyncResult, WrittenDoc };
 
 const intentCtx = (wiki: Wiki) => ({ paths: wiki.paths, db: wiki.db, t: wiki.t });
 
@@ -105,7 +110,9 @@ export interface RefreshResult {
  */
 export async function refreshWiki(wiki: Wiki, options: UpdateOptions = {}): Promise<RefreshResult> {
   const code = await updateCodeIndex(wiki, options);
-  return { code, intent: syncIntent(intentCtx(wiki), options.now ?? new Date()) };
+  // 코드가 안 바뀌었으면, 의도 문서도 그대로일 때 동기화를 건너뛴다 (매 hook의 고정 비용을 줄이기 위해).
+  const codeChanged = code.changed + code.removed > 0;
+  return { code, intent: syncIntent(intentCtx(wiki), options.now ?? new Date(), { codeChanged }) };
 }
 
 /** 의도 문서만 다시 읽어 인덱스와 연결 상태를 갱신한다. */
@@ -114,26 +121,104 @@ export function syncIntentDocs(wiki: Wiki, now = new Date()): SyncResult {
 }
 
 /** 승인이 필요한 종류는 제안으로, 나머지는 바로 기록한다. 기록 후 동기화한다. */
-export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date()): WrittenDoc {
+export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), source = 'api'): WrittenDoc {
   const written = createDoc(wiki.paths, input, now);
   syncIntentDocs(wiki, now);
+  // 제안 시각은 "제안 처리 지연"(축적 지표)을 재는 데 쓴다.
+  logUsage(wiki.paths.usageLog, { type: 'intent', action: written.status === 'proposed' ? 'propose' : written.status === 'open' ? 'open' : 'record', id: written.id, docType: input.type, source }, now);
   return written;
 }
 
-export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date()): WrittenDoc {
+/** 승인·거절은 사람의 사용 지표(M1-PLAN.md §3.1 "사람 사용")라 기록한다. source는 cli·gui 등이다. */
+export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date(), source = 'api'): WrittenDoc {
   const written = acceptProposal(wiki.paths, id, now);
   syncIntentDocs(wiki, now);
+  logUsage(wiki.paths.usageLog, { type: 'intent', action: 'accept', id, source }, now);
   return written;
 }
 
-export function rejectIntentDoc(wiki: Wiki, id: string, reason: string, now = new Date()): void {
+export function rejectIntentDoc(wiki: Wiki, id: string, reason: string, now = new Date(), source = 'api'): void {
   rejectProposal(wiki.paths, id, reason, now);
   syncIntentDocs(wiki, now);
+  logUsage(wiki.paths.usageLog, { type: 'intent', action: 'reject', id, source }, now);
 }
 
-/** stale 연결을 검토 완료로 처리한다. @returns 해소한 연결 수 */
-export function resolveStaleLinks(wiki: Wiki, docId: string, coverKey?: string, now = new Date()): number {
-  return resolveStale(intentCtx(wiki), docId, now, coverKey);
+export interface DocSummary {
+  id: string;
+  type: string;
+  status: string;
+  title: string;
+  path: string;
+}
+
+export interface DocDetail extends DocSummary {
+  body: string;
+  strength: string | null;
+  decidedAt: string | null;
+  lastConfirmed: string | null;
+  links: { kind: string; target: string; state: string }[];
+}
+
+export function listIntentDocs(wiki: Wiki): DocSummary[] {
+  return wiki.db.all<DocSummary>('SELECT id, type, status, title, path FROM intent_docs ORDER BY type, id');
+}
+
+export function getIntentDoc(wiki: Wiki, id: string): DocDetail {
+  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null }>(
+    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed FROM intent_docs WHERE id = ?',
+    id,
+  );
+  if (!row) throw new DevWikiError('intent.notFound', { id });
+  const links = wiki.db.all<{ kind: string; target: string; state: string }>(
+    'SELECT target_kind AS kind, target, state FROM links WHERE doc_id = ? ORDER BY target',
+    id,
+  );
+  return {
+    id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
+    strength: row.strength, decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, links,
+  };
+}
+
+export interface Overview {
+  vision: DocSummary | undefined;
+  goals: DocSummary[];
+  nonGoals: DocSummary[];
+  open: DocSummary[];
+  proposals: DocSummary[];
+  stale: { docId: string; target: string }[];
+  broken: { docId: string; target: string }[];
+  requests: RequestItem[];
+  warnings: number;
+}
+
+/** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
+export async function getOverview(wiki: Wiki): Promise<Overview> {
+  await refreshWiki(wiki);
+  const docs = listIntentDocs(wiki);
+  const pick = (type: string, status: string) => docs.filter(d => d.type === type && d.status === status);
+  const status = getIntentStatus(wiki);
+  return {
+    vision: pick('vision', 'accepted')[0],
+    goals: pick('goal', 'accepted'),
+    nonGoals: pick('non-goal', 'accepted'),
+    open: docs.filter(d => d.status === 'open'),
+    proposals: docs.filter(d => d.status === 'proposed'),
+    stale: status.stale,
+    broken: status.broken,
+    requests: listRequests(wiki).filter(r => r.status === 'open'),
+    warnings: status.warnings.length,
+  };
+}
+
+/**
+ * stale 연결을 검토 완료로 처리한다. AI가 해소할 때는 note(무엇을 확인했는지)가 필수다.
+ * 누가 몇 개를 해소했는지 사용 기록에 남긴다 (AI가 스스로 해소하는 빈도는 신뢰 지표다).
+ * @returns 해소한 연결 수
+ */
+export function resolveStaleLinks(wiki: Wiki, docId: string, input: ResolveInput, now = new Date()): number {
+  const resolved = resolveStale(intentCtx(wiki), docId, now, input);
+  logUsage(wiki.paths.usageLog, { type: 'resolve', doc: docId, reviewer: input.reviewer, count: resolved }, now);
+  return resolved;
 }
 
 export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): DocHit[] {
@@ -155,10 +240,19 @@ export interface ServeOptions {
   source: string;
 }
 
+/** brief 렌더링. MCP·CLI와 세션 시작 hook이 같은 내용을 보도록 한 곳에서 만든다. */
+function renderBriefFor(wiki: Wiki): Brief {
+  return renderBrief(wiki.db, wiki.t, {
+    tokens: wiki.config.brief.tokens,
+    staleTop: wiki.config.brief.staleTop,
+    openRequests: loadRequests(wiki.paths).filter(r => r.status === 'open'),
+  });
+}
+
 /** 세션 시작 brief. 갱신 → 렌더링 → 사용 기록. */
 export async function getBrief(wiki: Wiki, options: ServeOptions): Promise<Brief> {
   if (options.refresh !== false) await refreshWiki(wiki);
-  const brief = renderBrief(wiki.db, wiki.t, { tokens: wiki.config.brief.tokens, staleTop: wiki.config.brief.staleTop });
+  const brief = renderBriefFor(wiki);
   logUsage(wiki.paths.usageLog, { type: 'brief', source: options.source, tokens: brief.tokens, docs: brief.docIds.length, omitted: brief.omittedDecisions });
   return brief;
 }
@@ -174,6 +268,146 @@ export async function getFileContext(wiki: Wiki, paths: readonly string[], optio
 
 export function recordUsage(wiki: Wiki, event: UsageEvent): void {
   logUsage(wiki.paths.usageLog, event);
+}
+
+export type { Report };
+export { THRESHOLDS };
+
+/** 효과 지표 보고서 (M1-PLAN.md §3.1). 위키를 갱신한 뒤 usage.log와 지금 상태로 계산한다. */
+export async function getReport(wiki: Wiki, period: Period = {}, now = new Date()): Promise<Report> {
+  await refreshWiki(wiki, { now });
+  const count = (sql: string) => wiki.db.get<{ n: number }>(sql)?.n ?? 0;
+  const current: CurrentState = {
+    decisions: count("SELECT count(*) AS n FROM intent_docs WHERE type = 'decision' AND status = 'accepted'"),
+    linkedDecisions: count(
+      "SELECT count(DISTINCT l.doc_id) AS n FROM links l JOIN intent_docs d ON d.id = l.doc_id WHERE d.type = 'decision' AND d.status = 'accepted'",
+    ),
+    proposals: wiki.db.all<{ id: string }>("SELECT id FROM intent_docs WHERE status = 'proposed' ORDER BY id").map(r => r.id),
+    stale: count("SELECT count(*) AS n FROM links WHERE state = 'stale'"),
+    openRequests: listRequests(wiki).filter(r => r.status === 'open').length,
+  };
+  return computeReport(readUsage(wiki.paths.usageLog), current, period, now);
+}
+
+/**
+ * 사람이 본 사건을 기록한다. 지금의 push 모드를 함께 남겨, 관찰 주간과 push 주간을 나눠 비교할 수 있게 한다.
+ */
+export function recordIncident(wiki: Wiki, kind: string, note: string, now = new Date()): void {
+  if (!INCIDENT_KINDS.includes(kind as IncidentKind)) throw new DevWikiError('log.badKind', { kind, kinds: INCIDENT_KINDS.join(', ') });
+  if (!note.trim()) throw new DevWikiError('log.noteRequired');
+  // 기록 실패를 삼키는 logUsage와 달리, 사람이 직접 남긴 기록이 조용히 사라지면 안 되므로 쓰기 오류를 그대로 알린다.
+  appendFileSync(wiki.paths.usageLog, JSON.stringify({ ts: now.toISOString(), type: 'incident', kind, note: note.trim(), mode: wiki.config.push.mode }) + '\n', 'utf8');
+}
+
+// ── push (AI 도구 hook이 부른다) ─────────────────────────────
+
+export type { PushAction };
+
+const pushCtx = (wiki: Wiki, sessionId: string, now: Date): PushContext => ({
+  paths: wiki.paths,
+  db: wiki.db,
+  t: wiki.t,
+  mode: wiki.config.push.mode,
+  sessionId,
+  now,
+});
+
+/**
+ * hook이 넘긴 경로를 루트 기준 '/' 표기로 바꾼다. 프로젝트 밖이거나 제외 대상이면 undefined다.
+ * Claude Code는 Windows에서 역슬래시 절대 경로를 넘긴다 (P0 실측).
+ */
+function projectFile(wiki: Wiki, path: string): string | undefined {
+  const rel = toRepoRelative(wiki.root, resolve(wiki.root, path));
+  if (!rel || rel.startsWith('../') || /^[A-Za-z]:/.test(rel) || isExcluded(rel, wiki.config.exclude)) return undefined;
+  return rel;
+}
+
+export async function pushSessionStart(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
+  pruneSessions(wiki.paths, now);
+  await refreshWiki(wiki, { now });
+  return onSessionStart(pushCtx(wiki, sessionId, now), renderBriefFor(wiki));
+}
+
+/** 사용자가 메시지를 보낼 때 요청 기록 지시를 주입한다. */
+export function pushPrompt(wiki: Wiki, sessionId: string, now = new Date()): PushAction {
+  return onPrompt(pushCtx(wiki, sessionId, now));
+}
+
+export async function pushRead(wiki: Wiki, sessionId: string, path: string, now = new Date()): Promise<PushAction> {
+  const file = projectFile(wiki, path);
+  if (!file) return { kind: 'none' };
+  // 사람이 밖에서 고친 파일일 수 있으니 그 파일만 갱신하고 판단한다.
+  await refreshWiki(wiki, { paths: [file], now });
+  return onRead(pushCtx(wiki, sessionId, now), file);
+}
+
+/** 편집 직전에는 갱신하지 않는다. 내용은 아직 그대로이고, 연결은 인덱스로 충분하다. */
+export function pushBeforeEdit(wiki: Wiki, sessionId: string, path: string, now = new Date()): PushAction {
+  const file = projectFile(wiki, path);
+  return file ? onBeforeEdit(pushCtx(wiki, sessionId, now), file) : { kind: 'none' };
+}
+
+export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string, now = new Date()): Promise<PushAction> {
+  const file = projectFile(wiki, path);
+  if (!file) {
+    // 의도 문서(.devwiki/docs)를 고친 경우 등: 코드 인덱스 대상은 아니지만 문서 동기화는 필요하다.
+    syncIntentDocs(wiki, now);
+    return { kind: 'none' };
+  }
+  await refreshWiki(wiki, { paths: [file], now });
+  return onAfterEdit(pushCtx(wiki, sessionId, now), file);
+}
+
+/**
+ * 셸 명령(Bash 등)이 끝난 뒤: 셸이 바꾼 파일을 찾아 편집과 같이 처리한다.
+ * git이 바뀌었다고 하는 파일만 인덱스와 비교한다(전체 스캔보다 훨씬 싸다). git 저장소가 아니면 전체 증분 스캔을 한다.
+ * 셸 명령 사이에 사람이 편집기로 고친 파일도 함께 잡히는 근사다.
+ */
+export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
+  const candidates = gitChangedFiles(wiki.root);
+  const { code } = await refreshWiki(wiki, candidates ? { paths: candidates, now } : { now });
+  return onFilesChanged(pushCtx(wiki, sessionId, now), [...code.changedPaths, ...code.removedPaths], 'shell');
+}
+
+export function pushStop(wiki: Wiki, sessionId: string, stopActive: boolean, now = new Date()): PushAction {
+  return onStop(pushCtx(wiki, sessionId, now), stopActive);
+}
+
+// ── 요청 목록 (PLAN.md §12.1) ───────────────────────────────
+
+export type { RequestItem };
+
+export function listRequests(wiki: Wiki): RequestItem[] {
+  return loadRequests(wiki.paths);
+}
+
+export function addUserRequest(wiki: Wiki, text: string, now = new Date()): RequestItem {
+  const item = addRequest(wiki.paths, text, wiki.t, now);
+  logUsage(wiki.paths.usageLog, { type: 'request', action: 'add', id: item.id }, now);
+  return item;
+}
+
+export interface CloseRequestInput {
+  status: 'done' | 'deferred';
+  note?: string;
+  by: Closer;
+}
+
+/**
+ * 요청을 완료·보류한다. 완료할 때는 요청을 받은 뒤 바뀐 파일을 근거로 자동으로 붙인다 (A2b 미결 2).
+ * 파일 변경 없이 완료하면 그 사실이 기록에 남아 사람이 눈여겨볼 수 있다.
+ */
+export function closeUserRequest(wiki: Wiki, id: string, input: CloseRequestInput, now = new Date()): RequestItem {
+  const item = loadRequests(wiki.paths).find(r => r.id === id);
+  const files = input.status === 'done' && item ? editsSince(wiki.paths, item.at) : [];
+  const closed = closeRequest(wiki.paths, id, { ...input, files }, wiki.t, now);
+  logUsage(wiki.paths.usageLog, { type: 'request', action: input.status, id, by: input.by, files: files.length }, now);
+  return closed;
+}
+
+/** 사람만 쓴다 (MCP에는 열지 않는다). */
+export function reopenUserRequest(wiki: Wiki, id: string, now = new Date()): RequestItem {
+  return reopenRequest(wiki.paths, id, wiki.t, now);
 }
 
 export function openWiki(root: string): Wiki {

@@ -1,6 +1,6 @@
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
-import { clipText, estimateTokens, summaryOf } from './text.ts';
+import { clipText, estimateTokens, section, summaryOf } from './text.ts';
 
 interface DocRow {
   id: string;
@@ -16,7 +16,12 @@ export interface BriefOptions {
   tokens: number;
   /** 나열할 stale 연결 수 */
   staleTop: number;
+  /** 열린 요청 (요청 목록은 DB가 아니라 requests.md에 있어 호출하는 쪽이 넘긴다) */
+  openRequests?: readonly { id: string; text: string }[];
 }
+
+/** brief에 나열할 열린 요청 수. 나머지는 개수만 알린다 */
+const REQUESTS_TOP = 5;
 
 export interface Brief {
   text: string;
@@ -27,27 +32,33 @@ export interface Brief {
   docIds: string[];
 }
 
+type PartKey = 'vision' | 'nonGoals' | 'goals' | 'open' | 'requests' | 'decisions' | 'stale';
+
 interface Part {
   heading: string;
   lines: string[];
 }
 
 /**
- * 세션 시작 시 주입하는 brief. 우선순위(비전 > 비목표 > 목표 > stale > 결정) 순으로 예산을 채우고,
- * 보여줄 때는 비전 > 비목표 > 목표 > 결정 > stale 순으로 놓는다 (PLAN.md §5.2, §6 C).
+ * 세션 시작 시 주입하는 brief.
+ * 예산은 우선순위(비전 > 비목표 > 미결 결정 > 열린 요청 > 목표 > stale > 결정) 순으로 채운다.
+ * 미결 결정은 "임의로 정하지 말 것"이라 비목표 다음으로 중요하고, 열린 요청은 세션이 바뀌어도 남은 일을 기억하게 한다.
+ * 보여주는 순서는 비전 > 비목표 > 목표 > 미결 결정 > 열린 요청 > 결정 > stale이다 (PLAN.md §5.2, §6 C, §12).
  * 결정은 must를 먼저, 그다음 최근 결정 순이다.
  */
 export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief {
-  const accepted = (types: string, order: string) =>
-    db.all<DocRow>(`SELECT id, type, title, body, strength, decided_at FROM intent_docs WHERE status = 'accepted' AND type IN (${types}) ORDER BY ${order}`);
-  const vision = accepted("'vision'", 'id')[0];
-  const nonGoals = accepted("'non-goal'", 'id');
-  const goals = accepted("'goal'", 'id');
-  const decisions = accepted("'decision'", "strength = 'must' DESC, decided_at DESC, id DESC");
+  const byStatus = (status: string, types: string, order: string) =>
+    db.all<DocRow>(`SELECT id, type, title, body, strength, decided_at FROM intent_docs WHERE status = '${status}' AND type IN (${types}) ORDER BY ${order}`);
+  const vision = byStatus('accepted', "'vision'", 'id')[0];
+  const nonGoals = byStatus('accepted', "'non-goal'", 'id');
+  const goals = byStatus('accepted', "'goal'", 'id');
+  const decisions = byStatus('accepted', "'decision'", "strength = 'must' DESC, decided_at DESC, id DESC");
+  const open = byStatus('open', "'decision'", 'id');
+  const requests = options.openRequests ?? [];
   const stale = db.all<{ doc_id: string; target: string }>("SELECT doc_id, target FROM links WHERE state = 'stale' ORDER BY doc_id, target");
 
   const head = [`# ${t('brief.title')}`, '', t('brief.rule')];
-  if (!vision && nonGoals.length + goals.length + decisions.length === 0) {
+  if (!vision && nonGoals.length + goals.length + decisions.length + open.length + requests.length === 0) {
     const text = [...head, '', t('brief.empty')].join('\n');
     return { text, tokens: estimateTokens(text), omittedDecisions: 0, docIds: [] };
   }
@@ -59,11 +70,17 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
     const meta = [d.strength ?? 'should', d.decided_at].filter(Boolean).join(' · ');
     return `- ${d.id} [${meta}] ${d.title}${summary && summary !== d.title ? ` — ${summary}` : ''}`;
   };
+  const openLine = (d: DocRow) => {
+    const question = section(d.body, 'question');
+    return `- ${d.id} ${d.title}${question ? ` — ${clipText(question, 70)}` : ''}`;
+  };
 
-  const parts: Record<'vision' | 'nonGoals' | 'goals' | 'decisions' | 'stale', Part> = {
+  const parts: Record<PartKey, Part> = {
     vision: { heading: `## ${t('brief.vision')}`, lines: [] },
     nonGoals: { heading: `## ${t('brief.nonGoals')}`, lines: [] },
     goals: { heading: `## ${t('brief.goals')}`, lines: [] },
+    open: { heading: `## ${t('brief.open')}`, lines: [] },
+    requests: { heading: `## ${t('brief.requests')}`, lines: [] },
     decisions: { heading: `## ${t('brief.decisions')}`, lines: [] },
     stale: { heading: `## ${t('brief.stale')}`, lines: [] },
   };
@@ -72,7 +89,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   // 고정 부분과 꼬리말(빠진 결정 안내가 들어갈 자리 포함)의 토큰을 먼저 잡아 둔다.
   let used = estimateTokens(head.join('\n')) + estimateTokens(footer(decisions.length));
   const docIds: string[] = [];
-  const add = (key: keyof typeof parts, line: string, id?: string): boolean => {
+  const add = (key: PartKey, line: string, id?: string): boolean => {
     const cost = estimateTokens(line) + (parts[key].lines.length === 0 ? estimateTokens(parts[key].heading) + 1 : 0);
     if (used + cost > options.tokens) return false;
     used += cost;
@@ -87,12 +104,15 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
     if (summary && summary !== vision.title) add('vision', summary);
   }
   for (const d of nonGoals) add('nonGoals', docLine(d), d.id);
+  for (const d of open) add('open', openLine(d), d.id);
+  for (const r of requests.slice(0, REQUESTS_TOP)) add('requests', `- ${r.id} ${clipText(r.text, 100)}`);
+  if (requests.length > REQUESTS_TOP) add('requests', `- ${t('cli.andMore', { count: requests.length - REQUESTS_TOP })}`);
   for (const d of goals) add('goals', docLine(d), d.id);
   for (const s of stale.slice(0, options.staleTop)) add('stale', `- ${s.doc_id} → ${s.target}`);
   let shown = 0;
   for (const d of decisions) if (add('decisions', decisionLine(d), d.id)) shown++;
 
-  const body = (['vision', 'nonGoals', 'goals', 'decisions', 'stale'] as const)
+  const body = (['vision', 'nonGoals', 'goals', 'open', 'requests', 'decisions', 'stale'] as const)
     .filter(k => parts[k].lines.length)
     .flatMap(k => ['', parts[k].heading, ...parts[k].lines]);
   const text = [...head, ...body, footer(decisions.length - shown)].join('\n');

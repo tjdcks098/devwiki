@@ -15,21 +15,27 @@ export interface DocInput {
   covers?: readonly unknown[];
   supersedes?: string;
   strength?: Strength;
+  /**
+   * 미결 결정으로 기록한다 (결정만 가능). 승인 없이 docs/에 바로 쓴다.
+   * "미뤘다"는 사실을 적는 데 승인을 요구하면 아무도 적지 않기 때문이다 (PLAN.md §12.2).
+   */
+  open?: boolean;
 }
 
 export interface WrittenDoc {
   id: string;
   /** 루트 기준 '/' 표기 */
   path: string;
-  status: 'proposed' | 'accepted';
+  status: 'proposed' | 'accepted' | 'open';
 }
 
 /**
  * 의도 문서를 만든다. 승인이 필요한 종류(비전·목표·비목표·결정)는 proposals/에 제안으로,
- * 나머지(스펙·용어·메모)는 docs/에 바로 기록한다 (PLAN.md §3 "의도 문서 승인").
+ * 나머지(스펙·용어·메모)와 미결 결정은 docs/에 바로 기록한다 (PLAN.md §3 "의도 문서 승인", §12.2).
  */
 export function createDoc(paths: WikiPaths, input: DocInput, now: Date): WrittenDoc {
   if (!DOC_TYPES.includes(input.type)) throw new DevWikiError('intent.badType', { type: String(input.type), types: DOC_TYPES.join(', ') });
+  if (input.open && input.type !== 'decision') throw new DevWikiError('intent.openDecisionOnly');
   const title = input.title?.trim();
   if (!title) throw new DevWikiError('intent.titleRequired');
   const covers = (input.covers ?? []).map(raw => {
@@ -45,11 +51,12 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
 
   const info = TYPE_INFO[input.type];
   const id = nextId(input.type, docs);
-  const status = info.needsApproval ? 'proposed' : 'accepted';
+  const status: WrittenDoc['status'] = input.open ? 'open' : info.needsApproval ? 'proposed' : 'accepted';
   const today = localDate(now);
-  const file = info.needsApproval ? proposalPath(paths, id) : acceptedPath(paths, input.type, id);
+  const file = status === 'proposed' ? proposalPath(paths, id) : acceptedPath(paths, input.type, id);
   if (existsSync(file)) throw new DevWikiError('intent.targetExists', { path: toRepoRelative(paths.root, file) });
 
+  const dateField = { proposed: 'proposed_at', open: 'deferred_at', accepted: 'created_at' }[status];
   const content = renderNewDoc(
     {
       id,
@@ -58,8 +65,8 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
       title,
       covers: covers.length ? covers.map(coverToYaml) : undefined,
       supersedes: input.supersedes,
-      strength: info.lifecycle ? (input.strength ?? 'should') : undefined,
-      [status === 'proposed' ? 'proposed_at' : 'created_at']: today,
+      strength: info.lifecycle && status !== 'open' ? (input.strength ?? 'should') : undefined,
+      [dateField]: today,
     },
     `# ${title}\n\n${input.body?.trim() ?? ''}`,
   );

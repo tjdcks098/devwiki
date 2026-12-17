@@ -18,7 +18,7 @@ async function connect(root: string) {
   return client;
 }
 
-test('MCP 서버는 도구 5개를 제공하고 core와 같은 결과를 준다', async () => {
+test('MCP 서버는 도구 7개를 제공하고 core와 같은 결과를 준다', async () => {
   const { root, wiki } = setupFixtureWiki();
   await refreshWiki(wiki);
   const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Auth is required', body: '## Decision\n\nEvery handler checks the token.', covers: ['src/auth/**'], strength: 'must' });
@@ -27,7 +27,7 @@ test('MCP 서버는 도구 5개를 제공하고 core와 같은 결과를 준다'
   const client = await connect(root);
   try {
     const tools = (await client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_propose', 'wiki_resolve_stale', 'wiki_search']);
+    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_propose', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search']);
 
     assert.match(text(await client.callTool({ name: 'wiki_brief', arguments: {} })), /Auth is required/);
     assert.match(text(await client.callTool({ name: 'wiki_context_for', arguments: { paths: ['src/auth/service.ts'] } })), /Every handler checks the token\./);
@@ -38,11 +38,46 @@ test('MCP 서버는 도구 5개를 제공하고 core와 같은 결과를 준다'
     assert.match(text(proposed), /Proposed DEC-002 .*must accept/);
     assert.match(text(await client.callTool({ name: 'wiki_propose', arguments: { type: 'note', title: 'A note' } })), /Recorded NOTE-001/);
 
-    assert.match(text(await client.callTool({ name: 'wiki_resolve_stale', arguments: { id: dec.id } })), /Resolved 0 stale/);
+    assert.match(text(await client.callTool({ name: 'wiki_resolve_stale', arguments: { id: dec.id, note: 'checked' } })), /Resolved 0 stale/);
 
-    const bad = (await client.callTool({ name: 'wiki_resolve_stale', arguments: { id: 'DEC-404' } })) as TextResult;
+    const bad = (await client.callTool({ name: 'wiki_resolve_stale', arguments: { id: 'DEC-404', note: 'checked' } })) as TextResult;
     assert.equal(bad.isError, true);
     assert.match(text(bad), /No intent document with id DEC-404/);
+
+    const noNote = (await client.callTool({ name: 'wiki_resolve_stale', arguments: { id: dec.id } })) as TextResult;
+    assert.equal(noNote.isError, true, 'note 없이는 해소할 수 없다');
+
+    // 요청 목록
+    assert.match(text(await client.callTool({ name: 'wiki_request_add', arguments: { text: 'Rename the button' } })), /Recorded REQ-001/);
+    assert.match(text(await client.callTool({ name: 'wiki_request_update', arguments: { id: 'REQ-001', status: 'done', note: 'renamed' } })), /Marked REQ-001 done/);
+    const noReason = (await client.callTool({ name: 'wiki_request_update', arguments: { id: 'REQ-001', status: 'deferred' } })) as TextResult;
+    assert.equal(noReason.isError, true, '근거 없이는 닫을 수 없다');
+
+    // 미결 결정
+    assert.match(
+      text(await client.callTool({ name: 'wiki_propose', arguments: { type: 'decision', title: 'Which cache?', open: true, covers: ['src/util/**'] } })),
+      /Recorded open decision DEC-003/,
+    );
+    assert.match(text(await client.callTool({ name: 'wiki_context_for', arguments: { paths: ['src/util/helpers.ts'] } })), /not decided yet/);
+  } finally {
+    await client.close();
+  }
+});
+
+test('MCP 도구는 읽기 전용 여부를 표시한다', async () => {
+  const { root } = setupFixtureWiki();
+  const client = await connect(root);
+  try {
+    const hints = Object.fromEntries((await client.listTools()).tools.map(t => [t.name, t.annotations?.readOnlyHint]));
+    assert.deepEqual(hints, {
+      wiki_brief: true,
+      wiki_context_for: true,
+      wiki_search: true,
+      wiki_propose: false,
+      wiki_resolve_stale: false,
+      wiki_request_add: false,
+      wiki_request_update: false,
+    });
   } finally {
     await client.close();
   }

@@ -1,0 +1,248 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import {
+  acceptIntentDoc,
+  addUserRequest,
+  closeUserRequest,
+  openWiki,
+  pushAfterEdit,
+  pushAfterShell,
+  pushBeforeEdit,
+  pushPrompt,
+  pushRead,
+  pushSessionStart,
+  pushStop,
+  refreshWiki,
+  writeIntentDoc,
+  type Wiki,
+} from '../../../src/core/api.ts';
+import { pruneSessions, saveSession } from '../../../src/core/push/session.ts';
+import { setupFixtureWiki } from '../../helpers.ts';
+
+const S = 'session-1';
+
+async function seeded() {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const w = writeIntentDoc(wiki, {
+    type: 'decision',
+    title: 'Auth is required',
+    body: '## Decision\n\nEvery handler checks the token.',
+    covers: ['src/auth/**'],
+    strength: 'must',
+  });
+  acceptIntentDoc(wiki, w.id);
+  return { root, wiki, id: w.id };
+}
+
+function rewrite(path: string, content: string) {
+  writeFileSync(path, content);
+  const t = new Date(Date.now() + 10_000);
+  utimesSync(path, t, t);
+}
+
+const events = (root: string) =>
+  readFileSync(join(root, '.devwiki/usage.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l) as Record<string, unknown>).filter(e => e['type'] === 'push');
+
+test('세션 시작에 brief를 주입하고, 승인된 문서가 없으면 주입하지 않는다', async () => {
+  const empty = setupFixtureWiki();
+  assert.equal((await pushSessionStart(empty.wiki, S)).kind, 'none');
+
+  const { wiki } = await seeded();
+  const action = await pushSessionStart(wiki, S);
+  assert.equal(action.kind, 'inject');
+  assert.match(action.text!, /Auth is required/);
+});
+
+test('읽을 때 걸린 결정을 세션당 한 번만 붙이고, 결정 문서가 바뀌면 다시 붙인다', async () => {
+  const { root, wiki, id } = await seeded();
+  const file = join(root, 'src/auth/service.ts');
+  const first = await pushRead(wiki, S, file);
+  assert.equal(first.kind, 'attach');
+  assert.match(first.text!, /Every handler checks the token\./);
+  assert.equal((await pushRead(wiki, S, file)).kind, 'none', '같은 결정은 다시 붙이지 않는다');
+  assert.equal((await pushRead(wiki, 'other-session', file)).kind, 'attach', '세션마다 따로 센다');
+
+  // 코드가 바뀌어 stale이 돼도 결정 자체가 그대로면 다시 붙이지 않는다 (stale은 편집 후 알림이 따로 전한다).
+  rewrite(file, 'export class AuthService {}\n');
+  assert.equal((await pushRead(wiki, S, file)).kind, 'none');
+
+  // 결정 문서가 바뀌면 다시 붙인다.
+  const doc = join(root, `.devwiki/docs/decisions/${id}.md`);
+  writeFileSync(doc, readFileSync(doc, 'utf8').replace('Every handler checks the token.', 'Every handler checks a signed token.'));
+  const again = await pushRead(wiki, S, file);
+  assert.equal(again.kind, 'attach');
+  assert.match(again.text!, /signed token/);
+
+  assert.equal((await pushRead(wiki, S, join(root, 'README.md'))).kind, 'none', '걸린 결정이 없으면 아무것도 하지 않는다');
+});
+
+test('보여주지 않은 결정이 걸린 파일의 첫 편집은 한 번 막고, 이미 본 결정만 걸린 파일은 막지 않는다', async () => {
+  const { root, wiki } = await seeded();
+  const file = join(root, 'src/auth/service.ts');
+  const denied = pushBeforeEdit(wiki, S, file);
+  assert.equal(denied.kind, 'deny');
+  assert.match(denied.text!, /Every handler checks the token\./);
+  assert.match(denied.text!, /retry it unchanged/);
+  assert.equal(pushBeforeEdit(wiki, S, file).kind, 'none', '재시도는 통과');
+  assert.equal(pushBeforeEdit(wiki, S, join(root, 'src/auth/new-file.ts')).kind, 'none', '같은 결정이 걸린 다른 파일도 다시 막지 않는다');
+
+  // 먼저 읽은 파일은 막지 않는다.
+  await pushRead(wiki, 'reader', file);
+  assert.equal(pushBeforeEdit(wiki, 'reader', file).kind, 'none');
+
+  // 걸린 결정이 있는 새 파일도, 그 결정을 처음 보는 세션이면 첫 생성을 막는다.
+  assert.equal(pushBeforeEdit(wiki, 'fresh', join(root, 'src/auth/new-file.ts')).kind, 'deny');
+  assert.equal(pushBeforeEdit(wiki, 'fresh', join(root, 'src/types.ts')).kind, 'none');
+
+  const before = events(root).filter(e => e['event'] === 'before_edit' && e['linked']);
+  assert.deepEqual(before.map(e => e['exposed']), ['now', 'earlier', 'earlier', 'earlier', 'now'], '도달률 지표를 위해 노출 시점을 기록한다');
+});
+
+test('편집 후 새로 stale이 된 연결을 한 번만 알린다', async () => {
+  const { root, wiki, id } = await seeded();
+  const file = join(root, 'src/auth/service.ts');
+  rewrite(file, 'export class AuthService { changed() {} }\n');
+  const notice = await pushAfterEdit(wiki, S, file);
+  assert.equal(notice.kind, 'notice');
+  assert.match(notice.text!, new RegExp(`${id} \\(Auth is required\\) → src/auth/\\*\\*`));
+
+  rewrite(file, 'export class AuthService { changedAgain() {} }\n');
+  assert.equal((await pushAfterEdit(wiki, S, file)).kind, 'none', '같은 stale은 반복해서 알리지 않는다');
+});
+
+test('응답 끝: 이번 턴에 바꾼 파일이 있으면 한 번 막고 회고를 요청한다', async () => {
+  const { root, wiki, id } = await seeded();
+  assert.equal(pushStop(wiki, S, false).kind, 'none', '바꾼 파일이 없으면 통과');
+
+  rewrite(join(root, 'src/auth/service.ts'), 'export class AuthService { x() {} }\n');
+  await pushAfterEdit(wiki, S, join(root, 'src/auth/service.ts'));
+  rewrite(join(root, 'README.md'), '# changed\n');
+  await pushAfterEdit(wiki, S, join(root, 'README.md'));
+
+  const block = pushStop(wiki, S, false);
+  assert.equal(block.kind, 'block');
+  for (const s of ['2 file(s)', 'src/auth/service.ts', 'README.md', `Decisions linked to these files: ${id}`, 'Links now stale', 'wiki_propose', 'nothing to record']) {
+    assert.ok(block.text!.includes(s), s);
+  }
+  assert.equal(pushStop(wiki, S, false).kind, 'none', '회고를 요청한 뒤에는 바뀐 파일 목록을 비운다');
+
+  await pushAfterEdit(wiki, S, join(root, 'README.md'));
+  assert.equal(pushStop(wiki, S, true).kind, 'none', 'Stop hook으로 이어진 응답에서는 막지 않는다');
+});
+
+test('응답 끝: 이번 세션에 받은 열린 요청이 있으면 회고와 함께 한 번에 막는다', async () => {
+  const { root, wiki } = await seeded();
+  addUserRequest(wiki, '이전 세션의 요청', new Date(Date.now() - 60_000));
+  await pushSessionStart(wiki, S);
+  assert.equal(pushStop(wiki, S, false).kind, 'none', '세션 시작 전의 요청으로는 막지 않는다 (brief에만 보인다)');
+
+  const req = addUserRequest(wiki, '버튼 색 바꾸기');
+  const onlyRequests = pushStop(wiki, S, false);
+  assert.equal(onlyRequests.kind, 'block');
+  assert.match(onlyRequests.text!, new RegExp(`${req.id} 버튼 색 바꾸기`));
+  assert.ok(!onlyRequests.text!.includes('이전 세션의 요청'));
+  assert.ok(!onlyRequests.text!.includes('wrap-up'), '바꾼 파일이 없으면 회고 부분은 없다');
+
+  rewrite(join(root, 'README.md'), '# changed\n');
+  await pushAfterEdit(wiki, S, join(root, 'README.md'));
+  const both = pushStop(wiki, S, false);
+  assert.ok(both.text!.includes('still open') && both.text!.includes('wrap-up'), '요청과 회고를 메시지 하나에 담는다');
+  assert.equal(pushStop(wiki, S, true).kind, 'none');
+
+  closeUserRequest(wiki, req.id, { status: 'deferred', note: '디자인 확정 후', by: 'ai' });
+  assert.equal(pushStop(wiki, S, false).kind, 'none', '닫으면 더 막지 않는다');
+});
+
+test('사용자 메시지마다 요청 기록 지시를 주입한다', async () => {
+  const { wiki } = await seeded();
+  const action = pushPrompt(wiki, S);
+  assert.equal(action.kind, 'inject');
+  assert.match(action.text!, /wiki_request_add/);
+  assert.match(action.text!, /Do not record small requests/);
+});
+
+test('미결 결정이 걸린 파일은 "임의로 정하지 말 것"을 가장 먼저 보여준다', async () => {
+  const { root, wiki } = await seeded();
+  const open = writeIntentDoc(wiki, {
+    type: 'decision',
+    open: true,
+    title: '세션 저장소를 무엇으로 할까',
+    body: '## 질문\n\nRedis와 DB 중 무엇을 쓸까?\n\n## 선택지\n\nRedis / DB\n\n## 미룬 이유\n\n트래픽 예측 후 결정',
+    covers: ['src/auth/**'],
+  });
+  assert.equal(open.status, 'open');
+  const denied = pushBeforeEdit(wiki, 'open-session', join(root, 'src/auth/service.ts'));
+  assert.equal(denied.kind, 'deny');
+  const text = denied.text!;
+  assert.ok(text.indexOf(open.id) < text.indexOf('Auth is required'), '미결 결정을 먼저 보여준다');
+  for (const s of ['not decided yet', 'Question: Redis와 DB', 'Options: Redis / DB', 'Why deferred: 트래픽']) assert.ok(text.includes(s), s);
+
+  const brief = await pushSessionStart(wiki, 'brief-session');
+  assert.match(brief.text!, /Open decisions \(do not decide these on your own/);
+  assert.match(brief.text!, new RegExp(`${open.id} 세션 저장소를 무엇으로 할까 — Redis와 DB`));
+});
+
+const hasGit = spawnSync('git', ['--version']).status === 0;
+
+test('셸 명령이 바꾼 파일을 사후에 찾아 stale을 알리고, 결정이 걸린 파일은 사각지대로 기록한다', { skip: !hasGit && 'git이 없음' }, async () => {
+  const { root, wiki, id } = await seeded();
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  assert.equal((await pushAfterShell(wiki, S)).kind, 'none', '아무것도 바뀌지 않았으면 할 일이 없다');
+
+  // 셸 명령(여기서는 테스트가 직접)으로 결정이 걸린 파일과 걸리지 않은 파일을 바꾼다.
+  rewrite(join(root, 'src/auth/service.ts'), 'export class AuthService { shell() {} }\n');
+  rewrite(join(root, 'README.md'), '# by shell\n');
+  const notice = await pushAfterShell(wiki, S);
+  assert.equal(notice.kind, 'notice');
+  assert.match(notice.text!, new RegExp(`${id} .*src/auth/\\*\\*`));
+  assert.equal((await pushAfterShell(wiki, S)).kind, 'none', '이미 반영한 변경은 다시 잡지 않는다');
+
+  const shell = events(root).filter(e => e['via'] === 'shell');
+  assert.equal(shell.length, 1, '변경이 없던 셸 명령은 기록하지 않는다');
+  assert.deepEqual((shell[0]!['files'] as string[]).sort(), ['README.md', 'src/auth/service.ts']);
+  assert.deepEqual(shell[0]!['blind'], ['src/auth/service.ts']);
+
+  const stop = pushStop(wiki, S, false);
+  assert.equal(stop.kind, 'block', '셸로 바꾼 파일도 응답 끝 회고 대상이다');
+  assert.match(stop.text!, /src\/auth\/service\.ts/);
+});
+
+test('프로젝트 밖이나 제외된 경로는 다루지 않는다', async () => {
+  const { root, wiki } = await seeded();
+  assert.equal(pushBeforeEdit(wiki, S, 'C:/elsewhere/a.ts').kind, 'none');
+  assert.equal(pushBeforeEdit(wiki, S, join(root, '..', 'outside.ts')).kind, 'none');
+  assert.equal(pushBeforeEdit(wiki, S, join(root, 'node_modules/x/index.js')).kind, 'none');
+});
+
+test('observe 모드는 판단을 기록만 하고 출력할 내용을 돌려주지 않는다', async () => {
+  const { root, wiki } = await seeded();
+  writeFileSync(join(root, '.devwiki/config.yaml'), 'push:\n  mode: observe\n');
+  const observing: Wiki = openWiki(root);
+  try {
+    const start = await pushSessionStart(observing, S);
+    assert.deepEqual(start, { kind: 'inject' }, '종류는 남기되 text는 없다');
+    const deny = pushBeforeEdit(observing, S, join(root, 'src/auth/service.ts'));
+    assert.deepEqual(deny, { kind: 'deny' });
+    const logged = events(root).filter(e => e['mode'] === 'observe').map(e => `${e['event']}:${e['action']}`);
+    assert.deepEqual(logged, ['session_start:inject', 'before_edit:deny']);
+  } finally {
+    observing.close();
+  }
+  void wiki;
+});
+
+test('7일 지난 세션 상태 파일은 정리한다', async () => {
+  const { root, wiki } = await seeded();
+  saveSession(wiki.paths, 'old', { shown: {}, changed: [], notified: {}, edits: [] });
+  saveSession(wiki.paths, 'new', { shown: {}, changed: [], notified: {}, edits: [] });
+  const old = join(root, '.devwiki/sessions/old.json');
+  const past = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+  utimesSync(old, past, past);
+  pruneSessions(wiki.paths, new Date());
+  assert.equal(existsSync(old), false);
+  assert.equal(existsSync(join(root, '.devwiki/sessions/new.json')), true);
+});

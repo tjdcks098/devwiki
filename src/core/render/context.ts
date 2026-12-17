@@ -1,5 +1,5 @@
-import { matchesPattern } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
+import { coversPath } from '../link/links.ts';
 import type { Translate } from '../i18n/index.ts';
 import { clipText, section } from './text.ts';
 
@@ -12,29 +12,25 @@ interface LinkRow {
 
 interface DocRow {
   id: string;
+  status: string;
   title: string;
   body: string;
   strength: string | null;
   decided_at: string | null;
   last_confirmed: string | null;
+  file_hash: string;
 }
 
 export interface FileContext {
   /** 연결된 문서가 없으면 null */
   text: string | null;
   docIds: string[];
-}
-
-/** 연결 대상이 이 파일에 해당하는지. 심볼 연결은 그 심볼이 있는 파일에 해당한다. */
-function coversPath(link: LinkRow, path: string): boolean {
-  switch (link.target_kind) {
-    case 'file':
-      return link.target === path;
-    case 'glob':
-      return matchesPattern(path, link.target);
-    case 'symbol':
-      return link.target.split('#')[0] === path;
-  }
+  /**
+   * 걸린 문서와 그 내용의 해시. "이미 보여줬는가"는 화면 문구(text)가 아니라 이것으로 판단한다 (A2b dogfooding에서 발견):
+   * - text에는 stale 경고가 섞여 있어, 편집으로 stale이 되는 순간 바뀌어 같은 결정을 다시 막게 된다.
+   * - 파일 단위로 세면 같은 결정이 걸린 파일마다 또 막힌다. 그래서 결정 단위로 센다.
+   */
+  docs: { id: string; hash: string }[];
 }
 
 /**
@@ -47,26 +43,38 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
   const byDoc = new Map<string, { files: Set<string>; stale: Set<string> }>();
   for (const path of paths) {
     for (const link of links) {
-      if (!coversPath(link, path)) continue;
+      if (!coversPath(link.target_kind, link.target, path)) continue;
       const entry = byDoc.get(link.doc_id) ?? { files: new Set(), stale: new Set() };
       entry.files.add(path);
       if (link.state === 'stale') entry.stale.add(link.target);
       byDoc.set(link.doc_id, entry);
     }
   }
-  if (byDoc.size === 0) return { text: null, docIds: [] };
+  if (byDoc.size === 0) return { text: null, docIds: [], docs: [] };
 
   const ids = [...byDoc.keys()];
+  // 미결 결정을 가장 먼저 보여준다. "임의로 정하지 말라"가 가장 먼저 지켜야 할 제약이기 때문이다.
   const docs = db.all<DocRow>(
-    `SELECT id, title, body, strength, decided_at, last_confirmed FROM intent_docs
-     WHERE status = 'accepted' AND id IN (${ids.map(() => '?').join(', ')})
-     ORDER BY strength = 'must' DESC, id`,
+    `SELECT id, status, title, body, strength, decided_at, last_confirmed, file_hash FROM intent_docs
+     WHERE status IN ('accepted', 'open') AND id IN (${ids.map(() => '?').join(', ')})
+     ORDER BY status = 'open' DESC, strength = 'must' DESC, id`,
     ...ids,
   );
 
   const lines = [`# ${t('context.title')}`, '', t('brief.rule')];
   for (const d of docs) {
     const entry = byDoc.get(d.id)!;
+    if (d.status === 'open') {
+      lines.push('', `## ${d.id} [${t('context.openTag')}] ${d.title}`, `${t('context.appliesTo')}: ${[...entry.files].join(', ')}`, `⚠ ${t('context.openWarning')}`);
+      const question = section(d.body, 'question');
+      const options = section(d.body, 'options');
+      const deferral = section(d.body, 'deferral');
+      if (question) lines.push(`${t('context.question')}: ${clipText(question, 400)}`);
+      if (options) lines.push(`${t('context.options')}: ${clipText(options, 400)}`);
+      if (deferral) lines.push(`${t('context.deferral')}: ${clipText(deferral, 200)}`);
+      if (!question && !options) lines.push(clipText(d.body.replace(/^#.*$/m, ''), 500));
+      continue;
+    }
     const meta = [
       d.strength ?? 'should',
       d.decided_at && t('context.decided', { date: d.decided_at }),
@@ -82,5 +90,5 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
     if (rejected) lines.push(`${t('context.rejected')}: ${clipText(rejected, 300)}`);
     for (const target of entry.stale) lines.push(`⚠ ${t('context.stale', { target })}`);
   }
-  return { text: lines.join('\n'), docIds: docs.map(d => d.id) };
+  return { text: lines.join('\n'), docIds: docs.map(d => d.id), docs: docs.map(d => ({ id: d.id, hash: d.file_hash })) };
 }

@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { join } from 'node:path';
+import test, { after } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { acceptIntentDoc, addUserRequest, refreshWiki, writeIntentDoc } from '../../src/core/api.ts';
+import { startServer } from '../../src/web/server.ts';
+import { setupFixtureWiki } from '../helpers.ts';
+
+interface Res {
+  status: number;
+  body: string;
+  json: () => Record<string, unknown>;
+}
+
+/** Host·Origin 같은 헤더를 마음대로 넣기 위해 fetch 대신 node:http를 쓴다. */
+function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: unknown): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, method, path, headers: { host: `127.0.0.1:${port}`, ...headers } }, res => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', c => (data += c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: data, json: () => JSON.parse(data) as Record<string, unknown> }));
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.end(JSON.stringify(body));
+    else req.end();
+  });
+}
+
+async function serve() {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const accepted = writeIntentDoc(wiki, { type: 'decision', title: 'Auth is required', body: '## Decision\n\nCheck tokens.', covers: ['src/auth/**'] });
+  acceptIntentDoc(wiki, accepted.id);
+  const proposal = writeIntentDoc(wiki, { type: 'goal', title: 'Fast startup' });
+  const handle = await startServer(wiki, { port: 0 });
+  after(() => handle.close());
+  const port = Number(new URL(handle.url).port);
+  const write = (path: string, body: unknown = {}) => call(port, 'POST', path, { 'x-devwiki-token': handle.token, 'content-type': 'application/json' }, body);
+  return { root, wiki, handle, port, write, accepted: accepted.id, proposal: proposal.id };
+}
+
+test('읽기 API는 홈 요약, 문서 목록·상세, 요청, 메시지를 준다', async () => {
+  const { port, wiki, accepted, proposal } = await serve();
+  addUserRequest(wiki, 'Rename the button');
+
+  const overview = (await call(port, 'GET', '/api/overview')).json() as { proposals: { id: string }[]; requests: { id: string }[] };
+  assert.deepEqual(overview.proposals.map(d => d.id), [proposal]);
+  assert.deepEqual(overview.requests.map(r => r.id), ['REQ-001']);
+
+  const docs = (await call(port, 'GET', '/api/docs')).json() as unknown as { id: string }[];
+  assert.deepEqual(docs.map(d => d.id).sort(), [accepted, proposal].sort());
+
+  const detail = (await call(port, 'GET', `/api/docs/${accepted}`)).json() as { body: string; links: { target: string; state: string }[] };
+  assert.match(detail.body, /Check tokens/);
+  assert.deepEqual(detail.links.map(l => [l.target, l.state]), [['src/auth/**', 'ok']]);
+  assert.equal((await call(port, 'GET', '/api/docs/DEC-404')).status, 404);
+
+  const messages = (await call(port, 'GET', '/api/messages')).json() as { lang: string; messages: Record<string, string> };
+  assert.equal(messages.lang, 'en');
+  assert.equal(messages.messages['gui.action.accept'], 'Accept');
+  assert.ok(Object.keys(messages.messages).every(k => k.startsWith('gui.')), 'GUI 문구만 내려준다');
+
+  const views = readFileSync(join(wiki.paths.dir, 'usage.log'), 'utf8').split('\n').filter(l => l.includes('"gui.view"'));
+  assert.ok(views.length >= 3, 'GUI 열람을 기록한다');
+});
+
+test('쓰기 API는 토큰이 있어야 하고, 승인·거절·stale 해소·요청 처리를 한다', async () => {
+  const { port, wiki, write, proposal, root } = await serve();
+  assert.equal((await call(port, 'POST', `/api/docs/${proposal}/accept`)).status, 403, '토큰 없음');
+  assert.equal((await call(port, 'POST', `/api/docs/${proposal}/accept`, { 'x-devwiki-token': 'wrong' })).status, 403, '틀린 토큰');
+
+  const rejectNoReason = await write(`/api/docs/${proposal}/reject`, {});
+  assert.equal(rejectNoReason.status, 400);
+  assert.equal(rejectNoReason.json()['key'], 'intent.reasonRequired');
+
+  assert.equal((await write(`/api/docs/${proposal}/accept`)).status, 200);
+  assert.ok(existsSync(join(root, `.devwiki/docs/goals/${proposal}.md`)));
+  assert.match(readFileSync(join(wiki.paths.dir, 'usage.log'), 'utf8'), /"action":"accept","id":"GOAL-001","source":"gui"/);
+
+  const req = addUserRequest(wiki, 'Fix the typo');
+  const closed = (await write(`/api/requests/${req.id}/close`, { status: 'done' })).json();
+  assert.equal(closed['status'], 'done');
+  assert.equal(closed['by'], 'human', '사람은 메모 없이 닫을 수 있다');
+  assert.equal((await write(`/api/requests/${req.id}/reopen`)).json()['status'], 'open');
+  assert.equal((await write(`/api/requests/${req.id}/close`, { status: 'maybe' })).status, 400);
+
+  assert.equal((await write('/api/docs/DEC-001/resolve', {})).json()['resolved'], 0);
+  assert.equal((await write('/api/nothing/here')).status, 404);
+});
+
+test('다른 사이트에서 온 요청과 다른 Host로 온 요청은 거부한다', async () => {
+  const { port, handle, proposal } = await serve();
+  const evil = await call(port, 'POST', `/api/docs/${proposal}/accept`, { origin: 'https://evil.example', 'x-devwiki-token': handle.token });
+  assert.equal(evil.status, 403, '다른 출처(CSRF)');
+  const rebind = await call(port, 'GET', '/api/overview', { host: `attacker.example:${port}` });
+  assert.equal(rebind.status, 403, 'DNS rebinding');
+  const same = await call(port, 'POST', `/api/docs/${proposal}/accept`, { origin: `http://127.0.0.1:${port}`, 'x-devwiki-token': handle.token });
+  assert.equal(same.status, 200, '같은 출처는 통과');
+  assert.equal((await call(port, 'GET', '/api/overview', { host: `localhost:${port}` })).status, 200, 'localhost 이름도 허용');
+});
+
+test('정적 파일은 빌드 폴더 밖으로 나가지 못하고, 첫 페이지에 토큰을 심는다', async () => {
+  const { port, handle } = await serve();
+  assert.equal((await call(port, 'GET', '/..%2f..%2fpackage.json')).status, 404);
+  assert.equal((await call(port, 'DELETE', '/')).status, 405);
+  const built = existsSync(fileURLToPath(new URL('../../web-dist/index.html', import.meta.url)));
+  const index = await call(port, 'GET', '/');
+  if (built) {
+    assert.equal(index.status, 200);
+    assert.ok(index.body.includes(`<meta name="devwiki-token" content="${handle.token}" />`));
+    // 빌드된 스크립트는 파일 내용 그대로 와야 한다 (Buffer를 JSON으로 감싸 보내던 버그 재발 방지).
+    const script = /src="\.\/(assets\/[^"]+\.js)"/.exec(index.body)?.[1];
+    assert.ok(script);
+    const js = await call(port, 'GET', `/${script}`);
+    assert.equal(js.status, 200);
+    assert.equal(js.body, readFileSync(fileURLToPath(new URL(`../../web-dist/${script}`, import.meta.url)), 'utf8'));
+  } else {
+    assert.equal(index.status, 503, 'GUI를 빌드하지 않았으면 안내를 보여준다');
+  }
+});

@@ -1,0 +1,194 @@
+// AI 도구에 결정을 밀어 넣는 판단 로직 (PLAN.md §5.3, §6). 특정 AI 도구의 입출력 형식은 모른다.
+import type { PushMode } from '../config/index.ts';
+import type { Db } from '../db/adapter.ts';
+import type { Translate } from '../i18n/index.ts';
+import { coversPath } from '../link/links.ts';
+import type { WikiPaths } from '../paths.ts';
+import { renderFileContext } from '../render/context.ts';
+import { estimateTokens } from '../render/text.ts';
+import { loadRequests } from '../requests/requests.ts';
+import { logUsage } from '../usage/log.ts';
+import { loadSession, saveSession, type SessionState } from './session.ts';
+
+export interface PushContext {
+  paths: WikiPaths;
+  db: Db;
+  t: Translate;
+  mode: PushMode;
+  sessionId: string;
+  now: Date;
+}
+
+/**
+ * 판단 결과. observe 모드에서는 kind만 기록하고 text를 돌려주지 않는다 (인터페이스는 아무것도 출력하지 않는다).
+ * - inject: 세션 시작 문맥 / attach: 읽은 결과에 붙임 / deny: 편집을 한 번 막음
+ * - notice: 편집 후 알림 / block: 응답 끝을 한 번 막음 / none: 할 일 없음
+ */
+export interface PushAction {
+  kind: 'inject' | 'attach' | 'deny' | 'notice' | 'block' | 'none';
+  text?: string;
+}
+
+const NONE: PushAction = { kind: 'none' };
+
+/**
+ * 판단을 기록하고, observe 모드면 출력할 내용을 지운다.
+ * 주입할 글이 있으면 토큰 수를 함께 남긴다 (마찰 지표: 세션당 주입 토큰). observe에서도 "주입했다면"의 값으로 남긴다.
+ */
+function decide(ctx: PushContext, event: string, action: PushAction, extra: Record<string, unknown> = {}): PushAction {
+  const tokens = action.text ? { tokens: estimateTokens(action.text) } : {};
+  logUsage(ctx.paths.usageLog, { type: 'push', event, action: action.kind, mode: ctx.mode, session: ctx.sessionId, ...tokens, ...extra }, ctx.now);
+  return ctx.mode === 'observe' ? { kind: action.kind } : action;
+}
+
+function withSession<T>(ctx: PushContext, fn: (state: SessionState) => T): T {
+  const state = loadSession(ctx.paths, ctx.sessionId);
+  const result = fn(state);
+  saveSession(ctx.paths, ctx.sessionId, state);
+  return result;
+}
+
+/**
+ * 세션 시작: 시작 시각을 기록하고 brief를 주입한다. brief가 비어 있으면(승인된 문서 없음) 주입하지 않는다.
+ * resume·compact로 다시 불려도 처음 시작 시각을 유지한다 (그 사이에 받은 요청도 이번 세션의 것이다).
+ */
+export function onSessionStart(ctx: PushContext, brief: { text: string; docIds: string[] }): PushAction {
+  withSession(ctx, state => {
+    state.startedAt ??= ctx.now.toISOString();
+  });
+  if (brief.docIds.length === 0) return decide(ctx, 'session_start', NONE);
+  return decide(ctx, 'session_start', { kind: 'inject', text: brief.text }, { docs: brief.docIds.length });
+}
+
+/**
+ * 사용자가 메시지를 보낼 때: 바로 다 처리하지 못할 요청은 먼저 요청 목록에 기록하게 한다 (PLAN.md §12.1).
+ * 기록 기준을 좁혀(여러 요청이거나 이번 응답에서 못 끝낼 요청) 사소한 요청으로 목록이 불어나는 것을 막는다.
+ */
+export function onPrompt(ctx: PushContext): PushAction {
+  return decide(ctx, 'prompt', { kind: 'inject', text: ctx.t('push.requestCapture') });
+}
+
+/** 파일을 읽었을 때: 걸린 결정을 붙인다. 같은 내용은 세션당 한 번만. */
+export function onRead(ctx: PushContext, file: string): PushAction {
+  const context = renderFileContext(ctx.db, ctx.t, [file]);
+  if (!context.text) return decide(ctx, 'read', NONE, { file });
+  return withSession(ctx, state => {
+    if (!markShown(state, context.docs)) return decide(ctx, 'read', NONE, { file, reason: 'already-shown' });
+    return decide(ctx, 'read', { kind: 'attach', text: context.text! }, { file, docs: context.docIds });
+  });
+}
+
+/** 이번 세션에 처음 보거나 바뀐 결정이 있으면 true를 돌려주고, 모두 본 것으로 기록한다. */
+function markShown(state: SessionState, docs: readonly { id: string; hash: string }[]): boolean {
+  const unseen = docs.some(d => state.shown[d.id] !== d.hash);
+  for (const d of docs) state.shown[d.id] = d.hash;
+  return unseen;
+}
+
+/**
+ * 편집·생성 직전: 걸린 결정이 있는데 이번 세션에 아직 보여주지 않았으면 한 번 막고 보여준다.
+ * PreToolUse의 허용+주입은 편집 뒤에 보이므로(P0 실측) 편집 전에 보여주려면 막는 수밖에 없다.
+ */
+export function onBeforeEdit(ctx: PushContext, file: string): PushAction {
+  const context = renderFileContext(ctx.db, ctx.t, [file]);
+  if (!context.text) return decide(ctx, 'before_edit', NONE, { file });
+  return withSession(ctx, state => {
+    // 걸린 결정을 모두 이미 보여줬으면 통과. 도달률 지표를 위해 "연결된 파일인데 이미 노출됨"을 따로 기록한다.
+    if (!markShown(state, context.docs)) return decide(ctx, 'before_edit', NONE, { file, linked: true, exposed: 'earlier', docs: context.docIds });
+    return decide(ctx, 'before_edit', { kind: 'deny', text: `${context.text}\n\n${ctx.t('push.denyFooter')}` }, { file, linked: true, exposed: 'now', docs: context.docIds });
+  });
+}
+
+/** 편집 직후 (인덱스 갱신 뒤에 부른다): 바뀐 파일을 기록하고, 이 파일 때문에 새로 stale이 된 연결을 알린다. */
+export function onAfterEdit(ctx: PushContext, file: string): PushAction {
+  return onFilesChanged(ctx, [file], 'edit');
+}
+
+/**
+ * 파일이 바뀐 뒤 (인덱스 갱신 뒤에 부른다): 바뀐 파일을 회고 대상으로 기록하고, 새로 stale이 된 연결을 알린다.
+ * via가 shell이면 Edit·Write 도구가 아니라 셸 명령이 바꾼 파일이다 (사후 감지). 그중 결정이 걸린 파일은
+ * 편집 전에 결정을 보여줄 기회가 없었던 편집이라 blind로 기록한다. 도달률이 이 사각지대를 세게 하기 위해서다.
+ */
+export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 'edit' | 'shell'): PushAction {
+  // 셸 명령은 대부분 파일을 바꾸지 않는다. 그때마다 기록하면 잡음이므로 아무것도 남기지 않는다.
+  if (files.length === 0) return NONE;
+  const stale = staleLinksFor(ctx.db, files);
+  const where = via === 'edit' ? { file: files[0] } : { files, via, blind: files.filter(f => docsCovering(ctx.db, [f]).length > 0) };
+  return withSession(ctx, state => {
+    for (const file of files) {
+      if (!state.changed.includes(file)) state.changed.push(file);
+      state.edits.push({ file, at: ctx.now.toISOString() });
+    }
+    const fresh = stale.filter(s => state.notified[`${s.docId}|${s.target}`] !== s.hash);
+    if (fresh.length === 0) return decide(ctx, 'after_edit', NONE, where);
+    for (const s of fresh) state.notified[`${s.docId}|${s.target}`] = s.hash;
+    const items = fresh.map(s => `${s.docId} (${s.title}) → ${s.target}`).join('\n');
+    return decide(ctx, 'after_edit', { kind: 'notice', text: ctx.t('push.staleNotice', { items }) }, { ...where, stale: fresh.map(s => s.docId) });
+  });
+}
+
+/**
+ * 응답을 끝내려 할 때 한 번만 막는다. 이유는 둘이고, 둘 다 있으면 메시지 하나에 담는다 (A2b 미결 1):
+ * - 이번 세션에 받은 요청 중 열린 것이 있다 → 처리하거나 보류 사유를 남기게 한다 (PLAN.md §12.1)
+ * - 이번 턴에 바꾼 파일이 있다 → 회고를 요청한다 (PLAN.md §6 A)
+ * stopActive는 이미 Stop hook 때문에 이어진 응답이라는 뜻이다. 반복 차단을 막기 위해 그때는 통과한다.
+ */
+export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
+  if (stopActive) return decide(ctx, 'stop', NONE, { reason: 'stop-active' });
+  return withSession(ctx, state => {
+    const since = state.startedAt;
+    const requests = since ? loadRequests(ctx.paths).filter(r => r.status === 'open' && r.at >= since) : [];
+    const changed = state.changed;
+    if (requests.length === 0 && changed.length === 0) return decide(ctx, 'stop', NONE);
+    state.changed = [];
+
+    const lines: string[] = [];
+    if (requests.length) {
+      lines.push(ctx.t('push.stopRequests', { count: requests.length }), ...requests.map(r => `- ${r.id} ${r.text}`), ctx.t('push.stopRequestsAsk'));
+    }
+    const linked = docsCovering(ctx.db, changed);
+    const stale = staleLinksFor(ctx.db, changed);
+    if (changed.length) {
+      if (lines.length) lines.push('');
+      lines.push(ctx.t('push.stopHeader', { count: changed.length }), ...changed.slice(0, 10).map(f => `- ${f}`));
+      if (changed.length > 10) lines.push(`- ${ctx.t('cli.andMore', { count: changed.length - 10 })}`);
+      if (linked.length) lines.push('', ctx.t('push.stopDecisions', { items: linked.join(', ') }));
+      if (stale.length) lines.push(ctx.t('push.stopStale', { items: stale.map(s => `${s.docId} → ${s.target}`).join(', ') }));
+      lines.push('', ctx.t('push.stopAsk'));
+    }
+    return decide(ctx, 'stop', { kind: 'block', text: lines.join('\n') }, {
+      files: changed.length,
+      docs: linked,
+      stale: stale.length,
+      requests: requests.map(r => r.id),
+    });
+  });
+}
+
+interface LinkRow {
+  doc_id: string;
+  target_kind: 'file' | 'glob' | 'symbol';
+  target: string;
+  state: string;
+  reviewed_hash: string | null;
+  title: string;
+}
+
+function linksFor(db: Db, files: readonly string[]): LinkRow[] {
+  const rows = db.all<LinkRow>(
+    `SELECT l.doc_id, l.target_kind, l.target, l.state, l.reviewed_hash, d.title
+     FROM links l JOIN intent_docs d ON d.id = l.doc_id ORDER BY l.doc_id, l.target`,
+  );
+  return rows.filter(r => files.some(f => coversPath(r.target_kind, r.target, f)));
+}
+
+function docsCovering(db: Db, files: readonly string[]): string[] {
+  return [...new Set(linksFor(db, files).map(r => r.doc_id))];
+}
+
+/** 파일들에 걸린 stale 연결. hash는 알림 중복을 막는 데 쓰는 "이번 stale의 식별값"이다. */
+function staleLinksFor(db: Db, files: readonly string[]) {
+  return linksFor(db, files)
+    .filter(r => r.state === 'stale')
+    .map(r => ({ docId: r.doc_id, target: r.target, title: r.title, hash: `${r.reviewed_hash ?? ''}` }));
+}

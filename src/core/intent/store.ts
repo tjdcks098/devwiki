@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { toRepoRelative, type WikiPaths } from '../paths.ts';
 import { TYPE_INFO, type DocType, type IntentDoc } from './model.ts';
@@ -21,6 +22,20 @@ function markdownFiles(dir: string): string[] {
     else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) out.push(full);
   }
   return out;
+}
+
+/**
+ * 의도 문서와 검토 기록의 지문 (경로·크기·수정 시각). 같으면 문서를 다시 읽지 않아도 된다.
+ * 내용을 읽지 않고 stat만 하므로, 문서가 많아도 매 hook마다 Markdown을 파싱하는 것보다 훨씬 싸다.
+ */
+export function docsFingerprint(paths: WikiPaths): string {
+  const files = [...markdownFiles(paths.docs), ...markdownFiles(paths.proposals)].sort();
+  if (existsSync(paths.reviews)) files.push(paths.reviews);
+  const parts = files.map(file => {
+    const s = statSync(file);
+    return `${toRepoRelative(paths.root, file)}:${s.size}:${s.mtimeMs}`;
+  });
+  return createHash('sha1').update(parts.join('\n')).digest('hex');
 }
 
 /**

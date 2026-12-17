@@ -4,6 +4,8 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import {
+  addUserRequest,
+  closeUserRequest,
   getBrief,
   getFileContext,
   recordUsage,
@@ -16,6 +18,13 @@ import { DevWikiError } from '../core/errors.ts';
 import { DOC_TYPES } from '../core/intent/model.ts';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
+
+/**
+ * 도구 성격 표시. 권한 판단 장치(예: Claude Code auto 모드)가 읽기와 쓰기를 구분할 수 있게 한다.
+ * 읽기 도구도 내부 캐시(index.db)와 usage.log는 갱신하지만, 사용자에게 보이는 위키 내용은 바꾸지 않는다.
+ */
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 
 export function createMcpServer(wiki: Wiki, version: string): McpServer {
   const { t } = wiki;
@@ -34,7 +43,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     }
   };
 
-  server.registerTool('wiki_brief', { description: t('mcp.tool.brief') }, () =>
+  server.registerTool('wiki_brief', { description: t('mcp.tool.brief'), annotations: READ_ONLY }, () =>
     run('wiki_brief', async () => (await getBrief(wiki, { source: 'mcp' })).text)(),
   );
 
@@ -42,6 +51,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     'wiki_context_for',
     {
       description: t('mcp.tool.context'),
+      annotations: READ_ONLY,
       inputSchema: z.object({ paths: z.array(z.string()).min(1).describe(t('mcp.arg.paths')) }),
     },
     ({ paths }) => run('wiki_context_for', async () => (await getFileContext(wiki, paths, { source: 'mcp' })).text ?? t('context.none'))(),
@@ -51,6 +61,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     'wiki_search',
     {
       description: t('mcp.tool.search'),
+      annotations: READ_ONLY,
       inputSchema: z.object({ query: z.string().describe(t('mcp.arg.query')), limit: z.number().int().min(1).max(50).optional() }),
     },
     ({ query, limit }) =>
@@ -66,6 +77,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     'wiki_propose',
     {
       description: t('mcp.tool.propose'),
+      annotations: WRITES,
       inputSchema: z.object({
         type: z.enum(DOC_TYPES),
         title: z.string(),
@@ -73,6 +85,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         covers: z.array(z.string()).optional().describe(t('mcp.arg.covers')),
         supersedes: z.string().optional(),
         strength: z.enum(['must', 'should']).optional(),
+        open: z.boolean().optional().describe(t('mcp.arg.open')),
       }),
     },
     input =>
@@ -84,18 +97,58 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           ...(input.covers !== undefined && { covers: input.covers }),
           ...(input.supersedes !== undefined && { supersedes: input.supersedes }),
           ...(input.strength !== undefined && { strength: input.strength }),
-        });
-        return t(w.status === 'proposed' ? 'mcp.proposed' : 'mcp.recorded', { id: w.id, path: w.path });
+          ...(input.open !== undefined && { open: input.open }),
+        }, new Date(), 'mcp');
+        const key = w.status === 'proposed' ? 'mcp.proposed' : w.status === 'open' ? 'mcp.openRecorded' : 'mcp.recorded';
+        return t(key, { id: w.id, path: w.path });
       })(),
+  );
+
+  server.registerTool(
+    'wiki_request_add',
+    {
+      description: t('mcp.tool.requestAdd'),
+      annotations: WRITES,
+      inputSchema: z.object({ text: z.string().min(1).describe(t('mcp.arg.requestText')) }),
+    },
+    ({ text }) => run('wiki_request_add', () => {
+      const item = addUserRequest(wiki, text);
+      return t('mcp.requestAdded', { id: item.id });
+    })(),
+  );
+
+  server.registerTool(
+    'wiki_request_update',
+    {
+      description: t('mcp.tool.requestUpdate'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        id: z.string(),
+        status: z.enum(['done', 'deferred']),
+        note: z.string().min(1).describe(t('mcp.arg.requestNote')),
+      }),
+    },
+    ({ id, status, note }) => run('wiki_request_update', () => {
+      const item = closeUserRequest(wiki, id, { status, note, by: 'ai' });
+      return t(status === 'done' ? 'mcp.requestDone' : 'mcp.requestDeferred', { id, files: item.files?.length ?? 0 });
+    })(),
   );
 
   server.registerTool(
     'wiki_resolve_stale',
     {
       description: t('mcp.tool.resolve'),
-      inputSchema: z.object({ id: z.string(), target: z.string().optional().describe(t('mcp.arg.target')) }),
+      annotations: WRITES,
+      inputSchema: z.object({
+        id: z.string(),
+        note: z.string().min(1).describe(t('mcp.arg.note')),
+        target: z.string().optional().describe(t('mcp.arg.target')),
+      }),
     },
-    ({ id, target }) => run('wiki_resolve_stale', () => t('mcp.resolved', { id, count: resolveStaleLinks(wiki, id, target) }))(),
+    ({ id, note, target }) =>
+      run('wiki_resolve_stale', () =>
+        t('mcp.resolved', { id, count: resolveStaleLinks(wiki, id, { reviewer: 'ai', note, ...(target !== undefined && { coverKey: target }) }) }),
+      )(),
   );
 
   return server;

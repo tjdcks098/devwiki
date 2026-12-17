@@ -1,0 +1,207 @@
+// 로컬 웹 GUI 서버. JSON API와 빌드된 정적 UI(web-dist/)를 제공한다. 동작은 core/api에 맡긴다 (DEC-017).
+// 보안: GUI에는 승인·거절 같은 쓰기 동작이 있어, 사용자가 연 다른 사이트가 localhost로 요청을 보내는 공격(CSRF)과
+// DNS rebinding을 막아야 한다. 그래서 127.0.0.1에만 열고, Host·Origin을 확인하고, 쓰기 요청에는 시작할 때마다 새로 만드는 토큰을 요구한다.
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { extname, join, normalize, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  acceptIntentDoc,
+  closeUserRequest,
+  getIntentDoc,
+  getOverview,
+  listIntentDocs,
+  listRequests,
+  recordUsage,
+  rejectIntentDoc,
+  reopenUserRequest,
+  resolveStaleLinks,
+  type Wiki,
+} from '../core/api.ts';
+import { DevWikiError } from '../core/errors.ts';
+import { en } from '../core/i18n/en.ts';
+
+// src/web/와 dist/web/ 모두 두 단계 위가 패키지 루트다.
+const STATIC_DIR = fileURLToPath(new URL('../../web-dist/', import.meta.url));
+const MAX_BODY = 64 * 1024;
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+};
+
+export interface ServeOptions {
+  port: number;
+  host?: string;
+}
+
+export interface ServeHandle {
+  url: string;
+  token: string;
+  close(): Promise<void>;
+}
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** GUI가 쓰는 메시지(gui.*)만 현재 언어로 내려준다 (DEC-010). */
+function guiMessages(wiki: Wiki): Record<string, string> {
+  return Object.fromEntries(
+    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.')).map(k => [k, wiki.t(k)]),
+  );
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) throw new HttpError(413, 'body too large');
+    chunks.push(chunk as Buffer);
+  }
+  if (chunks.length === 0) return {};
+  try {
+    const data = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+    return data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+  } catch {
+    throw new HttpError(400, 'invalid JSON');
+  }
+}
+
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+
+export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHandle> {
+  const host = options.host ?? '127.0.0.1';
+  const token = randomBytes(24).toString('hex');
+  let allowedHosts: Set<string> = new Set();
+
+  const send = (res: ServerResponse, status: number, body: unknown, type = 'application/json; charset=utf-8') => {
+    res.writeHead(status, {
+      'content-type': type,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      // 페이지가 외부 리소스를 불러오거나 다른 곳으로 요청을 보내지 못하게 한다.
+      'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    });
+    // 문자열과 파일 바이트는 그대로, 나머지(API 결과)만 JSON으로 보낸다.
+    res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  };
+
+  /** 쓰기 API. 성공하면 결과 객체를 돌려준다. */
+  const mutate = async (method: string, parts: string[], req: IncomingMessage): Promise<unknown> => {
+    if (method !== 'POST') throw new HttpError(405, 'method not allowed');
+    const body = await readJson(req);
+    const [resource, id, action] = parts;
+    if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui');
+    if (resource === 'docs' && id && action === 'reject') {
+      rejectIntentDoc(wiki, id, str(body['reason']) ?? '', new Date(), 'gui');
+      return { ok: true };
+    }
+    if (resource === 'docs' && id && action === 'resolve') {
+      const target = str(body['target']);
+      const note = str(body['note']);
+      const count = resolveStaleLinks(wiki, id, { reviewer: 'human', ...(note ? { note } : {}), ...(target ? { coverKey: target } : {}) });
+      return { resolved: count };
+    }
+    if (resource === 'requests' && id && action === 'close') {
+      const status = str(body['status']);
+      if (status !== 'done' && status !== 'deferred') throw new HttpError(400, 'status must be done or deferred');
+      const note = str(body['note']);
+      return closeUserRequest(wiki, id, { status, by: 'human', ...(note ? { note } : {}) });
+    }
+    if (resource === 'requests' && id && action === 'reopen') return reopenUserRequest(wiki, id);
+    throw new HttpError(404, 'not found');
+  };
+
+  const query = async (parts: string[]): Promise<unknown> => {
+    const [resource, id] = parts;
+    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki) };
+    if (resource === 'overview') {
+      recordUsage(wiki, { type: 'gui.view', page: 'home' });
+      return getOverview(wiki);
+    }
+    if (resource === 'docs' && !id) {
+      recordUsage(wiki, { type: 'gui.view', page: 'docs' });
+      return listIntentDocs(wiki);
+    }
+    if (resource === 'docs' && id) {
+      recordUsage(wiki, { type: 'gui.view', page: 'doc', id });
+      return getIntentDoc(wiki, id);
+    }
+    if (resource === 'requests') {
+      recordUsage(wiki, { type: 'gui.view', page: 'requests' });
+      return listRequests(wiki);
+    }
+    throw new HttpError(404, 'not found');
+  };
+
+  const serveStatic = (path: string, res: ServerResponse) => {
+    const index = join(STATIC_DIR, 'index.html');
+    if (!existsSync(index)) {
+      send(res, 503, `<!doctype html><meta charset="utf-8"><p>${wiki.t('gui.notBuilt')}</p>`, TYPES['.html']);
+      return;
+    }
+    const rel = path === '/' ? 'index.html' : normalize(decodeURIComponent(path)).replace(/^[\\/]+/, '');
+    const file = join(STATIC_DIR, rel);
+    // 정적 폴더 밖의 파일은 주지 않는다 (경로 조작 방지).
+    if (!file.startsWith(STATIC_DIR.endsWith(sep) ? STATIC_DIR : STATIC_DIR + sep) || !existsSync(file)) {
+      send(res, 404, 'not found', 'text/plain; charset=utf-8');
+      return;
+    }
+    if (rel === 'index.html') {
+      // 쓰기 요청용 토큰을 페이지에 심는다. 다른 출처의 페이지는 이 값을 읽을 수 없다.
+      const html = readFileSync(file, 'utf8').replace('</head>', `<meta name="devwiki-token" content="${token}" />\n</head>`);
+      send(res, 200, html, TYPES['.html']);
+      return;
+    }
+    send(res, 200, readFileSync(file), TYPES[extname(file)] ?? 'application/octet-stream');
+  };
+
+  const server = createServer(async (req, res) => {
+    try {
+      // DNS rebinding 방지: 이 서버의 주소로 들어온 요청만 받는다.
+      if (!allowedHosts.has(req.headers.host ?? '')) throw new HttpError(403, 'forbidden host');
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      if (!url.pathname.startsWith('/api/')) {
+        if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
+        serveStatic(url.pathname, res);
+        return;
+      }
+      const parts = url.pathname.slice('/api/'.length).split('/').filter(Boolean).map(decodeURIComponent);
+      if (req.method === 'GET') {
+        send(res, 200, await query(parts));
+        return;
+      }
+      // 쓰기 요청: 다른 사이트에서 보낸 요청(CSRF)을 막는다.
+      const origin = req.headers.origin;
+      if (origin !== undefined && !allowedHosts.has(origin.replace(/^https?:\/\//, ''))) throw new HttpError(403, 'forbidden origin');
+      if (req.headers['x-devwiki-token'] !== token) throw new HttpError(403, 'missing or wrong token');
+      send(res, 200, await mutate(req.method ?? '', parts, req));
+    } catch (e) {
+      if (e instanceof HttpError) send(res, e.status, { error: e.message });
+      else if (e instanceof DevWikiError) send(res, e.key === 'intent.notFound' || e.key === 'requests.notFound' ? 404 : 400, { error: e.format(wiki.t), key: e.key });
+      else send(res, 500, { error: (e as Error).message });
+    }
+  });
+
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(options.port, host, () => {
+      const { port } = server.address() as AddressInfo;
+      allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+      resolve({
+        url: `http://127.0.0.1:${port}/`,
+        token,
+        close: () => new Promise(done => server.close(() => done())),
+      });
+    });
+  });
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import test from 'node:test';
 import { getIndexStatus, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
 import { isExcluded, matchesPattern } from '../../../src/core/code/files.ts';
@@ -146,6 +146,15 @@ test('matchesPattern은 glob과, 맞는 디렉터리 아래의 점 파일까지 
   assert.equal(matchesPattern('src/auth/.env', 'src/auth/**'), true);
   assert.equal(matchesPattern('src/authx/a.ts', 'src/auth/**'), false);
   assert.equal(matchesPattern('src/a.ts', 'src/*.ts'), true);
+});
+
+test('matchesPattern의 빠른 길은 결과를 바꾸지 않는다', () => {
+  // 빠른 길 없이 계산한 기준값과 비교한다.
+  const slow = (p: string, g: string) =>
+    posix.matchesGlob(p, g) || p.split('/').slice(0, -1).some((_, i, a) => posix.matchesGlob(`${a.slice(0, i + 1).join('/')}/_`, g));
+  const paths = ['src/a.ts', 'src/auth/service.ts', 'src/auth/.env', 'pkg/node_modules/x/.bin/y', '.devwiki/.gitignore', 'README.md', 'a/b/c/d.tsx', 'srcx/a.ts', 'src'];
+  const globs = ['src/**', 'src/*.ts', '**/node_modules/**', '.devwiki/**', '{src,pkg}/**', 'src/auth/**', 'a/b/**/*.tsx', 'README.md', 'src/a?.ts', '*', '**', 'src/[ab]*.ts'];
+  for (const p of paths) for (const g of globs) assert.equal(matchesPattern(p, g), slow(p, g), `${p} vs ${g}`);
 });
 
 test('ancestors는 상위 디렉터리를 바깥부터 돌려준다', () => {

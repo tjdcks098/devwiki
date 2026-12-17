@@ -25,6 +25,9 @@ export interface UpdateSummary {
   scanned: number;
   changed: number;
   removed: number;
+  /** 내용(해시)이 바뀐 파일과 지워진 파일. 셸 명령이 바꾼 파일을 찾는 데 쓴다 */
+  changedPaths: string[];
+  removedPaths: string[];
   /** 이번에 다시 파싱했는데 문법 오류가 있던 파일 */
   partial: string[];
   /** 갱신 후 인덱스 전체의 심볼 수 */
@@ -123,6 +126,8 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     scanned: candidates.length,
     changed: changed.length,
     removed: removed.length,
+    changedPaths: changed.map(f => f.path),
+    removedPaths: [...removed],
     partial: changed.filter(f => f.parseStatus === 'partial').map(f => f.path),
     symbols: db.get<{ n: number }>('SELECT count(*) AS n FROM symbols')?.n ?? 0,
     durationMs: Math.round(performance.now() - started),

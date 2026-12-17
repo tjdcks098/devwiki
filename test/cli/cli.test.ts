@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runCli, tempDir } from '../helpers.ts';
@@ -64,10 +64,57 @@ test('사용법 오류는 종료 코드 2를 낸다', () => {
   assert.equal(runCli(['foo']).code, 2);
 });
 
-test('아직 구현되지 않은 명령은 예정 단계를 알려준다', () => {
-  const r = runCli(['serve']);
-  assert.equal(r.code, 2);
-  assert.match(r.stderr, /not implemented yet \(planned for M1a A5\)/);
+test('log는 사건을 기록하고 report가 그것을 집계해 보여준다', () => {
+  const root = tempDir();
+  runCli(['init', '--root', root, '--mode', 'code-only']);
+  const logged = runCli(['log', 'useless-block', 'blocked', 'for', 'nothing', '--root', root]);
+  assert.equal(logged.code, 0, logged.stderr);
+  assert.match(logged.stdout, /Logged useless-block \(push mode: inject\)/);
+  assert.match(readFileSync(join(root, '.devwiki', 'usage.log'), 'utf8'), /"note":"blocked for nothing"/);
+  assert.equal(runCli(['log', 'oops', 'x', '--root', root]).code, 1);
+  assert.equal(runCli(['log', '--root', root]).code, 2);
+
+  const report = runCli(['report', '--since', '2026-01-01', '--root', root]);
+  assert.equal(report.code, 0, report.stderr);
+  assert.match(report.stdout, /DevWiki effectiveness report \(2026-01-01 to now/);
+  assert.match(report.stdout, /## Link rate/);
+  assert.equal(runCli(['report', '--since', '2026-13-01', '--root', root]).code, 2, '잘못된 날짜');
+});
+
+test('accept·reject·resolve로 제안과 stale을 처리한다', () => {
+  const root = tempDir();
+  writeFileSync(join(root, 'a.ts'), 'export function a() {}\n');
+  runCli(['init', '--root', root, '--mode', 'code-only']);
+  const write = (id: string, type: string, title: string, covers = '') =>
+    writeFileSync(join(root, '.devwiki', 'proposals', `${id}.md`), `---\nid: ${id}\ntype: ${type}\nstatus: proposed\ntitle: ${title}\n${covers}---\n\n# ${title}\n`);
+  mkdirSync(join(root, '.devwiki', 'proposals'), { recursive: true });
+  write('DEC-001', 'decision', 'Keep a', 'covers:\n  - a.ts\n');
+  write('GOAL-001', 'goal', 'Ship it');
+  write('GOAL-002', 'goal', 'Maybe later');
+
+  const accepted = runCli(['accept', 'DEC-001', 'GOAL-001', '--root', root]);
+  assert.equal(accepted.code, 0, accepted.stderr);
+  assert.match(accepted.stdout, /Accepted DEC-001 → \.devwiki\/docs\/decisions\/DEC-001\.md/);
+  assert.match(accepted.stdout, /Accepted GOAL-001/);
+
+  const noReason = runCli(['reject', 'GOAL-002', '--root', root]);
+  assert.equal(noReason.code, 1);
+  assert.match(noReason.stderr, /reason is required/);
+  assert.equal(runCli(['reject', 'GOAL-002', '--reason', 'out of scope', '--root', root]).code, 0);
+  assert.match(readFileSync(join(root, '.devwiki', 'proposals', 'GOAL-002.md'), 'utf8'), /rejected_reason: out of scope/);
+
+  writeFileSync(join(root, 'a.ts'), 'export function a() { return 1; }\n');
+  runCli(['update', '--root', root]);
+  const resolved = runCli(['resolve', 'DEC-001', '--note', 'checked by hand', '--root', root]);
+  assert.match(resolved.stdout, /Resolved 1 stale link\(s\) of DEC-001/);
+  assert.match(readFileSync(join(root, '.devwiki', 'reviews.yaml'), 'utf8'), /reviewed_by: human/);
+  assert.equal(runCli(['accept', '--root', root]).code, 2, 'ID가 없으면 사용법 오류');
+});
+
+test('serve는 잘못된 포트를 거부한다', () => {
+  const root = tempDir();
+  runCli(['init', '--root', root, '--mode', 'code-only']);
+  assert.equal(runCli(['serve', '--port', 'abc', '--root', root]).code, 2);
 });
 
 test('init은 첫 스캔을 하고, code-only가 아니면 초기 적재가 나중이라고 알린다', () => {

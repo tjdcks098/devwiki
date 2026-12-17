@@ -1,8 +1,15 @@
 export const DOC_TYPES = ['vision', 'goal', 'non-goal', 'decision', 'spec', 'glossary', 'note'] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
-export const DOC_STATUSES = ['proposed', 'accepted', 'rejected', 'superseded'] as const;
+/**
+ * open은 "나중에 정하자"고 미룬 결정이다 (PLAN.md §12.2). 승인 없이 기록하고, 관련 코드를 다룰 때
+ * "임의로 정하지 말라"고 주입한다. 해소는 이 문서를 supersedes하는 결정을 승인하는 것으로 한다.
+ */
+export const DOC_STATUSES = ['proposed', 'accepted', 'rejected', 'superseded', 'open'] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];
+
+/** 코드 연결과 주입 대상이 되는 상태 */
+export const ACTIVE_STATUSES: readonly DocStatus[] = ['accepted', 'open'];
 
 export type Strength = 'must' | 'should';
 

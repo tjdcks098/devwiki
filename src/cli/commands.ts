@@ -1,19 +1,30 @@
 import type { ParseArgsConfig } from 'node:util';
 import {
+  acceptIntentDoc,
   getBrief,
   getFileContext,
   getIndexStatus,
   getIntentStatus,
   INIT_MODES,
   initWiki,
+  listRequests,
   openWiki,
   refreshWiki,
+  getReport,
+  recordIncident,
+  THRESHOLDS,
+  rejectIntentDoc,
+  resolveStaleLinks,
   type InitMode,
+  type Report,
   type RefreshResult,
   type Wiki,
 } from '../core/api.ts';
 import type { MessageKey, Translate } from '../core/i18n/index.ts';
+import { installPostCommit, uninstallPostCommit } from '../git/install.ts';
+import { installClaudeHooks, uninstallClaudeHooks } from '../hooks/install.ts';
 import { serveStdio } from '../mcp/server.ts';
+import { startServer } from '../web/server.ts';
 
 export interface CommandContext {
   root: string;
@@ -109,6 +120,9 @@ const statusCommand: Command = {
       const i = getIntentStatus(wiki);
       ctx.out(ctx.t('status.intent', i.byStatus));
       const issue = (x: { docId: string; target: string }) => `${x.docId} → ${x.target}`;
+      if (i.open.length) ctx.out(ctx.t('status.open', { items: listSome(i.open, ctx.t) }));
+      const requests = listRequests(wiki).filter(r => r.status === 'open');
+      if (requests.length) ctx.out(ctx.t('status.requests', { count: requests.length, items: listSome(requests.map(r => `${r.id} ${r.text}`), ctx.t) }));
       if (i.proposals.length) ctx.out(ctx.t('status.proposals', { items: listSome(i.proposals, ctx.t) }));
       if (i.stale.length) ctx.out(ctx.t('status.stale', { items: listSome(i.stale.map(issue), ctx.t) }));
       if (i.broken.length) ctx.out(ctx.t('status.broken', { items: listSome(i.broken.map(issue), ctx.t) }));
@@ -158,13 +172,246 @@ const mcpCommand: Command = {
     }),
 };
 
+const hooksCommand: Command = {
+  name: 'hooks',
+  summary: 'cmd.hooks.summary',
+  positionals: true,
+  optionHelp: ['cmd.hooks.args'],
+  run: (ctx, _values, positionals) =>
+    // 위키가 초기화돼 있는지 확인하고 설정(push.mode)을 읽기 위해 연다.
+    withWiki(ctx.root, wiki => {
+      const action = positionals[0];
+      if (action === 'install') {
+        const claude = installClaudeHooks(ctx.root);
+        ctx.out(ctx.t('hooks.claudeInstalled', { file: claude.file, replaced: claude.replaced ? ctx.t('hooks.replaced') : '' }));
+        const git = installPostCommit(ctx.root);
+        ctx.out(git ? ctx.t('hooks.gitInstalled', { file: git.file }) : ctx.t('hooks.noGit'));
+        ctx.out(ctx.t('hooks.nodePath', { node: process.execPath }));
+        ctx.out(ctx.t('hooks.mode', { mode: wiki.config.push.mode }));
+        return EXIT.ok;
+      }
+      if (action === 'uninstall') {
+        const claude = uninstallClaudeHooks(ctx.root);
+        const git = uninstallPostCommit(ctx.root);
+        if (claude) ctx.out(ctx.t('hooks.claudeRemoved', { file: '.claude/settings.local.json' }));
+        if (git) ctx.out(ctx.t('hooks.gitRemoved'));
+        if (!claude && !git) ctx.out(ctx.t('hooks.nothingToRemove'));
+        return EXIT.ok;
+      }
+      ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.hooks.args') }));
+      return EXIT.usage;
+    }),
+};
+
+const DEFAULT_PORT = 7811;
+
+const serveCommand: Command = {
+  name: 'serve',
+  summary: 'cmd.serve.summary',
+  options: { port: { type: 'string', default: String(DEFAULT_PORT) } },
+  optionHelp: ['cmd.serve.optPort'],
+  run: async (ctx, values) => {
+    const port = Number(values['port']);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+      ctx.err(ctx.t('serve.badPort', { port: String(values['port']) }));
+      return EXIT.usage;
+    }
+    const wiki = openWiki(ctx.root);
+    let handle;
+    try {
+      handle = await startServer(wiki, { port });
+    } catch (e) {
+      wiki.close();
+      if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+        ctx.err(ctx.t('serve.portInUse', { port }));
+        return EXIT.error;
+      }
+      throw e;
+    }
+    ctx.out(ctx.t('serve.listening', { url: handle.url }));
+    // Ctrl+C까지 띄워 둔다. 닫을 때 DB도 닫는다.
+    await new Promise<void>(resolve => {
+      process.once('SIGINT', resolve);
+      process.once('SIGTERM', resolve);
+    });
+    await handle.close();
+    wiki.close();
+    return EXIT.ok;
+  },
+};
+
+const acceptCommand: Command = {
+  name: 'accept',
+  summary: 'cmd.accept.summary',
+  positionals: true,
+  optionHelp: ['cmd.accept.args'],
+  run: (ctx, _values, positionals) =>
+    withWiki(ctx.root, wiki => {
+      if (positionals.length === 0) {
+        ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.accept.args') }));
+        return EXIT.usage;
+      }
+      for (const id of positionals) {
+        const w = acceptIntentDoc(wiki, id, new Date(), 'cli');
+        ctx.out(ctx.t('accept.done', { id, path: w.path }));
+      }
+      return EXIT.ok;
+    }),
+};
+
+const rejectCommand: Command = {
+  name: 'reject',
+  summary: 'cmd.reject.summary',
+  positionals: true,
+  options: { reason: { type: 'string' } },
+  optionHelp: ['cmd.reject.args'],
+  run: (ctx, values, positionals) =>
+    withWiki(ctx.root, wiki => {
+      const id = positionals[0];
+      if (!id || positionals.length > 1) {
+        ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.reject.args') }));
+        return EXIT.usage;
+      }
+      rejectIntentDoc(wiki, id, typeof values['reason'] === 'string' ? values['reason'] : '', new Date(), 'cli');
+      ctx.out(ctx.t('reject.done', { id }));
+      return EXIT.ok;
+    }),
+};
+
+const resolveCommand: Command = {
+  name: 'resolve',
+  summary: 'cmd.resolve.summary',
+  positionals: true,
+  options: { target: { type: 'string' }, note: { type: 'string' } },
+  optionHelp: ['cmd.resolve.args'],
+  run: (ctx, values, positionals) =>
+    withWiki(ctx.root, wiki => {
+      const id = positionals[0];
+      if (!id || positionals.length > 1) {
+        ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.resolve.args') }));
+        return EXIT.usage;
+      }
+      const target = typeof values['target'] === 'string' ? values['target'] : undefined;
+      const note = typeof values['note'] === 'string' ? values['note'] : undefined;
+      const count = resolveStaleLinks(wiki, id, { reviewer: 'human', ...(note ? { note } : {}), ...(target ? { coverKey: target } : {}) });
+      ctx.out(ctx.t('mcp.resolved', { id, count }));
+      return EXIT.ok;
+    }),
+};
+
+const logCommand: Command = {
+  name: 'log',
+  summary: 'cmd.log.summary',
+  positionals: true,
+  optionHelp: ['cmd.log.args'],
+  run: (ctx, _values, positionals) =>
+    withWiki(ctx.root, wiki => {
+      const [kind, ...rest] = positionals;
+      if (!kind) {
+        ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.log.args') }));
+        return EXIT.usage;
+      }
+      recordIncident(wiki, kind, rest.join(' '));
+      ctx.out(ctx.t('log.done', { kind, mode: wiki.config.push.mode }));
+      return EXIT.ok;
+    }),
+};
+
+/** 'YYYY-MM-DD'를 그날 0시(현지 시각)로 읽는다. 잘못되면 undefined다. */
+function parseLocalDate(value: string): Date | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return undefined;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.getMonth() === Number(m[2]) - 1 ? d : undefined;
+}
+
+const reportCommand: Command = {
+  name: 'report',
+  summary: 'cmd.report.summary',
+  options: { since: { type: 'string' }, until: { type: 'string' } },
+  optionHelp: ['cmd.report.opts'],
+  run: async (ctx, values) => {
+    const period: { since?: Date; until?: Date } = {};
+    for (const key of ['since', 'until'] as const) {
+      const raw = values[key];
+      if (typeof raw !== 'string') continue;
+      const date = parseLocalDate(raw);
+      if (!date) {
+        ctx.err(ctx.t('report.badDate', { value: raw }));
+        return EXIT.usage;
+      }
+      // until은 그날까지 포함한다.
+      period[key] = key === 'until' ? new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1) : date;
+    }
+    return withWiki(ctx.root, async wiki => {
+      for (const line of formatReport(await getReport(wiki, period), ctx.t, values)) ctx.out(line);
+      return EXIT.ok;
+    });
+  },
+};
+
+/** 보고서를 사람이 읽는 줄로 바꾼다. 계산은 core에서 끝났고 여기서는 표시만 한다. */
+function formatReport(r: Report, t: Translate, values: Record<string, unknown>): string[] {
+  const pct = (v: number | null) => (v === null ? '-' : `${Math.round(v * 100)}%`);
+  const check = (v: boolean | null) => (v === null ? '' : v ? '✓' : '⚠');
+  const period =
+    values['since'] || values['until']
+      ? t('report.period.range', { since: String(values['since'] ?? '…'), until: String(values['until'] ?? t('report.period.now')) })
+      : t('report.period.all');
+  const out = [t('report.title', { period, events: r.events })];
+
+  const modes = (['observe', 'inject'] as const).filter(m => r.modes[m]);
+  if (modes.length === 0) out.push('', t('report.noHooks'));
+  for (const m of modes) {
+    const s = r.modes[m]!;
+    out.push('', t(m === 'inject' ? 'report.mode.inject' : 'report.mode.observe', { sessions: s.sessions }));
+    if (m === 'inject') {
+      out.push(t('report.reach', { exposed: s.exposed, edits: s.linkedEdits, pct: pct(s.reach), check: check(r.checks.reach), target: pct(THRESHOLDS.reach) }));
+      out.push(t('report.pushCounts', { denies: s.denies, attaches: s.attaches, notices: s.staleNotices }));
+    } else {
+      out.push(t('report.observeEdits', { edits: s.linkedEdits, denies: s.denies }));
+    }
+    if (s.shellChanges) out.push(t('report.shell', { files: s.shellChanges, blind: s.blindEdits }));
+    out.push(t('report.selfLookups', { n: s.selfLookups, edits: s.linkedEdits, pct: pct(s.linkedEdits ? s.selfLookups / s.linkedEdits : null) }));
+    out.push(t('report.stopBlocks', { blocks: s.stopBlocks, requests: s.stopBlocksForRequests }));
+    if (s.tokensPerSession !== null) out.push(t('report.tokens', { tokens: s.tokensPerSession }));
+    out.push(t('report.incidents', {
+      violation: s.incidents.violation, requery: s.incidents.requery, useless: s.incidents['useless-block'], decided: s.incidents['decided-open'],
+    }));
+  }
+
+  const q = r.requests;
+  out.push('', t('report.requests', { added: q.added, done: q.done, deferred: q.deferred, ai: q.closedByAi, open: q.openNow, pct: pct(q.rate) }));
+  const i = r.intent;
+  out.push('', t('report.intent', { proposed: i.proposed, accepted: i.accepted, rejected: i.rejected, open: i.openRecorded }));
+  out.push(t('report.stale', { ai: i.resolvedByAi, human: i.resolvedByHuman, stale: r.stale }));
+  out.push(
+    r.pending.length
+      ? t('report.pending', {
+        items: r.pending.map(p => `${p.id} (${p.days === null ? t('report.daysUnknown') : t('report.days', { n: p.days })})`).join(', '),
+        check: check(r.checks.proposals),
+        target: THRESHOLDS.proposalMaxDays,
+      })
+      : t('report.pendingNone'),
+  );
+  out.push('', t('report.links', { linked: r.links.linked, decisions: r.links.decisions, pct: pct(r.links.rate), check: check(r.checks.linkRate), target: pct(THRESHOLDS.linkRate) }));
+  out.push('', t('report.human', { views: r.human.guiViews, approvals: r.human.approvals, active: r.human.activeWeeks, weeks: r.human.weeks, check: check(r.checks.humanWeekly) }));
+  if (r.hookErrors) out.push('', t('report.hookErrors', { n: r.hookErrors }));
+  return out;
+}
+
 export const COMMANDS: readonly Command[] = [
   initCommand,
   updateCommand,
   statusCommand,
   briefCommand,
   contextCommand,
+  acceptCommand,
+  rejectCommand,
+  resolveCommand,
   mcpCommand,
-  { name: 'hooks', summary: 'cmd.hooks.summary', plannedFor: 'M1a A4' },
-  { name: 'serve', summary: 'cmd.serve.summary', plannedFor: 'M1a A5' },
+  hooksCommand,
+  serveCommand,
+  logCommand,
+  reportCommand,
 ];

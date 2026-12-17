@@ -1,0 +1,78 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { WikiPaths } from '../paths.ts';
+
+/**
+ * AI 도구 세션 하나의 push 상태. hook은 매번 새 프로세스라 상태를 파일에 둔다.
+ * .devwiki/sessions/는 gitignore 대상이다.
+ */
+export interface SessionState {
+  /**
+   * 결정 ID → 보여준 시점의 문서 해시. 결정 단위로 센다: 이미 본 결정만 걸린 파일은 다시 붙이거나 막지 않고,
+   * 문서가 바뀌었거나 처음 보는 결정이 있을 때만 붙이거나 막는다.
+   */
+  shown: Record<string, string>;
+  /** 마지막 Stop 이후 바뀐 파일 (회고 대상) */
+  changed: string[];
+  /** 'docId|target' → 알린 시점의 대상 해시. 같은 stale을 반복해서 알리지 않기 위해 둔다 */
+  notified: Record<string, string>;
+  /**
+   * 세션 시작 시각 (ISO). MCP 서버는 세션 ID를 모르므로, 이 시각 이후에 기록된 요청을 "이번 세션의 요청"으로 본다.
+   * 같은 저장소에서 세션을 동시에 돌리면 서로의 요청에 막힐 수 있다 (허용하는 한계).
+   */
+  startedAt?: string;
+  /** 편집 기록. 요청을 완료할 때 "받은 뒤 바뀐 파일"을 근거로 붙이는 데 쓴다 */
+  edits: { file: string; at: string }[];
+}
+
+const EMPTY: SessionState = { shown: {}, changed: [], notified: {}, edits: [] };
+const KEEP_DAYS = 7;
+
+function fileOf(paths: WikiPaths, sessionId: string): string {
+  // 세션 ID는 외부 입력이라 파일 이름에 쓸 수 있는 문자만 남긴다.
+  return join(paths.sessions, `${sessionId.replace(/[^A-Za-z0-9_-]/g, '_') || 'unknown'}.json`);
+}
+
+export function loadSession(paths: WikiPaths, sessionId: string): SessionState {
+  const file = fileOf(paths, sessionId);
+  if (!existsSync(file)) return structuredClone(EMPTY);
+  try {
+    return { ...structuredClone(EMPTY), ...(JSON.parse(readFileSync(file, 'utf8')) as Partial<SessionState>) };
+  } catch {
+    // 깨진 상태 파일 때문에 hook이 멈추면 안 된다. 처음부터 다시 시작한다.
+    return structuredClone(EMPTY);
+  }
+}
+
+export function saveSession(paths: WikiPaths, sessionId: string, state: SessionState): void {
+  mkdirSync(paths.sessions, { recursive: true });
+  writeFileSync(fileOf(paths, sessionId), JSON.stringify(state), 'utf8');
+}
+
+/**
+ * 모든 세션에서 since 이후에 편집된 파일. MCP로 요청을 완료할 때는 어느 세션인지 모르므로 전체를 본다.
+ */
+export function editsSince(paths: WikiPaths, since: string): string[] {
+  if (!existsSync(paths.sessions)) return [];
+  const files = new Set<string>();
+  for (const name of readdirSync(paths.sessions)) {
+    if (!name.endsWith('.json')) continue;
+    const state = loadSession(paths, name.slice(0, -'.json'.length));
+    for (const e of state.edits) if (e.at >= since) files.add(e.file);
+  }
+  return [...files].sort();
+}
+
+/** 오래된 세션 상태 파일을 지운다. 세션 시작 때 부른다. */
+export function pruneSessions(paths: WikiPaths, now: Date): void {
+  if (!existsSync(paths.sessions)) return;
+  const cutoff = now.getTime() - KEEP_DAYS * 24 * 60 * 60 * 1000;
+  for (const name of readdirSync(paths.sessions)) {
+    const file = join(paths.sessions, name);
+    try {
+      if (statSync(file).mtimeMs < cutoff) rmSync(file, { force: true });
+    } catch {
+      // 다른 hook이 동시에 지웠을 수 있다.
+    }
+  }
+}

@@ -22,6 +22,10 @@ const SECTION_NAMES = {
   reason: ['이유', 'rationale', 'why'],
   rejected: ['기각된 대안', 'rejected alternatives', 'alternatives'],
   background: ['배경', 'context', 'background'],
+  // 미결 결정의 절
+  question: ['질문', 'question'],
+  options: ['선택지', 'options'],
+  deferral: ['미룬 이유', 'why deferred', 'deferral'],
 } as const;
 
 export type SectionName = keyof typeof SECTION_NAMES;

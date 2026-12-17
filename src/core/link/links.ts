@@ -1,10 +1,25 @@
 import { sha1 } from '../code/extract.ts';
 import { matchesPattern } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
-import type { CoverTarget, IntentDoc } from '../intent/model.ts';
-import type { Reviews } from './reviews.ts';
+import { ACTIVE_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
+import type { Reviewer, Reviews } from './reviews.ts';
 
 export type LinkState = 'ok' | 'stale' | 'broken';
+
+/**
+ * 연결 대상이 이 파일에 해당하는지. 심볼 연결은 그 심볼이 있는 파일에 해당한다.
+ * 파일 컨텍스트와 push 판단이 같은 규칙을 쓰도록 여기 한 곳에 둔다.
+ */
+export function coversPath(kind: CoverTarget['kind'], target: string, path: string): boolean {
+  switch (kind) {
+    case 'file':
+      return target === path;
+    case 'glob':
+      return matchesPattern(path, target);
+    case 'symbol':
+      return target.split('#')[0] === path;
+  }
+}
 
 /**
  * covers 대상의 현재 해시. 대상이 없으면(파일 삭제, glob 결과 0개, 심볼 없음) null이다.
@@ -52,7 +67,8 @@ export interface LinkSyncResult {
  */
 export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Reviews, today: string, prune: boolean): LinkSyncResult {
   const files = db.all<{ path: string; hash: string }>('SELECT path, hash FROM files ORDER BY path');
-  const active = docs.filter(d => d.status === 'accepted');
+  // 미결 결정도 코드에 연결해야 그 코드를 다룰 때 "임의로 정하지 말라"를 주입할 수 있다.
+  const active = docs.filter(d => ACTIVE_STATUSES.includes(d.status));
   const rows: LinkRow[] = [];
   let reviewsChanged = false;
 
@@ -100,14 +116,26 @@ export function writeLinks(db: Db, rows: readonly LinkRow[]): void {
 /**
  * stale 연결을 검토 완료로 처리한다: 기준점을 현재 해시로 옮긴다.
  * 대상이 없는(broken) 연결은 해소할 수 없다. covers를 고쳐야 한다.
+ * 누가 해소했는지와 사유를 함께 기록한다.
  * @returns 해소한 연결 수
  */
-export function resolveLinks(rows: readonly LinkRow[], reviews: Reviews, docId: string, today: string, coverKey?: string): number {
+export function resolveLinks(
+  rows: readonly LinkRow[],
+  reviews: Reviews,
+  docId: string,
+  today: string,
+  by: { reviewer: Reviewer; note?: string; coverKey?: string },
+): number {
   let resolved = 0;
   for (const r of rows) {
     if (r.docId !== docId || r.state !== 'stale' || r.current === null) continue;
-    if (coverKey !== undefined && r.cover.key !== coverKey) continue;
-    (reviews[docId] ??= {})[r.cover.key] = { hash: r.current, reviewed_at: today };
+    if (by.coverKey !== undefined && r.cover.key !== by.coverKey) continue;
+    (reviews[docId] ??= {})[r.cover.key] = {
+      hash: r.current,
+      reviewed_at: today,
+      reviewed_by: by.reviewer,
+      ...(by.note ? { note: by.note } : {}),
+    };
     resolved++;
   }
   return resolved;

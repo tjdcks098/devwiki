@@ -15,7 +15,14 @@ export interface Config {
     reconfirmDays: number;
     changeRatio: number;
   };
+  push: {
+    /** inject: 주입·차단을 한다. observe: 판단만 하고 "했어야 할 일"을 기록한다 (검증 기간 관찰 주간용) */
+    mode: PushMode;
+  };
 }
+
+export const PUSH_MODES = ['inject', 'observe'] as const;
+export type PushMode = (typeof PUSH_MODES)[number];
 
 // 값의 근거는 PLAN.md §3·§7 합의값이다.
 export const DEFAULT_CONFIG: Config = {
@@ -24,6 +31,7 @@ export const DEFAULT_CONFIG: Config = {
   exclude: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/.git/**', '.devwiki/**'],
   brief: { tokens: 2000, staleTop: 5, reconfirmTop: 2 },
   lifecycle: { reconfirmDays: 30, changeRatio: 0.3 },
+  push: { mode: 'inject' },
 };
 
 export interface LoadedConfig {
@@ -62,6 +70,9 @@ export function loadConfig(file: string): LoadedConfig {
     'brief.reconfirmTop': (v, k) => { if (!isInt(v) || v < 0) fail(k, { key: 'config.expected.nonNegativeInt' }); },
     'lifecycle.reconfirmDays': (v, k) => { if (!isInt(v) || v <= 0) fail(k, { key: 'config.expected.positiveInt' }); },
     'lifecycle.changeRatio': (v, k) => { if (typeof v !== 'number' || !(v > 0 && v <= 1)) fail(k, { key: 'config.expected.ratio' }); },
+    'push.mode': (v, k) => {
+      if (!PUSH_MODES.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: PUSH_MODES.join(', ') } });
+    },
   };
 
   if (!isObject(raw)) fail('(root)', { key: 'config.expected.object' });
@@ -110,6 +121,10 @@ export function renderConfigTemplate(t: Translate): string {
     'lifecycle:',
     `  reconfirmDays: ${d.lifecycle.reconfirmDays}   # ${t('config.template.reconfirmDays')}`,
     `  changeRatio: ${d.lifecycle.changeRatio}    # ${t('config.template.changeRatio')}`,
+    '',
+    `# ${t('config.template.push')}`,
+    'push:',
+    `  mode: ${d.push.mode}    # ${t('config.template.pushMode')}`,
     '',
   ].join('\n');
 }

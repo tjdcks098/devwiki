@@ -9,12 +9,26 @@ import { join, posix } from 'node:path';
  * 제외 규칙과 의도 문서의 covers가 같은 규칙을 쓴다.
  */
 export function matchesPattern(relPath: string, pattern: string): boolean {
-  if (posix.matchesGlob(relPath, pattern)) return true;
   const parts = relPath.split('/');
-  for (let i = 1; i < parts.length; i++) {
-    if (posix.matchesGlob(`${parts.slice(0, i).join('/')}/_`, pattern)) return true;
+  const candidates = [relPath];
+  for (let i = 1; i < parts.length; i++) candidates.push(`${parts.slice(0, i).join('/')}/_`);
+  // 빠른 길: glob의 고정 앞부분으로 시작하지 않는 후보는 절대 맞지 않는다. 비싼 glob 대조를 대부분 건너뛴다.
+  // (파일 1만 개에서 의도 문서 동기화가 290ms 걸리던 주원인이 이 대조였다.)
+  const prefix = literalPrefix(pattern);
+  return candidates.some(c => c.startsWith(prefix) && posix.matchesGlob(c, pattern));
+}
+
+const prefixCache = new Map<string, string>();
+
+/** glob에서 첫 특수 문자 앞까지의 고정 문자열. 이스케이프가 있으면 안전하게 빈 문자열로 둔다. */
+function literalPrefix(pattern: string): string {
+  let prefix = prefixCache.get(pattern);
+  if (prefix === undefined) {
+    const i = pattern.search(/[*?[\]{}()!+@\\]/);
+    prefix = pattern.includes('\\') ? '' : i < 0 ? pattern : pattern.slice(0, i);
+    prefixCache.set(pattern, prefix);
   }
-  return false;
+  return prefix;
 }
 
 /** 제외 glob 중 하나라도 맞으면 true. */
@@ -59,6 +73,28 @@ function walk(root: string, exclude: readonly string[]): string[] {
   };
   visit('');
   return out;
+}
+
+/**
+ * git 기준으로 바뀌었을 수 있는 파일(수정·추가·삭제·새 파일). git 저장소가 아니면 undefined다.
+ * 셸 명령 뒤에 어떤 파일을 다시 확인할지 좁히는 데 쓴다. 전체 스캔보다 훨씬 싸다.
+ */
+export function gitChangedFiles(root: string): string[] | undefined {
+  const r = spawnSync('git', ['-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.error || r.status !== 0) return undefined;
+  const tokens = r.stdout.split('\0');
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i]!;
+    if (entry.length < 4) continue;
+    out.push(entry.slice(3));
+    // 이름 바꾸기·복사는 다음 토큰이 원래 경로다. 원래 경로도 지워진 것으로 확인해야 한다.
+    if (entry[0] === 'R' || entry[0] === 'C') out.push(tokens[++i] ?? '');
+  }
+  return out.filter(Boolean);
 }
 
 /**

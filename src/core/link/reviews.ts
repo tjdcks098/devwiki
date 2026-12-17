@@ -2,9 +2,15 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parse, stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
 
+export type Reviewer = 'human' | 'ai';
+
 export interface ReviewEntry {
   hash: string;
   reviewed_at: string;
+  /** 처음 연결할 때 자동으로 잡은 기준점에는 없다. stale을 해소할 때 기록한다 */
+  reviewed_by?: Reviewer;
+  /** AI가 해소할 때는 필수다. 무엇을 확인했는지 사람이 사후에 볼 수 있게 남긴다 */
+  note?: string;
 }
 
 /** 문서 ID → covers 키 → 마지막으로 검토한 시점의 대상 해시 */

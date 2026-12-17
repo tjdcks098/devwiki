@@ -100,6 +100,25 @@ test('승인하면 docs/로 옮기고 날짜를 기록하며, 대체된 결정�
   assert.throws(() => acceptIntentDoc(wiki, next.id, NOW), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.notProposed');
 });
 
+test('미결 결정은 승인 없이 docs/에 기록되고, 그것을 대체하는 결정을 승인하면 해소된다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki, { now: NOW });
+  const open = writeIntentDoc(wiki, { type: 'decision', open: true, title: '캐시를 쓸까', covers: ['src/util/**'] }, NOW);
+  assert.deepEqual(open, { id: 'DEC-001', path: '.devwiki/docs/decisions/DEC-001.md', status: 'open' });
+  const fm = frontmatter(root, open.path);
+  assert.equal(fm['deferred_at'], '2026-12-17');
+  assert.equal(fm['strength'], undefined, '미결에는 강도가 없다');
+  assert.deepEqual(getIntentStatus(wiki).open, ['DEC-001']);
+  assert.ok(Object.keys(linkStates(wiki)).includes('src/util/**'), '미결 결정도 코드에 연결된다');
+
+  const answer = writeIntentDoc(wiki, { type: 'decision', title: '캐시는 쓰지 않는다', supersedes: open.id, covers: ['src/util/**'] }, NOW);
+  acceptIntentDoc(wiki, answer.id, NOW);
+  assert.equal(frontmatter(root, open.path)['status'], 'superseded');
+  assert.deepEqual(getIntentStatus(wiki).open, []);
+
+  assert.throws(() => writeIntentDoc(wiki, { type: 'goal', title: 'x', open: true }), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.openDecisionOnly');
+});
+
 test('거절하면 이유와 함께 proposals/에 남는다', () => {
   const { root, wiki } = setupFixtureWiki();
   const p = writeIntentDoc(wiki, { type: 'goal', title: '목표' }, NOW);
@@ -126,8 +145,26 @@ test('연결된 코드가 바뀌면 그 연결만 stale이 되고, 검토하면 
   assert.deepEqual(linkStates(wiki), { 'src/auth/**': 'ok', 'src/types.ts': 'ok', 'src/util/helpers.ts#hashPassword': 'stale' });
   assert.deepEqual(getIntentStatus(wiki).stale, [{ docId: id, target: 'src/util/helpers.ts#hashPassword' }]);
 
-  assert.equal(resolveStaleLinks(wiki, id), 1);
+  assert.equal(resolveStaleLinks(wiki, id, { reviewer: 'human' }), 1);
   assert.equal(linkStates(wiki)['src/util/helpers.ts#hashPassword'], 'ok');
+});
+
+test('AI가 해소할 때는 사유가 필수이고, 해소한 주체와 사유가 검토 기록에 남는다', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  await refreshWiki(wiki, { now: NOW });
+  rewrite(join(root, 'src/types.ts'), 'export type Changed = 1;\n');
+  await refreshWiki(wiki, { now: NOW });
+
+  assert.throws(() => resolveStaleLinks(wiki, id, { reviewer: 'ai', note: '  ' }), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.resolveNoteRequired');
+  assert.equal(linkStates(wiki)['src/types.ts'], 'stale', '거부되면 아무것도 바뀌지 않는다');
+
+  assert.equal(resolveStaleLinks(wiki, id, { reviewer: 'ai', note: 'User 타입 제거가 결정과 무관함을 확인', coverKey: 'src/types.ts' }), 1);
+  const entry = (parse(read(root, '.devwiki/reviews.yaml')) as Record<string, Record<string, Record<string, string>>>)[id]!['src/types.ts']!;
+  assert.equal(entry['reviewed_by'], 'ai');
+  assert.equal(entry['note'], 'User 타입 제거가 결정과 무관함을 확인');
+
+  const log = read(root, '.devwiki/usage.log').trim().split('\n').map(l => JSON.parse(l) as Record<string, unknown>);
+  assert.deepEqual(log.filter(e => e['type'] === 'resolve').map(e => [e['reviewer'], e['count']]), [['ai', 1]]);
 });
 
 test('glob 연결은 파일이 추가돼도 stale이 되고, 대상이 사라지면 끊김이 된다', async () => {
@@ -157,6 +194,46 @@ test('검토 기록은 커밋되는 파일에 있어, 인덱스를 다시 만들
   } finally {
     rebuilt.close();
   }
+});
+
+test('문서도 코드도 그대로면 동기화를 건너뛰고, 문서가 바뀌면 다시 읽는다', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  await refreshWiki(wiki, { now: NOW });
+  // 인덱스를 몰래 바꿔 둔다. 건너뛰었다면 그대로 남는다.
+  wiki.db.run("UPDATE intent_docs SET title = 'tampered' WHERE id = ?", id);
+  const skipped = await refreshWiki(wiki, { now: NOW });
+  assert.equal(skipped.code.changed, 0);
+  assert.equal(wiki.db.get<{ title: string }>('SELECT title FROM intent_docs WHERE id = ?', id)?.title, 'tampered', '아무것도 다시 쓰지 않았다');
+  assert.equal(skipped.intent.docs, 1);
+
+  // 문서를 고치면(크기·시각이 바뀌면) 다시 읽는다.
+  const doc = join(root, `.devwiki/docs/decisions/${id}.md`);
+  writeFileSync(doc, read(root, `.devwiki/docs/decisions/${id}.md`).replace('토큰을 검증한 뒤', '서명된 토큰을 검증한 뒤'));
+  await refreshWiki(wiki, { now: NOW });
+  assert.equal(wiki.db.get<{ title: string }>('SELECT title FROM intent_docs WHERE id = ?', id)?.title, '인증은 모든 핸들러에서 필수다');
+});
+
+test('문서가 그대로여도 코드가 바뀌면 연결을 다시 계산한다 (캐시한 문서로)', async () => {
+  const { root, wiki } = await withAcceptedDecision();
+  await refreshWiki(wiki, { now: NOW });
+  rewrite(join(root, 'src/types.ts'), 'export type Changed = 1;\n');
+  const r = await refreshWiki(wiki, { now: NOW });
+  assert.equal(r.intent.stale, 1);
+  assert.equal(linkStates(wiki)['src/types.ts'], 'stale');
+});
+
+test('캐시는 읽지 못한 문서 수도 기억해, 깨진 문서가 있는 동안 검토 기록을 정리하지 않는다 (DEC-012)', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  const doc = join(root, `.devwiki/docs/decisions/${id}.md`);
+  // 검토 기록이 있는 결정 문서를 깨뜨린다 → 지문이 바뀌어 다시 읽고, 읽지 못한 문서 1개로 캐시된다.
+  writeFileSync(doc, read(root, `.devwiki/docs/decisions/${id}.md`).replace('---\nid:', '---\nid: [\n'));
+  await refreshWiki(wiki, { now: NOW });
+  assert.ok(read(root, '.devwiki/reviews.yaml').includes(id));
+  // 이제 문서는 그대로 두고 코드만 바꾼다 → 캐시 경로. 캐시가 "읽지 못한 문서 있음"을 잊으면 기록을 지운다.
+  rewrite(join(root, 'src/types.ts'), 'export type Again = 1;\n');
+  const r = await refreshWiki(wiki, { now: NOW });
+  assert.equal(r.code.changed, 1);
+  assert.ok(read(root, '.devwiki/reviews.yaml').includes(id), '캐시 경로에서도 기록을 지우지 않는다');
 });
 
 test('편집 중 깨진 문서가 있으면 검토 기록을 지우지 않는다', async () => {

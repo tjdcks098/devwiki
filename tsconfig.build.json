@@ -7,5 +7,7 @@
     "declaration": false,
     "sourceMap": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // GUI는 Vite가 web-dist/로 따로 빌드한다 (tsconfig.ui.json)
+  "exclude": ["src/web/ui"]
 }

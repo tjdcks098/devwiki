@@ -112,5 +112,7 @@ test('brief와 컨텍스트 제공은 사용 기록에 남는다', async () => {
   await getFileContext(wiki, ['src/auth/service.ts'], { source: 'test' });
   const { readFileSync } = await import('node:fs');
   const events = readFileSync(join(root, '.devwiki/usage.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l) as { type: string; source: string });
-  assert.deepEqual(events.map(e => `${e.type}:${e.source}`), ['brief:test', 'context:test']);
+  // 준비 과정의 승인 등 다른 사용 기록도 있으므로 brief·context만 골라 본다.
+  const served = events.filter(e => e.type === 'brief' || e.type === 'context');
+  assert.deepEqual(served.map(e => `${e.type}:${e.source}`), ['brief:test', 'context:test']);
 });

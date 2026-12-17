@@ -12,14 +12,16 @@
   },
   "files": [
     "dist",
-    "grammars"
+    "grammars",
+    "web-dist"
   ],
   "scripts": {
-    "prepare": "node scripts/copy-grammars.mjs",
+    "prepare": "node scripts/copy-grammars.mjs && vite build",
     "dev": "node src/cli/main.ts",
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test \"test/**/*.test.ts\""
+    "build": "tsc -p tsconfig.build.json && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "build:ui": "vite build"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
@@ -30,9 +32,11 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
     "@types/node": "^24.19.5",
+    "preact": "11.3.0",
     "tree-sitter-javascript": "0.25.0",
     "tree-sitter-typescript": "0.23.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "8.4.4"
   },
   "allowScripts": {
     "tree-sitter-javascript": false,
