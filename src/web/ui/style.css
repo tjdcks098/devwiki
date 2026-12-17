@@ -138,3 +138,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 .badge.tl-change-rejected { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 .badge.tl-change-proposed, .badge.tl-change-deferred { background: var(--warn-bg); color: var(--warn); }
 .toggle button { margin-right: 0.2rem; }
+
+/* 본문 Markdown 표 */
+.md-table { border-collapse: collapse; margin: 0.6rem 0; font-size: 0.92rem; }
+.md-table th, .md-table td { border: 1px solid var(--border); padding: 0.3rem 0.6rem; text-align: left; vertical-align: top; }
+.md-table th { background: var(--code-bg); }

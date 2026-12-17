@@ -1,0 +1,41 @@
+---
+id: TOPIC-001
+type: topic
+status: accepted
+title: DevWiki 전체 구조
+created_at: 2026-12-18
+---
+
+# DevWiki 전체 구조
+
+DevWiki는 바이브코딩에서 AI가 프로젝트의 방향을 잃지 않게 하는 위키다. 목적·방향·결정(의도)과 코드의 구조를 한곳에 담고, AI에게는 작업하는 순간에 밀어 넣고(push), 사람에게는 검토할 화면으로 보여준다. 위키 갱신은 프로그램이 해서 AI 토큰을 쓰지 않는다.
+
+## 세 층
+
+- **의도 문서**: `.devwiki/docs/`(승인된 것)와 `.devwiki/proposals/`(제안)의 Markdown이 원본이다. 비전·목표·비목표·결정·스펙·용어·메모, 그리고 이 페이지 같은 주제 페이지와 자료. → [[의도 문서와 승인]]
+- **코드 인덱스**: 파일·심볼·import를 `.devwiki/index.db`(SQLite)에 담는다. 언제든 다시 만들 수 있는 캐시다. → [[코드 인덱스]]
+- **연결**: 문서가 다루는 코드(covers, 주제 페이지 본문의 코드 링크)와 그 코드를 마지막으로 검토한 시점. 코드가 바뀌면 stale이 된다. 검토 기록 `.devwiki/reviews.yaml`은 커밋한다. → [[연결과 stale]]
+
+## 코드 배치
+
+모든 도메인 로직은 `src/core/`에 있고, 바깥에서는 `src/core/api.ts`만 부른다. 인터페이스별 어댑터는 따로 둔다.
+
+- Claude Code hook: `src/hooks/main.ts` → [[AI에게 밀어 넣기 (push)]]
+- MCP 서버, CLI, 설치: `src/mcp/server.ts`, `src/cli/commands.ts` → [[MCP·CLI·설치]]
+- 사람용 GUI: `src/web/server.ts`, `src/web/ui/main.tsx` → [[GUI]]
+- git post-commit: `src/git/install.ts`
+
+AI와 사람은 같은 인덱스를 본다. GUI의 주제 페이지와 AI의 `wiki_page`가 같은 합성 결과를 쓰는 식이다.
+
+사용자에게 보이는 문구는 `src/core/i18n/en.ts`·`src/core/i18n/ko.ts` 카탈로그에 모으고, core는 메시지 키만 다룬다. 언어는 설정 `language`나 `DEVWIKI_LANG`으로 고른다.
+
+## 정한 것
+
+- [[DEC-021]]
+- [[DEC-004]]
+- [[DEC-001]]
+- [[DEC-003]]
+- [[DEC-007]]
+- [[DEC-008]]
+- [[DEC-010]]
+- [[DEC-025]]

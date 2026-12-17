@@ -1,0 +1,43 @@
+---
+id: TOPIC-009
+type: topic
+status: accepted
+title: MCP·CLI·설치
+parent: TOPIC-001
+created_at: 2026-12-18
+---
+
+# MCP·CLI·설치
+
+AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.ts`만 부른다.
+
+## MCP 도구 (`src/mcp/server.ts`)
+
+| 도구 | 하는 일 |
+|---|---|
+| `wiki_brief` | 프로젝트 방향 요약 |
+| `wiki_context_for` | 파일에 걸린 결정과 주제 요약 |
+| `wiki_page` | 위키 페이지 전문(서술 + 자동 부분) |
+| `wiki_search` | 의도 문서 검색 |
+| `wiki_propose` | 문서 제안·기록(주제 페이지는 `parent`로 목차 지정) |
+| `wiki_resolve_stale` | stale 해소(메모 필수) |
+| `wiki_request_add` / `wiki_request_update` | 요청 목록 |
+
+읽기 전용 도구는 그렇게 표시한다. 실행 중인 MCP 서버는 시작할 때의 코드를 쓰므로, 고친 뒤에는 다시 띄워야 반영된다.
+
+## CLI (`src/cli/commands.ts`)
+
+`init`, `update`, `status`, `brief`, `context`, `mcp`, `hooks`, `serve`, `accept`, `reject`, `resolve`, `log`, `report`. `devwiki init`이 `.devwiki/`를 만들고, `devwiki hooks install`이 Claude Code hook과 git post-commit을 넣는다.
+
+## 설치되는 것
+
+- Claude Code hook: `.claude/settings.json`에 DevWiki 항목만 넣고 뺀다(`src/hooks/install.ts`). 시작 지연을 줄이려고 CLI와 다른 가벼운 진입점을 쓴다.
+- git post-commit: 기존 hook은 그대로 두고 표식 사이 블록만 넣는다. 커밋을 막지 않게 백그라운드로 인덱스를 갱신한다(`src/git/install.ts`).
+- 배포 패키지의 `prepare`(`scripts/prepare.mjs`)는 개발용 체크아웃에서만 문법을 복사하고 빌드한다. 설치된 쪽에서는 아무것도 하지 않는다.
+
+## 정한 것
+
+- [[DEC-021]]
+- [[DEC-016]]
+- [[DEC-023]]
+- [[NOTE-002]]

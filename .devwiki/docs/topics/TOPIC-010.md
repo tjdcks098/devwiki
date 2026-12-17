@@ -1,0 +1,35 @@
+---
+id: TOPIC-010
+type: topic
+status: accepted
+title: 효과 검증
+parent: TOPIC-001
+created_at: 2026-12-18
+---
+
+# 효과 검증
+
+DevWiki가 실제로 AI의 방향 이탈을 줄이는지 먼저 재고, 그 결과로 다음 기능(M1b)을 정한다. 첫 대상은 사용자가 실제로 개발 중인 CivilSim(Rust)이다. 계획은 저장소 루트의 M1-PLAN.md(자주 바뀌어 코드 링크로 걸지 않음).
+
+## 무엇을 재나
+
+hook과 도구가 `.devwiki/usage.log`(JSONL)에 사건을 남기고(`src/core/usage/log.ts`), `devwiki report`가 지표로 묶는다(`src/core/usage/report.ts`).
+
+- **도달률**: 결정이 걸린 파일의 편집 중, 편집 전에 결정이 노출된 비율(기준 95%). 셸 명령이 바꾼 파일은 사각지대로 따로 센다.
+- **마찰**: 세션당 주입 토큰, 차단 수.
+- **준수**: 사람이 `devwiki log`로 남긴 사건(결정 위반, 재질문 등)과, 매주 대화 기록 대조(`scripts/review-transcripts.ts`)로 보충한 후보 장면. 판정 숫자는 끝의 블라인드 재검토로 낸다.
+- push 모드 `observe`(기록만)와 `inject`(실제로 주입)를 기간으로 나눠 비교한다.
+
+측정은 결정만 센다. 주제 페이지 알림은 `topicStale`로 따로 남는다.
+
+## 고정본
+
+검증 중 DevWiki를 계속 고치면 측정 조건이 바뀐다. 그래서 CivilSim에는 특정 커밋을 pack한 고정본만 연결한다(hook, MCP, post-commit, GUI 서버 모두). 교체는 관찰·push 기간 경계에서만 하고, `scripts/freeze.ts`가 만들고 진입점을 바꾼다. 개발 소스를 고쳐도 CivilSim에는 영향이 없다.
+
+## 정한 것
+
+- [[DEC-025]]
+- [[DEC-029]]
+- [[DEC-031]]
+- [[NOGO-004]]
+- [[DEC-026]]

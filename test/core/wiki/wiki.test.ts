@@ -61,7 +61,7 @@ test('목차는 parent로 만들고, 없는 부모·주제가 아닌 부모·순
   ];
   const tree = topicTree(docs.filter(d => d.type === 'topic'));
   const flat = (nodes: ReturnType<typeof topicTree>): unknown[] => nodes.map(n => (n.children.length ? [n.title, flat(n.children)] : n.title));
-  assert.deepEqual(flat(tree), ['가', '결정 밑', '고아', '나', ['사람', ['가족', '갈래']]]);
+  assert.deepEqual(flat(tree), [['사람', ['가족', '갈래']], '고아', '결정 밑', '가', '나'], '같은 단계는 ID 순');
   assert.deepEqual(
     checkTree(docs).map(w => `${w.key}:${w.params['id']}`),
     ['intent.warn.unknownRef:TOPIC-404', 'intent.warn.parentNotTopic:DEC-001', 'intent.warn.parentCycle:TOPIC-006', 'intent.warn.parentCycle:TOPIC-007'],

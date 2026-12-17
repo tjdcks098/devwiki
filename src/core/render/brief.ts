@@ -43,7 +43,7 @@ interface Part {
 
 /**
  * 세션 시작 시 주입하는 brief.
- * 예산은 우선순위(비전 > 비목표 > 미결 결정 > 열린 요청 > 목표 > stale > 결정) 순으로 채운다.
+ * 예산은 우선순위(비전 > 비목표 > 미결 결정 > 열린 요청 > 목표 > stale > 주제 목차 > 결정) 순으로 채운다.
  * 미결 결정은 "임의로 정하지 말 것"이라 비목표 다음으로 중요하고, 열린 요청은 세션이 바뀌어도 남은 일을 기억하게 한다.
  * 보여주는 순서는 비전 > 비목표 > 목표 > 미결 결정 > 열린 요청 > 결정 > stale이다 (PLAN.md §5.2, §6 C, §12).
  * 결정은 must를 먼저, 그다음 최근 결정 순이다.
@@ -121,17 +121,18 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   if (requests.length > REQUESTS_TOP) add('requests', `- ${t('cli.andMore', { count: requests.length - REQUESTS_TOP })}`);
   for (const d of goals) add('goals', docLine(d), d.id);
   for (const s of stale.slice(0, options.staleTop)) add('stale', `- ${s.doc_id} → ${s.target}`);
-  let shown = 0;
-  for (const d of decisions) if (add('decisions', decisionLine(d), d.id)) shown++;
-  // 목차는 결정보다 뒤에 채운다: 결정은 지켜야 할 것이고, 목차는 어디를 읽을지 알려주는 길잡이다.
+  // 목차는 결정보다 먼저 채운다. 결정이 많으면 예산이 결정으로 다 차서 목차가 아예 빠졌다(W5에서 DevWiki 결정 40개로 확인).
+  // 목차는 주제 수만큼의 짧은 줄이라 작고, 어디를 읽을지 알려주는 길잡이라 빠지면 wiki_page를 쓸 단서가 없다.
   const walk = (nodes: TreeNode[], depth: number) => {
     for (const n of nodes) {
-      const summary = clipText(summaryOf(topicBodies.get(n.id) ?? ''), 70);
+      const summary = clipText(summaryOf(topicBodies.get(n.id) ?? ''), 60);
       if (!add('topics', `${'  '.repeat(depth)}- ${n.id} ${n.title}${summary && summary !== n.title ? ` — ${summary}` : ''}`, n.id)) return;
       walk(n.children, depth + 1);
     }
   };
   walk(topics, 0);
+  let shown = 0;
+  for (const d of decisions) if (add('decisions', decisionLine(d), d.id)) shown++;
 
   const body = (['vision', 'nonGoals', 'goals', 'topics', 'open', 'requests', 'decisions', 'stale'] as const)
     .filter(k => parts[k].lines.length)

@@ -97,3 +97,13 @@ test('wiki_page는 서술과 합성한 자동 부분(정한 것, 하위 주제, 
   assert.match(await getWikiPage(wiki, child, { source: 'test' }), new RegExp(`Parent topic: ${parent} Authentication`));
   await assert.rejects(getWikiPage(wiki, 'TOPIC-999', { source: 'test' }), (e: Error & { key?: string }) => e.key === 'intent.notFound');
 });
+
+test('brief 예산이 결정으로 다 차도 주제 목차는 들어간다 (목차를 결정보다 먼저 채움)', async () => {
+  const { wiki, parent } = await withTopics();
+  for (let k = 0; k < 40; k++) {
+    acceptIntentDoc(wiki, writeIntentDoc(wiki, { type: 'decision', title: `Rule ${k} ${'word '.repeat(60)}`, body: `## Decision\n\n${'long text '.repeat(20)}`, covers: ['src/**'] }).id);
+  }
+  const brief = await getBrief(wiki, { source: 'test' });
+  assert.ok(brief.omittedDecisions > 0, '결정 일부는 예산 때문에 빠진다');
+  assert.match(brief.text, new RegExp(`- ${parent} Authentication`));
+});

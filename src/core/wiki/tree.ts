@@ -31,7 +31,7 @@ function cycleMembers(topics: ReadonlyMap<string, TreeInput>): Set<string> {
 
 /**
  * 주제 페이지 목차. parent가 없거나, 주제가 아니거나, 순환이면 맨 위에 둔다.
- * 같은 단계는 제목 순이다.
+ * 같은 단계는 ID 순(쓴 순서)이다. 제목 가나다순은 읽는 순서와 무관하게 섞인다 (W5에서 DevWiki 페이지를 써 보며 바꿈).
  */
 export function topicTree(topics: readonly TreeInput[]): TreeNode[] {
   const byId = new Map(topics.map(t => [t.id, t]));
@@ -43,7 +43,7 @@ export function topicTree(topics: readonly TreeInput[]): TreeNode[] {
     (parent ? parent.children : roots).push(nodes.get(t.id)!);
   }
   const sort = (list: TreeNode[]) => {
-    list.sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+    list.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
     for (const n of list) sort(n.children);
   };
   sort(roots);

@@ -1,0 +1,47 @@
+---
+id: TOPIC-003
+type: topic
+status: accepted
+title: 의도 문서와 승인
+parent: TOPIC-001
+created_at: 2026-12-18
+---
+
+# 의도 문서와 승인
+
+프로젝트의 목적·방향·결정을 Markdown 문서로 남긴다. 종류와 필드는 `src/core/intent/model.ts`, 읽기는 `src/core/intent/parse.ts`, 쓰기·승인은 `src/core/intent/proposals.ts`에 있다.
+
+## 종류
+
+| 종류 | ID | 승인 | 용도 |
+|---|---|---|---|
+| vision | VISION | 필요 | 하나뿐인 비전 |
+| goal / non-goal | GOAL / NOGO | 필요 | 목표, 하지 않을 것 |
+| decision | DEC | 필요 | 지켜야 할 결정(배경·결정·이유·기각된 대안) |
+| spec / glossary / note | SPEC / TERM / NOTE | 바로 기록 | 명세, 용어, 메모 |
+| topic / reference | TOPIC / REF | 바로 기록 | 주제 페이지(서술), 자료 → [[위키 페이지]] |
+
+결정에는 강도(must/should), 결정일·확인일, 구현 상태(`implementation: design | done`)가 붙는다. 주제 페이지는 `parent`로 목차 트리를 만든다.
+
+## 흐름
+
+1. AI가 `wiki_propose`로 제안하면 `.devwiki/proposals/`에 `proposed`로 쓴다.
+2. 사람이 GUI나 `devwiki accept`로 승인하면 `docs/`로 옮기고 날짜를 적는다. `supersedes`가 있으면 옛 문서를 `superseded`로 바꾼다.
+3. 거절은 사유가 필수이고 파일은 이력으로 남는다.
+4. "나중에 정하자"는 미결(`open`) 결정으로 바로 기록하고, 그 코드를 다루는 AI에게 임의로 정하지 말라고 알린다.
+
+어느 프로젝트의 의도 문서든 그 프로젝트를 개발하는 세션이 제안한다. DevWiki 개발 세션이 CivilSim 문서를 대신 쓰지 않는다.
+
+## 인덱스와 동기화
+
+문서는 `src/core/intent/sync.ts`가 `intent_docs` 표로 옮긴다. 파일 지문으로 바뀐 것만 다시 읽고, 문서를 쓰는 동작 뒤에는 전체를 다시 맞춘다. 읽지 못한 문서가 하나라도 있으면 검토 기록을 정리하지 않는다(잘못 지우지 않게).
+
+## 정한 것
+
+- [[DEC-004]]
+- [[DEC-003]]
+- [[DEC-015]]
+- [[DEC-024]]
+- [[DEC-012]]
+- [[DEC-026]]
+- [[DEC-027]]

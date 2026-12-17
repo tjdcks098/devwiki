@@ -44,6 +44,13 @@ function inline(text: string, ctx: LinkContext): ComponentChildren[] {
   return out;
 }
 
+const TABLE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** 표의 한 줄을 칸으로 나눈다. 앞뒤 '|'는 떼고, '\|'는 칸 구분이 아니다 */
+function cells(line: string): string[] {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+}
+
 export function Markdown({ source, links = {} }: { source: string; links?: LinkContext }): VNode {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
   const blocks: VNode[] = [];
@@ -85,6 +92,20 @@ export function Markdown({ source, links = {} }: { source: string; links?: LinkC
       blocks.push(ordered ? <ol>{children}</ol> : <ul>{children}</ul>);
       continue;
     }
+    // GFM 표: 머리 줄 다음에 구분 줄(---)이 와야 표다
+    if (line.trim().startsWith('|') && i + 1 < lines.length && TABLE_SEPARATOR.test(lines[i + 1]!)) {
+      const head = cells(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i]!.trim().startsWith('|')) rows.push(cells(lines[i++]!));
+      blocks.push(
+        <table class="md-table">
+          <thead><tr>{head.map(c => <th>{il(c)}</th>)}</tr></thead>
+          <tbody>{rows.map(row => <tr>{head.map((_, k) => <td>{il(row[k] ?? '')}</td>)}</tr>)}</tbody>
+        </table>,
+      );
+      continue;
+    }
     if (line.startsWith('>')) {
       const quote: string[] = [];
       while (i < lines.length && lines[i]!.startsWith('>')) quote.push(lines[i++]!.replace(/^>\s?/, ''));
@@ -92,7 +113,7 @@ export function Markdown({ source, links = {} }: { source: string; links?: LinkC
       continue;
     }
     const para: string[] = [];
-    while (i < lines.length && lines[i]!.trim() && !/^(#{1,6}\s|```|>|\s*([-*]|\d+\.)\s)/.test(lines[i]!)) para.push(lines[i++]!.trim());
+    while (i < lines.length && lines[i]!.trim() && !/^(#{1,6}\s|```|>|\s*\||\s*([-*]|\d+\.)\s)/.test(lines[i]!)) para.push(lines[i++]!.trim());
     blocks.push(<p>{il(para.join(' '))}</p>);
   }
   return <div class="markdown">{blocks}</div>;
