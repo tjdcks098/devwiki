@@ -2,7 +2,7 @@ import type { Db } from '../db/adapter.ts';
 import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { coversPath } from '../link/links.ts';
 import type { Translate } from '../i18n/index.ts';
-import { clipText, section } from './text.ts';
+import { clipText, section, summaryOf } from './text.ts';
 
 interface LinkRow {
   doc_id: string;
@@ -32,6 +32,11 @@ export interface FileContext {
    * - 파일 단위로 세면 같은 결정이 걸린 파일마다 또 막힌다. 그래서 결정 단위로 센다.
    */
   docs: { id: string; hash: string }[];
+  /**
+   * 이 파일을 다루는 주제 페이지 (PLAN.md §13.6). 서술이라 규칙인 docs와 따로 센다:
+   * 편집을 막는 판단과 측정(docIds)에는 넣지 않고, 이미 보여줬는지만 같은 방식으로 기억한다.
+   */
+  topics: { id: string; hash: string }[];
 }
 
 /**
@@ -55,7 +60,8 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
       byDoc.set(link.doc_id, entry);
     }
   }
-  if (byDoc.size === 0) return { text: null, docIds: [], docs: [] };
+  const topics = topicsFor(db, paths);
+  if (byDoc.size === 0 && topics.length === 0) return { text: null, docIds: [], docs: [], topics: [] };
 
   const ids = [...byDoc.keys()];
   // 미결 결정을 가장 먼저 보여준다. "임의로 정하지 말라"가 가장 먼저 지켜야 할 제약이기 때문이다.
@@ -66,7 +72,7 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
     ...ids,
   );
 
-  const lines = [`# ${t('context.title')}`, '', t('brief.rule')];
+  const lines = docs.length ? [`# ${t('context.title')}`, '', t('brief.rule')] : [];
   for (const d of docs) {
     const entry = byDoc.get(d.id)!;
     if (d.status === 'open') {
@@ -95,5 +101,38 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
     if (rejected) lines.push(`${t('context.rejected')}: ${clipText(rejected, 300)}`);
     for (const target of entry.stale) lines.push(`⚠ ${t('context.stale', { target })}`);
   }
-  return { text: lines.join('\n'), docIds: docs.map(d => d.id), docs: docs.map(d => ({ id: d.id, hash: d.file_hash })) };
+  if (topics.length) {
+    lines.push(...(lines.length ? [''] : []), `# ${t('context.topics')}`);
+    for (const tp of topics) {
+      lines.push('', `## ${tp.id} ${tp.title}`, `${t('context.appliesTo')}: ${tp.files.join(', ')}`);
+      if (tp.summary) lines.push(tp.summary);
+      for (const target of tp.stale) lines.push(`⚠ ${t('context.topicStale', { target })}`);
+    }
+    lines.push('', t('context.topicsHint'));
+  }
+  if (!lines.length) return { text: null, docIds: [], docs: [], topics: [] };
+  return {
+    text: lines.join('\n'),
+    docIds: docs.map(d => d.id),
+    docs: docs.map(d => ({ id: d.id, hash: d.file_hash })),
+    topics: topics.map(tp => ({ id: tp.id, hash: tp.hash })),
+  };
+}
+
+/** 파일들을 다루는 승인된 주제 페이지와 요약(첫 문단). 자료(reference)는 길고 거의 안 바뀌어 주입하지 않는다 (§13.6) */
+function topicsFor(db: Db, paths: readonly string[]) {
+  const rows = db.all<LinkRow & { title: string; body: string; file_hash: string }>(
+    `SELECT l.doc_id, l.target_kind, l.target, l.state, d.title, d.body, d.file_hash FROM links l JOIN intent_docs d ON d.id = l.doc_id
+     WHERE l.state != 'broken' AND d.type = 'topic' AND d.status = 'accepted' ORDER BY d.id`,
+  );
+  const byTopic = new Map<string, { id: string; title: string; summary: string; hash: string; files: string[]; stale: string[] }>();
+  for (const r of rows) {
+    const files = paths.filter(p => coversPath(r.target_kind, r.target, p));
+    if (!files.length) continue;
+    const entry = byTopic.get(r.doc_id) ?? { id: r.doc_id, title: r.title, summary: clipText(summaryOf(r.body), 300), hash: r.file_hash, files: [], stale: [] };
+    for (const f of files) if (!entry.files.includes(f)) entry.files.push(f);
+    if (r.state === 'stale' && !entry.stale.includes(r.target)) entry.stale.push(r.target);
+    byTopic.set(r.doc_id, entry);
+  }
+  return [...byTopic.values()];
 }

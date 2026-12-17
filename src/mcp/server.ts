@@ -8,6 +8,7 @@ import {
   closeUserRequest,
   getBrief,
   getFileContext,
+  getWikiPage,
   recordUsage,
   resolveStaleLinks,
   searchIntentDocs,
@@ -58,6 +59,16 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
   );
 
   server.registerTool(
+    'wiki_page',
+    {
+      description: t('mcp.tool.page'),
+      annotations: READ_ONLY,
+      inputSchema: z.object({ id: z.string() }),
+    },
+    ({ id }) => run('wiki_page', () => getWikiPage(wiki, id, { source: 'mcp' }))(),
+  );
+
+  server.registerTool(
     'wiki_search',
     {
       description: t('mcp.tool.search'),
@@ -86,6 +97,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         supersedes: z.string().optional(),
         strength: z.enum(['must', 'should']).optional(),
         open: z.boolean().optional().describe(t('mcp.arg.open')),
+        parent: z.string().optional().describe(t('mcp.arg.parent')),
       }),
     },
     input =>
@@ -98,6 +110,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           ...(input.supersedes !== undefined && { supersedes: input.supersedes }),
           ...(input.strength !== undefined && { strength: input.strength }),
           ...(input.open !== undefined && { open: input.open }),
+          ...(input.parent !== undefined && { parent: input.parent }),
         }, new Date(), 'mcp');
         const key = w.status === 'proposed' ? 'mcp.proposed' : w.status === 'open' ? 'mcp.openRecorded' : 'mcp.recorded';
         return t(key, { id: w.id, path: w.path });

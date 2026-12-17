@@ -86,7 +86,7 @@ test('parent는 주제에만, implementation은 결정에만 읽고, 승인이 �
   assert.deepEqual(bad.warnings.map(w => w.key), ['intent.warn.badValue']);
 });
 
-test('주제 페이지 본문의 코드 링크는 있는 파일만 연결되고 stale이 되지만, 편집 전 차단·주입에는 들어가지 않는다', async () => {
+test('주제 페이지 본문의 코드 링크는 있는 파일만 연결되고 stale이 되며, 편집 전 차단과 결정 주입에는 들어가지 않는다', async () => {
   const { root, wiki } = setupFixtureWiki();
   await refreshWiki(wiki);
   const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Auth is required', body: '## Decision\n\nCheck tokens.', covers: ['src/util/**'] });
@@ -131,6 +131,9 @@ test('주제 페이지 본문의 코드 링크는 있는 파일만 연결되고 
   ]);
 
   const context = await getFileContext(wiki, ['src/auth/service.ts'], { source: 'test' });
-  assert.equal(context.text, null, '주제 페이지만 걸린 파일에는 결정 주입이 없다');
+  // W4(PLAN.md §13.6): 주제 요약은 붙지만 결정으로는 세지 않는다
+  assert.deepEqual(context.docIds, [], '주제 페이지만 걸린 파일에는 결정 주입이 없다');
+  assert.match(context.text ?? '', /TOPIC-001/);
+  assert.doesNotMatch(context.text ?? '', /decisions that apply/);
   assert.equal(pushBeforeEdit(wiki, 'S1', join(root, 'src', 'auth', 'service.ts')).kind, 'none', '주제 페이지만 걸린 파일은 막지 않는다');
 });

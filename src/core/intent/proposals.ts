@@ -20,6 +20,8 @@ export interface DocInput {
    * "미뤘다"는 사실을 적는 데 승인을 요구하면 아무도 적지 않기 때문이다 (PLAN.md §12.2).
    */
   open?: boolean;
+  /** 목차 트리의 상위 주제 ID (주제 페이지만) */
+  parent?: string;
 }
 
 export interface WrittenDoc {
@@ -63,6 +65,7 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
       type: input.type,
       status,
       title,
+      parent: input.type === 'topic' ? input.parent : undefined,
       covers: covers.length ? covers.map(coverToYaml) : undefined,
       supersedes: input.supersedes,
       strength: info.lifecycle && status !== 'open' ? (input.strength ?? 'should') : undefined,

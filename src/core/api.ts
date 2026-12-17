@@ -21,6 +21,7 @@ import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
 import { watchWiki as watchWikiFiles } from './watch.ts';
+import { renderWikiPage } from './render/page.ts';
 import { decisionLog, docTimeline, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
 import { bodyHash, codeView, decisionList, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
@@ -334,6 +335,15 @@ export async function getFileContext(wiki: Wiki, paths: readonly string[], optio
   const context = renderFileContext(wiki.db, wiki.t, rel);
   logUsage(wiki.paths.usageLog, { type: 'context', source: options.source, files: rel, docs: context.docIds });
   return context;
+}
+
+/** 위키 페이지 전문(서술 + 합성한 자동 부분). AI용 wiki_page 도구가 쓴다 */
+export async function getWikiPage(wiki: Wiki, id: string, options: ServeOptions): Promise<string> {
+  if (options.refresh !== false) await refreshWiki(wiki);
+  const text = renderWikiPage(wiki.db, wiki.t, id);
+  if (text === null) throw new DevWikiError('intent.notFound', { id });
+  logUsage(wiki.paths.usageLog, { type: 'page', source: options.source, id });
+  return text;
 }
 
 export function recordUsage(wiki: Wiki, event: UsageEvent): void {

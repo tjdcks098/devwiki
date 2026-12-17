@@ -74,7 +74,7 @@ export function onRead(ctx: PushContext, file: string): PushAction {
   const context = renderFileContext(ctx.db, ctx.t, [file]);
   if (!context.text) return decide(ctx, 'read', NONE, { file });
   return withSession(ctx, state => {
-    if (!markShown(state, context.docs)) return decide(ctx, 'read', NONE, { file, reason: 'already-shown' });
+    if (!markShown(state, [...context.docs, ...context.topics])) return decide(ctx, 'read', NONE, { file, reason: 'already-shown' });
     return decide(ctx, 'read', { kind: 'attach', text: context.text! }, { file, docs: context.docIds });
   });
 }
@@ -92,8 +92,10 @@ function markShown(state: SessionState, docs: readonly { id: string; hash: strin
  */
 export function onBeforeEdit(ctx: PushContext, file: string): PushAction {
   const context = renderFileContext(ctx.db, ctx.t, [file]);
-  if (!context.text) return decide(ctx, 'before_edit', NONE, { file });
+  // 주제 페이지만 걸린 파일은 막지 않는다: 서술은 규칙이 아니다 (DEC-036, PLAN.md §13.5). 요약은 파일을 읽을 때 붙는다.
+  if (context.docs.length === 0) return decide(ctx, 'before_edit', NONE, { file });
   return withSession(ctx, state => {
+    markShown(state, context.topics);
     // 걸린 결정을 모두 이미 보여줬으면 통과. 도달률 지표를 위해 "연결된 파일인데 이미 노출됨"을 따로 기록한다.
     if (!markShown(state, context.docs)) return decide(ctx, 'before_edit', NONE, { file, linked: true, exposed: 'earlier', docs: context.docIds });
     return decide(ctx, 'before_edit', { kind: 'deny', text: `${context.text}\n\n${ctx.t('push.denyFooter')}` }, { file, linked: true, exposed: 'now', docs: context.docIds });
@@ -114,17 +116,29 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
   // 셸 명령은 대부분 파일을 바꾸지 않는다. 그때마다 기록하면 잡음이므로 아무것도 남기지 않는다.
   if (files.length === 0) return NONE;
   const stale = staleLinksFor(ctx.db, files);
+  const topicStale = staleLinksFor(ctx.db, files, 'topic');
   const where = via === 'edit' ? { file: files[0] } : { files, via, blind: files.filter(f => docsCovering(ctx.db, [f]).length > 0) };
   return withSession(ctx, state => {
     for (const file of files) {
       if (!state.changed.includes(file)) state.changed.push(file);
       state.edits.push({ file, at: ctx.now.toISOString() });
     }
-    const fresh = stale.filter(s => state.notified[`${s.docId}|${s.target}`] !== s.hash);
-    if (fresh.length === 0) return decide(ctx, 'after_edit', NONE, where);
-    for (const s of fresh) state.notified[`${s.docId}|${s.target}`] = s.hash;
-    const items = fresh.map(s => `${s.docId} (${s.title}) → ${s.target}`).join('\n');
-    return decide(ctx, 'after_edit', { kind: 'notice', text: ctx.t('push.staleNotice', { items }) }, { ...where, stale: fresh.map(s => s.docId) });
+    const isFresh = (s: StaleLink) => state.notified[`${s.docId}|${s.target}`] !== s.hash;
+    const fresh = stale.filter(isFresh);
+    const freshTopics = topicStale.filter(isFresh);
+    if (fresh.length === 0 && freshTopics.length === 0) return decide(ctx, 'after_edit', NONE, where);
+    for (const s of [...fresh, ...freshTopics]) state.notified[`${s.docId}|${s.target}`] = s.hash;
+    const list = (items: StaleLink[]) => items.map(s => `${s.docId} (${s.title}) → ${s.target}`).join('\n');
+    const text = [
+      ...(fresh.length ? [ctx.t('push.staleNotice', { items: list(fresh) })] : []),
+      ...(freshTopics.length ? [ctx.t('push.topicStaleNotice', { items: list(freshTopics) })] : []),
+    ].join('\n\n');
+    // 측정의 stale은 결정만 센다 (DEC-036). 주제 페이지는 topicStale로 따로 남긴다.
+    return decide(ctx, 'after_edit', { kind: 'notice', text }, {
+      ...where,
+      ...(fresh.length ? { stale: fresh.map(s => s.docId) } : {}),
+      ...(freshTopics.length ? { topicStale: freshTopics.map(s => s.docId) } : {}),
+    });
   });
 }
 
@@ -149,18 +163,21 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
     }
     const linked = docsCovering(ctx.db, changed);
     const stale = staleLinksFor(ctx.db, changed);
+    const topicStale = staleLinksFor(ctx.db, changed, 'topic');
     if (changed.length) {
       if (lines.length) lines.push('');
       lines.push(ctx.t('push.stopHeader', { count: changed.length }), ...changed.slice(0, 10).map(f => `- ${f}`));
       if (changed.length > 10) lines.push(`- ${ctx.t('cli.andMore', { count: changed.length - 10 })}`);
       if (linked.length) lines.push('', ctx.t('push.stopDecisions', { items: linked.join(', ') }));
       if (stale.length) lines.push(ctx.t('push.stopStale', { items: stale.map(s => `${s.docId} → ${s.target}`).join(', ') }));
+      if (topicStale.length) lines.push(ctx.t('push.stopTopicStale', { items: topicStale.map(s => `${s.docId} → ${s.target}`).join(', ') }));
       lines.push('', ctx.t('push.stopAsk'));
     }
     return decide(ctx, 'stop', { kind: 'block', text: lines.join('\n') }, {
       files: changed.length,
       docs: linked,
       stale: stale.length,
+      ...(topicStale.length ? { topicStale: topicStale.length } : {}),
       requests: requests.map(r => r.id),
     });
   });
@@ -175,11 +192,13 @@ interface LinkRow {
   title: string;
 }
 
-function linksFor(db: Db, files: readonly string[]): LinkRow[] {
+/** rules: 결정 등 규칙 문서 (주제·자료 제외, DEC-036) / topic: 승인된 주제 페이지 */
+function linksFor(db: Db, files: readonly string[], kind: 'rules' | 'topic' = 'rules'): LinkRow[] {
+  const where = kind === 'rules' ? `d.type NOT IN (${NARRATIVE_TYPES_SQL})` : "d.type = 'topic' AND d.status = 'accepted'";
   const rows = db.all<LinkRow>(
     `SELECT l.doc_id, l.target_kind, l.target, l.state, l.reviewed_hash, d.title
      FROM links l JOIN intent_docs d ON d.id = l.doc_id
-     WHERE d.type NOT IN (${NARRATIVE_TYPES_SQL}) ORDER BY l.doc_id, l.target`,
+     WHERE ${where} ORDER BY l.doc_id, l.target`,
   );
   return rows.filter(r => files.some(f => coversPath(r.target_kind, r.target, f)));
 }
@@ -189,8 +208,15 @@ function docsCovering(db: Db, files: readonly string[]): string[] {
 }
 
 /** 파일들에 걸린 stale 연결. hash는 알림 중복을 막는 데 쓰는 "이번 stale의 식별값"이다. */
-function staleLinksFor(db: Db, files: readonly string[]) {
-  return linksFor(db, files)
+interface StaleLink {
+  docId: string;
+  target: string;
+  title: string;
+  hash: string;
+}
+
+function staleLinksFor(db: Db, files: readonly string[], kind: 'rules' | 'topic' = 'rules'): StaleLink[] {
+  return linksFor(db, files, kind)
     .filter(r => r.state === 'stale')
     .map(r => ({ docId: r.doc_id, target: r.target, title: r.title, hash: `${r.reviewed_hash ?? ''}` }));
 }

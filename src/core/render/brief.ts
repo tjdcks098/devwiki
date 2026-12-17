@@ -1,6 +1,7 @@
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
+import { topicTree, type TreeNode } from '../wiki/tree.ts';
 import { clipText, estimateTokens, section, summaryOf } from './text.ts';
 
 interface DocRow {
@@ -33,7 +34,7 @@ export interface Brief {
   docIds: string[];
 }
 
-type PartKey = 'vision' | 'nonGoals' | 'goals' | 'open' | 'requests' | 'decisions' | 'stale';
+type PartKey = 'vision' | 'nonGoals' | 'goals' | 'topics' | 'open' | 'requests' | 'decisions' | 'stale';
 
 interface Part {
   heading: string;
@@ -61,8 +62,14 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
      WHERE l.state = 'stale' AND d.type NOT IN (${NARRATIVE_TYPES_SQL}) ORDER BY l.doc_id, l.target`,
   );
 
+  // 주제 목차 (PLAN.md §13.6): 제목과 한 줄만. 전문은 wiki_page로 읽는다.
+  const topics = topicTree(
+    db.all<{ id: string; title: string; parent: string | null }>("SELECT id, title, parent FROM intent_docs WHERE type = 'topic' AND status = 'accepted'"),
+  );
+  const topicBodies = new Map(db.all<{ id: string; body: string }>("SELECT id, body FROM intent_docs WHERE type = 'topic'").map(r => [r.id, r.body]));
+
   const head = [`# ${t('brief.title')}`, '', t('brief.rule')];
-  if (!vision && nonGoals.length + goals.length + decisions.length + open.length + requests.length === 0) {
+  if (!vision && nonGoals.length + goals.length + decisions.length + open.length + requests.length + topics.length === 0) {
     const text = [...head, '', t('brief.empty')].join('\n');
     return { text, tokens: estimateTokens(text), omittedDecisions: 0, docIds: [] };
   }
@@ -83,6 +90,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
     vision: { heading: `## ${t('brief.vision')}`, lines: [] },
     nonGoals: { heading: `## ${t('brief.nonGoals')}`, lines: [] },
     goals: { heading: `## ${t('brief.goals')}`, lines: [] },
+    topics: { heading: `## ${t('brief.topics')}`, lines: [] },
     open: { heading: `## ${t('brief.open')}`, lines: [] },
     requests: { heading: `## ${t('brief.requests')}`, lines: [] },
     decisions: { heading: `## ${t('brief.decisions')}`, lines: [] },
@@ -115,8 +123,17 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   for (const s of stale.slice(0, options.staleTop)) add('stale', `- ${s.doc_id} → ${s.target}`);
   let shown = 0;
   for (const d of decisions) if (add('decisions', decisionLine(d), d.id)) shown++;
+  // 목차는 결정보다 뒤에 채운다: 결정은 지켜야 할 것이고, 목차는 어디를 읽을지 알려주는 길잡이다.
+  const walk = (nodes: TreeNode[], depth: number) => {
+    for (const n of nodes) {
+      const summary = clipText(summaryOf(topicBodies.get(n.id) ?? ''), 70);
+      if (!add('topics', `${'  '.repeat(depth)}- ${n.id} ${n.title}${summary && summary !== n.title ? ` — ${summary}` : ''}`, n.id)) return;
+      walk(n.children, depth + 1);
+    }
+  };
+  walk(topics, 0);
 
-  const body = (['vision', 'nonGoals', 'goals', 'open', 'requests', 'decisions', 'stale'] as const)
+  const body = (['vision', 'nonGoals', 'goals', 'topics', 'open', 'requests', 'decisions', 'stale'] as const)
     .filter(k => parts[k].lines.length)
     .flatMap(k => ['', parts[k].heading, ...parts[k].lines]);
   const text = [...head, ...body, footer(decisions.length - shown)].join('\n');
