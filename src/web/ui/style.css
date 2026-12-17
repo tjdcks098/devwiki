@@ -103,3 +103,26 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 .markdown h2 { font-size: 1.1rem; margin-top: 20px; }
 .markdown h3, .markdown h4 { font-size: 1rem; margin-top: 16px; }
 .markdown blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
+
+/* 위키 구조 (PLAN.md §13). 색은 테마 변수만 써서 밝은·어두운 화면 모두에서 읽히게 한다 */
+.tree { list-style: none; padding-left: 0; margin: 0; }
+.tree .tree { padding-left: 1.1rem; border-left: 1px solid var(--border); margin: 0.15rem 0 0.15rem 0.3rem; }
+.tree li { margin: 0.2rem 0; }
+.crumbs { font-size: 0.9rem; }
+.changed-banner { border: 1px solid var(--warn); background: var(--warn-bg); color: var(--text); padding: 0.6rem 0.8rem; border-radius: 6px; margin: 0.8rem 0; }
+.diff { margin-top: 0.6rem; font-size: 0.82rem; max-height: 28rem; overflow: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 0.4rem; }
+.diff-line { white-space: pre-wrap; }
+.diff-add { background: color-mix(in srgb, var(--ok) 18%, transparent); }
+.diff-del { background: color-mix(in srgb, var(--danger) 18%, transparent); text-decoration: line-through; }
+.diff-fold { color: var(--muted); }
+.wikilink { border-bottom: 1px dashed currentColor; text-decoration: none; }
+.wikilink.missing { color: var(--danger); border-bottom-style: dotted; }
+.card.decided { margin: 0.5rem 0; }
+.decision-row { margin: 0.6rem 0; }
+.badge.impl-done { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.badge.impl-design, .badge.seen-new { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.badge.source-body { background: var(--code-bg); color: var(--muted); }
+.badge.seen-changed { background: var(--warn-bg); color: var(--warn); }
+.badge.strength-must { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+.code-table { border-collapse: collapse; width: 100%; }
+.code-table td { padding: 0.25rem 0.6rem 0.25rem 0; border-bottom: 1px solid var(--border); vertical-align: top; }

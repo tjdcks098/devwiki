@@ -58,8 +58,80 @@ export interface DocDetail extends DocSummary {
   strength: string | null;
   decidedAt: string | null;
   lastConfirmed: string | null;
-  links: { kind: string; target: string; state: string }[];
+  links: { kind: string; target: string; state: string; source: string }[];
+  implementation: string | null;
+  fileHash: string;
+  wiki: PageExtras;
 }
+
+export interface DocBrief {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+}
+
+export interface RefInfo {
+  target: string;
+  doc: (DocBrief & { strength: string | null; decidedAt: string | null; implementation: string | null; summary: string }) | null;
+}
+
+export interface PageExtras {
+  parent: DocBrief | null;
+  children: DocBrief[];
+  refs: RefInfo[];
+  backlinks: DocBrief[];
+  related: DocBrief[];
+}
+
+export interface TreeNode {
+  id: string;
+  title: string;
+  children: TreeNode[];
+}
+
+export interface RecentPage extends DocBrief {
+  fileHash: string;
+  changedAt: string;
+  author: string | null;
+  uncommitted: boolean;
+}
+
+export interface DecisionRow extends DocBrief {
+  strength: string | null;
+  decidedAt: string | null;
+  implementation: string | null;
+  supersedes: string | null;
+  supersededBy: string | null;
+  topics: DocBrief[];
+  summary: string;
+}
+
+export interface CodeEntry {
+  kind: 'dir' | 'file';
+  path: string;
+  name: string;
+  files: number;
+  docs: number;
+  stale: number;
+}
+
+export interface CodeLinkInfo extends DocBrief {
+  target: string;
+  state: string;
+  source: string;
+}
+
+export type CodeView =
+  | { kind: 'dir'; path: string; entries: CodeEntry[] }
+  | {
+      kind: 'file';
+      path: string;
+      lang: string | null;
+      parseStatus: string;
+      symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; exported: boolean; startLine: number; endLine: number }[];
+      docs: CodeLinkInfo[];
+    };
 
 export interface RequestItem {
   id: string;
@@ -87,4 +159,6 @@ export interface Overview {
   broken: LinkIssue[];
   requests: RequestItem[];
   warnings: number;
+  topics: TreeNode[];
+  recent: RecentPage[];
 }

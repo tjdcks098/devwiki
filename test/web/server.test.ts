@@ -153,3 +153,16 @@ test('서버 푸시: 위키가 바뀌면 열린 /api/events 연결에 change를 
   assert.equal((await call(port, 'GET', '/api/events', { host: 'evil.test' })).status, 403, '다른 Host는 거절');
   await handle.close();
 });
+
+test('위키 화면 API: 결정 섹션과 코드 화면 (경로는 쿼리 문자열)', async () => {
+  const { port, accepted } = await serve();
+  const decisions = (await call(port, 'GET', '/api/decisions')).json() as unknown as { id: string }[];
+  assert.ok(decisions.some(d => d.id === accepted));
+  const dir = (await call(port, 'GET', '/api/code?path=src%2Fauth')).json() as { kind: string; entries: { name: string; docs: number }[] };
+  assert.equal(dir.kind, 'dir');
+  assert.deepEqual(dir.entries.map(e => [e.name, e.docs]), [['service.ts', 1]]);
+  const file = (await call(port, 'GET', '/api/code?path=src%2Fauth%2Fservice.ts')).json() as { kind: string; docs: { id: string }[] };
+  assert.equal(file.kind, 'file');
+  assert.deepEqual(file.docs.map(d => d.id), [accepted]);
+  assert.equal((await call(port, 'GET', '/api/code?path=nope')).status, 404);
+});

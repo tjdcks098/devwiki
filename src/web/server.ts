@@ -10,8 +10,10 @@ import { fileURLToPath } from 'node:url';
 import {
   acceptIntentDoc,
   closeUserRequest,
+  getCodeView,
   getIntentDoc,
   getOverview,
+  listDecisions,
   listIntentDocs,
   listRequests,
   recordUsage,
@@ -122,7 +124,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     throw new HttpError(404, 'not found');
   };
 
-  const query = async (parts: string[]): Promise<unknown> => {
+  const query = async (parts: string[], params: URLSearchParams): Promise<unknown> => {
     const [resource, id] = parts;
     if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki) };
     if (resource === 'overview') {
@@ -140,6 +142,16 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'requests') {
       recordUsage(wiki, { type: 'gui.view', page: 'requests' });
       return listRequests(wiki);
+    }
+    if (resource === 'decisions') {
+      recordUsage(wiki, { type: 'gui.view', page: 'decisions' });
+      return listDecisions(wiki);
+    }
+    if (resource === 'code') {
+      // 경로에 '/'가 들어 있어 쿼리 문자열로 받는다.
+      const path = params.get('path') ?? '';
+      recordUsage(wiki, { type: 'gui.view', page: 'code', path });
+      return getCodeView(wiki, path);
     }
     throw new HttpError(404, 'not found');
   };
@@ -214,7 +226,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
         return;
       }
       if (req.method === 'GET') {
-        send(res, 200, await query(parts));
+        send(res, 200, await query(parts, url.searchParams));
         return;
       }
       // 쓰기 요청: 다른 사이트에서 보낸 요청(CSRF)을 막는다.
@@ -224,7 +236,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       send(res, 200, await mutate(req.method ?? '', parts, req));
     } catch (e) {
       if (e instanceof HttpError) send(res, e.status, { error: e.message });
-      else if (e instanceof DevWikiError) send(res, e.key === 'intent.notFound' || e.key === 'requests.notFound' ? 404 : 400, { error: e.format(wiki.t), key: e.key });
+      else if (e instanceof DevWikiError) send(res, e.key === 'intent.notFound' || e.key === 'requests.notFound' || e.key === 'code.notFound' ? 404 : 400, { error: e.format(wiki.t), key: e.key });
       else send(res, 500, { error: (e as Error).message });
     }
   });

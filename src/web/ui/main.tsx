@@ -1,8 +1,25 @@
-// DevWiki GUI: 사람이 위키를 훑어보고 제안·요청·stale을 처리하는 화면 (M1a 최소판: 홈, 문서, 제안함, 요청).
+// DevWiki GUI: 사람이 위키를 훑어보고 제안·요청·stale을 처리하는 화면.
+// 홈(목차·최근 바뀐 페이지·처리할 것), 주제 페이지, 결정 섹션, 코드 페이지, 문서, 제안함, 요청 (PLAN.md §13).
 import { render, type ComponentChildren } from 'preact';
 import { useCallback, useEffect, useState } from 'preact/hooks';
-import { enc, get, onWikiChange, post, type DocDetail, type DocSummary, type LinkIssue, type Overview, type RequestItem } from './api.ts';
+import {
+  enc,
+  get,
+  onWikiChange,
+  post,
+  type CodeView,
+  type DecisionRow,
+  type DocBrief,
+  type DocDetail,
+  type DocSummary,
+  type LinkIssue,
+  type Overview,
+  type RecentPage,
+  type RequestItem,
+  type TreeNode,
+} from './api.ts';
 import { Markdown } from './markdown.tsx';
+import { foldDiff, getSeen, lineDiff, markSeen } from './seen.ts';
 import './style.css';
 
 // ── 메시지 (서버가 현재 언어의 gui.* 문구를 내려준다) ────────────────
@@ -43,7 +60,7 @@ function Loading({ error, retry }: { error?: string; retry?: () => void }) {
   );
 }
 
-function Badge({ kind, value }: { kind: 'type' | 'status' | 'link'; value: string }) {
+function Badge({ kind, value }: { kind: 'type' | 'status' | 'link' | 'impl' | 'source' | 'seen'; value: string }) {
   return <span class={`badge ${kind}-${value}`}>{t(`gui.${kind}.${value}`)}</span>;
 }
 
@@ -55,6 +72,8 @@ function DocLink({ doc }: { doc: { id: string; title: string } }) {
   );
 }
 
+const codeHref = (path: string) => `#/code/${path.split('/').map(enc).join('/')}`;
+
 function Section({ title, count, children }: { title: string; count?: number; children: ComponentChildren }) {
   return (
     <section>
@@ -64,6 +83,20 @@ function Section({ title, count, children }: { title: string; count?: number; ch
       </h2>
       {children}
     </section>
+  );
+}
+
+function DocList({ docs }: { docs: DocBrief[] }) {
+  return docs.length ? (
+    <ul class="plain">
+      {docs.map(d => (
+        <li key={d.id}>
+          <Badge kind="type" value={d.type} /> <DocLink doc={d} /> {d.status !== 'accepted' && <Badge kind="status" value={d.status} />}
+        </li>
+      ))}
+    </ul>
+  ) : (
+    <p class="muted">{t('gui.none')}</p>
   );
 }
 
@@ -179,6 +212,53 @@ function RequestRow({ r, done }: { r: RequestItem; done: () => void }) {
   );
 }
 
+// ── 위키 구조 공통 ───────────────────────────────────────────
+
+function Tree({ nodes }: { nodes: TreeNode[] }) {
+  return (
+    <ul class="tree">
+      {nodes.map(n => (
+        <li key={n.id}>
+          <a href={`#/docs/${enc(n.id)}`}>{n.title}</a>
+          {n.children.length > 0 && <Tree nodes={n.children} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 이 브라우저에서 마지막으로 확인한 뒤 바뀌었는지. 한 번도 열지 않은 페이지는 'new'다 */
+function seenState(id: string, hash: string): 'changed' | 'new' | 'same' {
+  const seen = getSeen(id);
+  return !seen ? 'new' : seen.hash !== hash ? 'changed' : 'same';
+}
+
+function SeenBadge({ id, hash }: { id: string; hash: string }) {
+  const state = seenState(id, hash);
+  return state === 'same' ? null : <Badge kind="seen" value={state} />;
+}
+
+const when = (iso: string) => (iso ? new Date(iso).toLocaleString() : '');
+
+function RecentList({ pages }: { pages: RecentPage[] }) {
+  return (
+    <ul class="plain">
+      {pages.map(p => (
+        <li key={p.id}>
+          <DocLink doc={p} /> <SeenBadge id={p.id} hash={p.fileHash} />
+          <div class="muted small">
+            {p.uncommitted ? t('gui.recent.uncommitted', { at: when(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: when(p.changedAt) }) : when(p.changedAt)}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ImplBadge({ value }: { value: string | null }) {
+  return value ? <Badge kind="impl" value={value} /> : null;
+}
+
 // ── 화면 ─────────────────────────────────────────────────────
 
 function Home() {
@@ -191,6 +271,14 @@ function Home() {
         <h2>{t('gui.home.vision')}</h2>
         {data.vision ? <p class="vision-title"><DocLink doc={data.vision} /></p> : <p class="muted">{t('gui.home.noVision')}</p>}
       </section>
+      <div class="columns">
+        <Section title={t('gui.home.topics')} count={data.topics.length}>
+          {data.topics.length ? <Tree nodes={data.topics} /> : <p class="muted">{t('gui.home.noTopics')}</p>}
+        </Section>
+        <Section title={t('gui.home.recent')}>
+          {data.recent.length ? <RecentList pages={data.recent} /> : <p class="muted">{t('gui.none')}</p>}
+        </Section>
+      </div>
       {attention === 0 && <p class="all-clear">{t('gui.home.allClear')}</p>}
       {data.proposals.length > 0 && (
         <Section title={t('gui.home.proposals')} count={data.proposals.length}>
@@ -267,17 +355,51 @@ function Docs() {
   );
 }
 
+/** 마지막으로 본 내용과 지금 내용의 차이. 같은 줄은 앞뒤 두 줄만 남기고 접는다 */
+function DiffView({ before, after }: { before: string; after: string }) {
+  return (
+    <pre class="diff">
+      {foldDiff(lineDiff(before, after)).map((l, k) =>
+        l === null ? <div key={k} class="diff-fold">…</div> : <div key={k} class={`diff-line diff-${l.op === '+' ? 'add' : l.op === '-' ? 'del' : 'same'}`}>{`${l.op} ${l.text}`}</div>,
+      )}
+    </pre>
+  );
+}
+
 function DocPage({ id }: { id: string }) {
   const { data, error, reload } = useLoad(() => get<DocDetail>(`docs/${enc(id)}`), [id]);
+  const [showDiff, setShowDiff] = useState(false);
+  const [, setSeenTick] = useState(0);
+  // 처음 여는 페이지는 지금 내용을 "본 것"으로 기억한다. 다음에 바뀌면 차이를 보여줄 기준이다.
+  useEffect(() => {
+    if (data && !getSeen(data.id)) markSeen(data.id, data.fileHash, data.body);
+  }, [data]);
   if (!data) return <Loading error={error} retry={reload} />;
   // 본문 첫 줄의 '# 제목'은 머리에 이미 보이므로 뺀다.
   const body = data.body.replace(/^#\s+.*(\r?\n)+/, '');
   const stale = data.links.filter(l => l.state === 'stale').map(l => ({ docId: data.id, target: l.target }));
+  const seen = getSeen(data.id);
+  const changed = seen !== undefined && seen.hash !== data.fileHash;
+  const { parent, children, refs, backlinks, related } = data.wiki;
+  const decided = refs.filter(r => r.doc?.type === 'decision');
+  const childIds = new Set(children.map(c => c.id));
+  const otherRefs = refs.filter(r => r.doc && r.doc.type !== 'decision' && !childIds.has(r.doc.id) && r.doc.id !== parent?.id);
+  const missingRefs = refs.filter(r => !r.doc);
+  const refMap = new Map(refs.map(r => [r.target, r.doc]));
+  const codeFiles = new Set(
+    data.links.filter(l => l.state !== 'broken' && l.state !== 'missing' && l.kind !== 'glob').map(l => l.target.split('#')[0]!),
+  );
   return (
     <article>
-      <p><a href="#/docs">← {t('gui.back')}</a></p>
+      <p class="crumbs">
+        <a href="#/docs">← {t('gui.back')}</a>
+        {parent && <> · {t('gui.page.parent')} <DocLink doc={parent} /></>}
+      </p>
       <header class="doc-header">
-        <div><Badge kind="type" value={data.type} /> <Badge kind="status" value={data.status} /> <span class="doc-id">{data.id}</span></div>
+        <div>
+          <Badge kind="type" value={data.type} /> <Badge kind="status" value={data.status} /> <ImplBadge value={data.implementation} />{' '}
+          <span class="doc-id">{data.id}</span>
+        </div>
         <h1>{data.title}</h1>
         {(data.strength || data.decidedAt) && (
           <p class="muted small">{t('gui.doc.meta', { strength: data.strength ?? '-', decided: data.decidedAt ?? '-', confirmed: data.lastConfirmed ?? '-' })}</p>
@@ -285,16 +407,184 @@ function DocPage({ id }: { id: string }) {
         <p class="muted small">{t('gui.doc.file', { path: data.path })}</p>
         {data.status === 'proposed' && <ProposalActions id={data.id} done={reload} />}
       </header>
-      <Markdown source={body} />
+      {changed && (
+        <div class="changed-banner">
+          <span>{t('gui.page.changed')}</span>{' '}
+          <button onClick={() => setShowDiff(!showDiff)}>{showDiff ? t('gui.page.hideDiff') : t('gui.page.showDiff')}</button>{' '}
+          <button
+            class="primary"
+            onClick={() => {
+              markSeen(data.id, data.fileHash, data.body);
+              setShowDiff(false);
+              setSeenTick(n => n + 1);
+            }}
+          >
+            {t('gui.page.markSeen')}
+          </button>
+          {showDiff && <DiffView before={seen.body} after={data.body} />}
+        </div>
+      )}
+      <Markdown source={body} links={{ refs: refMap, codeFiles }} />
+      {decided.length > 0 && (
+        <Section title={t('gui.page.decided')} count={decided.length}>
+          {decided.map(r => (
+            <div key={r.target} class={`card decided ${r.doc!.status !== 'accepted' && r.doc!.status !== 'open' ? 'faded' : ''}`}>
+              <div>
+                <DocLink doc={r.doc!} /> {r.doc!.status !== 'accepted' && <Badge kind="status" value={r.doc!.status} />} <ImplBadge value={r.doc!.implementation} />
+              </div>
+              <div class="small"><Markdown source={r.doc!.summary} /></div>
+              <p class="muted small">{t('gui.doc.meta', { strength: r.doc!.strength ?? '-', decided: r.doc!.decidedAt ?? '-', confirmed: '-' })}</p>
+            </div>
+          ))}
+        </Section>
+      )}
+      {children.length > 0 && <Section title={t('gui.page.children')} count={children.length}><DocList docs={children} /></Section>}
+      {related.length > 0 && <Section title={t('gui.page.related')} count={related.length}><DocList docs={related} /></Section>}
+      {otherRefs.length > 0 && <Section title={t('gui.page.refs')} count={otherRefs.length}><DocList docs={otherRefs.map(r => r.doc!)} /></Section>}
+      {missingRefs.length > 0 && (
+        <p class="muted small">{t('gui.page.missingRefs', { targets: missingRefs.map(r => r.target).join(', ') })}</p>
+      )}
+      {backlinks.length > 0 && <Section title={t('gui.page.backlinks')} count={backlinks.length}><DocList docs={backlinks} /></Section>}
       <Section title={t('gui.doc.links')} count={data.links.length}>
         {data.links.length === 0 ? <p class="muted">{t('gui.doc.noLinks')}</p> : (
           <ul class="plain">
-            {data.links.map(l => <li key={l.target}><Badge kind="link" value={l.state} /> <code>{l.target}</code></li>)}
+            {data.links.map(l => (
+              <li key={l.target}>
+                <Badge kind="link" value={l.state} /> {l.source === 'body' && <Badge kind="source" value="body" />}{' '}
+                {codeFiles.has(l.target.split('#')[0]!) ? <a href={codeHref(l.target.split('#')[0]!)}><code>{l.target}</code></a> : <code>{l.target}</code>}
+              </li>
+            ))}
           </ul>
         )}
         {stale.length > 0 && <StaleList items={stale} done={reload} />}
       </Section>
     </article>
+  );
+}
+
+function DecisionItem({ d }: { d: DecisionRow }) {
+  return (
+    <li class={`decision-row ${d.status === 'superseded' || d.status === 'rejected' ? 'faded' : ''}`}>
+      <div>
+        <DocLink doc={d} /> {d.strength === 'must' && <span class="badge strength-must">must</span>} <ImplBadge value={d.implementation} />{' '}
+        <span class="muted small">{d.decidedAt ?? ''}</span>
+      </div>
+      {d.summary && <div class="small"><Markdown source={d.summary} /></div>}
+      <div class="muted small">
+        {d.supersedes && <span>{t('gui.decisions.supersedes', { id: d.supersedes })} </span>}
+        {d.supersededBy && <span>{t('gui.decisions.supersededBy', { id: d.supersededBy })} </span>}
+        {d.topics.length > 0 && (
+          <span>
+            {t('gui.decisions.topics')}{' '}
+            {d.topics.map((tp, k) => <span key={tp.id}>{k > 0 && ', '}<a href={`#/docs/${enc(tp.id)}`}>{tp.title}</a></span>)}
+          </span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Decisions() {
+  const { data, error, reload } = useLoad(() => get<DecisionRow[]>('decisions'), []);
+  if (!data) return <Loading error={error} retry={reload} />;
+  const group = (status: string) => data.filter(d => d.status === status);
+  const groups: [string, DecisionRow[]][] = [
+    ['gui.decisions.open', group('open')],
+    ['gui.decisions.proposed', group('proposed')],
+    ['gui.decisions.active', group('accepted')],
+    ['gui.decisions.superseded', group('superseded')],
+  ];
+  const rejected = group('rejected');
+  return (
+    <>
+      {groups.filter(([, list]) => list.length).map(([key, list]) => (
+        <Section key={key} title={t(key)} count={list.length}>
+          <ul class="plain">{list.map(d => <DecisionItem key={d.id} d={d} />)}</ul>
+        </Section>
+      ))}
+      {rejected.length > 0 && (
+        <details>
+          <summary>{t('gui.decisions.rejected')} ({rejected.length})</summary>
+          <ul class="plain">{rejected.map(d => <DecisionItem key={d.id} d={d} />)}</ul>
+        </details>
+      )}
+      {data.length === 0 && <p class="muted">{t('gui.none')}</p>}
+    </>
+  );
+}
+
+function CodePage({ path }: { path: string }) {
+  const { data, error, reload } = useLoad(() => get<CodeView>(`code?path=${enc(path)}`), [path]);
+  if (!data) return <Loading error={error} retry={reload} />;
+  const parts = data.path ? data.path.split('/') : [];
+  const crumbs = (
+    <p class="crumbs">
+      <a href="#/code">{t('gui.code.root')}</a>
+      {parts.map((name, k) => (
+        <span key={k}> / {k === parts.length - 1 ? <strong>{name}</strong> : <a href={codeHref(parts.slice(0, k + 1).join('/'))}>{name}</a>}</span>
+      ))}
+    </p>
+  );
+  if (data.kind === 'dir') {
+    return (
+      <>
+        {crumbs}
+        <table class="code-table">
+          <tbody>
+            {data.entries.map(e => (
+              <tr key={e.path}>
+                <td><a href={codeHref(e.path)}>{e.kind === 'dir' ? `${e.name}/` : e.name}</a></td>
+                <td class="muted small">{e.kind === 'dir' ? t('gui.code.files', { count: e.files }) : ''}</td>
+                <td class="small">{e.docs > 0 ? t('gui.code.docs', { count: e.docs }) : ''}</td>
+                <td class="small">{e.stale > 0 && <span class="badge link-stale">{t('gui.code.stale', { count: e.stale })}</span>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </>
+    );
+  }
+  const topics = data.docs.filter(d => d.type === 'topic' || d.type === 'reference');
+  const rules = data.docs.filter(d => d.type !== 'topic' && d.type !== 'reference');
+  const linkList = (list: typeof data.docs) =>
+    list.length ? (
+      <ul class="plain">
+        {list.map(d => (
+          <li key={`${d.id}|${d.target}`}>
+            <Badge kind="link" value={d.state} /> <Badge kind="type" value={d.type} /> <DocLink doc={d} /> <span class="muted small">← <code>{d.target}</code></span>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="muted">{t('gui.none')}</p>
+    );
+  return (
+    <>
+      {crumbs}
+      <p class="muted small">
+        {data.lang ?? '-'} {data.parseStatus === 'partial' && <span class="badge link-stale">{t('gui.code.partial')}</span>}
+      </p>
+      <div class="columns">
+        <Section title={t('gui.code.topicsHere')} count={topics.length}>{linkList(topics)}</Section>
+        <Section title={t('gui.code.rulesHere')} count={rules.length}>{linkList(rules)}</Section>
+      </div>
+      <Section title={t('gui.code.symbols')} count={data.symbols.length}>
+        {data.symbols.length === 0 ? <p class="muted">{t('gui.code.noSymbols')}</p> : (
+          <table class="code-table">
+            <tbody>
+              {data.symbols.map(s => (
+                <tr key={`${s.qualifiedName}:${s.startLine}`}>
+                  <td class="muted small">{s.kind}</td>
+                  <td><code>{s.qualifiedName}</code>{s.exported && <span class="muted small"> · export</span>}</td>
+                  <td class="small"><code>{s.signature ?? ''}</code></td>
+                  <td class="muted small">{t('gui.code.lines', { start: s.startLine, end: s.endLine })}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+    </>
   );
 }
 
@@ -311,7 +601,7 @@ function Proposals() {
         <article key={d.id} class="card">
           <div><Badge kind="type" value={d.type} /> <span class="doc-id">{d.id}</span></div>
           <h2>{d.title}</h2>
-          <Markdown source={d.body.replace(/^#\s+.*(\r?\n)+/, '')} />
+          <Markdown source={d.body.replace(/^#\s+.*(\r?\n)+/, '')} links={{ refs: new Map(d.wiki.refs.map(r => [r.target, r.doc])) }} />
           {/* 연결을 상태와 함께 보여준다. 대상이 없는 경로는 승인 전에 눈에 띄어야 한다. */}
           <p class="small">
             <strong>{t('gui.doc.links')}</strong>{' '}
@@ -357,6 +647,8 @@ function useHash(): string {
 
 const NAV = [
   { hash: '#/', key: 'gui.nav.home' },
+  { hash: '#/decisions', key: 'gui.nav.decisions' },
+  { hash: '#/code', key: 'gui.nav.code' },
   { hash: '#/docs', key: 'gui.nav.docs' },
   { hash: '#/proposals', key: 'gui.nav.proposals' },
   { hash: '#/requests', key: 'gui.nav.requests' },
@@ -365,12 +657,16 @@ const NAV = [
 function App() {
   const hash = useHash();
   const doc = /^#\/docs\/(.+)$/.exec(hash);
+  const code = /^#\/code(?:\/(.*))?$/.exec(hash);
+  const codePath = code ? (code[1] ?? '').split('/').map(decodeURIComponent).join('/') : '';
   const page = doc ? <DocPage id={decodeURIComponent(doc[1]!)} />
+    : code ? <CodePage path={codePath} />
     : hash === '#/docs' ? <Docs />
+    : hash === '#/decisions' ? <Decisions />
     : hash === '#/proposals' ? <Proposals />
     : hash === '#/requests' ? <Requests />
     : <Home />;
-  const current = doc ? '#/docs' : hash;
+  const current = doc ? '#/docs' : code ? '#/code' : hash;
   return (
     <>
       <nav>

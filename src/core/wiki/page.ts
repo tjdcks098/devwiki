@@ -1,0 +1,285 @@
+// 사람이 보는 위키 화면의 자동 부분을 보여줄 때 합성한다 (PLAN.md §13.2: Markdown에는 서술만 두고 나머지는 인덱스에서 만든다).
+import { spawnSync } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Db } from '../db/adapter.ts';
+import { NARRATIVE_TYPES, NARRATIVE_TYPES_SQL } from '../intent/model.ts';
+import { coversPath, type LinkState } from '../link/links.ts';
+import { clipText, summaryOf } from '../render/text.ts';
+import { topicTree, type TreeNode } from './tree.ts';
+
+export interface DocBrief {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+}
+
+/** 본문의 [[..]] 하나. 찾은 문서면 펼쳐 보여줄 내용을 함께 준다 */
+export interface RefInfo {
+  target: string;
+  doc: (DocBrief & { strength: string | null; decidedAt: string | null; implementation: string | null; summary: string }) | null;
+}
+
+export interface PageExtras {
+  parent: DocBrief | null;
+  children: DocBrief[];
+  refs: RefInfo[];
+  backlinks: DocBrief[];
+  /** 이 페이지와 같은 코드를 다루는 결정 (본문에서 링크하지 않은 것) */
+  related: DocBrief[];
+}
+
+interface LinkRowDb {
+  doc_id: string;
+  target_kind: 'file' | 'glob' | 'symbol';
+  target: string;
+  state: LinkState;
+  source: string;
+}
+
+const brief = (db: Db, id: string): DocBrief | undefined =>
+  db.get<DocBrief>('SELECT id, title, type, status FROM intent_docs WHERE id = ?', id);
+
+/** 연결 대상이 가리키는 실제 파일들 (glob은 인덱스의 파일로 펼친다) */
+function filesOf(db: Db, links: readonly Pick<LinkRowDb, 'target_kind' | 'target'>[]): Set<string> {
+  const all = db.all<{ path: string }>('SELECT path FROM files').map(f => f.path);
+  const out = new Set<string>();
+  for (const l of links) {
+    if (l.target_kind === 'glob') {
+      for (const f of all) if (coversPath('glob', l.target, f)) out.add(f);
+    } else {
+      out.add(l.target_kind === 'symbol' ? l.target.split('#')[0]! : l.target);
+    }
+  }
+  return out;
+}
+
+export function pageExtras(db: Db, id: string): PageExtras {
+  const self = db.get<{ parent: string | null }>('SELECT parent FROM intent_docs WHERE id = ?', id);
+  const parent = self?.parent ? (brief(db, self.parent) ?? null) : null;
+  const children = db.all<DocBrief>("SELECT id, title, type, status FROM intent_docs WHERE parent = ? AND type = 'topic' ORDER BY title, id", id);
+
+  const refs: RefInfo[] = db
+    .all<{ target: string; resolved_id: string | null }>('SELECT target, resolved_id FROM doc_refs WHERE from_id = ? ORDER BY rowid', id)
+    .map(r => {
+      const row = r.resolved_id
+        ? db.get<DocBrief & { strength: string | null; decided_at: string | null; implementation: string | null; body: string }>(
+            'SELECT id, title, type, status, strength, decided_at, implementation, body FROM intent_docs WHERE id = ?',
+            r.resolved_id,
+          )
+        : undefined;
+      return {
+        target: r.target,
+        doc: row
+          ? {
+              id: row.id, title: row.title, type: row.type, status: row.status, strength: row.strength,
+              decidedAt: row.decided_at, implementation: row.implementation, summary: clipText(summaryOf(row.body), 400),
+            }
+          : null,
+      };
+    });
+
+  const backlinks = db.all<DocBrief>(
+    `SELECT DISTINCT d.id, d.title, d.type, d.status FROM doc_refs r JOIN intent_docs d ON d.id = r.from_id
+     WHERE r.resolved_id = ? AND r.from_id != ? ORDER BY d.type, d.id`,
+    id, id,
+  );
+
+  // 같은 코드를 다루는 결정. 주제 페이지가 "이 동작에 걸린 규칙"을 링크하지 않았어도 보이게 한다.
+  const mine = filesOf(db, db.all<LinkRowDb>('SELECT target_kind, target FROM links WHERE doc_id = ?', id));
+  const linked = new Set(refs.map(r => r.doc?.id).filter(Boolean));
+  const related: DocBrief[] = [];
+  if (mine.size) {
+    const rules = db.all<LinkRowDb & DocBrief>(
+      `SELECT l.doc_id, l.target_kind, l.target, d.id, d.title, d.type, d.status FROM links l JOIN intent_docs d ON d.id = l.doc_id
+       WHERE d.type NOT IN (${NARRATIVE_TYPES_SQL}) AND l.doc_id != ? ORDER BY d.id`,
+      id,
+    );
+    const seen = new Set<string>();
+    for (const r of rules) {
+      if (seen.has(r.id) || linked.has(r.id)) continue;
+      if ([...mine].some(f => coversPath(r.target_kind, r.target, f))) {
+        seen.add(r.id);
+        related.push({ id: r.id, title: r.title, type: r.type, status: r.status });
+      }
+    }
+  }
+  return { parent, children, refs, backlinks, related };
+}
+
+// ── 홈: 목차와 최근 바뀐 페이지 ─────────────────────────────
+
+export function topicTreeOf(db: Db): TreeNode[] {
+  return topicTree(db.all<{ id: string; title: string; parent: string | null }>("SELECT id, title, parent FROM intent_docs WHERE type = 'topic' AND status = 'accepted'"));
+}
+
+export interface RecentPage extends DocBrief {
+  fileHash: string;
+  /** 커밋되지 않은 변경이면 파일 수정 시각, 아니면 마지막 커밋 시각 (ISO) */
+  changedAt: string;
+  /** 마지막 커밋의 작성자. 커밋 전이거나 git이 없으면 null */
+  author: string | null;
+  uncommitted: boolean;
+}
+
+function git(root: string, args: string[]): string | undefined {
+  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout : undefined;
+}
+
+/**
+ * 서술 문서(주제·자료) 중 최근에 바뀐 것. AI가 승인 없이 고친 서술을 사람이 확인하는 입구다 (DEC-033).
+ * git 호출은 두 번(log, status)으로 끝낸다.
+ */
+export function recentPages(root: string, db: Db, limit = 10): RecentPage[] {
+  const docs = db.all<DocBrief & { path: string; file_hash: string }>(
+    `SELECT id, title, type, status, path, file_hash FROM intent_docs WHERE type IN (${NARRATIVE_TYPES.map(t => `'${t}'`).join(', ')}) AND status = 'accepted'`,
+  );
+  if (!docs.length) return [];
+  const lastCommit = new Map<string, { author: string; at: string }>();
+  const log = git(root, ['log', '-n', '500', '--format=%x00%an%x09%aI', '--name-only', '--', '.devwiki/docs']);
+  if (log) {
+    for (const entry of log.split('\0').slice(1)) {
+      const [head, ...files] = entry.split('\n');
+      const [author, at] = (head ?? '').split('\t');
+      for (const f of files.map(s => s.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: at ?? '' });
+    }
+  }
+  const dirty = new Set(
+    (git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.devwiki/docs']) ?? '')
+      .split('\0')
+      .filter(Boolean)
+      .map(line => line.slice(3)),
+  );
+  const pages = docs.map(d => {
+    const file = join(root, d.path);
+    const mtime = existsSync(file) ? statSync(file).mtime.toISOString() : '';
+    const commit = lastCommit.get(d.path);
+    const uncommitted = dirty.has(d.path) || (!commit && log !== undefined);
+    return {
+      id: d.id, title: d.title, type: d.type, status: d.status, fileHash: d.file_hash,
+      changedAt: uncommitted || !commit ? mtime : commit.at,
+      author: uncommitted ? null : (commit?.author ?? null),
+      uncommitted,
+    };
+  });
+  return pages.sort((a, b) => b.changedAt.localeCompare(a.changedAt)).slice(0, limit);
+}
+
+// ── 결정 섹션 ───────────────────────────────────────────────
+
+export interface DecisionRow extends DocBrief {
+  strength: string | null;
+  decidedAt: string | null;
+  implementation: string | null;
+  supersedes: string | null;
+  supersededBy: string | null;
+  /** 이 결정을 링크한 주제 페이지 (결정이 어느 주제에 속하는지는 이 역링크로 안다, §13.2) */
+  topics: DocBrief[];
+  summary: string;
+}
+
+export function decisionList(db: Db): DecisionRow[] {
+  const rows = db.all<DocBrief & { strength: string | null; decided_at: string | null; implementation: string | null; supersedes: string | null; body: string }>(
+    "SELECT id, title, type, status, strength, decided_at, implementation, supersedes, body FROM intent_docs WHERE type = 'decision'",
+  );
+  const supersededBy = new Map(rows.filter(r => r.supersedes).map(r => [r.supersedes!, r.id]));
+  const topics = db.all<{ resolved_id: string } & DocBrief>(
+    "SELECT r.resolved_id, d.id, d.title, d.type, d.status FROM doc_refs r JOIN intent_docs d ON d.id = r.from_id WHERE d.type = 'topic' ORDER BY d.title",
+  );
+  return rows
+    .map(r => ({
+      id: r.id, title: r.title, type: r.type, status: r.status, strength: r.strength, decidedAt: r.decided_at,
+      implementation: r.implementation, supersedes: r.supersedes, supersededBy: supersededBy.get(r.id) ?? null,
+      topics: topics.filter(t => t.resolved_id === r.id).map(t => ({ id: t.id, title: t.title, type: t.type, status: t.status })),
+      summary: clipText(summaryOf(r.body), 240),
+    }))
+    .sort((a, b) => (b.decidedAt ?? '').localeCompare(a.decidedAt ?? '') || b.id.localeCompare(a.id, undefined, { numeric: true }));
+}
+
+// ── 코드 페이지 ─────────────────────────────────────────────
+
+export interface CodeLinkInfo extends DocBrief {
+  target: string;
+  state: string;
+  source: string;
+}
+
+export interface CodeEntry {
+  kind: 'dir' | 'file';
+  path: string;
+  name: string;
+  /** 디렉터리 아래 파일 수 (파일이면 1) */
+  files: number;
+  /** 이 항목을 다루는 문서 수 (결정·주제 등) */
+  docs: number;
+  stale: number;
+}
+
+export interface CodeDirView {
+  kind: 'dir';
+  path: string;
+  entries: CodeEntry[];
+}
+
+export interface CodeFileView {
+  kind: 'file';
+  path: string;
+  lang: string | null;
+  parseStatus: string;
+  symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; exported: boolean; startLine: number; endLine: number }[];
+  docs: CodeLinkInfo[];
+}
+
+/** 파일마다 걸린 문서 연결. 디렉터리·파일 화면이 같이 쓴다 */
+function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo[]> {
+  const links = db.all<LinkRowDb & DocBrief>(
+    'SELECT l.doc_id, l.target_kind, l.target, l.state, l.source, d.id, d.title, d.type, d.status FROM links l JOIN intent_docs d ON d.id = l.doc_id ORDER BY d.type, d.id',
+  );
+  const out = new Map<string, CodeLinkInfo[]>();
+  for (const f of files) {
+    const hits = links
+      .filter(l => coversPath(l.target_kind, l.target, f))
+      .map(l => ({ id: l.id, title: l.title, type: l.type, status: l.status, target: l.target, state: l.state, source: l.source }));
+    if (hits.length) out.set(f, hits);
+  }
+  return out;
+}
+
+/** 경로가 파일이면 파일 화면, 디렉터리(빈 문자열은 루트)면 바로 아래 항목. 없으면 undefined */
+export function codeView(db: Db, path: string): CodeDirView | CodeFileView | undefined {
+  const clean = path.replace(/^\/+|\/+$/g, '');
+  const file = db.get<{ path: string; lang: string | null; parse_status: string }>('SELECT path, lang, parse_status FROM files WHERE path = ?', clean);
+  if (file) {
+    const symbols = db
+      .all<{ name: string; qualified_name: string; kind: string; signature: string | null; exported: number; start_line: number; end_line: number }>(
+        'SELECT name, qualified_name, kind, signature, exported, start_line, end_line FROM symbols WHERE file = ? ORDER BY start_line',
+        clean,
+      )
+      .map(s => ({ name: s.name, qualifiedName: s.qualified_name, kind: s.kind, signature: s.signature, exported: s.exported === 1, startLine: s.start_line, endLine: s.end_line }));
+    return { kind: 'file', path: clean, lang: file.lang, parseStatus: file.parse_status, symbols, docs: linksByFile(db, [clean]).get(clean) ?? [] };
+  }
+  const prefix = clean ? `${clean}/` : '';
+  const under = db.all<{ path: string }>('SELECT path FROM files ORDER BY path').map(f => f.path).filter(p => p.startsWith(prefix));
+  if (!under.length) return undefined;
+  const byFile = linksByFile(db, under);
+  const entries = new Map<string, CodeEntry & { docIds: Set<string>; staleKeys: Set<string> }>();
+  for (const p of under) {
+    const rest = p.slice(prefix.length);
+    const slash = rest.indexOf('/');
+    const name = slash < 0 ? rest : rest.slice(0, slash);
+    const kind = slash < 0 ? 'file' : 'dir';
+    const key = `${kind}:${name}`;
+    const e = entries.get(key) ?? { kind, path: prefix + name, name, files: 0, docs: 0, stale: 0, docIds: new Set<string>(), staleKeys: new Set<string>() };
+    e.files++;
+    for (const l of byFile.get(p) ?? []) {
+      e.docIds.add(l.id);
+      if (l.state === 'stale') e.staleKeys.add(`${l.id}|${l.target}`);
+    }
+    entries.set(key, e);
+  }
+  const list = [...entries.values()].map(({ docIds, staleKeys, ...e }) => ({ ...e, docs: docIds.size, stale: staleKeys.size }));
+  list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1));
+  return { kind: 'dir', path: clean, entries: list };
+}

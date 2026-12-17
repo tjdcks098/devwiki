@@ -476,7 +476,7 @@ A6 완료 후 대상 프로젝트를 정하고 3주간 측정한다. 매주 회�
 |---|---|---|
 | W0 개선 ✅ | NOTE-001 차단 안내("같은 응답의 다른 편집은 적용됐을 수 있다"), GUI 자동 반영(→ 탭 복귀 방식 DEC-034는 기각, 서버 푸시 SSE로 바꿈), 고정본 교체 도구(`scripts/freeze.ts`: pack·설치·네 진입점 재설치·확인), NOTE-002(prepare를 `scripts/prepare.mjs`로: 설치된 쪽에서는 건너뜀, 개발용에서는 전체 빌드) | 2026-12-18 완료. 고정본 교체: 커밋한 뒤 `node scripts/freeze.ts --target D:/workspace/CivilSim` |
 | W1 데이터 모델 ✅ | 문서 종류 topic·reference, `parent`, 결정의 `implementation`, `[[ID]]`·`[[이름]]` 링크와 역링크, 본문 코드 링크, 주제 페이지 stale | 2026-12-18 완료. 스키마 v3, `src/core/wiki/refs.ts`·`tree.ts`. 주제 페이지 연결은 W4 전까지 push에서 뺌(제안 DEC-036). 같은 날 GUI 서버 푸시(제안 DEC-035) |
-| W2 GUI | 홈 목차 트리·최근 바뀐 페이지, 주제 페이지(서술 + 정한 것 펼침 + 관련 결정·코드·역링크 + 변경 표시), 결정 섹션, 코드 페이지(디렉터리 → 파일) | |
+| W2 GUI ✅ | 홈 목차 트리·최근 바뀐 페이지, 주제 페이지(서술 + 정한 것 펼침 + 관련 결정·코드·역링크 + 변경 표시), 결정 섹션, 코드 페이지(디렉터리 → 파일) | 2026-12-18 완료. `src/core/wiki/page.ts`(합성), API `/api/decisions`·`/api/code?path=`, 화면 `src/web/ui/main.tsx`·`seen.ts`. "본 뒤 바뀜"은 브라우저에 기억(제안 DEC-038). 스키마 v4(supersedes) |
 | W3 타임라인 | 주제 페이지·결정 섹션의 시간순 이력: 결정 변화 + 연결 코드의 git 커밋 + 서술 변경 | git에서 만듦, 토큰 0 |
 | W4 AI 쪽 | brief 주제 목차, 파일을 다룰 때 주제 요약, `wiki_page` MCP 도구, 주제 페이지 stale 알림(편집 직후·회고) | push 판정에 따라 조정 |
 | W5 DevWiki 주제 페이지 | DevWiki 자신의 주제 페이지를 이 세션이 쓴다(DEC-026: 그 프로젝트를 개발하는 세션이 쓴다) | 실제로 써 보며 W1~W4를 다듬음 |

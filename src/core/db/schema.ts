@@ -141,6 +141,11 @@ export const MIGRATIONS: readonly string[] = [
   CREATE INDEX doc_refs_by_resolved ON doc_refs(resolved_id);
   DELETE FROM meta WHERE key = 'intent_cache';
   `,
+  // v4 (2026-12-18): 결정 섹션이 대체 관계(이 결정을 무엇이 대체했나)를 보여주도록 supersedes를 저장한다.
+  `
+  ALTER TABLE intent_docs ADD COLUMN supersedes TEXT;
+  DELETE FROM meta WHERE key = 'intent_cache';
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

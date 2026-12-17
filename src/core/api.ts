@@ -21,6 +21,8 @@ import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
 import { watchWiki as watchWikiFiles } from './watch.ts';
+import { codeView, decisionList, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import type { TreeNode } from './wiki/tree.ts';
 import { computeReport, modeAt, parsePeriodBound, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
@@ -163,16 +165,29 @@ export interface DocDetail extends DocSummary {
    * 문서가 적어 둔 covers와 그 상태. 승인·미결 문서는 ok | stale | broken이다.
    * 제안·거절·대체된 문서는 아직 추적하지 않으므로 pending(대상이 있음) | missing(대상이 없음)이다.
    */
-  links: { kind: string; target: string; state: string }[];
+  links: { kind: string; target: string; state: string; source: string }[];
+  implementation: string | null;
+  /** 파일 내용의 해시. 화면이 "마지막으로 본 뒤 바뀜"을 판단하는 데 쓴다 */
+  fileHash: string;
+  /** 목차·[[링크]]·역링크·같은 코드를 다루는 결정 (보여줄 때 합성, PLAN.md §13.2) */
+  wiki: PageExtras;
 }
 
-export function listIntentDocs(wiki: Wiki): DocSummary[] {
+function docSummaries(wiki: Wiki): DocSummary[] {
   return wiki.db.all<DocSummary>('SELECT id, type, status, title, path FROM intent_docs ORDER BY type, id');
 }
 
-export function getIntentDoc(wiki: Wiki, id: string): DocDetail {
-  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string }>(
-    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers FROM intent_docs WHERE id = ?',
+/** 문서 목록. 화면은 파일이 바뀐 뒤(서버 푸시) 부르므로 인덱스를 먼저 갱신한다 */
+export async function listIntentDocs(wiki: Wiki): Promise<DocSummary[]> {
+  await refreshWiki(wiki);
+  return docSummaries(wiki);
+}
+
+/** 문서 상세. 인덱스를 먼저 갱신해 방금 고친 문서도 새 내용으로 보여준다 */
+export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
+  await refreshWiki(wiki);
+  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string; implementation: string | null; file_hash: string }>(
+    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers, implementation, file_hash FROM intent_docs WHERE id = ?',
     id,
   );
   if (!row) throw new DevWikiError('intent.notFound', { id });
@@ -185,10 +200,16 @@ export function getIntentDoc(wiki: Wiki, id: string): DocDetail {
     kind: c.kind,
     target: c.key,
     state: tracked.get(c.key) ?? (targetHash(wiki.db, c) === null ? 'missing' : 'pending'),
+    source: 'covers',
   }));
+  // 주제 페이지 본문에서 읽은 코드 링크는 covers에 없으므로 links 테이블에서 더한다.
+  for (const b of wiki.db.all<{ target_kind: string; target: string; state: string }>("SELECT target_kind, target, state FROM links WHERE doc_id = ? AND source = 'body' ORDER BY target", id)) {
+    links.push({ kind: b.target_kind as CoverTarget['kind'], target: b.target, state: b.state, source: 'body' });
+  }
   return {
     id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
     strength: row.strength, decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, links,
+    implementation: row.implementation, fileHash: row.file_hash, wiki: pageExtras(wiki.db, row.id),
   };
 }
 
@@ -202,12 +223,16 @@ export interface Overview {
   broken: { docId: string; target: string }[];
   requests: RequestItem[];
   warnings: number;
+  /** 주제 페이지 목차 (parent 트리) */
+  topics: TreeNode[];
+  /** 최근 바뀐 주제·자료 페이지. AI가 승인 없이 고친 서술을 사람이 확인하는 입구다 */
+  recent: RecentPage[];
 }
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
 export async function getOverview(wiki: Wiki): Promise<Overview> {
   await refreshWiki(wiki);
-  const docs = listIntentDocs(wiki);
+  const docs = docSummaries(wiki);
   const pick = (type: string, status: string) => docs.filter(d => d.type === type && d.status === status);
   const status = getIntentStatus(wiki);
   return {
@@ -220,6 +245,8 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     broken: status.broken,
     requests: listRequests(wiki).filter(r => r.status === 'open'),
     warnings: status.warnings.length,
+    topics: topicTreeOf(wiki.db),
+    recent: recentPages(wiki.root, wiki.db),
   };
 }
 
@@ -232,6 +259,20 @@ export function resolveStaleLinks(wiki: Wiki, docId: string, input: ResolveInput
   const resolved = resolveStale(intentCtx(wiki), docId, now, input);
   logUsage(wiki.paths.usageLog, { type: 'resolve', doc: docId, reviewer: input.reviewer, count: resolved }, now);
   return resolved;
+}
+
+/** 결정 섹션: 모든 결정을 최근 결정 순으로, 구현 상태·대체 관계·링크한 주제와 함께 */
+export async function listDecisions(wiki: Wiki): Promise<DecisionRow[]> {
+  await refreshWiki(wiki);
+  return decisionList(wiki.db);
+}
+
+/** 코드 페이지: 디렉터리(빈 문자열은 루트)면 바로 아래 항목, 파일이면 심볼과 걸린 문서 */
+export async function getCodeView(wiki: Wiki, path: string): Promise<CodeDirView | CodeFileView> {
+  await refreshWiki(wiki);
+  const view = codeView(wiki.db, path);
+  if (!view) throw new DevWikiError('code.notFound', { path });
+  return view;
 }
 
 export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): DocHit[] {
