@@ -21,7 +21,8 @@ import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
 import { watchWiki as watchWikiFiles } from './watch.ts';
-import { codeView, decisionList, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import { decisionLog, docTimeline, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
+import { bodyHash, codeView, decisionList, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { computeReport, modeAt, parsePeriodBound, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
@@ -168,7 +169,8 @@ export interface DocDetail extends DocSummary {
   links: { kind: string; target: string; state: string; source: string }[];
   implementation: string | null;
   /** 파일 내용의 해시. 화면이 "마지막으로 본 뒤 바뀜"을 판단하는 데 쓴다 */
-  fileHash: string;
+  /** 본문 해시: "본 뒤 바뀜"의 기준 (frontmatter만 바뀐 승인 등은 제외) */
+  bodyHash: string;
   /** 목차·[[링크]]·역링크·같은 코드를 다루는 결정 (보여줄 때 합성, PLAN.md §13.2) */
   wiki: PageExtras;
 }
@@ -209,7 +211,7 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
   return {
     id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
     strength: row.strength, decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, links,
-    implementation: row.implementation, fileHash: row.file_hash, wiki: pageExtras(wiki.db, row.id),
+    implementation: row.implementation, bodyHash: bodyHash(row.body), wiki: pageExtras(wiki.db, row.id),
   };
 }
 
@@ -265,6 +267,20 @@ export function resolveStaleLinks(wiki: Wiki, docId: string, input: ResolveInput
 export async function listDecisions(wiki: Wiki): Promise<DecisionRow[]> {
   await refreshWiki(wiki);
   return decisionList(wiki.db);
+}
+
+/** 한 페이지의 타임라인: 결정의 변화·검토·연결 코드와 서술의 커밋을 시간순으로 (git에서 만든다) */
+export async function getDocTimeline(wiki: Wiki, id: string): Promise<Timeline> {
+  await refreshWiki(wiki);
+  const timeline = docTimeline(wiki.paths, wiki.db, id);
+  if (!timeline) throw new DevWikiError('intent.notFound', { id });
+  return timeline;
+}
+
+/** 결정 섹션의 시간순 보기 (결정 로그) */
+export async function getDecisionLog(wiki: Wiki): Promise<TimelineEvent[]> {
+  await refreshWiki(wiki);
+  return decisionLog(wiki.paths, wiki.db);
 }
 
 /** 코드 페이지: 디렉터리(빈 문자열은 루트)면 바로 아래 항목, 파일이면 심볼과 걸린 문서 */

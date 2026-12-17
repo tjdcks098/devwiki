@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { NARRATIVE_TYPES, NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { coversPath, type LinkState } from '../link/links.ts';
+import { sha1 } from '../code/extract.ts';
 import { clipText, summaryOf } from '../render/text.ts';
 import { topicTree, type TreeNode } from './tree.ts';
 
@@ -114,8 +115,14 @@ export function topicTreeOf(db: Db): TreeNode[] {
   return topicTree(db.all<{ id: string; title: string; parent: string | null }>("SELECT id, title, parent FROM intent_docs WHERE type = 'topic' AND status = 'accepted'"));
 }
 
+/**
+ * "본 뒤 바뀜"의 기준. 파일 전체가 아니라 본문만 본다: 승인·확인일 갱신처럼 frontmatter만 바뀐 것은
+ * 사람이 읽을 내용이 바뀐 게 아니고, 상태는 배지로 이미 보인다.
+ */
+export const bodyHash = (body: string): string => sha1(body);
+
 export interface RecentPage extends DocBrief {
-  fileHash: string;
+  bodyHash: string;
   /** 커밋되지 않은 변경이면 파일 수정 시각, 아니면 마지막 커밋 시각 (ISO) */
   changedAt: string;
   /** 마지막 커밋의 작성자. 커밋 전이거나 git이 없으면 null */
@@ -123,7 +130,7 @@ export interface RecentPage extends DocBrief {
   uncommitted: boolean;
 }
 
-function git(root: string, args: string[]): string | undefined {
+export function git(root: string, args: string[]): string | undefined {
   const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : undefined;
 }
@@ -133,8 +140,8 @@ function git(root: string, args: string[]): string | undefined {
  * git 호출은 두 번(log, status)으로 끝낸다.
  */
 export function recentPages(root: string, db: Db, limit = 10): RecentPage[] {
-  const docs = db.all<DocBrief & { path: string; file_hash: string }>(
-    `SELECT id, title, type, status, path, file_hash FROM intent_docs WHERE type IN (${NARRATIVE_TYPES.map(t => `'${t}'`).join(', ')}) AND status = 'accepted'`,
+  const docs = db.all<DocBrief & { path: string; body: string }>(
+    `SELECT id, title, type, status, path, body FROM intent_docs WHERE type IN (${NARRATIVE_TYPES.map(t => `'${t}'`).join(', ')}) AND status = 'accepted'`,
   );
   if (!docs.length) return [];
   const lastCommit = new Map<string, { author: string; at: string }>();
@@ -158,7 +165,7 @@ export function recentPages(root: string, db: Db, limit = 10): RecentPage[] {
     const commit = lastCommit.get(d.path);
     const uncommitted = dirty.has(d.path) || (!commit && log !== undefined);
     return {
-      id: d.id, title: d.title, type: d.type, status: d.status, fileHash: d.file_hash,
+      id: d.id, title: d.title, type: d.type, status: d.status, bodyHash: bodyHash(d.body),
       changedAt: uncommitted || !commit ? mtime : commit.at,
       author: uncommitted ? null : (commit?.author ?? null),
       uncommitted,

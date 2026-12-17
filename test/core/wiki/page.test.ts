@@ -34,7 +34,7 @@ test('주제 페이지 상세: 상위·하위, 펼칠 결정, 역링크, 같은 
   assert.deepEqual(page.wiki.backlinks.map(b => b.id), ['TOPIC-002']);
   assert.deepEqual(page.wiki.related.map(r => r.id).sort(), [newer, util].sort(), '링크하지 않은 결정 중 같은 코드를 다루는 것');
   assert.deepEqual(page.links.map(l => [l.target, l.source]), [['src/auth/service.ts', 'body'], ['src/util/helpers.ts', 'body']]);
-  assert.match(page.fileHash, /^[0-9a-f]{40}$/);
+  assert.match(page.wiki ? page.bodyHash : '', /^[0-9a-f]{40}$/);
   assert.equal((await getIntentDoc(wiki, 'TOPIC-002')).wiki.parent?.id, 'TOPIC-001');
 });
 
@@ -72,4 +72,15 @@ test('코드 페이지: 디렉터리는 바로 아래 항목과 걸린 문서 �
   assert.ok(file.symbols.some(s => s.qualifiedName === 'AuthService'));
   assert.deepEqual(file.docs.map(d => [d.id, d.source]).sort(), [[newer, 'covers'], ['TOPIC-001', 'body']].sort());
   await assert.rejects(getCodeView(wiki, 'src/nope'), (e: Error & { key?: string }) => e.key === 'code.notFound');
+});
+
+test('승인처럼 frontmatter만 바뀌면 본문 해시("본 뒤 바뀜" 기준)는 그대로다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const id = writeIntentDoc(wiki, { type: 'decision', title: 'A', body: '## Decision\n\nB.', covers: ['src/auth/**'] }).id;
+  const before = (await getIntentDoc(wiki, id)).bodyHash;
+  acceptIntentDoc(wiki, id);
+  const after = await getIntentDoc(wiki, id);
+  assert.equal(after.status, 'accepted');
+  assert.equal(after.bodyHash, before);
 });

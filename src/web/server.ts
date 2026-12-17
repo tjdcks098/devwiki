@@ -11,6 +11,8 @@ import {
   acceptIntentDoc,
   closeUserRequest,
   getCodeView,
+  getDecisionLog,
+  getDocTimeline,
   getIntentDoc,
   getOverview,
   listDecisions,
@@ -125,7 +127,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   };
 
   const query = async (parts: string[], params: URLSearchParams): Promise<unknown> => {
-    const [resource, id] = parts;
+    const [resource, id, sub] = parts;
     if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki) };
     if (resource === 'overview') {
       recordUsage(wiki, { type: 'gui.view', page: 'home' });
@@ -135,7 +137,11 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       recordUsage(wiki, { type: 'gui.view', page: 'docs' });
       return listIntentDocs(wiki);
     }
-    if (resource === 'docs' && id) {
+    if (resource === 'docs' && id && sub === 'timeline') {
+      recordUsage(wiki, { type: 'gui.view', page: 'timeline', id });
+      return getDocTimeline(wiki, id);
+    }
+    if (resource === 'docs' && id && !sub) {
       recordUsage(wiki, { type: 'gui.view', page: 'doc', id });
       return getIntentDoc(wiki, id);
     }
@@ -143,7 +149,11 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       recordUsage(wiki, { type: 'gui.view', page: 'requests' });
       return listRequests(wiki);
     }
-    if (resource === 'decisions') {
+    if (resource === 'decisions' && id === 'log') {
+      recordUsage(wiki, { type: 'gui.view', page: 'decisionLog' });
+      return getDecisionLog(wiki);
+    }
+    if (resource === 'decisions' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'decisions' });
       return listDecisions(wiki);
     }

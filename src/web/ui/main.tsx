@@ -17,6 +17,8 @@ import {
   type RecentPage,
   type RequestItem,
   type TreeNode,
+  type Timeline,
+  type TimelineEvent,
 } from './api.ts';
 import { Markdown } from './markdown.tsx';
 import { foldDiff, getSeen, lineDiff, markSeen } from './seen.ts';
@@ -245,7 +247,7 @@ function RecentList({ pages }: { pages: RecentPage[] }) {
     <ul class="plain">
       {pages.map(p => (
         <li key={p.id}>
-          <DocLink doc={p} /> <SeenBadge id={p.id} hash={p.fileHash} />
+          <DocLink doc={p} /> <SeenBadge id={p.id} hash={p.bodyHash} />
           <div class="muted small">
             {p.uncommitted ? t('gui.recent.uncommitted', { at: when(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: when(p.changedAt) }) : when(p.changedAt)}
           </div>
@@ -372,14 +374,17 @@ function DocPage({ id }: { id: string }) {
   const [, setSeenTick] = useState(0);
   // 처음 여는 페이지는 지금 내용을 "본 것"으로 기억한다. 다음에 바뀌면 차이를 보여줄 기준이다.
   useEffect(() => {
-    if (data && !getSeen(data.id)) markSeen(data.id, data.fileHash, data.body);
+    if (!data) return;
+    const prev = getSeen(data.id);
+    // 처음 보거나, 예전 기준(파일 해시)으로 기억했지만 본문이 같으면 지금 것으로 기억한다
+    if (!prev || (prev.hash !== data.bodyHash && prev.body === data.body)) markSeen(data.id, data.bodyHash, data.body);
   }, [data]);
   if (!data) return <Loading error={error} retry={reload} />;
   // 본문 첫 줄의 '# 제목'은 머리에 이미 보이므로 뺀다.
   const body = data.body.replace(/^#\s+.*(\r?\n)+/, '');
   const stale = data.links.filter(l => l.state === 'stale').map(l => ({ docId: data.id, target: l.target }));
   const seen = getSeen(data.id);
-  const changed = seen !== undefined && seen.hash !== data.fileHash;
+  const changed = seen !== undefined && seen.hash !== data.bodyHash && seen.body !== data.body;
   const { parent, children, refs, backlinks, related } = data.wiki;
   const decided = refs.filter(r => r.doc?.type === 'decision');
   const childIds = new Set(children.map(c => c.id));
@@ -414,7 +419,7 @@ function DocPage({ id }: { id: string }) {
           <button
             class="primary"
             onClick={() => {
-              markSeen(data.id, data.fileHash, data.body);
+              markSeen(data.id, data.bodyHash, data.body);
               setShowDiff(false);
               setSeenTick(n => n + 1);
             }}
@@ -458,7 +463,111 @@ function DocPage({ id }: { id: string }) {
         )}
         {stale.length > 0 && <StaleList items={stale} done={reload} />}
       </Section>
+      <DocTimeline key={data.id} id={data.id} />
     </article>
+  );
+}
+
+// ── 타임라인 (PLAN.md §13.3) ───────────────────────────────
+
+const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+function FileList({ files, unreviewed }: { files: string[]; unreviewed: string[] }) {
+  if (!files.length) return null;
+  return (
+    <div class="tl-files">
+      {files.map(f => (
+        <span key={f}>
+          <a href={codeHref(f)}><code>{f}</code></a>
+          {unreviewed.includes(f) && <> <span class="badge link-stale">{t('gui.timeline.staleFile')}</span></>}{' '}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function TimelineItem({ e }: { e: TimelineEvent }) {
+  switch (e.kind) {
+    case 'doc':
+      return (
+        <li class={`tl-item tl-doc tl-${e.change}`}>
+          <span class="tl-time" />
+          <span class={`badge tl-change-${e.change}`}>{t(`gui.timeline.change.${e.change}`, { by: e.by ?? '' })}</span> <DocLink doc={e.doc} />
+          {e.reason && <div class="muted small">{e.reason}</div>}
+        </li>
+      );
+    case 'review':
+      return (
+        <li class="tl-item tl-review">
+          <span class="tl-time" />
+          <span class="badge">{t('gui.timeline.review', { by: t(`gui.timeline.by.${e.by ?? 'ai'}`) })}</span> <DocLink doc={e.doc} /> <code class="small">{e.target}</code>
+          {e.note && <div class="muted small">{e.note}</div>}
+        </li>
+      );
+    case 'commit':
+    case 'uncommitted':
+      return (
+        <li class={`tl-item tl-${e.kind}`}>
+          <span class="tl-time">{clock(e.at)}</span>
+          {e.kind === 'commit' ? (
+            <>
+              <code class="small">{e.hash.slice(0, 7)}</code> {e.subject} <span class="muted small">— {e.author}</span>
+            </>
+          ) : (
+            <span class="badge seen-changed">{t('gui.timeline.uncommitted')}</span>
+          )}
+          {e.pages.length > 0 && (
+            <div class="small">
+              {t('gui.timeline.narrative')} {e.pages.map((d, k) => <span key={d.id}>{k > 0 && ', '}<DocLink doc={d} /></span>)}
+            </div>
+          )}
+          <FileList files={e.files} unreviewed={e.unreviewed} />
+        </li>
+      );
+  }
+}
+
+const TIMELINE_PAGE = 40;
+
+function TimelineList({ events }: { events: TimelineEvent[] }) {
+  const [shown, setShown] = useState(TIMELINE_PAGE);
+  if (!events.length) return <p class="muted">{t('gui.timeline.empty')}</p>;
+  const visible = events.slice(0, shown);
+  const days = [...new Set(visible.map(e => e.day))];
+  return (
+    <div class="timeline">
+      {days.map(day => (
+        <section key={day} class="tl-day">
+          <h3>{day}</h3>
+          <ul class="plain">{visible.filter(e => e.day === day).map((e, i) => <TimelineItem key={i} e={e} />)}</ul>
+        </section>
+      ))}
+      {events.length > shown && (
+        <button onClick={() => setShown(n => n + TIMELINE_PAGE)}>{t('gui.timeline.more', { count: events.length - shown })}</button>
+      )}
+    </div>
+  );
+}
+
+function LoadedTimeline({ id }: { id: string }) {
+  const { data, error, reload } = useLoad(() => get<Timeline>(`docs/${enc(id)}/timeline`), [id]);
+  if (!data) return <Loading error={error} retry={reload} />;
+  return (
+    <>
+      {!data.git && <p class="muted small">{t('gui.timeline.noGit')}</p>}
+      <TimelineList events={data.events} />
+      {data.truncated && <p class="muted small">{t('gui.timeline.truncated')}</p>}
+    </>
+  );
+}
+
+/** git을 읽으므로 펼칠 때만 불러온다 */
+function DocTimeline({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Section title={t('gui.timeline.title')}>
+      {open ? <LoadedTimeline id={id} /> : <button onClick={() => setOpen(true)}>{t('gui.timeline.show')}</button>}
+    </Section>
   );
 }
 
@@ -484,7 +593,29 @@ function DecisionItem({ d }: { d: DecisionRow }) {
   );
 }
 
+function DecisionLog() {
+  const { data, error, reload } = useLoad(() => get<TimelineEvent[]>('decisions/log'), []);
+  if (!data) return <Loading error={error} retry={reload} />;
+  return <TimelineList events={data} />;
+}
+
 function Decisions() {
+  const [byTime, setByTime] = useState(false);
+  const toggle = (
+    <p class="toggle">
+      <button class={byTime ? '' : 'primary'} onClick={() => setByTime(false)}>{t('gui.decisions.byStatus')}</button>{' '}
+      <button class={byTime ? 'primary' : ''} onClick={() => setByTime(true)}>{t('gui.decisions.byTime')}</button>
+    </p>
+  );
+  return (
+    <>
+      {toggle}
+      {byTime ? <DecisionLog /> : <DecisionSections />}
+    </>
+  );
+}
+
+function DecisionSections() {
   const { data, error, reload } = useLoad(() => get<DecisionRow[]>('decisions'), []);
   if (!data) return <Loading error={error} retry={reload} />;
   const group = (status: string) => data.filter(d => d.status === status);

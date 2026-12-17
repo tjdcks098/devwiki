@@ -166,3 +166,13 @@ test('위키 화면 API: 결정 섹션과 코드 화면 (경로는 쿼리 문자
   assert.deepEqual(file.docs.map(d => d.id), [accepted]);
   assert.equal((await call(port, 'GET', '/api/code?path=nope')).status, 404);
 });
+
+test('타임라인 API: 문서별 타임라인과 결정 로그', async () => {
+  const { port, accepted } = await serve();
+  const tl = (await call(port, 'GET', `/api/docs/${accepted}/timeline`)).json() as { git: boolean; events: { kind: string; change?: string }[] };
+  assert.equal(tl.git, false);
+  assert.ok(tl.events.some(e => e.kind === 'doc' && e.change === 'accepted'));
+  const log = (await call(port, 'GET', '/api/decisions/log')).json() as unknown as { doc: { id: string } }[];
+  assert.ok(log.some(e => e.doc.id === accepted));
+  assert.equal((await call(port, 'GET', '/api/docs/DEC-999/timeline')).status, 404);
+});

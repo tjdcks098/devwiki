@@ -60,7 +60,7 @@ export interface DocDetail extends DocSummary {
   lastConfirmed: string | null;
   links: { kind: string; target: string; state: string; source: string }[];
   implementation: string | null;
-  fileHash: string;
+  bodyHash: string;
   wiki: PageExtras;
 }
 
@@ -91,7 +91,7 @@ export interface TreeNode {
 }
 
 export interface RecentPage extends DocBrief {
-  fileHash: string;
+  bodyHash: string;
   changedAt: string;
   author: string | null;
   uncommitted: boolean;
@@ -161,4 +161,17 @@ export interface Overview {
   warnings: number;
   topics: TreeNode[];
   recent: RecentPage[];
+}
+
+/** 타임라인 한 줄. day는 현지 날짜, 커밋만 시각(at)을 안다 (core/wiki/timeline.ts) */
+export type TimelineEvent =
+  | { kind: 'doc'; day: string; doc: DocBrief; change: 'proposed' | 'deferred' | 'created' | 'accepted' | 'rejected' | 'superseded'; by?: string; reason?: string }
+  | { kind: 'review'; day: string; doc: DocBrief; target: string; by: string | null; note: string | null }
+  | { kind: 'commit'; day: string; at: string; hash: string; author: string; subject: string; files: string[]; pages: DocBrief[]; unreviewed: string[] }
+  | { kind: 'uncommitted'; day: string; at: string; files: string[]; pages: DocBrief[]; unreviewed: string[] };
+
+export interface Timeline {
+  events: TimelineEvent[];
+  truncated: boolean;
+  git: boolean;
 }
