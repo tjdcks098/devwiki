@@ -1,0 +1,37 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { parse, stringify } from 'yaml';
+import { DevWikiError } from '../errors.ts';
+
+export interface ReviewEntry {
+  hash: string;
+  reviewed_at: string;
+}
+
+/** 문서 ID → covers 키 → 마지막으로 검토한 시점의 대상 해시 */
+export type Reviews = Record<string, Record<string, ReviewEntry>>;
+
+export function loadReviews(file: string): Reviews {
+  if (!existsSync(file)) return {};
+  try {
+    const data = parse(readFileSync(file, 'utf8')) as unknown;
+    return data && typeof data === 'object' ? (data as Reviews) : {};
+  } catch (e) {
+    throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
+  }
+}
+
+/**
+ * 키를 정렬해 써서, 바뀐 부분만 diff에 나오게 한다.
+ * @param header 파일 머리 주석 (현재 언어). 각 줄에 '# '를 붙여 쓴다
+ */
+export function saveReviews(file: string, reviews: Reviews, header: string): void {
+  const sorted: Reviews = {};
+  for (const docId of Object.keys(reviews).sort()) {
+    const targets = reviews[docId]!;
+    const keys = Object.keys(targets).sort();
+    if (keys.length === 0) continue;
+    sorted[docId] = Object.fromEntries(keys.map(k => [k, targets[k]!]));
+  }
+  const comment = header.split('\n').map(line => `# ${line}`).join('\n') + '\n\n';
+  writeFileSync(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''), 'utf8');
+}

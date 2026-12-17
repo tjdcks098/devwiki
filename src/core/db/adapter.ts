@@ -72,7 +72,9 @@ export class Db {
     return result;
   }
 
+  /** 여러 번 불러도 안전하다 (정리 경로가 겹쳐도 오류가 나지 않게). */
   close(): void {
+    if (!this.#db.isOpen) return;
     this.#statements.clear();
     this.#db.close();
   }

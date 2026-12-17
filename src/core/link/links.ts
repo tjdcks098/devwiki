@@ -1,0 +1,114 @@
+import { sha1 } from '../code/extract.ts';
+import { matchesPattern } from '../code/files.ts';
+import type { Db } from '../db/adapter.ts';
+import type { CoverTarget, IntentDoc } from '../intent/model.ts';
+import type { Reviews } from './reviews.ts';
+
+export type LinkState = 'ok' | 'stale' | 'broken';
+
+/**
+ * covers 대상의 현재 해시. 대상이 없으면(파일 삭제, glob 결과 0개, 심볼 없음) null이다.
+ * glob은 맞는 파일들의 (경로, 해시)를 합쳐 해시한다. 파일이 추가·삭제돼도 바뀌게 하기 위해서다.
+ */
+export function targetHash(db: Db, cover: CoverTarget, files?: readonly { path: string; hash: string }[]): string | null {
+  switch (cover.kind) {
+    case 'file':
+      return db.get<{ hash: string }>('SELECT hash FROM files WHERE path = ?', cover.key)?.hash ?? null;
+    case 'glob': {
+      const all = files ?? db.all<{ path: string; hash: string }>('SELECT path, hash FROM files ORDER BY path');
+      const matched = all.filter(f => matchesPattern(f.path, cover.key));
+      return matched.length ? sha1(matched.map(f => `${f.path}:${f.hash}`).join('\n')) : null;
+    }
+    case 'symbol': {
+      const [file, name] = cover.key.split('#') as [string, string];
+      // 오버로드는 같은 이름으로 여러 개다. 모두 합쳐 해시한다.
+      const hashes = db.all<{ hash: string }>('SELECT hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', file, name);
+      return hashes.length ? sha1(hashes.map(h => h.hash).join('\n')) : null;
+    }
+  }
+}
+
+export interface LinkRow {
+  docId: string;
+  cover: CoverTarget;
+  current: string | null;
+  reviewed: string | null;
+  state: LinkState;
+}
+
+export interface LinkSyncResult {
+  rows: LinkRow[];
+  /** 검토 기록을 바꿨는지 (새 기준점 기록, 정리) */
+  reviewsChanged: boolean;
+}
+
+/**
+ * 승인된 문서의 covers마다 현재 해시와 검토 기록을 비교한다.
+ * 처음 보는 연결은 지금을 기준점으로 기록한다 (연결한 시점에는 문서와 코드가 맞는다고 본다).
+ * 대상이 없는 연결은 기준점을 만들지 않는다. 나중에 대상이 생기면 그때 기록한다.
+ * reviews는 제자리에서 고친다.
+ * @param prune 사라진 문서·연결의 기록을 지울지. 읽지 못한 문서가 있으면 false로 줘야 한다.
+ *   편집 중 frontmatter가 잠깐 깨진 문서를 "사라짐"으로 보고 기준점을 지우면 stale이 조용히 초기화되기 때문이다.
+ */
+export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Reviews, today: string, prune: boolean): LinkSyncResult {
+  const files = db.all<{ path: string; hash: string }>('SELECT path, hash FROM files ORDER BY path');
+  const active = docs.filter(d => d.status === 'accepted');
+  const rows: LinkRow[] = [];
+  let reviewsChanged = false;
+
+  for (const doc of active) {
+    for (const cover of doc.covers) {
+      const current = targetHash(db, cover, files);
+      let entry = reviews[doc.id]?.[cover.key];
+      if (!entry && current !== null) {
+        entry = { hash: current, reviewed_at: today };
+        (reviews[doc.id] ??= {})[cover.key] = entry;
+        reviewsChanged = true;
+      }
+      const reviewed = entry?.hash ?? null;
+      const state: LinkState = current === null ? 'broken' : reviewed === current ? 'ok' : 'stale';
+      rows.push({ docId: doc.id, cover, current, reviewed, state });
+    }
+  }
+
+  if (!prune) return { rows, reviewsChanged };
+  // 사라진 문서·연결의 기록은 지운다. 남겨 두면 같은 키가 다시 생길 때 엉뚱한 기준점과 비교하게 된다.
+  const live = new Map(active.map(d => [d.id, new Set(d.covers.map(c => c.key))]));
+  for (const docId of Object.keys(reviews)) {
+    const keys = live.get(docId);
+    for (const key of Object.keys(reviews[docId]!)) {
+      if (!keys?.has(key)) {
+        delete reviews[docId]![key];
+        reviewsChanged = true;
+      }
+    }
+    if (Object.keys(reviews[docId]!).length === 0) delete reviews[docId];
+  }
+  return { rows, reviewsChanged };
+}
+
+export function writeLinks(db: Db, rows: readonly LinkRow[]): void {
+  db.run('DELETE FROM links');
+  for (const r of rows) {
+    db.run(
+      'INSERT OR REPLACE INTO links (doc_id, target_kind, target, reviewed_hash, state) VALUES (?, ?, ?, ?, ?)',
+      r.docId, r.cover.kind, r.cover.key, r.reviewed, r.state,
+    );
+  }
+}
+
+/**
+ * stale 연결을 검토 완료로 처리한다: 기준점을 현재 해시로 옮긴다.
+ * 대상이 없는(broken) 연결은 해소할 수 없다. covers를 고쳐야 한다.
+ * @returns 해소한 연결 수
+ */
+export function resolveLinks(rows: readonly LinkRow[], reviews: Reviews, docId: string, today: string, coverKey?: string): number {
+  let resolved = 0;
+  for (const r of rows) {
+    if (r.docId !== docId || r.state !== 'stale' || r.current === null) continue;
+    if (coverKey !== undefined && r.cover.key !== coverKey) continue;
+    (reviews[docId] ??= {})[r.cover.key] = { hash: r.current, reviewed_at: today };
+    resolved++;
+  }
+  return resolved;
+}

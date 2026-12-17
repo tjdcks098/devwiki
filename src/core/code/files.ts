@@ -3,13 +3,23 @@ import { readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
 /**
- * 제외 glob 중 하나라도 맞으면 true. 경로는 루트 기준 '/' 표기여야 한다.
- * '**'는 점으로 시작하는 이름과 맞지 않아 '.devwiki/**'가 '.devwiki/.gitignore'를 거르지 못한다.
- * 그래서 상위 디렉터리 안의 가상 파일('dir/_')이 제외되면 그 아래 전부를 제외한 것으로 본다.
+ * 경로가 glob과 맞으면 true. 경로는 루트 기준 '/' 표기여야 한다.
+ * '**'는 점으로 시작하는 이름과 맞지 않아 '.devwiki/**'가 '.devwiki/.gitignore'와 맞지 않는다.
+ * 그래서 상위 디렉터리 안의 가상 파일('dir/_')이 맞으면 그 아래 전부가 맞는 것으로 본다.
+ * 제외 규칙과 의도 문서의 covers가 같은 규칙을 쓴다.
  */
+export function matchesPattern(relPath: string, pattern: string): boolean {
+  if (posix.matchesGlob(relPath, pattern)) return true;
+  const parts = relPath.split('/');
+  for (let i = 1; i < parts.length; i++) {
+    if (posix.matchesGlob(`${parts.slice(0, i).join('/')}/_`, pattern)) return true;
+  }
+  return false;
+}
+
+/** 제외 glob 중 하나라도 맞으면 true. */
 export function isExcluded(relPath: string, exclude: readonly string[]): boolean {
-  const dirs = relPath.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'));
-  return exclude.some(pattern => posix.matchesGlob(relPath, pattern) || dirs.some(dir => posix.matchesGlob(`${dir}/_`, pattern)));
+  return exclude.some(pattern => matchesPattern(relPath, pattern));
 }
 
 /**

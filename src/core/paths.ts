@@ -23,6 +23,7 @@ export interface WikiPaths {
   proposals: string;
   bootstrap: string;
   explanations: string;
+  reviews: string;
   db: string;
   usageLog: string;
   sessions: string;
@@ -39,6 +40,7 @@ export function wikiPaths(root: string): WikiPaths {
     proposals: join(dir, 'proposals'),
     bootstrap: join(dir, 'proposals', 'bootstrap'),
     explanations: join(dir, 'explanations'),
+    reviews: join(dir, 'reviews.yaml'),
     db: join(dir, 'index.db'),
     usageLog: join(dir, 'usage.log'),
     sessions: join(dir, 'sessions'),

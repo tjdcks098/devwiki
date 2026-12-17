@@ -1,0 +1,80 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { toRepoRelative, type WikiPaths } from '../paths.ts';
+import { TYPE_INFO, type DocType, type IntentDoc } from './model.ts';
+import { parseIntentDoc, type DocWarning } from './parse.ts';
+
+export interface LoadedDocs {
+  docs: IntentDoc[];
+  warnings: DocWarning[];
+  /** 읽지 못한 파일 수 (frontmatter 깨짐, id·type 없음). 0이 아니면 검토 기록을 정리하지 않는다 */
+  unreadable: number;
+}
+
+/** docs/와 proposals/ 아래의 모든 .md (하위 폴더 포함) */
+function markdownFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...markdownFiles(full));
+    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) out.push(full);
+  }
+  return out;
+}
+
+/**
+ * 의도 문서를 모두 읽는다. ID가 겹치면 docs/에 있는 쪽을 남기고 경고한다.
+ * 파일 이름이 아니라 frontmatter의 id가 기준이다 (사람이 만든 파일 이름도 받아들이기 위해).
+ */
+export function loadDocs(paths: WikiPaths): LoadedDocs {
+  const files = [...markdownFiles(paths.docs), ...markdownFiles(paths.proposals)].sort((a, b) => {
+    // docs/를 먼저 읽어 중복 시 docs/가 이기게 한다.
+    const rank = (p: string) => (p.startsWith(paths.docs) ? 0 : 1);
+    return rank(a) - rank(b) || a.localeCompare(b);
+  });
+  const docs: IntentDoc[] = [];
+  const warnings: DocWarning[] = [];
+  const byId = new Map<string, IntentDoc>();
+  let unreadable = 0;
+  for (const file of files) {
+    const rel = toRepoRelative(paths.root, file);
+    const result = parseIntentDoc(rel, readFileSync(file, 'utf8'));
+    warnings.push(...result.warnings);
+    if (!result.doc) {
+      unreadable++;
+      continue;
+    }
+    const other = byId.get(result.doc.id);
+    if (other) {
+      warnings.push({ path: rel, key: 'intent.warn.duplicateId', params: { path: rel, id: result.doc.id, other: other.path } });
+      continue;
+    }
+    byId.set(result.doc.id, result.doc);
+    docs.push(result.doc);
+  }
+  for (const doc of docs) {
+    if (doc.supersedes && !byId.has(doc.supersedes)) {
+      warnings.push({ path: doc.path, key: 'intent.warn.unknownRef', params: { path: doc.path, field: 'supersedes', id: doc.supersedes } });
+    }
+  }
+  return { docs, warnings, unreadable };
+}
+
+/** 같은 종류의 가장 큰 번호 + 1. 거절된 제안의 번호도 다시 쓰지 않는다 (이력 혼동 방지). */
+export function nextId(type: DocType, docs: readonly IntentDoc[]): string {
+  const { prefix } = TYPE_INFO[type];
+  if (type === 'vision') return prefix;
+  const pattern = new RegExp(`^${prefix}-(\\d+)$`);
+  const max = docs.reduce((m, d) => Math.max(m, Number(pattern.exec(d.id)?.[1] ?? 0)), 0);
+  return `${prefix}-${String(max + 1).padStart(3, '0')}`;
+}
+
+export function acceptedPath(paths: WikiPaths, type: DocType, id: string): string {
+  const { folder } = TYPE_INFO[type];
+  return type === 'vision' ? join(paths.docs, 'vision.md') : join(paths.docs, folder, `${id}.md`);
+}
+
+export function proposalPath(paths: WikiPaths, id: string): string {
+  return join(paths.proposals, `${id}.md`);
+}

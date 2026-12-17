@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { parse } from 'yaml';
+import {
+  acceptIntentDoc,
+  getIntentStatus,
+  openWiki,
+  refreshWiki,
+  rejectIntentDoc,
+  resolveStaleLinks,
+  searchIntentDocs,
+  syncIntentDocs,
+  writeIntentDoc,
+  type Wiki,
+} from '../../../src/core/api.ts';
+import { DevWikiError } from '../../../src/core/errors.ts';
+import { toPrefixQuery } from '../../../src/core/search.ts';
+import { setupFixtureWiki } from '../../helpers.ts';
+
+const NOW = new Date(2026, 11, 17, 10, 0, 0);
+const read = (root: string, rel: string) => readFileSync(join(root, rel), 'utf8');
+const frontmatter = (root: string, rel: string) => parse(/^---\n([\s\S]*?)\n---/.exec(read(root, rel))![1]!) as Record<string, unknown>;
+const linkStates = (wiki: Wiki) =>
+  Object.fromEntries(wiki.db.all<{ target: string; state: string }>('SELECT target, state FROM links ORDER BY target').map(r => [r.target, r.state]));
+
+function rewrite(path: string, content: string) {
+  writeFileSync(path, content);
+  const t = new Date(Date.now() + 10_000);
+  utimesSync(path, t, t);
+}
+
+/** 인증 결정 하나를 제안하고 승인한 상태를 만든다. */
+async function withAcceptedDecision() {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki, { now: NOW });
+  const written = writeIntentDoc(wiki, {
+    type: 'decision',
+    title: '인증은 모든 핸들러에서 필수다',
+    body: '토큰을 검증한 뒤 세션을 만든다.',
+    covers: ['src/auth/**', 'src/util/helpers.ts#hashPassword', 'src/types.ts'],
+    strength: 'must',
+  }, NOW);
+  acceptIntentDoc(wiki, written.id, NOW);
+  return { root, wiki, id: written.id };
+}
+
+test('결정은 제안으로, 스펙은 바로 기록한다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: '결정', covers: ['src/**'] }, NOW);
+  assert.deepEqual(dec, { id: 'DEC-001', path: '.devwiki/proposals/DEC-001.md', status: 'proposed' });
+  assert.deepEqual(frontmatter(root, dec.path), {
+    id: 'DEC-001', type: 'decision', status: 'proposed', title: '결정', covers: ['src/**'], strength: 'should', proposed_at: '2026-12-17',
+  });
+
+  const spec = writeIntentDoc(wiki, { type: 'spec', title: '스펙', covers: [{ symbol: 'src/types.ts#User' }] }, NOW);
+  assert.deepEqual(spec, { id: 'SPEC-001', path: '.devwiki/docs/specs/SPEC-001.md', status: 'accepted' });
+  assert.deepEqual(frontmatter(root, spec.path)['covers'], [{ symbol: 'src/types.ts#User' }]);
+  assert.equal(frontmatter(root, spec.path)['strength'], undefined, '수명 관리 대상이 아니면 strength를 쓰지 않는다');
+
+  assert.equal(writeIntentDoc(wiki, { type: 'decision', title: '두 번째' }, NOW).id, 'DEC-002');
+  assert.deepEqual(getIntentStatus(wiki).proposals, ['DEC-001', 'DEC-002']);
+});
+
+test('잘못된 입력은 오류로 막는다', () => {
+  const { wiki } = setupFixtureWiki();
+  const code = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (e) {
+      return e instanceof DevWikiError ? e.key : String(e);
+    }
+    return 'no error';
+  };
+  assert.equal(code(() => writeIntentDoc(wiki, { type: 'memo' as never, title: 'x' })), 'intent.badType');
+  assert.equal(code(() => writeIntentDoc(wiki, { type: 'note', title: '  ' })), 'intent.titleRequired');
+  assert.equal(code(() => writeIntentDoc(wiki, { type: 'spec', title: 'x', covers: [42] })), 'intent.badCover');
+  assert.equal(code(() => writeIntentDoc(wiki, { type: 'decision', title: 'x', supersedes: 'DEC-404' })), 'intent.notFound');
+  writeIntentDoc(wiki, { type: 'vision', title: '비전' });
+  assert.equal(code(() => writeIntentDoc(wiki, { type: 'vision', title: '또 비전' })), 'intent.visionExists');
+  assert.equal(code(() => acceptIntentDoc(wiki, 'DEC-404')), 'intent.notFound');
+  assert.equal(code(() => rejectIntentDoc(wiki, 'VISION', ' ')), 'intent.reasonRequired');
+});
+
+test('승인하면 docs/로 옮기고 날짜를 기록하며, 대체된 결정은 superseded가 된다', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  const path = `.devwiki/docs/decisions/${id}.md`;
+  assert.ok(!existsSync(join(root, `.devwiki/proposals/${id}.md`)));
+  const fm = frontmatter(root, path);
+  assert.equal(fm['status'], 'accepted');
+  assert.equal(fm['decided_at'], '2026-12-17');
+  assert.equal(fm['last_confirmed'], '2026-12-17');
+  assert.equal(fm['accepted_at'], '2026-12-17');
+
+  const next = writeIntentDoc(wiki, { type: 'decision', title: '새 인증 방식', supersedes: id }, NOW);
+  acceptIntentDoc(wiki, next.id, NOW);
+  assert.equal(frontmatter(root, path)['status'], 'superseded');
+  assert.equal(frontmatter(root, path)['superseded_by'], next.id);
+  assert.throws(() => acceptIntentDoc(wiki, next.id, NOW), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.notProposed');
+});
+
+test('거절하면 이유와 함께 proposals/에 남는다', () => {
+  const { root, wiki } = setupFixtureWiki();
+  const p = writeIntentDoc(wiki, { type: 'goal', title: '목표' }, NOW);
+  rejectIntentDoc(wiki, p.id, '범위 밖이다', NOW);
+  const fm = frontmatter(root, p.path);
+  assert.equal(fm['status'], 'rejected');
+  assert.equal(fm['rejected_reason'], '범위 밖이다');
+  assert.equal(getIntentStatus(wiki).byStatus.rejected, 1);
+});
+
+test('연결된 코드가 바뀌면 그 연결만 stale이 되고, 검토하면 해소된다', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  await refreshWiki(wiki, { now: NOW });
+  assert.deepEqual(linkStates(wiki), { 'src/auth/**': 'ok', 'src/types.ts': 'ok', 'src/util/helpers.ts#hashPassword': 'ok' });
+
+  // hashPassword가 아닌 다른 심볼만 바꾸면 심볼 연결은 그대로다.
+  const helpers = join(root, 'src/util/helpers.ts');
+  rewrite(helpers, read(root, 'src/util/helpers.ts').replace("'1.0.0'", "'1.0.1'"));
+  await refreshWiki(wiki, { now: NOW });
+  assert.equal(linkStates(wiki)['src/util/helpers.ts#hashPassword'], 'ok');
+
+  rewrite(helpers, read(root, 'src/util/helpers.ts').replace(".reverse()", ".sort()"));
+  await refreshWiki(wiki, { now: NOW });
+  assert.deepEqual(linkStates(wiki), { 'src/auth/**': 'ok', 'src/types.ts': 'ok', 'src/util/helpers.ts#hashPassword': 'stale' });
+  assert.deepEqual(getIntentStatus(wiki).stale, [{ docId: id, target: 'src/util/helpers.ts#hashPassword' }]);
+
+  assert.equal(resolveStaleLinks(wiki, id), 1);
+  assert.equal(linkStates(wiki)['src/util/helpers.ts#hashPassword'], 'ok');
+});
+
+test('glob 연결은 파일이 추가돼도 stale이 되고, 대상이 사라지면 끊김이 된다', async () => {
+  const { root, wiki } = await withAcceptedDecision();
+  await refreshWiki(wiki, { now: NOW });
+  writeFileSync(join(root, 'src/auth/token.ts'), 'export function verify() {}\n');
+  rmSync(join(root, 'src/types.ts'));
+  await refreshWiki(wiki, { now: NOW });
+  const states = linkStates(wiki);
+  assert.equal(states['src/auth/**'], 'stale');
+  assert.equal(states['src/types.ts'], 'broken');
+});
+
+test('검토 기록은 커밋되는 파일에 있어, 인덱스를 다시 만들어도 stale이 유지된다', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  const reviews = parse(read(root, '.devwiki/reviews.yaml')) as Record<string, Record<string, { hash: string; reviewed_at: string }>>;
+  assert.deepEqual(Object.keys(reviews[id]!).sort(), ['src/auth/**', 'src/types.ts', 'src/util/helpers.ts#hashPassword']);
+  assert.equal(reviews[id]!['src/types.ts']!.reviewed_at, '2026-12-17');
+
+  rewrite(join(root, 'src/types.ts'), 'export type Changed = 1;\n');
+  wiki.close();
+  rmSync(join(root, '.devwiki/index.db'));
+  const rebuilt = openWiki(root);
+  try {
+    await refreshWiki(rebuilt, { now: NOW });
+    assert.equal(linkStates(rebuilt)['src/types.ts'], 'stale');
+  } finally {
+    rebuilt.close();
+  }
+});
+
+test('편집 중 깨진 문서가 있으면 검토 기록을 지우지 않는다', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  const path = join(root, `.devwiki/docs/decisions/${id}.md`);
+  const original = read(root, `.devwiki/docs/decisions/${id}.md`);
+  const before = read(root, '.devwiki/reviews.yaml');
+
+  writeFileSync(path, original.replace('---\nid:', '---\nid: [\n'));
+  const broken = syncIntentDocs(wiki, NOW);
+  assert.equal(broken.docs, 0);
+  assert.equal(read(root, '.devwiki/reviews.yaml'), before, '깨진 동안 기록이 그대로다');
+
+  writeFileSync(path, original);
+  syncIntentDocs(wiki, NOW);
+  assert.equal(read(root, '.devwiki/reviews.yaml'), before);
+});
+
+test('승인되지 않은 문서는 연결을 만들지 않고, 사라진 문서의 기록은 정리한다', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  writeIntentDoc(wiki, { type: 'decision', title: '제안만', covers: ['src/legacy.js'] }, NOW);
+  assert.ok(!Object.keys(linkStates(wiki)).includes('src/legacy.js'));
+
+  rmSync(join(root, `.devwiki/docs/decisions/${id}.md`));
+  syncIntentDocs(wiki, NOW);
+  assert.ok(!read(root, '.devwiki/reviews.yaml').includes(id));
+  assert.deepEqual(linkStates(wiki), {});
+});
+
+test('한국어 문서는 조사가 붙어 있어도 낱말로 찾는다', async () => {
+  const { wiki, id } = await withAcceptedDecision();
+  const hits = searchIntentDocs(wiki, '핸들러 토큰');
+  assert.deepEqual(hits.map(h => h.id), [id]);
+  assert.match(hits[0]!.snippet, /\[/);
+  assert.deepEqual(searchIntentDocs(wiki, '없는낱말'), []);
+  assert.deepEqual(searchIntentDocs(wiki, '   '), []);
+});
+
+test('toPrefixQuery는 FTS 연산자를 무력화한다', () => {
+  assert.equal(toPrefixQuery('인증 OR "토큰'), '"인증"* "OR"* "토큰"*');
+  assert.equal(toPrefixQuery(''), null);
+});
+
+test('문서 경고는 상태 조회에 모인다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  writeIntentDoc(wiki, { type: 'note', title: '메모' }, NOW);
+  writeFileSync(join(root, '.devwiki/docs/notes/bad.md'), '# frontmatter 없음\n');
+  syncIntentDocs(wiki, NOW);
+  assert.deepEqual(getIntentStatus(wiki).warnings.map(w => w.key), ['intent.warn.noFrontmatter']);
+});

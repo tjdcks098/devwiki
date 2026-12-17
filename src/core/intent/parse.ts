@@ -1,0 +1,138 @@
+import { Document, parseDocument } from 'yaml';
+import { sha1 } from '../code/extract.ts';
+import type { MessageKey, MessageParams } from '../i18n/index.ts';
+import { DOC_STATUSES, DOC_TYPES, TYPE_INFO, parseCover, type DocStatus, type DocType, type IntentDoc, type Strength } from './model.ts';
+
+export interface DocWarning {
+  path: string;
+  key: MessageKey;
+  params: MessageParams;
+}
+
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function splitFrontmatter(text: string): { frontmatter: string | null; body: string } {
+  const m = FRONTMATTER.exec(text);
+  if (!m) return { frontmatter: null, body: text };
+  return { frontmatter: m[1] ?? '', body: text.slice(m[0].length) };
+}
+
+export interface ParseResult {
+  /** id나 type이 없으면 색인할 수 없어 undefined다 */
+  doc: IntentDoc | undefined;
+  warnings: DocWarning[];
+}
+
+/**
+ * 의도 문서 하나를 읽는다. 필수 필드가 빠져도 오류가 아니라 경고다 (PLAN.md §3 "문서 템플릿").
+ * 사람이 손으로 쓴 문서도 최대한 받아들이기 위해서다.
+ */
+export function parseIntentDoc(path: string, text: string): ParseResult {
+  const warnings: DocWarning[] = [];
+  const warn = (key: MessageKey, params: MessageParams = {}) => warnings.push({ path, key, params: { path, ...params } });
+
+  const { frontmatter, body } = splitFrontmatter(text);
+  if (frontmatter === null) {
+    warn('intent.warn.noFrontmatter');
+    return { doc: undefined, warnings };
+  }
+  const parsed = parseDocument(frontmatter);
+  const data = parsed.errors.length === 0 ? (parsed.toJS() as unknown) : undefined;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    warn('intent.warn.badFrontmatter', { detail: parsed.errors[0]?.message ?? '' });
+    return { doc: undefined, warnings };
+  }
+  const fm = data as Record<string, unknown>;
+  const str = (key: string): string | null => (typeof fm[key] === 'string' && fm[key] !== '' ? (fm[key] as string) : null);
+
+  const id = str('id');
+  const type = str('type');
+  if (!id) warn('intent.warn.missingField', { field: 'id' });
+  if (!type) warn('intent.warn.missingField', { field: 'type' });
+  else if (!DOC_TYPES.includes(type as DocType)) warn('intent.warn.badValue', { field: 'type', value: type, allowed: DOC_TYPES.join(', ') });
+  if (!id || !type || !DOC_TYPES.includes(type as DocType)) return { doc: undefined, warnings };
+  const docType = type as DocType;
+  const info = TYPE_INFO[docType];
+
+  if (docType === 'vision' ? id !== info.prefix : !id.startsWith(`${info.prefix}-`)) warn('intent.warn.idPrefix', { id, prefix: info.prefix });
+
+  let status = str('status') as DocStatus | null;
+  if (!status) {
+    warn('intent.warn.missingField', { field: 'status' });
+    status = 'accepted';
+  } else if (!DOC_STATUSES.includes(status)) {
+    warn('intent.warn.badValue', { field: 'status', value: status, allowed: DOC_STATUSES.join(', ') });
+    status = 'accepted';
+  }
+
+  const covers = [];
+  if (fm['covers'] === undefined) {
+    if (info.expectsCovers) warn('intent.warn.missingField', { field: 'covers' });
+  } else if (!Array.isArray(fm['covers'])) {
+    warn('intent.warn.badCover', { value: JSON.stringify(fm['covers']) });
+  } else {
+    for (const raw of fm['covers']) {
+      const cover = parseCover(raw);
+      if (cover) covers.push(cover);
+      else warn('intent.warn.badCover', { value: JSON.stringify(raw) });
+    }
+  }
+
+  const strengthRaw = str('strength');
+  let strength: Strength | null = null;
+  if (strengthRaw === 'must' || strengthRaw === 'should') strength = strengthRaw;
+  else if (strengthRaw) warn('intent.warn.badValue', { field: 'strength', value: strengthRaw, allowed: 'must, should' });
+
+  const date = (key: string): string | null => {
+    const v = str(key);
+    if (v && !DATE.test(v)) warn('intent.warn.badDate', { field: key, value: v });
+    return v;
+  };
+
+  return {
+    doc: {
+      id,
+      type: docType,
+      status,
+      title: str('title') ?? firstHeading(body) ?? id,
+      body: body.trim(),
+      covers,
+      supersedes: str('supersedes'),
+      decidedAt: date('decided_at'),
+      lastConfirmed: date('last_confirmed'),
+      strength,
+      rejectedReason: str('rejected_reason'),
+      path,
+      fileHash: sha1(text),
+    },
+    warnings,
+  };
+}
+
+function firstHeading(body: string): string | null {
+  const m = /^#\s+(.+?)\s*$/m.exec(body);
+  return m?.[1] ?? null;
+}
+
+/** 새 문서 본문. frontmatter 키는 사람이 읽기 좋은 순서로 쓴다. */
+export function renderNewDoc(fields: Record<string, unknown>, body: string): string {
+  const clean = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined && v !== null));
+  const fm = new Document(clean).toString();
+  return `---\n${fm}---\n\n${body.trim()}\n`;
+}
+
+/**
+ * frontmatter의 일부 필드만 바꾼다. 사람이 단 주석과 키 순서는 그대로 둔다.
+ * 값이 undefined면 그 필드를 지운다.
+ */
+export function updateFrontmatter(text: string, updates: Record<string, unknown>): string {
+  const m = FRONTMATTER.exec(text);
+  if (!m) throw new Error('no frontmatter');
+  const doc = parseDocument(m[1] ?? '');
+  for (const [key, value] of Object.entries(updates)) {
+    if (value === undefined) doc.delete(key);
+    else doc.set(key, value);
+  }
+  return `---\n${doc.toString()}---\n${text.slice(m[0].length)}`;
+}

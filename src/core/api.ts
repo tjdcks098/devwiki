@@ -6,7 +6,10 @@ import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
 import { createTranslator, resolveLang, type Lang, type Translate } from './i18n/index.ts';
+import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
+import { intentStatus, resolveStale, syncIntent, type IntentStatus, type SyncResult } from './intent/sync.ts';
 import { wikiPaths, type WikiPaths } from './paths.ts';
+import { searchDocs, type DocHit } from './search.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
 export type InitMode = (typeof INIT_MODES)[number];
@@ -31,16 +34,14 @@ export interface SkeletonResult {
   kept: string[];
 }
 
-export interface InitResult extends SkeletonResult {
-  scan: UpdateSummary;
-}
+export interface InitResult extends SkeletonResult, RefreshResult {}
 
-/** .devwiki/ 골격을 만들고 첫 전체 스캔을 한다. */
+/** .devwiki/ 골격을 만들고 첫 전체 스캔과 의도 문서 동기화를 한다. */
 export async function initWiki(root: string): Promise<InitResult> {
   const skeleton = createWikiSkeleton(root);
   const wiki = openWiki(root);
   try {
-    return { ...skeleton, scan: await updateCodeIndex(wiki) };
+    return { ...skeleton, ...(await refreshWiki(wiki)) };
   } finally {
     wiki.close();
   }
@@ -81,6 +82,62 @@ export function updateCodeIndex(wiki: Wiki, options: UpdateOptions = {}): Promis
 
 export function getIndexStatus(wiki: Wiki): IndexStatus {
   return indexStatus(wiki.db);
+}
+
+// ── 의도 문서 ──────────────────────────────────────────────
+
+export type { DocHit, DocInput, IntentStatus, SyncResult, WrittenDoc };
+
+const intentCtx = (wiki: Wiki) => ({ paths: wiki.paths, db: wiki.db, t: wiki.t });
+
+export interface RefreshResult {
+  code: UpdateSummary;
+  intent: SyncResult;
+}
+
+/**
+ * 코드 인덱스 갱신 → 의도 문서 동기화. stale 판정이 최신 코드 해시를 써야 하므로 이 순서를 지킨다.
+ * 코드나 문서가 바뀌었을 때 인터페이스는 이 함수를 부른다.
+ */
+export async function refreshWiki(wiki: Wiki, options: UpdateOptions = {}): Promise<RefreshResult> {
+  const code = await updateCodeIndex(wiki, options);
+  return { code, intent: syncIntent(intentCtx(wiki), options.now ?? new Date()) };
+}
+
+/** 의도 문서만 다시 읽어 인덱스와 연결 상태를 갱신한다. */
+export function syncIntentDocs(wiki: Wiki, now = new Date()): SyncResult {
+  return syncIntent(intentCtx(wiki), now);
+}
+
+/** 승인이 필요한 종류는 제안으로, 나머지는 바로 기록한다. 기록 후 동기화한다. */
+export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date()): WrittenDoc {
+  const written = createDoc(wiki.paths, input, now);
+  syncIntentDocs(wiki, now);
+  return written;
+}
+
+export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date()): WrittenDoc {
+  const written = acceptProposal(wiki.paths, id, now);
+  syncIntentDocs(wiki, now);
+  return written;
+}
+
+export function rejectIntentDoc(wiki: Wiki, id: string, reason: string, now = new Date()): void {
+  rejectProposal(wiki.paths, id, reason, now);
+  syncIntentDocs(wiki, now);
+}
+
+/** stale 연결을 검토 완료로 처리한다. @returns 해소한 연결 수 */
+export function resolveStaleLinks(wiki: Wiki, docId: string, coverKey?: string, now = new Date()): number {
+  return resolveStale(intentCtx(wiki), docId, now, coverKey);
+}
+
+export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): DocHit[] {
+  return searchDocs(wiki.db, query, limit);
+}
+
+export function getIntentStatus(wiki: Wiki): IntentStatus {
+  return intentStatus(intentCtx(wiki));
 }
 
 export function openWiki(root: string): Wiki {

@@ -1,0 +1,120 @@
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { DevWikiError } from '../errors.ts';
+import { toRepoRelative, type WikiPaths } from '../paths.ts';
+import { localDate } from '../time.ts';
+import { coverToYaml, DOC_TYPES, parseCover, TYPE_INFO, type DocType, type Strength } from './model.ts';
+import { renderNewDoc, updateFrontmatter } from './parse.ts';
+import { acceptedPath, loadDocs, nextId, proposalPath } from './store.ts';
+
+export interface DocInput {
+  type: DocType;
+  title: string;
+  body?: string;
+  /** 문자열(경로·glob·'path#Name') 또는 { symbol } */
+  covers?: readonly unknown[];
+  supersedes?: string;
+  strength?: Strength;
+}
+
+export interface WrittenDoc {
+  id: string;
+  /** 루트 기준 '/' 표기 */
+  path: string;
+  status: 'proposed' | 'accepted';
+}
+
+/**
+ * 의도 문서를 만든다. 승인이 필요한 종류(비전·목표·비목표·결정)는 proposals/에 제안으로,
+ * 나머지(스펙·용어·메모)는 docs/에 바로 기록한다 (PLAN.md §3 "의도 문서 승인").
+ */
+export function createDoc(paths: WikiPaths, input: DocInput, now: Date): WrittenDoc {
+  if (!DOC_TYPES.includes(input.type)) throw new DevWikiError('intent.badType', { type: String(input.type), types: DOC_TYPES.join(', ') });
+  const title = input.title?.trim();
+  if (!title) throw new DevWikiError('intent.titleRequired');
+  const covers = (input.covers ?? []).map(raw => {
+    const cover = parseCover(raw);
+    if (!cover) throw new DevWikiError('intent.badCover', { value: JSON.stringify(raw) });
+    return cover;
+  });
+
+  const { docs } = loadDocs(paths);
+  if (input.supersedes && !docs.some(d => d.id === input.supersedes)) throw new DevWikiError('intent.notFound', { id: input.supersedes });
+  const existingVision = docs.find(d => d.type === 'vision');
+  if (input.type === 'vision' && existingVision) throw new DevWikiError('intent.visionExists', { path: existingVision.path });
+
+  const info = TYPE_INFO[input.type];
+  const id = nextId(input.type, docs);
+  const status = info.needsApproval ? 'proposed' : 'accepted';
+  const today = localDate(now);
+  const file = info.needsApproval ? proposalPath(paths, id) : acceptedPath(paths, input.type, id);
+  if (existsSync(file)) throw new DevWikiError('intent.targetExists', { path: toRepoRelative(paths.root, file) });
+
+  const content = renderNewDoc(
+    {
+      id,
+      type: input.type,
+      status,
+      title,
+      covers: covers.length ? covers.map(coverToYaml) : undefined,
+      supersedes: input.supersedes,
+      strength: info.lifecycle ? (input.strength ?? 'should') : undefined,
+      [status === 'proposed' ? 'proposed_at' : 'created_at']: today,
+    },
+    `# ${title}\n\n${input.body?.trim() ?? ''}`,
+  );
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, content, 'utf8');
+  return { id, path: toRepoRelative(paths.root, file), status };
+}
+
+function findProposal(paths: WikiPaths, id: string) {
+  const doc = loadDocs(paths).docs.find(d => d.id === id);
+  if (!doc) throw new DevWikiError('intent.notFound', { id });
+  if (doc.status !== 'proposed') throw new DevWikiError('intent.notProposed', { id, status: doc.status });
+  return doc;
+}
+
+/**
+ * 제안을 승인한다: 상태를 바꾸고 docs/로 옮긴다. 수명 관리 대상이면 결정일·확인일을 오늘로 기록한다.
+ * supersedes가 있으면 대체된 문서를 superseded로 바꾼다.
+ */
+export function acceptProposal(paths: WikiPaths, id: string, now: Date): WrittenDoc {
+  const doc = findProposal(paths, id);
+  const today = localDate(now);
+  const from = join(paths.root, doc.path);
+  const to = acceptedPath(paths, doc.type, doc.id);
+  if (existsSync(to) && to !== from) throw new DevWikiError('intent.targetExists', { path: toRepoRelative(paths.root, to) });
+
+  const lifecycle = TYPE_INFO[doc.type].lifecycle;
+  const updated = updateFrontmatter(readFileSync(from, 'utf8'), {
+    status: 'accepted',
+    accepted_at: today,
+    decided_at: lifecycle ? (doc.decidedAt ?? today) : undefined,
+    last_confirmed: lifecycle ? today : undefined,
+  });
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileSync(to, updated, 'utf8');
+  if (to !== from) unlinkSync(from);
+
+  if (doc.supersedes) {
+    const old = loadDocs(paths).docs.find(d => d.id === doc.supersedes);
+    if (old) {
+      const oldFile = join(paths.root, old.path);
+      writeFileSync(oldFile, updateFrontmatter(readFileSync(oldFile, 'utf8'), { status: 'superseded', superseded_by: doc.id }), 'utf8');
+    }
+  }
+  return { id, path: toRepoRelative(paths.root, to), status: 'accepted' };
+}
+
+/** 제안을 거절한다. 이유는 필수이고, 제안 파일은 이력으로 proposals/에 남긴다. */
+export function rejectProposal(paths: WikiPaths, id: string, reason: string, now: Date): void {
+  if (!reason.trim()) throw new DevWikiError('intent.reasonRequired');
+  const doc = findProposal(paths, id);
+  const file = join(paths.root, doc.path);
+  writeFileSync(
+    file,
+    updateFrontmatter(readFileSync(file, 'utf8'), { status: 'rejected', rejected_reason: reason.trim(), rejected_at: localDate(now) }),
+    'utf8',
+  );
+}

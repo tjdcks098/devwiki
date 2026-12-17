@@ -1,12 +1,13 @@
 import type { ParseArgsConfig } from 'node:util';
 import {
   getIndexStatus,
+  getIntentStatus,
   INIT_MODES,
   initWiki,
   openWiki,
-  updateCodeIndex,
+  refreshWiki,
   type InitMode,
-  type UpdateSummary,
+  type RefreshResult,
   type Wiki,
 } from '../core/api.ts';
 import type { MessageKey, Translate } from '../core/i18n/index.ts';
@@ -51,9 +52,10 @@ async function withWiki<T>(root: string, fn: (wiki: Wiki) => T | Promise<T>): Pr
   }
 }
 
-function reportUpdate(ctx: CommandContext, s: UpdateSummary): void {
+function reportRefresh(ctx: CommandContext, { code: s, intent: i }: RefreshResult): void {
   ctx.out(ctx.t('update.done', { scanned: s.scanned, ms: s.durationMs, changed: s.changed, removed: s.removed, symbols: s.symbols }));
   if (s.partial.length > 0) ctx.out(ctx.t('update.partial', { count: s.partial.length, files: listSome(s.partial, ctx.t) }));
+  ctx.out(ctx.t('sync.done', { docs: i.docs, links: i.links, stale: i.stale, broken: i.broken, warnings: i.warnings.length }));
 }
 
 const initCommand: Command = {
@@ -70,7 +72,7 @@ const initCommand: Command = {
     const result = await initWiki(ctx.root);
     for (const file of result.created) ctx.out(ctx.t('init.created', { path: file }));
     for (const file of result.kept) ctx.out(ctx.t('init.kept', { path: file }));
-    reportUpdate(ctx, result.scan);
+    reportRefresh(ctx, result);
     ctx.out(ctx.t('init.done', { root: ctx.root }));
     if (mode !== 'code-only') ctx.out(ctx.t('init.modeLater', { mode }));
     return EXIT.ok;
@@ -84,8 +86,7 @@ const updateCommand: Command = {
   optionHelp: ['cmd.update.args'],
   run: (ctx, _values, positionals) =>
     withWiki(ctx.root, async wiki => {
-      const summary = await updateCodeIndex(wiki, positionals.length > 0 ? { paths: positionals } : {});
-      reportUpdate(ctx, summary);
+      reportRefresh(ctx, await refreshWiki(wiki, positionals.length > 0 ? { paths: positionals } : {}));
       return EXIT.ok;
     }),
 };
@@ -100,6 +101,18 @@ const statusCommand: Command = {
       ctx.out(ctx.t('status.symbols', { symbols: s.symbols }));
       ctx.out(s.lastFullScan ? ctx.t('status.lastScan', { time: s.lastFullScan }) : ctx.t('status.neverScanned'));
       if (s.partialFiles.length > 0) ctx.out(ctx.t('update.partial', { count: s.partialFiles.length, files: listSome(s.partialFiles, ctx.t) }));
+
+      const i = getIntentStatus(wiki);
+      ctx.out(ctx.t('status.intent', i.byStatus));
+      const issue = (x: { docId: string; target: string }) => `${x.docId} → ${x.target}`;
+      if (i.proposals.length) ctx.out(ctx.t('status.proposals', { items: listSome(i.proposals, ctx.t) }));
+      if (i.stale.length) ctx.out(ctx.t('status.stale', { items: listSome(i.stale.map(issue), ctx.t) }));
+      if (i.broken.length) ctx.out(ctx.t('status.broken', { items: listSome(i.broken.map(issue), ctx.t) }));
+      if (i.warnings.length) {
+        ctx.out(ctx.t('status.warnings', { count: i.warnings.length }));
+        for (const w of i.warnings.slice(0, MAX_LISTED)) ctx.out(`  ${ctx.t(w.key, w.params)}`);
+        if (i.warnings.length > MAX_LISTED) ctx.out(`  ${ctx.t('cli.andMore', { count: i.warnings.length - MAX_LISTED })}`);
+      }
       return EXIT.ok;
     }),
 };

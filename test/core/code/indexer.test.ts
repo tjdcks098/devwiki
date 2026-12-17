@@ -1,30 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import test, { after } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { isExcluded } from '../../../src/core/code/files.ts';
+import test from 'node:test';
+import { getIndexStatus, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
+import { isExcluded, matchesPattern } from '../../../src/core/code/files.ts';
 import { ancestors } from '../../../src/core/code/indexer.ts';
-import { createWikiSkeleton, getIndexStatus, openWiki, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
 import { DEFAULT_CONFIG } from '../../../src/core/config/index.ts';
-
-const FIXTURE = fileURLToPath(new URL('../../fixtures/sample-ts/', import.meta.url));
-
-/** fixture를 임시 폴더로 복사하고 .devwiki 골격까지 만든다 (스캔은 하지 않음). */
-function setup(): { root: string; wiki: Wiki } {
-  const root = mkdtempSync(join(tmpdir(), 'devwiki-test-'));
-  cpSync(FIXTURE, root, { recursive: true });
-  createWikiSkeleton(root);
-  const wiki = openWiki(root);
-  // Windows는 열린 DB 파일을 지울 수 없으므로, 닫기와 지우기를 한 hook에서 순서대로 한다.
-  after(() => {
-    wiki.close();
-    rmSync(root, { recursive: true, force: true });
-  });
-  return { root, wiki };
-}
+import { setupFixtureWiki as setup } from '../../helpers.ts';
 
 const symbolNames = (wiki: Wiki, file: string) =>
   wiki.db.all<{ qualified_name: string }>('SELECT qualified_name FROM symbols WHERE file = ? ORDER BY start_line', file).map(r => r.qualified_name);
@@ -156,6 +139,13 @@ test('isExcluded는 상위 디렉터리 규칙을 점 파일에도 적용한다'
   assert.equal(isExcluded('pkg/node_modules/.bin/x', ex), true);
   assert.equal(isExcluded('src/.env.example', ex), false);
   assert.equal(isExcluded('src/a.ts', ex), false);
+});
+
+test('matchesPattern은 glob과, 맞는 디렉터리 아래의 점 파일까지 맞춘다', () => {
+  assert.equal(matchesPattern('src/auth/service.ts', 'src/auth/**'), true);
+  assert.equal(matchesPattern('src/auth/.env', 'src/auth/**'), true);
+  assert.equal(matchesPattern('src/authx/a.ts', 'src/auth/**'), false);
+  assert.equal(matchesPattern('src/a.ts', 'src/*.ts'), true);
 });
 
 test('ancestors는 상위 디렉터리를 바깥부터 돌려준다', () => {

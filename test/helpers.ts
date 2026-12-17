@@ -1,11 +1,29 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after } from 'node:test';
+import { createWikiSkeleton, openWiki, type Wiki } from '../src/core/api.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli/main.ts', import.meta.url));
+const FIXTURE = fileURLToPath(new URL('./fixtures/sample-ts/', import.meta.url));
+
+/**
+ * fixture를 임시 폴더로 복사하고 .devwiki 골격을 만들어 연다 (스캔은 하지 않음).
+ * Windows는 열린 DB 파일을 지울 수 없으므로, 닫기와 지우기를 한 hook에서 순서대로 한다.
+ */
+export function setupFixtureWiki(): { root: string; wiki: Wiki } {
+  const root = mkdtempSync(join(tmpdir(), 'devwiki-test-'));
+  cpSync(FIXTURE, root, { recursive: true });
+  createWikiSkeleton(root);
+  const wiki = openWiki(root);
+  after(() => {
+    wiki.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  return { root, wiki };
+}
 
 /** 테스트가 끝나면 지워지는 임시 폴더 */
 export function tempDir(): string {
