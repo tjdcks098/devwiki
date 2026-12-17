@@ -200,13 +200,6 @@ DEC-027:
   src/core/intent/sync.ts:
     hash: 2cceee5a88db8e0c10577957193d0746ef9e4bfb
     reviewed_at: 2026-12-18
-DEC-028:
-  src/git/install.ts:
-    hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
-    reviewed_at: 2026-12-18
-  src/hooks/install.ts:
-    hash: f3ad880c67840cd6e141722402460254686df533
-    reviewed_at: 2026-12-18
 DEC-029:
   scripts/review-transcripts.ts:
     hash: 9d158d051bc0db6b64dbf4c44f3637fada12114f
@@ -234,6 +227,16 @@ DEC-030:
     reviewed_at: 2026-12-18
   src/web/ui/**:
     hash: a8968b0527727bb5c202c2a19ad5cacf9d0c08f0
+    reviewed_at: 2026-12-18
+DEC-031:
+  src/git/install.ts:
+    hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
+    reviewed_at: 2026-12-18
+  src/hooks/install.ts:
+    hash: f3ad880c67840cd6e141722402460254686df533
+    reviewed_at: 2026-12-18
+  src/web/server.ts:
+    hash: 05a06087678f825523b7e78839e0a445f8bd052b
     reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
