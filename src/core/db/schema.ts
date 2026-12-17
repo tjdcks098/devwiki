@@ -5,7 +5,7 @@ import type { Db } from './adapter.ts';
  * 버전별 마이그레이션. 인덱스는 언제든 재생성할 수 있는 캐시지만, AI 작업 큐가 들어 있어 버리지 않고 이어 쓴다.
  * 첫 배포 전까지는 v1을 직접 고쳐도 된다. 배포 후에는 새 버전을 뒤에 추가만 한다.
  */
-const MIGRATIONS: readonly string[] = [
+export const MIGRATIONS: readonly string[] = [
   // v1: M1-PLAN.md §5
   `
   CREATE TABLE meta (
@@ -116,6 +116,13 @@ const MIGRATIONS: readonly string[] = [
     id UNINDEXED, title, body,
     tokenize = 'unicode61'
   );
+  `,
+  // v2 (2026-12-18): 문서가 적어 둔 covers를 상태와 상관없이 저장한다.
+  // links에는 승인·미결 문서만 들어가서, 제안을 검토할 때 연결이 "없음"으로 보였다 (CivilSim에서 제안 2개가 이 때문에 잘못 거절됨).
+  // 이미 있는 문서 캐시를 지워 다음 동기화가 문서를 다시 읽어 이 열을 채우게 한다.
+  `
+  ALTER TABLE intent_docs ADD COLUMN covers TEXT NOT NULL DEFAULT '[]';
+  DELETE FROM meta WHERE key = 'intent_cache';
   `,
 ];
 

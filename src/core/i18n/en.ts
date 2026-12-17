@@ -137,6 +137,8 @@ export const en = {
   'gui.link.ok': 'OK',
   'gui.link.stale': 'Needs review',
   'gui.link.broken': 'Broken',
+  'gui.link.pending': 'Tracked once accepted',
+  'gui.link.missing': 'Target not found',
   'sync.done': 'Intent docs: {docs}. Links: {links} ({stale} stale, {broken} broken). Warnings: {warnings}.',
   'status.intent': 'Intent docs: {accepted} accepted, {open} open, {proposed} proposed, {rejected} rejected, {superseded} superseded',
   'status.proposals': 'Pending proposals: {items}',

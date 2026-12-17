@@ -124,9 +124,9 @@ function writeDocsIndex(db: Db, docs: readonly IntentDoc[]): void {
   db.run('DELETE FROM fts_docs');
   for (const d of docs) {
     db.run(
-      `INSERT INTO intent_docs (id, type, status, path, title, decided_at, last_confirmed, strength, body, file_hash)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      d.id, d.type, d.status, d.path, d.title, d.decidedAt, d.lastConfirmed, d.strength, d.body, d.fileHash,
+      `INSERT INTO intent_docs (id, type, status, path, title, decided_at, last_confirmed, strength, body, file_hash, covers)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      d.id, d.type, d.status, d.path, d.title, d.decidedAt, d.lastConfirmed, d.strength, d.body, d.fileHash, JSON.stringify(d.covers),
     );
     db.run('INSERT INTO fts_docs (id, title, body) VALUES (?, ?, ?)', d.id, d.title, d.body);
   }

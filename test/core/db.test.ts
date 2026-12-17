@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Db } from '../../src/core/db/adapter.ts';
-import { migrate, SCHEMA_VERSION } from '../../src/core/db/schema.ts';
+import { MIGRATIONS, migrate, SCHEMA_VERSION } from '../../src/core/db/schema.ts';
 import { DevWikiError } from '../../src/core/errors.ts';
 import { tempDir } from '../helpers.ts';
 
@@ -29,6 +29,20 @@ test('마이그레이션을 다시 실행해도 안전하다', () => {
   db.close();
   db = new Db(path);
   assert.doesNotThrow(() => migrate(db));
+  db.close();
+});
+
+test('v1 인덱스는 v2로 올라가며 covers 열이 생기고 문서 캐시가 비워진다', () => {
+  const path = join(tempDir(), 'index.db');
+  const db = new Db(path);
+  db.exec(MIGRATIONS[0]!);
+  db.exec('PRAGMA user_version = 1');
+  db.run("INSERT INTO meta VALUES ('intent_cache', '{}')");
+  db.run("INSERT INTO intent_docs (id, type, status, path, file_hash) VALUES ('DEC-001', 'decision', 'accepted', 'x.md', 'h')");
+  migrate(db);
+  assert.equal(db.get<{ user_version: number }>('PRAGMA user_version')?.user_version, SCHEMA_VERSION);
+  assert.equal(db.get<{ covers: string }>("SELECT covers FROM intent_docs WHERE id = 'DEC-001'")?.covers, '[]');
+  assert.equal(db.get('SELECT * FROM meta WHERE key = ?', 'intent_cache'), undefined, '다음 동기화가 문서를 다시 읽게 한다');
   db.close();
 });
 

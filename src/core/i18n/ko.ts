@@ -138,6 +138,8 @@ export const ko: Record<MessageKey, string> = {
   'gui.link.ok': '정상',
   'gui.link.stale': '검토 필요',
   'gui.link.broken': '끊김',
+  'gui.link.pending': '승인 후 추적',
+  'gui.link.missing': '대상 없음',
   'sync.done': '의도 문서: {docs}개. 연결: {links}개 (stale {stale}, 끊김 {broken}). 경고: {warnings}개.',
   'status.intent': '의도 문서: 승인 {accepted}, 미결 {open}, 제안 {proposed}, 거절 {rejected}, 대체됨 {superseded}',
   'status.proposals': '대기 중인 제안: {items}',

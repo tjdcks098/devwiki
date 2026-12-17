@@ -14,6 +14,8 @@ import { onAfterEdit, onBeforeEdit, onFilesChanged, onPrompt, onRead, onSessionS
 import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { gitChangedFiles, isExcluded } from './code/files.ts';
+import { targetHash } from './link/links.ts';
+import type { CoverTarget } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
@@ -156,6 +158,10 @@ export interface DocDetail extends DocSummary {
   strength: string | null;
   decidedAt: string | null;
   lastConfirmed: string | null;
+  /**
+   * 문서가 적어 둔 covers와 그 상태. 승인·미결 문서는 ok | stale | broken이다.
+   * 제안·거절·대체된 문서는 아직 추적하지 않으므로 pending(대상이 있음) | missing(대상이 없음)이다.
+   */
   links: { kind: string; target: string; state: string }[];
 }
 
@@ -164,15 +170,21 @@ export function listIntentDocs(wiki: Wiki): DocSummary[] {
 }
 
 export function getIntentDoc(wiki: Wiki, id: string): DocDetail {
-  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null }>(
-    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed FROM intent_docs WHERE id = ?',
+  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string }>(
+    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers FROM intent_docs WHERE id = ?',
     id,
   );
   if (!row) throw new DevWikiError('intent.notFound', { id });
-  const links = wiki.db.all<{ kind: string; target: string; state: string }>(
-    'SELECT target_kind AS kind, target, state FROM links WHERE doc_id = ? ORDER BY target',
-    id,
+  // links 테이블에는 승인·미결 문서만 있다. 화면은 문서가 적은 covers 전체를 보여줘야 제안을 검토할 수 있다.
+  const tracked = new Map(
+    wiki.db.all<{ target: string; state: string }>('SELECT target, state FROM links WHERE doc_id = ?', id).map(r => [r.target, r.state]),
   );
+  const covers = JSON.parse(row.covers) as CoverTarget[];
+  const links = covers.map(c => ({
+    kind: c.kind,
+    target: c.key,
+    state: tracked.get(c.key) ?? (targetHash(wiki.db, c) === null ? 'missing' : 'pending'),
+  }));
   return {
     id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
     strength: row.strength, decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, links,

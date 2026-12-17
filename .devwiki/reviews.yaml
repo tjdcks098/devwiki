@@ -4,15 +4,17 @@
 
 DEC-004:
   src/core/db/schema.ts:
-    hash: 34a17c13679694168dcd855836b6e5abd14caf34
-    reviewed_at: 2026-12-17
-  src/core/intent/**:
-    hash: d42846a387e66903ce87e2ae4622451a2bd8b754
-    reviewed_at: 2026-12-17
+    hash: 672c528fd3abfab13b65a6c4cca289015f5877b8
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: syncIntent에 지문 기반 건너뛰기와 문서 캐시(index.db의 meta)를 추가. 원본은 여전히 Markdown이고, 캐시는
-      지문(경로·크기·수정 시각)이 다르면 버리고 다시 읽으며 index.db를 지우면 함께 사라짐. 캐시가 unreadable을 기억해
-      DEC-012도 지켜짐(일부러 깨뜨려 테스트가 잡는 것 확인).
+    note: 스키마 v2로 intent_docs에 covers 열을 더하고, 마이그레이션이 문서 캐시를 지워 다음 동기화가 Markdown을 다시
+      읽게 함. 원본은 여전히 Markdown이고 인덱스는 다시 만들 수 있는 캐시라 결정과 맞음. v1→v2 올림을 테스트로 확인.
+  src/core/intent/**:
+    hash: 9f12418b7e522871fece9e6fa4f3a6be33a0c285
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 스키마 v2로 intent_docs에 covers 열을 더하고, 마이그레이션이 문서 캐시를 지워 다음 동기화가 Markdown을 다시
+      읽게 함. 원본은 여전히 Markdown이고 인덱스는 다시 만들 수 있는 캐시라 결정과 맞음. v1→v2 올림을 테스트로 확인.
 DEC-005:
   src/core/link/links.ts:
     hash: 1028a7fd75292fec494a1e07d3447a2abdf506e4
@@ -50,10 +52,10 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 659711d853ec122454c6a20f99a750773ddeb8db
-    reviewed_at: 2026-12-17
+    hash: 8bb0d9c7d9cc6927bb09947e027219f457c296f2
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: report.shell 문구를 en·ko 같은 키로 추가. 타입 검사 통과.
+    note: gui.link.pending·gui.link.missing을 en·ko 같은 키로 추가. 타입 검사 통과.
 DEC-011:
   src/core/code/extract.ts:
     hash: e96059e91314020f59d306ce1948072eb0b8eeda
@@ -127,11 +129,11 @@ DEC-021:
       SHELL_TOOLS 매칭과 core 호출만, install은 매처만 추가, CLI는 보고서 한 줄 표시만 추가. 어댑터끼리 호출
       없음.
   src/core/api.ts:
-    hash: ef3c36c4312cbd7fbbe34cb61f20f3718b396299
-    reviewed_at: 2026-12-17
+    hash: a3eb9e766cd67e4c3ce7ec4a94b119b3fe9a090a
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: refreshWiki가 코드 변경 여부(codeChanged)를 syncIntent에 넘기는 조합 로직만 추가. core 안의
-      변경이고 어댑터는 그대로.
+    note: covers 상태 판정(pending/missing, targetHash 사용)은 core/api의 getIntentDoc에 두고,
+      web/ui는 받은 상태를 배지로 보여주기만 함. 어댑터는 core/api만 부름.
   src/git/**:
     hash: 894530af63963d1f4a7b9d46780dce7cd1288b98
     reviewed_at: 2026-12-17
@@ -151,8 +153,11 @@ DEC-021:
       hooks/main.ts는 core/api를 동적 import로 바꿨을 뿐 여전히 core/api만 부름. mcp는 출처 인자만
       추가. 어댑터끼리 호출 없음.
   src/web/**:
-    hash: eec78be5a33d01dbd382fc43b75fc9c6c0a5d7e0
-    reviewed_at: 2026-12-17
+    hash: fa16a7e99ac051c6306abba8fa5c88da173f5d18
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: covers 상태 판정(pending/missing, targetHash 사용)은 core/api의 getIntentDoc에 두고,
+      web/ui는 받은 상태를 배지로 보여주기만 함. 어댑터는 core/api만 부름.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: f1e61c73e8cde7288b5bcfcd75bf655e21dde025
@@ -183,6 +188,16 @@ DEC-024:
   src/core/intent/sync.ts#syncIntent:
     hash: 2653ec2f745baab7aef98c64ded985f70c3a0fa0
     reviewed_at: 2026-12-17
+DEC-027:
+  src/core/api.ts#getIntentDoc:
+    hash: 10a77e10b413f450d247040e1bbab515397eb274
+    reviewed_at: 2026-12-18
+  src/core/db/schema.ts:
+    hash: 672c528fd3abfab13b65a6c4cca289015f5877b8
+    reviewed_at: 2026-12-18
+  src/core/intent/sync.ts:
+    hash: 2cceee5a88db8e0c10577957193d0746ef9e4bfb
+    reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
     hash: f90cc5fd1cdb57cc6308a2dffde9547bed88afe7
@@ -192,12 +207,16 @@ GOAL-003:
       방식 유지, 비용만 줄어듦.
 GOAL-004:
   src/core/api.ts:
-    hash: ef3c36c4312cbd7fbbe34cb61f20f3718b396299
-    reviewed_at: 2026-12-17
+    hash: a3eb9e766cd67e4c3ce7ec4a94b119b3fe9a090a
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 건너뛰기는 문서·코드가 모두 그대로일 때만 하고 인덱스 내용은 직전 결과와 같으므로, MCP·hook·GUI가 보는 데이터는 바뀌지
-      않음.
+    note: GUI가 문서의 covers를 인덱스에서 그대로 읽어, 승인 전에도 AI가 적은 연결과 사람이 보는 연결이 같아짐. 목표에 더 맞게
+      고친 것.
 NOGO-001:
   src/core/search.ts:
     hash: 11020a6e737b66bf694dd013959900d2d7e7d89e
     reviewed_at: 2026-12-17
+NOTE-001:
+  src/core/push/push.ts:
+    hash: feb19aadf70121a8fc3da7b13885f8422e86b59d
+    reviewed_at: 2026-12-18

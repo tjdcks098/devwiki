@@ -58,6 +58,11 @@ test('읽기 API는 홈 요약, 문서 목록·상세, 요청, 메시지를 준�
   assert.deepEqual(detail.links.map(l => [l.target, l.state]), [['src/auth/**', 'ok']]);
   assert.equal((await call(port, 'GET', '/api/docs/DEC-404')).status, 404);
 
+  // 제안도 적어 둔 covers를 보여준다 (예전에는 승인 전에 "연결 없음"으로 보여 잘못 거절되는 일이 있었다).
+  const proposed = writeIntentDoc(wiki, { type: 'decision', title: 'Proposed with covers', covers: ['src/auth/**', 'src/gone.ts'] });
+  const p = (await call(port, 'GET', `/api/docs/${proposed.id}`)).json() as { links: { target: string; state: string }[] };
+  assert.deepEqual(p.links.map(l => [l.target, l.state]), [['src/auth/**', 'pending'], ['src/gone.ts', 'missing']]);
+
   const messages = (await call(port, 'GET', '/api/messages')).json() as { lang: string; messages: Record<string, string> };
   assert.equal(messages.lang, 'en');
   assert.equal(messages.messages['gui.action.accept'], 'Accept');

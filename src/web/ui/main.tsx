@@ -310,7 +310,13 @@ function Proposals() {
           <div><Badge kind="type" value={d.type} /> <span class="doc-id">{d.id}</span></div>
           <h2>{d.title}</h2>
           <Markdown source={d.body.replace(/^#\s+.*(\r?\n)+/, '')} />
-          {d.links.length > 0 && <p class="muted small">{t('gui.doc.links')}: {d.links.map(l => l.target).join(', ')}</p>}
+          {/* 연결을 상태와 함께 보여준다. 대상이 없는 경로는 승인 전에 눈에 띄어야 한다. */}
+          <p class="small">
+            <strong>{t('gui.doc.links')}</strong>{' '}
+            {d.links.length === 0
+              ? <span class="muted">{t('gui.doc.noLinks')}</span>
+              : d.links.map(l => <span key={l.target} class="link-item"><Badge kind="link" value={l.state} /> <code>{l.target}</code></span>)}
+          </p>
           <ProposalActions id={d.id} done={reload} />
         </article>
       ))}

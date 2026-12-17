@@ -30,7 +30,10 @@ const SECTION_NAMES = {
 
 export type SectionName = keyof typeof SECTION_NAMES;
 
-/** '## 결정' 같은 절의 본문. 없으면 null. */
+/**
+ * '## 결정' 같은 절의 본문. 없으면 null.
+ * '## 결정 (현재 값)'처럼 괄호 설명이 붙은 제목도 같은 절로 본다 (CivilSim 세션이 실제로 이렇게 썼다).
+ */
 export function section(body: string, name: SectionName): string | null {
   const names: readonly string[] = SECTION_NAMES[name];
   const lines = body.split('\n');
@@ -40,7 +43,8 @@ export function section(body: string, name: SectionName): string | null {
     const heading = /^#{2,6}\s+(.+?)\s*$/.exec(line);
     if (heading) {
       if (collecting) break;
-      collecting = names.includes(heading[1]!.toLowerCase());
+      const title = heading[1]!.toLowerCase().replace(/\s*[(（].*[)）]\s*$/, '');
+      collecting = names.includes(title);
       continue;
     }
     if (collecting) out.push(line);

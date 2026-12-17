@@ -43,6 +43,8 @@ test('section은 한국어·영어 절 이름을 모두 찾고, summaryOf는 결
   assert.equal(section(ko, 'decision'), '결정 내용\n\n둘째 문단');
   assert.equal(section(ko, 'reason'), '이유 내용');
   assert.equal(section(ko, 'rejected'), null);
+  assert.equal(section('## 결정 (현재 값)\n\n지금 값', 'decision'), '지금 값', '괄호 설명이 붙은 제목도 같은 절이다');
+  assert.equal(section('## 결정하기 전에\n\n다른 절', 'decision'), null, '이름이 같은 말로 시작할 뿐인 제목은 아니다');
   assert.equal(summaryOf(ko), '결정 내용');
   assert.equal(summaryOf('# Title\n\nFirst paragraph.\n\nSecond.'), 'First paragraph.');
   assert.equal(clipText('a  b\nc', 10), 'a b c');

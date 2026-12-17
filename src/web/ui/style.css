@@ -74,7 +74,8 @@ ul.plain > li:last-child { border-bottom: none; }
 
 .badge { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--code-bg); color: var(--muted); vertical-align: 1px; }
 .status-proposed, .status-open, .link-stale { background: var(--warn-bg); color: var(--warn); }
-.link-broken, .status-rejected { color: var(--danger); }
+.link-broken, .link-missing, .status-rejected { color: var(--danger); }
+.link-item { display: inline-block; margin: 2px 10px 2px 0; }
 .link-ok, .status-done { color: var(--ok); }
 
 button {
