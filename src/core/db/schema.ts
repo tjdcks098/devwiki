@@ -1,0 +1,133 @@
+import { DevWikiError } from '../errors.ts';
+import type { Db } from './adapter.ts';
+
+/**
+ * 버전별 마이그레이션. 인덱스는 언제든 재생성할 수 있는 캐시지만, AI 작업 큐가 들어 있어 버리지 않고 이어 쓴다.
+ * 첫 배포 전까지는 v1을 직접 고쳐도 된다. 배포 후에는 새 버전을 뒤에 추가만 한다.
+ */
+const MIGRATIONS: readonly string[] = [
+  // v1: M1-PLAN.md §5
+  `
+  CREATE TABLE meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+  );
+
+  CREATE TABLE files (
+    path         TEXT PRIMARY KEY,            -- 루트 기준, '/' 표기
+    hash         TEXT NOT NULL,
+    lang         TEXT,
+    size         INTEGER NOT NULL,
+    first_seen   TEXT NOT NULL,
+    parse_status TEXT NOT NULL DEFAULT 'ok'   -- ok | partial | unsupported
+  );
+
+  CREATE TABLE dirs (
+    path       TEXT PRIMARY KEY,
+    first_seen TEXT NOT NULL                  -- 새 영역 판정에 쓴다 (PLAN.md §7.3)
+  );
+
+  CREATE TABLE symbols (
+    id             INTEGER PRIMARY KEY,
+    file           TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+    name           TEXT NOT NULL,
+    qualified_name TEXT NOT NULL,             -- 예: AuthService.login. 오버로드 때문에 유일하지 않다
+    kind           TEXT NOT NULL,
+    exported       INTEGER NOT NULL DEFAULT 0,
+    signature      TEXT,
+    doc            TEXT,
+    start_line     INTEGER NOT NULL,
+    end_line       INTEGER NOT NULL,
+    hash           TEXT NOT NULL
+  );
+  CREATE INDEX symbols_by_file ON symbols(file, qualified_name);
+  CREATE INDEX symbols_by_name ON symbols(name);
+
+  CREATE TABLE imports (
+    from_file     TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+    specifier     TEXT NOT NULL,
+    resolved_file TEXT,                       -- 외부 패키지나 해석 실패는 NULL
+    names         TEXT                        -- JSON 배열
+  );
+  CREATE INDEX imports_by_from ON imports(from_file);
+  CREATE INDEX imports_by_resolved ON imports(resolved_file);
+
+  -- 대상은 심볼 id가 아니라 (파일, 이름)으로 둔다. 재인덱싱해도 참조가 깨지지 않게 하기 위해서다.
+  CREATE TABLE refs (
+    from_file TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+    from_line INTEGER NOT NULL,
+    to_file   TEXT,
+    to_name   TEXT NOT NULL
+  );
+  CREATE INDEX refs_by_target ON refs(to_file, to_name);
+  CREATE INDEX refs_by_from ON refs(from_file);
+
+  -- 의도 문서의 원본은 Markdown이다. 이 테이블은 조회용 캐시다.
+  CREATE TABLE intent_docs (
+    id             TEXT PRIMARY KEY,
+    type           TEXT NOT NULL,
+    status         TEXT NOT NULL,
+    path           TEXT NOT NULL,
+    title          TEXT,
+    decided_at     TEXT,
+    last_confirmed TEXT,
+    strength       TEXT,
+    file_hash      TEXT NOT NULL
+  );
+
+  CREATE TABLE links (
+    doc_id        TEXT NOT NULL,
+    target_kind   TEXT NOT NULL,              -- file | glob | symbol
+    target        TEXT NOT NULL,
+    reviewed_hash TEXT,
+    state         TEXT NOT NULL DEFAULT 'ok', -- ok | stale | broken
+    PRIMARY KEY (doc_id, target_kind, target)
+  );
+  CREATE INDEX links_by_state ON links(state);
+
+  CREATE TABLE reconfirm (
+    id         INTEGER PRIMARY KEY,
+    doc_id     TEXT NOT NULL,
+    trigger    TEXT NOT NULL,                 -- time | change | new_area | conflict
+    area       TEXT,
+    created_at TEXT NOT NULL,
+    state      TEXT NOT NULL DEFAULT 'open'
+  );
+
+  CREATE TABLE tasks (
+    id         INTEGER PRIMARY KEY,
+    kind       TEXT NOT NULL,                 -- bootstrap | explain | link_suggest
+    payload    TEXT NOT NULL,
+    state      TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    updated_at TEXT,
+    result     TEXT
+  );
+  CREATE INDEX tasks_by_state ON tasks(state, kind);
+
+  -- 한국어 조사 때문에 검색어는 접두 질의로 바꿔 쓴다 (PLAN.md §11.5).
+  CREATE VIRTUAL TABLE fts_symbols USING fts5(
+    name, qualified_name, signature, doc, file UNINDEXED,
+    tokenize = 'unicode61'
+  );
+  CREATE VIRTUAL TABLE fts_docs USING fts5(
+    id UNINDEXED, title, body,
+    tokenize = 'unicode61'
+  );
+  `,
+];
+
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
+export function migrate(db: Db): void {
+  const current = db.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
+  if (current > SCHEMA_VERSION) {
+    throw new DevWikiError('db.tooNew', { file: db.path, found: current, supported: SCHEMA_VERSION });
+  }
+  for (let version = current; version < SCHEMA_VERSION; version++) {
+    db.transaction(() => {
+      db.exec(MIGRATIONS[version]!);
+      db.exec(`PRAGMA user_version = ${version + 1}`);
+    });
+  }
+}

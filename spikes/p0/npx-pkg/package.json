@@ -1,0 +1,11 @@
+{
+  "name": "devwiki-npx-spike",
+  "version": "0.0.1",
+  "type": "module",
+  "bin": { "devwiki-spike": "bin/cli.mjs" },
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "web-tree-sitter": "0.27.3",
+    "tree-sitter-typescript": "0.23.2"
+  }
+}

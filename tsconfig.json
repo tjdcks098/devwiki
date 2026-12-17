@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "exactOptionalPropertyTypes": true,
+
+    // Node가 .ts를 직접 실행(타입 제거)할 수 있도록 지운 뒤에도 의미가 같은 문법만 허용한다.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    // 소스는 './x.ts'로 import하고, 빌드 시 './x.js'로 바꿔 쓴다.
+    "rewriteRelativeImportExtensions": true,
+
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src", "test"]
+}
