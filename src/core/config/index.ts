@@ -20,7 +20,8 @@ export interface Config {
 // 값의 근거는 PLAN.md §3·§7 합의값이다.
 export const DEFAULT_CONFIG: Config = {
   language: 'auto',
-  exclude: ['node_modules/**', 'dist/**', 'build/**', 'coverage/**', '.git/**', '.devwiki/**'],
+  // '**/'를 붙여 하위 폴더의 같은 이름도 제외한다. git 저장소에서는 .gitignore가 함께 적용된다.
+  exclude: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/.git/**', '.devwiki/**'],
   brief: { tokens: 2000, staleTop: 5, reconfirmTop: 2 },
   lifecycle: { reconfirmDays: 30, changeRatio: 0.3 },
 };

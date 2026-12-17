@@ -1,5 +1,6 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, type Config } from './config/index.ts';
 import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
@@ -25,15 +26,30 @@ export interface Wiki {
 /** 대상 프로젝트의 .gitignore와 무관하게 재생성 가능한 산출물이 커밋되지 않도록 .devwiki/ 안에 둔다. */
 const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'sessions/', ''].join('\n');
 
-export interface InitResult {
+export interface SkeletonResult {
   created: string[];
   kept: string[];
 }
 
-/** .devwiki/ 골격을 만든다. 이미 있는 파일은 건드리지 않는다. */
-export function initWiki(root: string): InitResult {
+export interface InitResult extends SkeletonResult {
+  scan: UpdateSummary;
+}
+
+/** .devwiki/ 골격을 만들고 첫 전체 스캔을 한다. */
+export async function initWiki(root: string): Promise<InitResult> {
+  const skeleton = createWikiSkeleton(root);
+  const wiki = openWiki(root);
+  try {
+    return { ...skeleton, scan: await updateCodeIndex(wiki) };
+  } finally {
+    wiki.close();
+  }
+}
+
+/** .devwiki/ 골격만 만든다. 이미 있는 파일은 건드리지 않는다. */
+export function createWikiSkeleton(root: string): SkeletonResult {
   const paths = wikiPaths(root);
-  const result: InitResult = { created: [], kept: [] };
+  const result: SkeletonResult = { created: [], kept: [] };
   // 설정 파일이 아직 없으므로 언어는 환경 변수나 시스템 로캘로 정한다.
   const t = createTranslator(resolveLang(DEFAULT_CONFIG.language));
 
@@ -54,6 +70,17 @@ export function initWiki(root: string): InitResult {
   wiki.close();
   (hadDb ? result.kept : result.created).push(paths.db);
   return result;
+}
+
+export type { IndexStatus, UpdateOptions, UpdateSummary };
+
+/** 코드 인덱스를 갱신한다. paths가 없으면 전체 스캔이다. */
+export function updateCodeIndex(wiki: Wiki, options: UpdateOptions = {}): Promise<UpdateSummary> {
+  return updateIndex({ root: wiki.root, db: wiki.db, exclude: wiki.config.exclude }, options);
+}
+
+export function getIndexStatus(wiki: Wiki): IndexStatus {
+  return indexStatus(wiki.db);
 }
 
 export function openWiki(root: string): Wiki {

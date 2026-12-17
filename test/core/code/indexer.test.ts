@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { after } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { isExcluded } from '../../../src/core/code/files.ts';
+import { ancestors } from '../../../src/core/code/indexer.ts';
+import { createWikiSkeleton, getIndexStatus, openWiki, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
+import { DEFAULT_CONFIG } from '../../../src/core/config/index.ts';
+
+const FIXTURE = fileURLToPath(new URL('../../fixtures/sample-ts/', import.meta.url));
+
+/** fixture를 임시 폴더로 복사하고 .devwiki 골격까지 만든다 (스캔은 하지 않음). */
+function setup(): { root: string; wiki: Wiki } {
+  const root = mkdtempSync(join(tmpdir(), 'devwiki-test-'));
+  cpSync(FIXTURE, root, { recursive: true });
+  createWikiSkeleton(root);
+  const wiki = openWiki(root);
+  // Windows는 열린 DB 파일을 지울 수 없으므로, 닫기와 지우기를 한 hook에서 순서대로 한다.
+  after(() => {
+    wiki.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  return { root, wiki };
+}
+
+const symbolNames = (wiki: Wiki, file: string) =>
+  wiki.db.all<{ qualified_name: string }>('SELECT qualified_name FROM symbols WHERE file = ? ORDER BY start_line', file).map(r => r.qualified_name);
+
+/** mtime을 확실히 바꿔, 같은 밀리초 안의 수정도 변경으로 잡히게 한다. */
+function rewrite(path: string, content: string, secondsLater = 10) {
+  writeFileSync(path, content);
+  const t = new Date(Date.now() + secondsLater * 1000);
+  utimesSync(path, t, t);
+}
+
+test('첫 전체 스캔은 모든 파일을 넣고 TS/JS만 파싱한다', async () => {
+  const { wiki } = setup();
+  const s = await updateCodeIndex(wiki);
+  assert.equal(s.full, true);
+  assert.equal(s.scanned, 8);
+  assert.equal(s.changed, 8);
+  assert.deepEqual(s.partial, ['src/partial.ts']);
+
+  const files = wiki.db.all<{ path: string; lang: string | null; parse_status: string }>('SELECT path, lang, parse_status FROM files ORDER BY path');
+  // node:sqlite의 행은 null 프로토타입 객체라 펼쳐서 비교한다.
+  assert.deepEqual({ ...files.find(f => f.path === 'README.md') }, { path: 'README.md', lang: 'markdown', parse_status: 'unsupported' });
+  assert.equal(files.find(f => f.path === 'src/view.tsx')?.lang, 'tsx');
+  assert.deepEqual(symbolNames(wiki, 'src/auth/service.ts'), [
+    'AuthService', 'AuthService.login', 'AuthService.audit', 'AuthService.refresh', 'createAuth',
+  ]);
+  assert.deepEqual(symbolNames(wiki, 'src/util/helpers.ts'), ['hashPassword', 'ids', 'VERSION', 'localFn']);
+});
+
+test('변경이 없으면 다시 처리하지 않는다', async () => {
+  const { wiki } = setup();
+  await updateCodeIndex(wiki);
+  const s = await updateCodeIndex(wiki);
+  assert.equal(s.changed, 0);
+  assert.equal(s.removed, 0);
+});
+
+test('추출기 버전이 다르면 내용이 같은 코드 파일도 다시 파싱한다', async () => {
+  const { wiki } = setup();
+  await updateCodeIndex(wiki);
+  // 옛 추출기가 남긴 결과를 흉내 낸다.
+  wiki.db.run("UPDATE meta SET value = '0' WHERE key = 'extractor_version'");
+  wiki.db.run("UPDATE symbols SET exported = 1 WHERE name = 'audit'");
+
+  const partial = await updateCodeIndex(wiki, { paths: ['src/auth/service.ts'] });
+  assert.equal(partial.changed, 1, '경로 지정 갱신도 버전이 다르면 다시 파싱한다');
+
+  const s = await updateCodeIndex(wiki);
+  assert.equal(s.changed, 7, '코드 파일 7개만 다시 파싱하고 README는 건너뛴다');
+  assert.equal(wiki.db.get<{ exported: number }>("SELECT exported FROM symbols WHERE name = 'audit'")?.exported, 0);
+  assert.equal((await updateCodeIndex(wiki)).changed, 0, '버전을 기록한 뒤에는 다시 건너뛴다');
+});
+
+test('수정 시각만 바뀌고 내용이 같으면 변경으로 세지 않는다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  const t = new Date(Date.now() + 60_000);
+  utimesSync(join(root, 'src/types.ts'), t, t);
+  assert.equal((await updateCodeIndex(wiki)).changed, 0);
+});
+
+test('고친 파일만 다시 파싱하고 심볼을 바꾼다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  rewrite(join(root, 'src/types.ts'), 'export interface Account { id: string }\n');
+  const s = await updateCodeIndex(wiki);
+  assert.equal(s.changed, 1);
+  assert.deepEqual(symbolNames(wiki, 'src/types.ts'), ['Account']);
+});
+
+test('지운 파일은 심볼과 함께 사라진다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  rmSync(join(root, 'src/legacy.js'));
+  const s = await updateCodeIndex(wiki);
+  assert.equal(s.removed, 1);
+  assert.equal(wiki.db.get('SELECT * FROM files WHERE path = ?', 'src/legacy.js'), undefined);
+  assert.deepEqual(symbolNames(wiki, 'src/legacy.js'), []);
+});
+
+test('경로를 지정하면 그 파일만 확인하고, 없는 파일은 지운다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  rewrite(join(root, 'src/types.ts'), 'export type Only = 1;\n');
+  rewrite(join(root, 'src/view.tsx'), 'export const Other = () => null;\n');
+  rmSync(join(root, 'src/legacy.js'));
+  mkdirSync(join(root, 'src/new'));
+  writeFileSync(join(root, 'src/new/feature.ts'), 'export function feature() {}\n');
+
+  const s = await updateCodeIndex(wiki, { paths: ['src/types.ts', join(root, 'src/legacy.js'), 'src/new/feature.ts'] });
+  assert.equal(s.full, false);
+  assert.equal(s.changed, 2);
+  assert.equal(s.removed, 1);
+  assert.deepEqual(symbolNames(wiki, 'src/types.ts'), ['Only']);
+  assert.deepEqual(symbolNames(wiki, 'src/view.tsx'), ['Greeting'], '지정하지 않은 파일은 그대로다');
+  assert.ok(wiki.db.get('SELECT * FROM dirs WHERE path = ?', 'src/new'));
+});
+
+test('디렉터리의 처음 본 시각은 유지되고, 비면 지운다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki, { now: new Date('2026-01-01T00:00:00Z') });
+  mkdirSync(join(root, 'src/later'));
+  writeFileSync(join(root, 'src/later/x.ts'), 'export const x = 1;\n');
+  await updateCodeIndex(wiki, { now: new Date('2026-02-01T00:00:00Z') });
+
+  const firstSeen = (path: string) => wiki.db.get<{ first_seen: string }>('SELECT first_seen FROM dirs WHERE path = ?', path)?.first_seen;
+  assert.equal(firstSeen('src/auth'), '2026-01-01T00:00:00.000Z');
+  assert.equal(firstSeen('src/later'), '2026-02-01T00:00:00.000Z');
+
+  rmSync(join(root, 'src/later'), { recursive: true });
+  await updateCodeIndex(wiki);
+  assert.equal(firstSeen('src/later'), undefined);
+});
+
+test('제외 경로는 점으로 시작하는 파일까지 거른다', async () => {
+  const { root, wiki } = setup();
+  mkdirSync(join(root, 'node_modules/dep/.bin'), { recursive: true });
+  writeFileSync(join(root, 'node_modules/dep/index.js'), 'function dep() {}\n');
+  writeFileSync(join(root, 'node_modules/dep/.bin/tool'), 'x');
+  writeFileSync(join(root, 'node_modules/.package-lock.json'), '{}');
+  await updateCodeIndex(wiki);
+  const paths = wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path);
+  assert.ok(!paths.some(p => p.startsWith('node_modules') || p.startsWith('.devwiki')), paths.join(', '));
+});
+
+test('isExcluded는 상위 디렉터리 규칙을 점 파일에도 적용한다', () => {
+  const ex = DEFAULT_CONFIG.exclude;
+  assert.equal(isExcluded('.devwiki/.gitignore', ex), true);
+  assert.equal(isExcluded('pkg/node_modules/.bin/x', ex), true);
+  assert.equal(isExcluded('src/.env.example', ex), false);
+  assert.equal(isExcluded('src/a.ts', ex), false);
+});
+
+test('ancestors는 상위 디렉터리를 바깥부터 돌려준다', () => {
+  assert.deepEqual(ancestors('src/a/b.ts'), ['src', 'src/a']);
+  assert.deepEqual(ancestors('README.md'), []);
+});
+
+const hasGit = spawnSync('git', ['--version']).status === 0;
+
+test('git 저장소에서는 .gitignore를 따른다', { skip: !hasGit && 'git이 없음' }, async () => {
+  const { root, wiki } = setup();
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  writeFileSync(join(root, '.gitignore'), 'src/legacy.js\n');
+  const s = await updateCodeIndex(wiki);
+  const paths = wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path);
+  assert.ok(!paths.includes('src/legacy.js'));
+  assert.ok(paths.includes('.gitignore'));
+  assert.equal(s.scanned, 8, '7개 fixture + .gitignore');
+
+  // 경로 지정 갱신에서도 무시된 새 파일은 넣지 않는다.
+  writeFileSync(join(root, 'src/legacy.js'), 'function changed() {}\n');
+  await updateCodeIndex(wiki, { paths: ['src/legacy.js'] });
+  assert.equal(wiki.db.get('SELECT * FROM files WHERE path = ?', 'src/legacy.js'), undefined);
+});
+
+test('getIndexStatus는 집계를 돌려준다', async () => {
+  const { wiki } = setup();
+  assert.equal(getIndexStatus(wiki).lastFullScan, null);
+  await updateCodeIndex(wiki);
+  const s = getIndexStatus(wiki);
+  assert.equal(s.files, 8);
+  assert.equal(s.codeFiles, 7);
+  assert.deepEqual(s.partialFiles, ['src/partial.ts']);
+  assert.ok(s.symbols > 0);
+  assert.ok(s.lastFullScan);
+});

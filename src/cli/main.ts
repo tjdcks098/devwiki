@@ -43,7 +43,7 @@ function renderHelp(t: Translate, command?: Command): string {
   return lines.join('\n');
 }
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   const out = (line: string) => process.stdout.write(line + '\n');
   const err = (line: string) => process.stderr.write(line + '\n');
 
@@ -60,8 +60,14 @@ export function main(argv: string[]): number {
   const root = resolve(typeof loose.root === 'string' ? loose.root : process.cwd());
   const t = translatorFor(root);
   let values: Record<string, unknown>;
+  let positionals: string[];
   try {
-    values = parseArgs({ args: rest, options: { ...GLOBAL_OPTIONS, ...(command?.options ?? {}) }, strict: true, allowPositionals: false }).values;
+    ({ values, positionals } = parseArgs({
+      args: rest,
+      options: { ...GLOBAL_OPTIONS, ...(command?.options ?? {}) },
+      strict: true,
+      allowPositionals: command?.positionals ?? false,
+    }));
   } catch (e) {
     err(t('cli.badArgs', { detail: (e as Error).message }));
     return EXIT.usage;
@@ -85,7 +91,7 @@ export function main(argv: string[]): number {
   }
 
   try {
-    return command.run({ root, t, out, err }, values);
+    return await command.run({ root, t, out, err }, values, positionals);
   } catch (e) {
     if (e instanceof DevWikiError) {
       err(t('cli.error', { detail: e.format(t) }));
@@ -95,4 +101,4 @@ export function main(argv: string[]): number {
   }
 }
 
-process.exitCode = main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2));

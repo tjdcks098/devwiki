@@ -11,19 +11,24 @@
     "devwiki": "dist/cli/main.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "grammars"
   ],
   "scripts": {
+    "prepare": "node scripts/copy-grammars.mjs",
     "dev": "node src/cli/main.ts",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
+    "web-tree-sitter": "0.27.3",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
+    "tree-sitter-javascript": "0.25.0",
+    "tree-sitter-typescript": "0.23.2",
     "typescript": "^7.0.2"
   }
 }

@@ -1,0 +1,24 @@
+# DevWiki 설정. 줄을 지우면 기본값으로 돌아갑니다.
+
+# 메시지 언어: auto(시스템 따름), en, ko
+language: auto
+
+# 스캔에서 제외할 경로 (프로젝트 루트 기준 glob). .gitignore도 함께 적용됩니다.
+exclude:
+  - "**/node_modules/**"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/coverage/**"
+  - "**/.git/**"
+  - ".devwiki/**"
+
+# AI 도구에 세션 시작 시 주입하는 brief
+brief:
+  tokens: 2000        # 대략적인 토큰 예산
+  staleTop: 5        # 나열할 stale 항목 수
+  reconfirmTop: 2    # 나열할 재확인 항목 수
+
+# 결정·목표·비목표의 재확인을 요청하는 기준
+lifecycle:
+  reconfirmDays: 30   # 마지막 확인 후 지난 일수
+  changeRatio: 0.3    # 연결된 코드가 바뀐 비율 (0~1)

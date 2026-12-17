@@ -65,7 +65,40 @@ test('사용법 오류는 종료 코드 2를 낸다', () => {
 });
 
 test('아직 구현되지 않은 명령은 예정 단계를 알려준다', () => {
-  const r = runCli(['update']);
+  const r = runCli(['serve']);
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /not implemented yet \(planned for M1 P2\)/);
+  assert.match(r.stderr, /not implemented yet \(planned for M1a A5\)/);
+});
+
+test('init은 첫 스캔을 하고, code-only가 아니면 초기 적재가 나중이라고 알린다', () => {
+  const root = tempDir();
+  writeFileSync(join(root, 'a.ts'), 'export function a() {}\n');
+  const r = runCli(['init', '--root', root]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Checked 1 files .*1 changed.*1 symbols/);
+  assert.match(r.stdout, /planned for M1b/);
+  assert.doesNotMatch(runCli(['init', '--root', root, '--mode', 'code-only']).stdout, /planned for M1b/);
+});
+
+test('update와 status는 인덱스를 갱신하고 보여준다', () => {
+  const root = tempDir();
+  runCli(['init', '--root', root, '--mode', 'code-only']);
+  writeFileSync(join(root, 'b.ts'), 'export class B { m() {} }\n');
+  const u = runCli(['update', '--root', root]);
+  assert.equal(u.code, 0, u.stderr);
+  assert.match(u.stdout, /1 changed.*2 symbols/);
+
+  const one = runCli(['update', 'b.ts', '--root', root]);
+  assert.match(one.stdout, /Checked 1 files .*0 changed/);
+
+  const s = runCli(['status', '--root', root]);
+  assert.match(s.stdout, /Files: 1 \(1 code, 0 partly parsed\)/);
+  assert.match(s.stdout, /Symbols: 2/);
+  assert.match(s.stdout, /Last full scan: \d{4}-/);
+});
+
+test('init 전에 update하면 오류 코드 1과 안내를 낸다', () => {
+  const r = runCli(['update', '--root', tempDir()]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Run "devwiki init" first/);
 });

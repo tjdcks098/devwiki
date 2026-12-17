@@ -1,0 +1,206 @@
+import { readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { Db } from '../db/adapter.ts';
+import { toRepoRelative } from '../paths.ts';
+import { EXTRACTOR_VERSION, extractSymbols, sha1, type ExtractedSymbol } from './extract.ts';
+import { gitIgnored, isExcluded, listFiles } from './files.ts';
+import { langOf, parseLangOf } from './lang.ts';
+import { loadParsers, type Parsers } from './parser.ts';
+
+export interface IndexContext {
+  root: string;
+  db: Db;
+  exclude: readonly string[];
+}
+
+export interface UpdateOptions {
+  /** 지정하면 이 파일들만 다시 확인한다 (hook의 편집 후 갱신용). 없으면 전체 스캔 */
+  paths?: readonly string[];
+  /** 테스트에서 시각을 고정하기 위해 둔다 */
+  now?: Date;
+}
+
+export interface UpdateSummary {
+  full: boolean;
+  scanned: number;
+  changed: number;
+  removed: number;
+  /** 이번에 다시 파싱했는데 문법 오류가 있던 파일 */
+  partial: string[];
+  /** 갱신 후 인덱스 전체의 심볼 수 */
+  symbols: number;
+  durationMs: number;
+}
+
+interface FileRow {
+  path: string;
+  hash: string;
+  size: number;
+  mtime_ms: number;
+}
+
+interface ChangedFile {
+  path: string;
+  hash: string;
+  size: number;
+  mtimeMs: number;
+  lang: string | null;
+  parseStatus: 'ok' | 'partial' | 'unsupported';
+  symbols: ExtractedSymbol[];
+}
+
+/**
+ * 1단계(쓰기 잠금 없음): 파일 읽기·해시·파싱. 2단계: 짧은 트랜잭션으로 한 번에 쓴다.
+ * hook이 편집 직후 같은 인덱스를 갱신할 수 있어, 쓰기 잠금을 파싱 시간 동안 잡지 않기 위해서다.
+ */
+export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}): Promise<UpdateSummary> {
+  const started = performance.now();
+  const now = (options.now ?? new Date()).toISOString();
+  const { root, db } = ctx;
+  const existing = new Map(db.all<FileRow>('SELECT path, hash, size, mtime_ms FROM files').map(r => [r.path, r]));
+
+  const full = options.paths === undefined;
+  const { candidates, removed } = full ? fullScanTargets(ctx, existing) : pathTargets(ctx, existing, options.paths ?? []);
+  // 추출 규칙이 바뀌었으면 코드 파일은 내용이 같아도 다시 파싱한다. 버전 기록은 전체 스캔에서만 갱신한다.
+  const recordedVersion = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'extractor_version'")?.value;
+  const reparseAll = recordedVersion !== String(EXTRACTOR_VERSION);
+
+  const changed: ChangedFile[] = [];
+  const touched: { path: string; size: number; mtimeMs: number }[] = [];
+  let parsers: Parsers | undefined;
+
+  for (const path of candidates) {
+    let stat;
+    try {
+      stat = statSync(join(root, path));
+    } catch {
+      // 목록을 만든 뒤 지워진 파일이다.
+      if (existing.has(path)) removed.push(path);
+      continue;
+    }
+    const prev = existing.get(path);
+    const parseLang = parseLangOf(path);
+    const forced = reparseAll && parseLang !== undefined;
+    // 크기와 수정 시각이 같으면 내용을 읽지 않는다.
+    if (!forced && prev && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
+    const content = readFileSync(join(root, path));
+    const hash = sha1(content);
+    if (!forced && prev && prev.hash === hash) {
+      touched.push({ path, size: stat.size, mtimeMs: stat.mtimeMs });
+      continue;
+    }
+    let symbols: ExtractedSymbol[] = [];
+    let parseStatus: ChangedFile['parseStatus'] = 'unsupported';
+    if (parseLang) {
+      parsers ??= await loadParsers();
+      const tree = parsers.parse(parseLang, content.toString('utf8').replace(/^﻿/, ''));
+      try {
+        symbols = extractSymbols(tree.rootNode);
+        parseStatus = tree.rootNode.hasError ? 'partial' : 'ok';
+      } finally {
+        // WASM 메모리는 GC가 회수하지 않는다.
+        tree.delete();
+      }
+    }
+    changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, lang: langOf(path), parseStatus, symbols });
+  }
+
+  db.transaction(() => {
+    for (const path of removed) db.run('DELETE FROM files WHERE path = ?', path);
+    for (const t of touched) db.run('UPDATE files SET size = ?, mtime_ms = ? WHERE path = ?', t.size, t.mtimeMs, t.path);
+    for (const f of changed) writeFile(db, f, now);
+    for (const f of changed) for (const dir of ancestors(f.path)) db.run('INSERT OR IGNORE INTO dirs (path, first_seen) VALUES (?, ?)', dir, now);
+    if (full) pruneDirs(db);
+    db.run("INSERT INTO meta (key, value) VALUES ('last_update', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
+    if (full) {
+      db.run("INSERT INTO meta (key, value) VALUES ('last_full_scan', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
+      db.run("INSERT INTO meta (key, value) VALUES ('extractor_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(EXTRACTOR_VERSION));
+    }
+  });
+
+  return {
+    full,
+    scanned: candidates.length,
+    changed: changed.length,
+    removed: removed.length,
+    partial: changed.filter(f => f.parseStatus === 'partial').map(f => f.path),
+    symbols: db.get<{ n: number }>('SELECT count(*) AS n FROM symbols')?.n ?? 0,
+    durationMs: Math.round(performance.now() - started),
+  };
+}
+
+function fullScanTargets(ctx: IndexContext, existing: Map<string, FileRow>) {
+  const candidates = listFiles(ctx.root, ctx.exclude);
+  const current = new Set(candidates);
+  return { candidates, removed: [...existing.keys()].filter(p => !current.has(p)) };
+}
+
+function pathTargets(ctx: IndexContext, existing: Map<string, FileRow>, paths: readonly string[]) {
+  const rels = [...new Set(paths.map(p => toRepoRelative(ctx.root, resolve(ctx.root, p))))].filter(
+    p => p !== '' && !p.startsWith('../') && !isExcluded(p, ctx.exclude),
+  );
+  const present = rels.filter(p => isFile(join(ctx.root, p)));
+  const removed = rels.filter(p => !present.includes(p) && existing.has(p));
+  // 처음 보는 파일만 git 무시 여부를 확인한다. 전체 스캔과 결과가 어긋나지 않게 하기 위해서다.
+  const ignored = gitIgnored(ctx.root, present.filter(p => !existing.has(p)));
+  return { candidates: present.filter(p => !ignored.has(p)), removed };
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function writeFile(db: Db, f: ChangedFile, now: string): void {
+  // first_seen은 처음 기록한 값을 유지한다 (새 영역 판정의 근거).
+  db.run(
+    `INSERT INTO files (path, hash, lang, size, mtime_ms, first_seen, parse_status) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, lang = excluded.lang, size = excluded.size,
+       mtime_ms = excluded.mtime_ms, parse_status = excluded.parse_status`,
+    f.path, f.hash, f.lang, f.size, f.mtimeMs, now, f.parseStatus,
+  );
+  db.run('DELETE FROM symbols WHERE file = ?', f.path);
+  for (const s of f.symbols) {
+    db.run(
+      `INSERT INTO symbols (file, name, qualified_name, kind, exported, signature, doc, start_line, end_line, hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      f.path, s.name, s.qualifiedName, s.kind, s.exported ? 1 : 0, s.signature, s.doc, s.startLine, s.endLine, s.hash,
+    );
+  }
+}
+
+/** 'src/a/b.ts' → ['src', 'src/a'] */
+export function ancestors(path: string): string[] {
+  const parts = path.split('/').slice(0, -1);
+  return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+
+/** 파일이 하나도 남지 않은 디렉터리 기록을 지운다. 전체 스캔에서만 한다. */
+function pruneDirs(db: Db): void {
+  const live = new Set(db.all<{ path: string }>('SELECT path FROM files').flatMap(r => ancestors(r.path)));
+  for (const { path } of db.all<{ path: string }>('SELECT path FROM dirs')) {
+    if (!live.has(path)) db.run('DELETE FROM dirs WHERE path = ?', path);
+  }
+}
+
+export interface IndexStatus {
+  files: number;
+  codeFiles: number;
+  partialFiles: string[];
+  symbols: number;
+  lastFullScan: string | null;
+}
+
+export function indexStatus(db: Db): IndexStatus {
+  const count = (sql: string) => db.get<{ n: number }>(sql)?.n ?? 0;
+  return {
+    files: count('SELECT count(*) AS n FROM files'),
+    codeFiles: count("SELECT count(*) AS n FROM files WHERE parse_status != 'unsupported'"),
+    partialFiles: db.all<{ path: string }>("SELECT path FROM files WHERE parse_status = 'partial' ORDER BY path").map(r => r.path),
+    symbols: count('SELECT count(*) AS n FROM symbols'),
+    lastFullScan: db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'last_full_scan'")?.value ?? null,
+  };
+}

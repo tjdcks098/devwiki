@@ -10,3 +10,6 @@ dist/
 
 # 실측 산출물
 spikes/**/hook-log.jsonl
+
+# 빌드 시 문법 패키지에서 복사 (scripts/copy-grammars.mjs)
+grammars/

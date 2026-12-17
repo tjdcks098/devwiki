@@ -1,0 +1,67 @@
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+/**
+ * 제외 glob 중 하나라도 맞으면 true. 경로는 루트 기준 '/' 표기여야 한다.
+ * '**'는 점으로 시작하는 이름과 맞지 않아 '.devwiki/**'가 '.devwiki/.gitignore'를 거르지 못한다.
+ * 그래서 상위 디렉터리 안의 가상 파일('dir/_')이 제외되면 그 아래 전부를 제외한 것으로 본다.
+ */
+export function isExcluded(relPath: string, exclude: readonly string[]): boolean {
+  const dirs = relPath.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'));
+  return exclude.some(pattern => posix.matchesGlob(relPath, pattern) || dirs.some(dir => posix.matchesGlob(`${dir}/_`, pattern)));
+}
+
+/**
+ * 스캔 대상 파일 목록(루트 기준 '/' 표기).
+ * git 저장소면 git에게 받는다. 중첩 .gitignore와 전역 제외 규칙까지 git과 똑같이 적용하기 위해서다.
+ * git이 없거나 저장소가 아니면 폴더를 직접 돌며 config의 exclude만 적용한다.
+ */
+export function listFiles(root: string, exclude: readonly string[]): string[] {
+  const fromGit = listWithGit(root);
+  const all = fromGit ?? walk(root, exclude);
+  return all.filter(p => !isExcluded(p, exclude)).sort();
+}
+
+function listWithGit(root: string): string[] | undefined {
+  const r = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (r.error || r.status !== 0) return undefined;
+  return r.stdout.split('\0').filter(Boolean);
+}
+
+function walk(root: string, exclude: readonly string[]): string[] {
+  const out: string[] = [];
+  const visit = (rel: string) => {
+    for (const entry of readdirSync(rel ? join(root, rel) : root, { withFileTypes: true })) {
+      // 링크는 따라가지 않는다 (순환 방지).
+      if (entry.isSymbolicLink()) continue;
+      const child = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        // 폴더 안의 가상 파일이 제외되면 폴더 전체를 건너뛴다 (예: '**/node_modules/**').
+        if (!isExcluded(`${child}/_`, exclude)) visit(child);
+      } else if (entry.isFile()) {
+        out.push(child);
+      }
+    }
+  };
+  visit('');
+  return out;
+}
+
+/**
+ * git이 무시하는 경로를 골라낸다. 경로를 지정한 증분 갱신에서 새 파일에만 쓴다.
+ * git 저장소가 아니면 아무것도 무시하지 않는다.
+ */
+export function gitIgnored(root: string, relPaths: readonly string[]): Set<string> {
+  if (relPaths.length === 0) return new Set();
+  const r = spawnSync('git', ['-C', root, 'check-ignore', '-z', '--stdin'], {
+    input: relPaths.join('\0') + '\0',
+    encoding: 'utf8',
+  });
+  // check-ignore는 무시된 경로가 없으면 종료 코드 1을 낸다. 128은 저장소가 아닌 경우다.
+  if (r.error || (r.status !== 0 && r.status !== 1)) return new Set();
+  return new Set(r.stdout.split('\0').filter(Boolean));
+}

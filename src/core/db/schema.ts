@@ -18,8 +18,9 @@ const MIGRATIONS: readonly string[] = [
     hash         TEXT NOT NULL,
     lang         TEXT,
     size         INTEGER NOT NULL,
+    mtime_ms     REAL NOT NULL,               -- 크기와 함께 같으면 내용을 읽지 않고 건너뛴다
     first_seen   TEXT NOT NULL,
-    parse_status TEXT NOT NULL DEFAULT 'ok'   -- ok | partial | unsupported
+    parse_status TEXT NOT NULL DEFAULT 'ok'   -- ok | partial | unsupported(파서 없음)
   );
 
   CREATE TABLE dirs (
