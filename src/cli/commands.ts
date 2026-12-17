@@ -12,6 +12,7 @@ import {
   refreshWiki,
   getReport,
   recordIncident,
+  parsePeriodBound,
   THRESHOLDS,
   rejectIntentDoc,
   resolveStaleLinks,
@@ -333,14 +334,6 @@ const logCommand: Command = {
     }),
 };
 
-/** 'YYYY-MM-DD'를 그날 0시(현지 시각)로 읽는다. 잘못되면 undefined다. */
-function parseLocalDate(value: string): Date | undefined {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!m) return undefined;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return d.getMonth() === Number(m[2]) - 1 ? d : undefined;
-}
-
 const reportCommand: Command = {
   name: 'report',
   summary: 'cmd.report.summary',
@@ -351,13 +344,12 @@ const reportCommand: Command = {
     for (const key of ['since', 'until'] as const) {
       const raw = values[key];
       if (typeof raw !== 'string') continue;
-      const date = parseLocalDate(raw);
+      const date = parsePeriodBound(raw, key);
       if (!date) {
         ctx.err(ctx.t('report.badDate', { value: raw }));
         return EXIT.usage;
       }
-      // until은 그날까지 포함한다.
-      period[key] = key === 'until' ? new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1) : date;
+      period[key] = date;
     }
     return withWiki(ctx.root, async wiki => {
       for (const line of formatReport(await getReport(wiki, period), ctx.t, values)) ctx.out(line);

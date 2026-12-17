@@ -38,6 +38,24 @@ export function modeAt(records: readonly UsageRecord[], at: Date): PushMode | un
   return found;
 }
 
+/**
+ * 기간의 경계를 현지 시각으로 읽는다. 'YYYY-MM-DD' 또는 'YYYY-MM-DDTHH:MM'. 잘못되면 undefined다.
+ * 날짜만 준 until은 그날을 포함한다(다음 날 0시). 시각을 준 until은 그 시각 직전까지다.
+ * 시각을 받는 이유: 측정 시작이 날짜 경계와 맞지 않을 수 있다(예: 문서 작업이 자정을 넘겨 끝남).
+ */
+export function parsePeriodBound(value: string, edge: 'since' | 'until'): Date | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(value);
+  if (!m) return undefined;
+  const [year, month, day] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  const hasTime = m[4] !== undefined;
+  const [hour, minute] = hasTime ? [Number(m[4]), Number(m[5])] : [0, 0];
+  if (hour > 23 || minute > 59) return undefined;
+  const d = new Date(year, month, day + (edge === 'until' && !hasTime ? 1 : 0), hour, minute);
+  // 2월 30일처럼 넘어간 날짜를 거른다.
+  const check = new Date(year, month, day);
+  return check.getMonth() === month && check.getDate() === day ? d : undefined;
+}
+
 /** 성공 기준(초기값, M1-PLAN.md §3.1). 검증 중에 조정할 수 있다. */
 export const THRESHOLDS = { reach: 0.95, linkRate: 0.8, proposalMaxDays: 7 } as const;
 

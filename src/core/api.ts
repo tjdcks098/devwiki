@@ -20,7 +20,7 @@ import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
-import { computeReport, modeAt, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
+import { computeReport, modeAt, parsePeriodBound, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
 export type InitMode = (typeof INIT_MODES)[number];
@@ -283,7 +283,7 @@ export function recordUsage(wiki: Wiki, event: UsageEvent): void {
 }
 
 export type { Report };
-export { THRESHOLDS };
+export { parsePeriodBound, THRESHOLDS };
 
 /** 효과 지표 보고서 (M1-PLAN.md §3.1). 위키를 갱신한 뒤 usage.log와 지금 상태로 계산한다. */
 export async function getReport(wiki: Wiki, period: Period = {}, now = new Date()): Promise<Report> {

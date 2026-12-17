@@ -85,6 +85,9 @@ test('log는 사건을 기록하고 report가 그것을 집계해 보여준다',
   assert.match(report.stdout, /DevWiki effectiveness report \(2026-01-01 to now/);
   assert.match(report.stdout, /## Link rate/);
   assert.equal(runCli(['report', '--since', '2026-13-01', '--root', root]).code, 2, '잘못된 날짜');
+  const timed = runCli(['report', '--since', '2026-01-01T09:30', '--until', '2026-12-31T18:00', '--root', root]);
+  assert.equal(timed.code, 0, timed.stderr);
+  assert.match(timed.stdout, /\(2026-01-01T09:30 to 2026-12-31T18:00/);
 });
 
 test('accept·reject·resolve로 제안과 stale을 처리한다', () => {

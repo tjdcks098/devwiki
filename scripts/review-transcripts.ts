@@ -12,7 +12,7 @@ import type { CoverTarget } from '../src/core/intent/model.ts';
 import { coversPath } from '../src/core/link/links.ts';
 import { toRepoRelative } from '../src/core/paths.ts';
 import { clipText, section, summaryOf } from '../src/core/render/text.ts';
-import { modeAt, readUsage, type UsageRecord } from '../src/core/usage/report.ts';
+import { modeAt, parsePeriodBound, readUsage, type UsageRecord } from '../src/core/usage/report.ts';
 
 export interface TranscriptEvent {
   ts: string;
@@ -293,16 +293,19 @@ async function main(): Promise<void> {
     },
   });
   if (!values.root || !values.out) {
-    console.error('usage: node scripts/review-transcripts.ts --root <wiki root> --out <review.md> [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--blind --key <key.json> --seed N] [--transcripts <dir>]');
+    console.error('usage: node scripts/review-transcripts.ts --root <wiki root> --out <review.md> [--since YYYY-MM-DD[THH:MM]] [--until YYYY-MM-DD[THH:MM]] [--blind --key <key.json> --seed N] [--transcripts <dir>]');
     process.exitCode = 2;
     return;
   }
   const root = resolve(values.root);
-  const day = (v?: string) => (v ? new Date(`${v}T00:00:00`) : undefined);
-  const since = day(values.since);
-  // until은 그날까지 포함한다.
-  const untilDay = day(values.until);
-  const until = untilDay ? new Date(untilDay.getTime() + 24 * 60 * 60 * 1000) : undefined;
+  const bound = (v: string | undefined, edge: 'since' | 'until') => {
+    if (v === undefined) return undefined;
+    const d = parsePeriodBound(v, edge);
+    if (!d) throw new Error(`잘못된 ${edge} "${v}". YYYY-MM-DD나 YYYY-MM-DDTHH:MM 형식으로 쓰세요.`);
+    return d;
+  };
+  const since = bound(values.since, 'since');
+  const until = bound(values.until, 'until');
   const wiki = openWiki(root);
   try {
     const events = await readTranscripts(values.transcripts ?? transcriptsDirFor(root), since, until);
