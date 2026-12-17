@@ -190,6 +190,22 @@ export function findScenes(events: readonly TranscriptEvent[], decisions: readon
   return scenes;
 }
 
+/** 설명을 요청하는 말 (동작·상태·이력). 위키가 답했어야 할 질문 후보다 (PLAN.md §13.8). */
+const EXPLAIN = /(뭐야|뭐지|무엇|어떻게|왜 |왜\?|어디서|어디에|어떤|설명|알려|구조|흐름|원리|메커니즘|로직|기준이|규칙이|적용\s?(?:된|됐)|된거지|인거|\bhow\b|\bwhy\b|\bwhat\b|\bwhere\b|\bexplain\b)/i;
+
+export interface WikiQuestion {
+  ts: string;
+  session: string;
+  text: string;
+}
+
+/** 사람이 AI에게 설명을 요청한 짧은 질문을 모은다. 긴 지시문 속의 질문은 뺀다. */
+export function findQuestions(events: readonly TranscriptEvent[]): WikiQuestion[] {
+  return events
+    .filter(e => e.kind === 'human' && e.text.length < 400 && EXPLAIN.test(e.text) && /[?？]|뭐야|뭐지|알려|설명/.test(e.text))
+    .map(e => ({ ts: e.ts, session: e.session, text: clipText(e.text, 300) }));
+}
+
 /** 시드가 같으면 같은 순서로 섞는다 (재검토를 다시 만들 수 있게). */
 function shuffle<T>(items: T[], seed: number): T[] {
   let s = seed >>> 0;
@@ -212,6 +228,8 @@ export interface RenderOptions {
   blind: boolean;
   seed: number;
   period: string;
+  /** 위키가 답했어야 할 질문. 블라인드 재검토에서는 넣지 않는다(판정과 무관하고 날짜가 드러남) */
+  questions?: readonly WikiQuestion[];
 }
 
 export function renderReview(scenes: readonly Scene[], decisions: readonly Decision[], options: RenderOptions) {
@@ -242,6 +260,16 @@ export function renderReview(scenes: readonly Scene[], decisions: readonly Decis
     if (s.edits.length) lines.push(`- 고친 파일: ${s.edits.join(', ')}`);
     if (s.shell.length) lines.push(`- 셸 명령: ${s.shell.map(c => `\`${c.replace(/`/g, "'")}\``).join(' / ')}`);
     lines.push('', `**사용자:** ${s.human || '(이 장면 앞에 사용자 메시지 없음)'}`, '', '**AI:**', '', s.ai ? s.ai.split('\n').map(l => `> ${l}`).join('\n') : '> (화면에 쓴 글 없음)', '', '판정: ');
+  }
+  if (!options.blind && options.questions) {
+    lines.push(
+      '',
+      `## 위키가 답했어야 할 질문 (${options.questions.length}개)`,
+      '',
+      '사람이 AI에게 설명을 요청한 질문입니다. 위키 구조 설계(PLAN.md §13)와 맞춰 보세요: 어느 주제 페이지가 답했어야 하나, 그 페이지가 지금 있나.',
+      '',
+      ...options.questions.map(q => `- ${q.ts.slice(0, 16)} ${q.text}`),
+    );
   }
   return { markdown: lines.join('\n') + '\n', key };
 }
@@ -280,7 +308,12 @@ async function main(): Promise<void> {
     const events = await readTranscripts(values.transcripts ?? transcriptsDirFor(root), since, until);
     const decisions = loadDecisions(wiki);
     const scenes = findScenes(events, decisions, readUsage(wiki.paths.usageLog), root);
-    const { markdown, key } = renderReview(scenes, decisions, { blind: values.blind, seed: Number(values.seed), period: `${values.since ?? '…'} ~ ${values.until ?? '지금'}` });
+    const { markdown, key } = renderReview(scenes, decisions, {
+      blind: values.blind,
+      seed: Number(values.seed),
+      period: `${values.since ?? '…'} ~ ${values.until ?? '지금'}`,
+      questions: findQuestions(events),
+    });
     writeFileSync(values.out, markdown, 'utf8');
     if (values.blind) writeFileSync(values.key ?? `${values.out}.key.json`, JSON.stringify(key, null, 2) + '\n', 'utf8');
     console.log(`사건 ${events.length}개에서 장면 ${scenes.length}개를 뽑았습니다 → ${values.out}`);

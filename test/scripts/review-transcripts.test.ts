@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { findScenes, readTranscripts, renderReview, type Decision } from '../../scripts/review-transcripts.ts';
+import { findQuestions, findScenes, readTranscripts, renderReview, type Decision } from '../../scripts/review-transcripts.ts';
 import { tempDir } from '../helpers.ts';
 
 const DECISIONS: Decision[] = [
@@ -82,4 +82,18 @@ test('블라인드 검토는 날짜·모드를 가리고 대응표를 따로 내
   assert.equal(a.key['S-001']!.mode, 'observe');
   const open = renderReview(scenes(), DECISIONS, { blind: false, seed: 7, period: '12-20' });
   assert.match(open.markdown, /### S-001 \(2026-12-20T00:01:00Z, observe\)/);
+});
+
+test('사람이 설명을 요청한 짧은 질문을 모으고, 블라인드 재검토에는 넣지 않는다', () => {
+  const ev = (text: string) => ({ ts: '2026-12-20T00:00:00Z', session: 's1', kind: 'human' as const, text });
+  const questions = findQuestions([
+    ev('갈래 부족이 생기는 메커니즘이 뭐야?'),
+    ev('선택지 마일스톤 적용 된거지?'),
+    ev('맵 크기 늘려줘'),
+    { ...ev('이건 어떻게 동작해?'), kind: 'ai' as const },
+    ev('어떻게 할지 '.repeat(60) + '?'),
+  ]);
+  assert.deepEqual(questions.map(q => q.text), ['갈래 부족이 생기는 메커니즘이 뭐야?', '선택지 마일스톤 적용 된거지?']);
+  assert.match(renderReview([], DECISIONS, { blind: false, seed: 1, period: '', questions }).markdown, /## 위키가 답했어야 할 질문 \(2개\)\n[\s\S]*- 2026-12-20T00:00 갈래 부족이/);
+  assert.doesNotMatch(renderReview([], DECISIONS, { blind: true, seed: 1, period: '', questions }).markdown, /위키가 답했어야/);
 });

@@ -212,10 +212,27 @@ DEC-028:
     reviewed_at: 2026-12-18
 DEC-029:
   scripts/review-transcripts.ts:
-    hash: 6de92af07d95ed4fef227e188ad3e150dc45e9c5
+    hash: ed62134267c132d561867151674b3c9134c3d694
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 2026-12-18 findQuestions(사람의 설명 질문 모으기)를 더함. 장면 뽑기 규칙 세 가지는 그대로이고, 질문 목록은
+      블라인드 출력에서 빠지므로 블라인드 재검토의 가림(날짜·모드)을 깨지 않는다. 배포물 밖 scripts/ 그대로. 테스트 135개
+      통과.
   src/core/usage/report.ts:
     hash: b106b02f9323686486b5c1305d9272f3ca60d348
+    reviewed_at: 2026-12-18
+DEC-030:
+  src/core/intent/model.ts:
+    hash: b4ca9b9d07c487a980eda3ed8fc3f038f331df50
+    reviewed_at: 2026-12-18
+  src/core/render/brief.ts:
+    hash: 5249d66793e9546260757de36b7205bfe1d079cd
+    reviewed_at: 2026-12-18
+  src/core/render/context.ts:
+    hash: d4ee6bbee3afb83c8111a2911ef70194ad0fe972
+    reviewed_at: 2026-12-18
+  src/web/ui/**:
+    hash: a8968b0527727bb5c202c2a19ad5cacf9d0c08f0
     reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
