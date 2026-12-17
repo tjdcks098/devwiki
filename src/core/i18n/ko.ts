@@ -211,7 +211,7 @@ export const ko: Record<MessageKey, string> = {
   'mcp.proposed': '{id}를 제안했습니다 ({path}). 사람이 승인해야 효력이 생깁니다.',
   'mcp.recorded': '{id}를 기록했습니다 ({path}).',
   'mcp.resolved': '{id}의 stale 연결 {count}개를 검토 완료로 처리했습니다.',
-  'push.denyFooter': 'DevWiki가 파일을 바꾸기 전에 위 결정을 보여주려고 이 편집을 한 번 멈췄습니다. 편집이 결정과 맞으면 그대로 다시 시도하세요. 충돌하면 우회하지 말고 사용자에게 결정의 재확인을 요청하세요.',
+  'push.denyFooter': 'DevWiki가 파일을 바꾸기 전에 위 결정을 보여주려고 이 편집을 한 번 멈췄습니다. 편집이 결정과 맞으면 그대로 다시 시도하세요. 충돌하면 우회하지 말고 사용자에게 결정의 재확인을 요청하세요. 멈춘 것은 이 편집 하나뿐입니다. 같은 응답에서 보낸 다른 편집은 이미 적용됐을 수 있으니, 그 편집들이 이 편집(import, 정의, 이름 변경 등)에 기대고 있다면 파일이 반쯤 바뀐 상태입니다. 다른 작업보다 이 편집을 먼저 다시 시도하세요.',
   'push.staleNotice': 'DevWiki: 이 편집으로, 마지막 검토 이후 다음 결정에 연결된 코드가 바뀌었습니다:\n{items}\n코드가 각 결정과 여전히 맞는지 확인하세요. 맞으면 확인한 내용을 note에 적어 wiki_resolve_stale을 부르고, 맞지 않으면 사용자에게 알리세요.',
   'push.stopHeader': 'DevWiki 회고: 이번 턴에 파일 {count}개를 바꿨습니다:',
   'push.stopDecisions': '이 파일들에 걸린 결정: {items}',

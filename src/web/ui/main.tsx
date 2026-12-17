@@ -29,6 +29,15 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?
       alive = false;
     };
   }, [...deps, tick]);
+  // 브라우저 탭으로 돌아오면 다시 불러온다. 그사이 AI가 제안하거나 hook이 갱신한 것이 보이게 하기 위해서다.
+  // 주기적으로 묻지 않는 이유: 열람 기록(gui.view)이 쌓여 "사람이 봤다" 지표가 부풀기 때문이다.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setTick(n => n + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
   return { ...state, reload: useCallback(() => setTick(n => n + 1), []) };
 }
 

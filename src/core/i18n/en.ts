@@ -210,7 +210,7 @@ export const en = {
   'mcp.proposed': 'Proposed {id} ({path}). A human must accept it before it takes effect.',
   'mcp.recorded': 'Recorded {id} ({path}).',
   'mcp.resolved': 'Resolved {count} stale link(s) of {id}.',
-  'push.denyFooter': 'DevWiki paused this edit once so you can see the decisions above before changing the file. If the edit agrees with them, retry it unchanged. If it conflicts, do not work around it: ask the user to reconfirm the decision.',
+  'push.denyFooter': 'DevWiki paused this edit once so you can see the decisions above before changing the file. If the edit agrees with them, retry it unchanged. If it conflicts, do not work around it: ask the user to reconfirm the decision. Only this edit was paused: other edits you sent in the same response may already be applied, so if they depend on this one (an import, a definition, a rename), the file is now half-changed. Retry this edit before anything else.',
   'push.staleNotice': 'DevWiki: this edit changed code linked to these decisions since they were last reviewed:\n{items}\nCheck that the code still agrees with each decision. If it does, call wiki_resolve_stale with a note on what you checked; if not, tell the user.',
   'push.stopHeader': 'DevWiki wrap-up: you changed {count} file(s) in this turn:',
   'push.stopDecisions': 'Decisions linked to these files: {items}',

@@ -13,10 +13,11 @@
   "files": [
     "dist",
     "grammars",
-    "web-dist"
+    "web-dist",
+    "scripts/prepare.mjs"
   ],
   "scripts": {
-    "prepare": "node scripts/copy-grammars.mjs && vite build",
+    "prepare": "node scripts/prepare.mjs",
     "dev": "node src/cli/main.ts",
     "build": "tsc -p tsconfig.build.json && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit",

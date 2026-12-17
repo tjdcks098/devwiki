@@ -30,12 +30,11 @@ DEC-005:
       강화하는 변경.
 DEC-007:
   package.json:
-    hash: f2d23e4fa772d3985a3ab8b6192dac934d9f85b7
-    reviewed_at: 2026-12-17
+    hash: 40d1fa7a2d6ddfb8cab373b8dcd03ba0e1a994cc
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: A5에서 preact 11.3.0·vite 8.4.4를 devDependencies로만 추가(빌드 시에만 쓰고 배포물에는
-      web-dist 정적 파일만 들어감, M1-PLAN §1과 일치). Babel을 끌어오는 @preact/preset-vite는 쓰지
-      않고 Vite 내장 JSX 변환을 씀. 런타임 의존성은 늘지 않아 결정과 맞음.
+    note: "2026-12-18 package.json: prepare를 scripts/prepare.mjs(Node 내장만 사용)로 바꾸고
+      files에 그 파일만 더함. 의존성 추가 없음, 문법은 여전히 WASM만 복사해 동봉(grammars/)."
   scripts/copy-grammars.mjs:
     hash: d3f4a5c475d6f369e4942542bab98447c8ff0642
     reviewed_at: 2026-12-17
@@ -52,11 +51,11 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: bb7f465649f5dce9c8844740f6abefa17c30e600
+    hash: 76c35efdf4684d72f646bdbc617c41a4e778926e
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 2026-12-18 cmd.report.opts와 report.badDate 문구를 en(기본)·ko 모두 시각 형식에 맞게 고침.
-      새 키 없음, CLI는 키로만 출력.
+    note: 2026-12-18 push.denyFooter 문구를 en(기본)·ko 모두 같은 뜻으로 늘림(NOTE-001 대응). 새 키
+      없음, core는 키만 쓴다.
 DEC-011:
   src/core/code/extract.ts:
     hash: e96059e91314020f59d306ce1948072eb0b8eeda
@@ -155,11 +154,11 @@ DEC-021:
       hooks/main.ts는 core/api를 동적 import로 바꿨을 뿐 여전히 core/api만 부름. mcp는 출처 인자만
       추가. 어댑터끼리 호출 없음.
   src/web/**:
-    hash: fa16a7e99ac051c6306abba8fa5c88da173f5d18
+    hash: ff597c34bce74f351e2126e97c2076f2f0eed4a5
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: covers 상태 판정(pending/missing, targetHash 사용)은 core/api의 getIntentDoc에 두고,
-      web/ui는 받은 상태를 배지로 보여주기만 함. 어댑터는 core/api만 부름.
+    note: 2026-12-18 GUI(src/web/ui/main.tsx)에 탭 복귀 시 다시 불러오는 이벤트만 더함. 브라우저 코드는 여전히
+      서버 JSON API만 부르고 도메인 로직을 넣지 않았다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: f1e61c73e8cde7288b5bcfcd75bf655e21dde025
@@ -215,7 +214,17 @@ DEC-029:
     note: 2026-12-18 기간 경계를 시각까지 받는 parsePeriodBound를 report.ts에 두고, 대조 스크립트와 report
       CLI가 같이 쓴다. 장면 뽑기 규칙·블라인드 절차는 그대로. 관찰 시작을 문서 작업이 끝난 00:56으로 잡기 위한 변경(보고
       쪽만, 고정본 무관).
-DEC-030:
+DEC-031:
+  src/git/install.ts:
+    hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
+    reviewed_at: 2026-12-18
+  src/hooks/install.ts:
+    hash: f3ad880c67840cd6e141722402460254686df533
+    reviewed_at: 2026-12-18
+  src/web/server.ts:
+    hash: 05a06087678f825523b7e78839e0a445f8bd052b
+    reviewed_at: 2026-12-18
+DEC-032:
   src/core/intent/model.ts:
     hash: b4ca9b9d07c487a980eda3ed8fc3f038f331df50
     reviewed_at: 2026-12-18
@@ -226,17 +235,17 @@ DEC-030:
     hash: d4ee6bbee3afb83c8111a2911ef70194ad0fe972
     reviewed_at: 2026-12-18
   src/web/ui/**:
-    hash: a8968b0527727bb5c202c2a19ad5cacf9d0c08f0
+    hash: c4944a0b87c67c83854916ac2f1ab1a8e79b5546
     reviewed_at: 2026-12-18
-DEC-031:
-  src/git/install.ts:
-    hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
+    reviewed_by: ai
+    note: 2026-12-18 W0의 GUI 자동 반영(탭 복귀 시 다시 불러오기)만 더했다. 위키 구조 구현(W1~)은 아직 시작하지 않았고
+      DEC-032 설계와 충돌하는 변경 없음.
+DEC-033:
+  src/core/db/schema.ts:
+    hash: 672c528fd3abfab13b65a6c4cca289015f5877b8
     reviewed_at: 2026-12-18
-  src/hooks/install.ts:
-    hash: f3ad880c67840cd6e141722402460254686df533
-    reviewed_at: 2026-12-18
-  src/web/server.ts:
-    hash: 05a06087678f825523b7e78839e0a445f8bd052b
+  src/core/intent/model.ts:
+    hash: b4ca9b9d07c487a980eda3ed8fc3f038f331df50
     reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
@@ -256,14 +265,25 @@ NOGO-001:
   src/core/search.ts:
     hash: 11020a6e737b66bf694dd013959900d2d7e7d89e
     reviewed_at: 2026-12-17
+NOGO-004:
+  src/**:
+    hash: f7f3f997fa182502e06a5e784373031bdfb796c9
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: '2026-12-18 W0: 차단 안내 문구, GUI 탭 복귀 시 다시 불러오기, prepare 스크립트, 검증용 freeze
+      스크립트. 모두 NOGO-004가 허용한 "검증과 무관한 개선"이고, CivilSim은 고정본(d048d99)이라 반영되지 않는다.
+      push 판정에 기대는 M1b 기능은 만들지 않았다.'
 NOTE-001:
   src/core/push/push.ts:
     hash: feb19aadf70121a8fc3da7b13885f8422e86b59d
     reviewed_at: 2026-12-18
 NOTE-002:
   package.json:
-    hash: f2d23e4fa772d3985a3ab8b6192dac934d9f85b7
+    hash: 40d1fa7a2d6ddfb8cab373b8dcd03ba0e1a994cc
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 NOTE-002에 적힌 문제를 고침: prepare가 설치된 쪽에서는 건너뛴다(시험 확인). 메모 본문에 확인
+      내용과 대응을 덧붙였다."
   scripts/copy-grammars.mjs:
     hash: d3f4a5c475d6f369e4942542bab98447c8ff0642
     reviewed_at: 2026-12-18
