@@ -2,6 +2,7 @@
 import type { PushMode } from '../config/index.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
+import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { coversPath } from '../link/links.ts';
 import type { WikiPaths } from '../paths.ts';
 import { renderFileContext } from '../render/context.ts';
@@ -177,7 +178,8 @@ interface LinkRow {
 function linksFor(db: Db, files: readonly string[]): LinkRow[] {
   const rows = db.all<LinkRow>(
     `SELECT l.doc_id, l.target_kind, l.target, l.state, l.reviewed_hash, d.title
-     FROM links l JOIN intent_docs d ON d.id = l.doc_id ORDER BY l.doc_id, l.target`,
+     FROM links l JOIN intent_docs d ON d.id = l.doc_id
+     WHERE d.type NOT IN (${NARRATIVE_TYPES_SQL}) ORDER BY l.doc_id, l.target`,
   );
   return rows.filter(r => files.some(f => coversPath(r.target_kind, r.target, f)));
 }

@@ -4,6 +4,7 @@ import type { Translate } from '../i18n/index.ts';
 import { computeLinks, resolveLinks, writeLinks } from '../link/links.ts';
 import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
 import type { WikiPaths } from '../paths.ts';
+import { extractDocRefs, resolveRef } from '../wiki/refs.ts';
 import { localDate } from '../time.ts';
 import { DOC_STATUSES, type DocStatus, type IntentDoc } from './model.ts';
 import type { DocWarning } from './parse.ts';
@@ -122,12 +123,17 @@ export function resolveStale(ctx: IntentContext, docId: string, now: Date, input
 function writeDocsIndex(db: Db, docs: readonly IntentDoc[]): void {
   db.run('DELETE FROM intent_docs');
   db.run('DELETE FROM fts_docs');
+  db.run('DELETE FROM doc_refs');
   for (const d of docs) {
     db.run(
-      `INSERT INTO intent_docs (id, type, status, path, title, decided_at, last_confirmed, strength, body, file_hash, covers)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO intent_docs (id, type, status, path, title, decided_at, last_confirmed, strength, body, file_hash, covers, parent, implementation)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       d.id, d.type, d.status, d.path, d.title, d.decidedAt, d.lastConfirmed, d.strength, d.body, d.fileHash, JSON.stringify(d.covers),
+      d.parent, d.implementation,
     );
+    for (const target of extractDocRefs(d.body)) {
+      db.run('INSERT INTO doc_refs (from_id, target, resolved_id) VALUES (?, ?, ?)', d.id, target, resolveRef(target, docs));
+    }
     db.run('INSERT INTO fts_docs (id, title, body) VALUES (?, ?, ?)', d.id, d.title, d.body);
   }
 }

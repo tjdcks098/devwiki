@@ -126,3 +126,30 @@ test('정적 파일은 빌드 폴더 밖으로 나가지 못하고, 첫 페이�
     assert.equal(index.status, 503, 'GUI를 빌드하지 않았으면 안내를 보여준다');
   }
 });
+
+test('서버 푸시: 위키가 바뀌면 열린 /api/events 연결에 change를 보낸다', async () => {
+  const { port, wiki, handle } = await serve();
+  const received = await new Promise<string>((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path: '/api/events', headers: { host: `127.0.0.1:${port}` } }, res => {
+      assert.equal(res.statusCode, 200);
+      assert.match(String(res.headers['content-type']), /text\/event-stream/);
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', c => {
+        data += c;
+        if (data.includes('event: change')) {
+          req.destroy();
+          resolve(data);
+        }
+      });
+      // 연결이 열린 뒤 위키를 바꾼다 (감시는 첫 연결 때 시작한다)
+      setTimeout(() => addUserRequest(wiki, 'Live update'), 200);
+    });
+    req.on('error', e => (e.message.includes('aborted') ? undefined : reject(e)));
+    req.end();
+    setTimeout(() => reject(new Error('no change event within 5s')), 5000);
+  });
+  assert.match(received, /retry: 2000/);
+  assert.equal((await call(port, 'GET', '/api/events', { host: 'evil.test' })).status, 403, '다른 Host는 거절');
+  await handle.close();
+});

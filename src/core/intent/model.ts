@@ -1,5 +1,17 @@
-export const DOC_TYPES = ['vision', 'goal', 'non-goal', 'decision', 'spec', 'glossary', 'note'] as const;
+export const DOC_TYPES = ['vision', 'goal', 'non-goal', 'decision', 'spec', 'glossary', 'note', 'topic', 'reference'] as const;
 export type DocType = (typeof DOC_TYPES)[number];
+
+/**
+ * 서술 문서 (PLAN.md §13). 주제 페이지는 코드 연결과 stale을 갖지만 "지켜야 할 규칙"이 아니라서
+ * 편집 전 차단·결정 주입·회고(push)에는 넣지 않는다 (§13.5 "막지는 않는다"). 주제 페이지 알림은 W4에서 따로 만든다.
+ */
+export const NARRATIVE_TYPES: readonly DocType[] = ['topic', 'reference'];
+/** SQL의 NOT IN (...)에 넣을 목록 */
+export const NARRATIVE_TYPES_SQL = NARRATIVE_TYPES.map(t => `'${t}'`).join(', ');
+
+/** 결정의 구현 상태 (PLAN.md §13.4). "적용됐어?"에 답한다 */
+export const IMPLEMENTATIONS = ['design', 'done'] as const;
+export type Implementation = (typeof IMPLEMENTATIONS)[number];
 
 /**
  * open은 "나중에 정하자"고 미룬 결정이다 (PLAN.md §12.2). 승인 없이 기록하고, 관련 코드를 다룰 때
@@ -34,6 +46,8 @@ export const TYPE_INFO: Record<DocType, TypeInfo> = {
   spec: { prefix: 'SPEC', folder: 'specs', needsApproval: false, lifecycle: false, expectsCovers: true },
   glossary: { prefix: 'TERM', folder: 'glossary', needsApproval: false, lifecycle: false, expectsCovers: false },
   note: { prefix: 'NOTE', folder: 'notes', needsApproval: false, lifecycle: false, expectsCovers: false },
+  topic: { prefix: 'TOPIC', folder: 'topics', needsApproval: false, lifecycle: false, expectsCovers: false },
+  reference: { prefix: 'REF', folder: 'references', needsApproval: false, lifecycle: false, expectsCovers: false },
 };
 
 export type CoverKind = 'file' | 'glob' | 'symbol';
@@ -56,6 +70,10 @@ export interface IntentDoc {
   lastConfirmed: string | null;
   strength: Strength | null;
   rejectedReason: string | null;
+  /** 목차 트리의 상위 주제 ID (주제 페이지만) */
+  parent: string | null;
+  /** 결정의 구현 상태 (결정만) */
+  implementation: Implementation | null;
   /** 루트 기준 '/' 표기 */
   path: string;
   fileHash: string;

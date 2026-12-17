@@ -1,5 +1,6 @@
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
+import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { clipText, estimateTokens, section, summaryOf } from './text.ts';
 
 interface DocRow {
@@ -55,7 +56,10 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   const decisions = byStatus('accepted', "'decision'", "strength = 'must' DESC, decided_at DESC, id DESC");
   const open = byStatus('open', "'decision'", 'id');
   const requests = options.openRequests ?? [];
-  const stale = db.all<{ doc_id: string; target: string }>("SELECT doc_id, target FROM links WHERE state = 'stale' ORDER BY doc_id, target");
+  const stale = db.all<{ doc_id: string; target: string }>(
+    `SELECT l.doc_id, l.target FROM links l JOIN intent_docs d ON d.id = l.doc_id
+     WHERE l.state = 'stale' AND d.type NOT IN (${NARRATIVE_TYPES_SQL}) ORDER BY l.doc_id, l.target`,
+  );
 
   const head = [`# ${t('brief.title')}`, '', t('brief.rule')];
   if (!vision && nonGoals.length + goals.length + decisions.length + open.length + requests.length === 0) {

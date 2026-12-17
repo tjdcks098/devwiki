@@ -124,6 +124,23 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE intent_docs ADD COLUMN covers TEXT NOT NULL DEFAULT '[]';
   DELETE FROM meta WHERE key = 'intent_cache';
   `,
+  // v3 (2026-12-18): 사람이 보는 위키 구조 (PLAN.md §13, DEC-033).
+  // 문서 사이 링크([[ID]], [[이름]])는 doc_refs에, 주제 페이지 본문의 코드 링크는 links에 source = 'body'로 넣는다.
+  // 새 필드(parent, implementation)를 채우도록 문서 캐시를 지운다.
+  `
+  ALTER TABLE intent_docs ADD COLUMN parent TEXT;
+  ALTER TABLE intent_docs ADD COLUMN implementation TEXT;
+  ALTER TABLE links ADD COLUMN source TEXT NOT NULL DEFAULT 'covers'; -- covers | body
+
+  CREATE TABLE doc_refs (
+    from_id     TEXT NOT NULL,
+    target      TEXT NOT NULL,                -- 본문에 적힌 그대로 (ID 또는 문서 제목)
+    resolved_id TEXT,                         -- 찾지 못했거나 제목이 여럿과 맞으면 NULL
+    PRIMARY KEY (from_id, target)
+  );
+  CREATE INDEX doc_refs_by_resolved ON doc_refs(resolved_id);
+  DELETE FROM meta WHERE key = 'intent_cache';
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

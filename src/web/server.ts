@@ -18,6 +18,7 @@ import {
   rejectIntentDoc,
   reopenUserRequest,
   resolveStaleLinks,
+  watchWiki,
   type Wiki,
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
@@ -143,6 +144,38 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     throw new HttpError(404, 'not found');
   };
 
+  // 서버 푸시(SSE): 위키가 바뀌면 열린 화면에 알려 다시 불러오게 한다. 보는 화면이 있을 때만 파일을 지켜본다.
+  const listeners = new Set<ServerResponse>();
+  let stopWatching: (() => void) | undefined;
+  let ping: NodeJS.Timeout | undefined;
+  const broadcast = (chunk: string) => {
+    for (const res of listeners) res.write(chunk);
+  };
+  const stopEvents = () => {
+    stopWatching?.();
+    clearInterval(ping);
+    stopWatching = undefined;
+    ping = undefined;
+  };
+  const openEvents = (req: IncomingMessage, res: ServerResponse) => {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    res.write('retry: 2000\n\n');
+    listeners.add(res);
+    if (!stopWatching) {
+      stopWatching = watchWiki(wiki, () => broadcast('event: change\ndata: {}\n\n'));
+      // 연결이 오래 조용하면 중간에서 끊길 수 있어 주석 줄을 흘려 보낸다.
+      ping = setInterval(() => broadcast(': ping\n\n'), 25_000);
+    }
+    req.on('close', () => {
+      listeners.delete(res);
+      if (listeners.size === 0) stopEvents();
+    });
+  };
+
   const serveStatic = (path: string, res: ServerResponse) => {
     const index = join(STATIC_DIR, 'index.html');
     if (!existsSync(index)) {
@@ -176,6 +209,10 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
         return;
       }
       const parts = url.pathname.slice('/api/'.length).split('/').filter(Boolean).map(decodeURIComponent);
+      if (req.method === 'GET' && parts.length === 1 && parts[0] === 'events') {
+        openEvents(req, res);
+        return;
+      }
       if (req.method === 'GET') {
         send(res, 200, await query(parts));
         return;
@@ -200,7 +237,14 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       resolve({
         url: `http://127.0.0.1:${port}/`,
         token,
-        close: () => new Promise(done => server.close(() => done())),
+        close: () =>
+          new Promise(done => {
+            // 열린 SSE 연결은 끝나지 않으므로 먼저 닫아야 server.close가 끝난다.
+            for (const res of listeners) res.end();
+            listeners.clear();
+            stopEvents();
+            server.close(() => done());
+          }),
       });
     });
   });

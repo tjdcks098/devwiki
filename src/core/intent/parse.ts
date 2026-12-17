@@ -1,7 +1,18 @@
 import { Document, parseDocument } from 'yaml';
 import { sha1 } from '../code/extract.ts';
 import type { MessageKey, MessageParams } from '../i18n/index.ts';
-import { DOC_STATUSES, DOC_TYPES, TYPE_INFO, parseCover, type DocStatus, type DocType, type IntentDoc, type Strength } from './model.ts';
+import {
+  DOC_STATUSES,
+  DOC_TYPES,
+  IMPLEMENTATIONS,
+  TYPE_INFO,
+  parseCover,
+  type DocStatus,
+  type DocType,
+  type Implementation,
+  type IntentDoc,
+  type Strength,
+} from './model.ts';
 
 export interface DocWarning {
   path: string;
@@ -59,7 +70,8 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
 
   let status = str('status') as DocStatus | null;
   if (!status) {
-    warn('intent.warn.missingField', { field: 'status' });
+    // 승인이 필요 없는 문서(주제 페이지, 메모 등)는 AI가 바로 쓰므로 status가 없으면 그대로 유효한 문서로 본다.
+    if (info.needsApproval) warn('intent.warn.missingField', { field: 'status' });
     status = 'accepted';
   } else if (!DOC_STATUSES.includes(status)) {
     warn('intent.warn.badValue', { field: 'status', value: status, allowed: DOC_STATUSES.join(', ') });
@@ -84,6 +96,21 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
   if (strengthRaw === 'must' || strengthRaw === 'should') strength = strengthRaw;
   else if (strengthRaw) warn('intent.warn.badValue', { field: 'strength', value: strengthRaw, allowed: 'must, should' });
 
+  // 종류에 맞지 않는 필드는 읽지 않고 경고한다. 엉뚱한 문서가 목차에 끼거나 구현 상태를 갖지 않게 하기 위해서다.
+  const onlyFor = (key: string, allowed: DocType): string | null => {
+    const v = str(key);
+    if (v && docType !== allowed) {
+      warn('intent.warn.notForType', { field: key, type: allowed });
+      return null;
+    }
+    return v;
+  };
+  const parent = onlyFor('parent', 'topic');
+  const implRaw = onlyFor('implementation', 'decision');
+  let implementation: Implementation | null = null;
+  if (implRaw && IMPLEMENTATIONS.includes(implRaw as Implementation)) implementation = implRaw as Implementation;
+  else if (implRaw) warn('intent.warn.badValue', { field: 'implementation', value: implRaw, allowed: IMPLEMENTATIONS.join(', ') });
+
   const date = (key: string): string | null => {
     const v = str(key);
     if (v && !DATE.test(v)) warn('intent.warn.badDate', { field: key, value: v });
@@ -103,6 +130,8 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
       lastConfirmed: date('last_confirmed'),
       strength,
       rejectedReason: str('rejected_reason'),
+      parent,
+      implementation,
       path,
       fileHash: sha1(text),
     },

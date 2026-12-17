@@ -1,7 +1,7 @@
 // DevWiki GUI: 사람이 위키를 훑어보고 제안·요청·stale을 처리하는 화면 (M1a 최소판: 홈, 문서, 제안함, 요청).
 import { render, type ComponentChildren } from 'preact';
 import { useCallback, useEffect, useState } from 'preact/hooks';
-import { enc, get, post, type DocDetail, type DocSummary, type LinkIssue, type Overview, type RequestItem } from './api.ts';
+import { enc, get, onWikiChange, post, type DocDetail, type DocSummary, type LinkIssue, type Overview, type RequestItem } from './api.ts';
 import { Markdown } from './markdown.tsx';
 import './style.css';
 
@@ -29,15 +29,8 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?
       alive = false;
     };
   }, [...deps, tick]);
-  // 브라우저 탭으로 돌아오면 다시 불러온다. 그사이 AI가 제안하거나 hook이 갱신한 것이 보이게 하기 위해서다.
-  // 주기적으로 묻지 않는 이유: 열람 기록(gui.view)이 쌓여 "사람이 봤다" 지표가 부풀기 때문이다.
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') setTick(n => n + 1);
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, []);
+  // 서버가 위키 변경을 알리면 다시 불러온다. AI가 제안하거나 hook이 갱신한 것이 열어 둔 화면에 바로 보인다.
+  useEffect(() => onWikiChange(() => setTick(n => n + 1)), []);
   return { ...state, reload: useCallback(() => setTick(n => n + 1), []) };
 }
 
@@ -244,7 +237,7 @@ function Home() {
   );
 }
 
-const TYPE_ORDER = ['vision', 'goal', 'non-goal', 'decision', 'spec', 'glossary', 'note'];
+const TYPE_ORDER = ['vision', 'goal', 'non-goal', 'decision', 'topic', 'spec', 'glossary', 'note', 'reference'];
 
 function Docs() {
   const { data, error, reload } = useLoad(() => get<DocSummary[]>('docs'), []);

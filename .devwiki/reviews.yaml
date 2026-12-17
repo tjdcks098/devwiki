@@ -4,24 +4,26 @@
 
 DEC-004:
   src/core/db/schema.ts:
-    hash: 672c528fd3abfab13b65a6c4cca289015f5877b8
+    hash: d348381be3ab90c9f18b7519196b05319643af85
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 스키마 v2로 intent_docs에 covers 열을 더하고, 마이그레이션이 문서 캐시를 지워 다음 동기화가 Markdown을 다시
-      읽게 함. 원본은 여전히 Markdown이고 인덱스는 다시 만들 수 있는 캐시라 결정과 맞음. v1→v2 올림을 테스트로 확인.
+    note: "2026-12-18 W1: 스키마 v3(parent, implementation, links.source, doc_refs)과 문서
+      종류 topic·reference 추가. 원본은 여전히 Markdown이고 새 열·테이블은 문서에서 다시 만드는 캐시다(v3
+      마이그레이션이 문서 캐시를 지워 다시 읽게 함)."
   src/core/intent/**:
-    hash: 9f12418b7e522871fece9e6fa4f3a6be33a0c285
+    hash: bf0c4bcc3aadbc5c5562d92278f94555cb723e42
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 스키마 v2로 intent_docs에 covers 열을 더하고, 마이그레이션이 문서 캐시를 지워 다음 동기화가 Markdown을 다시
-      읽게 함. 원본은 여전히 Markdown이고 인덱스는 다시 만들 수 있는 캐시라 결정과 맞음. v1→v2 올림을 테스트로 확인.
+    note: "2026-12-18 W1: 스키마 v3(parent, implementation, links.source, doc_refs)과 문서
+      종류 topic·reference 추가. 원본은 여전히 Markdown이고 새 열·테이블은 문서에서 다시 만드는 캐시다(v3
+      마이그레이션이 문서 캐시를 지워 다시 읽게 함)."
 DEC-005:
   src/core/link/links.ts:
-    hash: 1028a7fd75292fec494a1e07d3447a2abdf506e4
-    reviewed_at: 2026-12-17
+    hash: e63ff1c085a3e8bf8ed1160a4cadf7d5405cd679
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: links.ts는 연결 대상에 미결 결정을 더했을 뿐(ACTIVE_STATUSES). reviews.yaml 저장 방식은 그대로라
-      결정과 맞음.
+    note: 2026-12-18 computeLinks가 이 문서의 reviews.yaml 키를 bodyCovers에 넘겨 지워진 본문 링크를
+      broken으로 유지. 검토 기록은 여전히 커밋되는 reviews.yaml이고 형식은 그대로.
   src/core/link/reviews.ts:
     hash: 427cb422cd4dd9e0322eb0bff0d711ad31b7ebc7
     reviewed_at: 2026-12-17
@@ -51,25 +53,29 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 76c35efdf4684d72f646bdbc617c41a4e778926e
+    hash: df6c05084cdda2783578d2efe9867395e077b2b9
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 2026-12-18 push.denyFooter 문구를 en(기본)·ko 모두 같은 뜻으로 늘림(NOTE-001 대응). 새 키
-      없음, core는 키만 쓴다.
+    note: "2026-12-18 W1: 새 경고 키(intent.warn.notForType, parentNotTopic,
+      parentCycle)와 gui.type.topic·reference를 en·ko 모두에 추가. core는 키만 쓴다."
 DEC-011:
   src/core/code/extract.ts:
     hash: e96059e91314020f59d306ce1948072eb0b8eeda
     reviewed_at: 2026-12-17
 DEC-012:
   src/core/intent/store.ts#loadDocs:
-    hash: af992da49ab4f6456a654cfa9aa1f87dc09a3290
-    reviewed_at: 2026-12-17
-  src/core/link/links.ts#computeLinks:
-    hash: 83b89bcbeb2afca1d9ea79cacc24ae6d29907b2b
-    reviewed_at: 2026-12-17
+    hash: 69702415c99749a13010cadac54521ae35d6f855
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: computeLinks는 active 조건에 open을 더한 것뿐. unreadable이면 prune을 건너뛰는 조건은 그대로이고,
-      미결 결정의 기록도 정리 대상에서 빠지지 않게 됨. 결정과 맞음.
+    note: "2026-12-18 W1: loadDocs는 목차 경고(checkTree)만 더하고 unreadable 계산은 그대로.
+      computeLinks의 정리(prune)는 여전히 prune 인자가 true일 때만 하며, 살아 있는 키 집합을
+      rows(covers+본문 링크)에서 만들도록 바꿨을 뿐이다."
+  src/core/link/links.ts#computeLinks:
+    hash: 768cf7246f51ccfd901db6efa8896407754c2ae7
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 2026-12-18 computeLinks 변경은 bodyCovers에 검토 기록 키를 넘기는 것뿐. prune 인자 규칙(읽지 못한
+      문서가 있으면 정리 안 함)은 그대로.
 DEC-016:
   src/core/intent/sync.ts#resolveStale:
     hash: d7c8c1748d39ae8b9a10f00ead4e0d06f09f4dae
@@ -85,18 +91,22 @@ DEC-016:
       reviewed_by 기록은 그대로라 결정과 맞음.
 DEC-018:
   src/core/push/push.ts:
-    hash: feb19aadf70121a8fc3da7b13885f8422e86b59d
-    reviewed_at: 2026-12-17
+    hash: 22bb583e94baf4baf7ab9eb16b46afece6c7c5b7
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: onAfterEdit를 onFilesChanged(edit|shell)로 일반화했을 뿐 Edit·Write의 편집 전 노출 판정(결정
-      단위·문서 해시, 첫 편집 1회 차단)은 그대로. 셸 편집은 편집 전에 막을 수 없어 사후 감지·사각지대 기록으로 따로 다룸(새
-      결정으로 제안).
+    note: "2026-12-18 W1: push.ts linksFor와 renderFileContext가 주제·자료
+      문서(NARRATIVE_TYPES)의 연결을 빼도록 쿼리만 바꿈. 결정 단위 1회 차단 규칙은 그대로이고, 테스트로 주제 페이지만
+      걸린 파일은 막지 않음을 확인."
   src/core/push/session.ts:
     hash: 64044d94e028f496fd376bfbe575317113360451
     reviewed_at: 2026-12-17
   src/core/render/context.ts#renderFileContext:
-    hash: a0e2e080f0a49d6f764c849c4ff3f99ad9b53715
-    reviewed_at: 2026-12-17
+    hash: 968bee9efbaa939b330c225efeba5bd3ed014b9a
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: push.ts linksFor와 renderFileContext가 주제·자료
+      문서(NARRATIVE_TYPES)의 연결을 빼도록 쿼리만 바꿈. 결정 단위 1회 차단 규칙은 그대로이고, 테스트로 주제 페이지만
+      걸린 파일은 막지 않음을 확인."
 DEC-019:
   src/core/api.ts#closeUserRequest:
     hash: cde9052a6b9f869b4ee7d5f1b084449072b818b9
@@ -112,11 +122,19 @@ DEC-019:
     reviewed_at: 2026-12-17
 DEC-020:
   src/web/server.ts:
-    hash: 05a06087678f825523b7e78839e0a445f8bd052b
-    reviewed_at: 2026-12-17
+    hash: 90d6f09d5455a750395731af4b6f5f7604a2207d
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18: GUI 서버에 읽기 전용 SSE(GET /api/events)를 추가. 맨 앞의 Host 검사를 그대로
+      거치고(테스트로 다른 Host 403 확인), 쓰기 경로는 새로 만들지 않았다. 브라우저 쪽은 같은 출처의 EventSource만
+      쓰고 HTML 문자열을 만들지 않는다."
   src/web/ui/api.ts:
-    hash: 5e7614cd33fef2d5f5a890ee3a19e49b227b52c7
-    reviewed_at: 2026-12-17
+    hash: c9b66203d8736f225abe38eca619a32269221e87
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18: GUI 서버에 읽기 전용 SSE(GET /api/events)를 추가. 맨 앞의 Host 검사를 그대로
+      거치고(테스트로 다른 Host 403 확인), 쓰기 경로는 새로 만들지 않았다. 브라우저 쪽은 같은 출처의 EventSource만
+      쓰고 HTML 문자열을 만들지 않는다."
   src/web/ui/markdown.tsx:
     hash: 877b5be29caae9d0f8ec1d8345f391a6bf91a446
     reviewed_at: 2026-12-17
@@ -129,12 +147,11 @@ DEC-021:
       core/api에서 내보냄. CLI는 core/api만 import하고 인자 검사·출력만 한다. 검증용 스크립트는 배포물 밖에서
       core 유틸을 직접 쓴다.
   src/core/api.ts:
-    hash: bb25d9655542caa68b92514bbbeb1629fb682585
+    hash: ac607d923aed1040b812a8f92ffcb6ce5ef9b50d
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 2026-12-18 기간 경계 해석(parsePeriodBound)을 CLI에서 core/usage/report.ts로 옮기고
-      core/api에서 내보냄. CLI는 core/api만 import하고 인자 검사·출력만 한다. 검증용 스크립트는 배포물 밖에서
-      core 유틸을 직접 쓴다.
+    note: "2026-12-18: 위키 변경 감지는 core/watch.ts에 두고 core/api의 watchWiki로만 노출.
+      서버(src/web)는 SSE 전송만, 브라우저는 /api/events만 부른다. 측정 쿼리에 종류 필터만 더함."
   src/git/**:
     hash: 894530af63963d1f4a7b9d46780dce7cd1288b98
     reviewed_at: 2026-12-17
@@ -154,11 +171,11 @@ DEC-021:
       hooks/main.ts는 core/api를 동적 import로 바꿨을 뿐 여전히 core/api만 부름. mcp는 출처 인자만
       추가. 어댑터끼리 호출 없음.
   src/web/**:
-    hash: ff597c34bce74f351e2126e97c2076f2f0eed4a5
+    hash: 998cc2be60556fe1a8bcdb99d1c08803bbbbfd4f
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 2026-12-18 GUI(src/web/ui/main.tsx)에 탭 복귀 시 다시 불러오는 이벤트만 더함. 브라우저 코드는 여전히
-      서버 JSON API만 부르고 도메인 로직을 넣지 않았다.
+    note: "2026-12-18: 위키 변경 감지는 core/watch.ts에 두고 core/api의 watchWiki로만 노출.
+      서버(src/web)는 SSE 전송만, 브라우저는 /api/events만 부른다. 측정 쿼리에 종류 필터만 더함."
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: f1e61c73e8cde7288b5bcfcd75bf655e21dde025
@@ -194,11 +211,17 @@ DEC-027:
     hash: 10a77e10b413f450d247040e1bbab515397eb274
     reviewed_at: 2026-12-18
   src/core/db/schema.ts:
-    hash: 672c528fd3abfab13b65a6c4cca289015f5877b8
+    hash: d348381be3ab90c9f18b7519196b05319643af85
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: intent_docs.covers는 그대로 상태와 무관하게 저장한다. v3는 열(parent,
+      implementation)과 doc_refs를 더했을 뿐이다."
   src/core/intent/sync.ts:
-    hash: 2cceee5a88db8e0c10577957193d0746ef9e4bfb
+    hash: 79a14ac31388799272f64442b711a80b1f96c8b6
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: intent_docs.covers는 그대로 상태와 무관하게 저장한다. v3는 열(parent,
+      implementation)과 doc_refs를 더했을 뿐이다."
 DEC-029:
   scripts/review-transcripts.ts:
     hash: 9d158d051bc0db6b64dbf4c44f3637fada12114f
@@ -222,31 +245,88 @@ DEC-031:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 05a06087678f825523b7e78839e0a445f8bd052b
-    reviewed_at: 2026-12-18
-DEC-032:
-  src/core/intent/model.ts:
-    hash: b4ca9b9d07c487a980eda3ed8fc3f038f331df50
-    reviewed_at: 2026-12-18
-  src/core/render/brief.ts:
-    hash: 5249d66793e9546260757de36b7205bfe1d079cd
-    reviewed_at: 2026-12-18
-  src/core/render/context.ts:
-    hash: d4ee6bbee3afb83c8111a2911ef70194ad0fe972
-    reviewed_at: 2026-12-18
-  src/web/ui/**:
-    hash: c4944a0b87c67c83854916ac2f1ab1a8e79b5546
+    hash: 90d6f09d5455a750395731af4b6f5f7604a2207d
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 2026-12-18 W0의 GUI 자동 반영(탭 복귀 시 다시 불러오기)만 더했다. 위키 구조 구현(W1~)은 아직 시작하지 않았고
-      DEC-032 설계와 충돌하는 변경 없음.
+    note: "2026-12-18: server.ts의 SSE 추가는 개발 소스 변경이다. CivilSim GUI는 고정본(d048d99)으로
+      돌므로 영향 없음. 기간 경계 전에는 고정본을 바꾸지 않는다."
+DEC-032:
+  src/core/intent/model.ts:
+    hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: topic·reference 종류, parent 목차, [[ID]]/[[제목]] 링크(doc_refs),
+      주제 페이지 본문 코드 링크와 stale, 결정 implementation 필드를 구현. brief·주입·차단은 주제 페이지를 아직
+      넣지 않음(W4에서 주제 요약·알림으로). GUI는 서버 푸시로 실시간 반영(DEC-034 기각 사유 반영)."
+  src/core/render/brief.ts:
+    hash: 11749563ff49ba3cc283f062eaa440d25d3650cb
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: topic·reference 종류, parent 목차, [[ID]]/[[제목]] 링크(doc_refs),
+      주제 페이지 본문 코드 링크와 stale, 결정 implementation 필드를 구현. brief·주입·차단은 주제 페이지를 아직
+      넣지 않음(W4에서 주제 요약·알림으로). GUI는 서버 푸시로 실시간 반영(DEC-034 기각 사유 반영)."
+  src/core/render/context.ts:
+    hash: aa68172ce0b1efc898fd7c03e75b9e0a62a547cc
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: topic·reference 종류, parent 목차, [[ID]]/[[제목]] 링크(doc_refs),
+      주제 페이지 본문 코드 링크와 stale, 결정 implementation 필드를 구현. brief·주입·차단은 주제 페이지를 아직
+      넣지 않음(W4에서 주제 요약·알림으로). GUI는 서버 푸시로 실시간 반영(DEC-034 기각 사유 반영)."
+  src/web/ui/**:
+    hash: 32aed665675657e067d22b69c2ee5b73bbab6db4
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: topic·reference 종류, parent 목차, [[ID]]/[[제목]] 링크(doc_refs),
+      주제 페이지 본문 코드 링크와 stale, 결정 implementation 필드를 구현. brief·주입·차단은 주제 페이지를 아직
+      넣지 않음(W4에서 주제 요약·알림으로). GUI는 서버 푸시로 실시간 반영(DEC-034 기각 사유 반영)."
 DEC-033:
   src/core/db/schema.ts:
-    hash: 672c528fd3abfab13b65a6c4cca289015f5877b8
+    hash: d348381be3ab90c9f18b7519196b05319643af85
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: 구현이 결정대로임. src/core/wiki/(refs.ts, tree.ts), model.ts에
+      종류·필드, v3에 doc_refs와 links.source(covers|body), 본문은 인덱스에 있는 파일만, #뒤는 그 파일
+      심볼과 정확히 같을 때만 심볼 연결."
   src/core/intent/model.ts:
-    hash: b4ca9b9d07c487a980eda3ed8fc3f038f331df50
+    hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: 구현이 결정대로임. src/core/wiki/(refs.ts, tree.ts), model.ts에
+      종류·필드, v3에 doc_refs와 links.source(covers|body), 본문은 인덱스에 있는 파일만, #뒤는 그 파일
+      심볼과 정확히 같을 때만 심볼 연결."
+  src/core/wiki/**:
+    hash: 20cf57cd1d0f84938e27e67eedc08896fd2c11cb
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W1: 구현이 결정대로임. src/core/wiki/(refs.ts, tree.ts), model.ts에
+      종류·필드, v3에 doc_refs와 links.source(covers|body), 본문은 인덱스에 있는 파일만, #뒤는 그 파일
+      심볼과 정확히 같을 때만 심볼 연결."
+DEC-035:
+  src/core/watch.ts:
+    hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
+    reviewed_at: 2026-12-18
+  src/web/server.ts:
+    hash: 90d6f09d5455a750395731af4b6f5f7604a2207d
+    reviewed_at: 2026-12-18
+  src/web/ui/api.ts:
+    hash: c9b66203d8736f225abe38eca619a32269221e87
+    reviewed_at: 2026-12-18
+DEC-036:
+  src/core/intent/model.ts#NARRATIVE_TYPES:
+    hash: 8d09164952de3a4efb778772414fdd3d9e0f0512
+    reviewed_at: 2026-12-18
+  src/core/push/push.ts:
+    hash: 22bb583e94baf4baf7ab9eb16b46afece6c7c5b7
+    reviewed_at: 2026-12-18
+  src/core/render/context.ts#renderFileContext:
+    hash: 968bee9efbaa939b330c225efeba5bd3ed014b9a
+    reviewed_at: 2026-12-18
+  src/core/wiki/refs.ts#bodyCovers:
+    hash: 864381b81c38cb7a9c5ec5cc3648b727f482cee0
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 2026-12-18 bodyCovers가 검토 기록(known)을 받아 지워진 대상을 broken으로 남기게 바꿈. 주제 페이지에서만
+      읽는 것과 push 제외는 그대로(타입 필터 유지, 테스트로 차단 없음 재확인).
 GOAL-003:
   src/core/code/**:
     hash: f90cc5fd1cdb57cc6308a2dffde9547bed88afe7
@@ -256,27 +336,28 @@ GOAL-003:
       방식 유지, 비용만 줄어듦.
 GOAL-004:
   src/core/api.ts:
-    hash: bb25d9655542caa68b92514bbbeb1629fb682585
+    hash: ac607d923aed1040b812a8f92ffcb6ce5ef9b50d
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 2026-12-18 api.ts에서 parsePeriodBound를 내보내기만 함. 보고서 데이터 경로(getReport)는 그대로라
-      CLI·GUI가 같은 데이터를 본다.
+    note: "2026-12-18: api.ts에 watchWiki 추가와 측정 stale 쿼리 필터. GUI와 AI가 같은 core/api
+      데이터를 본다는 점은 바뀌지 않음."
 NOGO-001:
   src/core/search.ts:
     hash: 11020a6e737b66bf694dd013959900d2d7e7d89e
     reviewed_at: 2026-12-17
 NOGO-004:
   src/**:
-    hash: f7f3f997fa182502e06a5e784373031bdfb796c9
+    hash: 17ea551634ec48bec0be74d720b5b716fe5deeea
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: '2026-12-18 W0: 차단 안내 문구, GUI 탭 복귀 시 다시 불러오기, prepare 스크립트, 검증용 freeze
-      스크립트. 모두 NOGO-004가 허용한 "검증과 무관한 개선"이고, CivilSim은 고정본(d048d99)이라 반영되지 않는다.
-      push 판정에 기대는 M1b 기능은 만들지 않았다.'
+    note: 2026-12-18 주제 페이지 본문 링크의 삭제 감지(사람 쪽 위키 기능). push 판정과 무관하고 CivilSim은 고정본이라
+      반영 안 됨.
 NOTE-001:
   src/core/push/push.ts:
-    hash: feb19aadf70121a8fc3da7b13885f8422e86b59d
+    hash: 22bb583e94baf4baf7ab9eb16b46afece6c7c5b7
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18: push.ts는 linksFor 쿼리에 종류 필터만 추가. 차단 안내와 묶음 편집 처리 방식은 바뀌지 않음."
 NOTE-002:
   package.json:
     hash: 40d1fa7a2d6ddfb8cab373b8dcd03ba0e1a994cc

@@ -2,9 +2,12 @@ import { sha1 } from '../code/extract.ts';
 import { matchesPattern } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
 import { ACTIVE_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
+import { bodyCovers } from '../wiki/refs.ts';
 import type { Reviewer, Reviews } from './reviews.ts';
 
 export type LinkState = 'ok' | 'stale' | 'broken';
+/** covers: frontmatter에 적은 연결, body: 주제 페이지 본문의 코드 링크 (DEC-033) */
+export type LinkSource = 'covers' | 'body';
 
 /**
  * 연결 대상이 이 파일에 해당하는지. 심볼 연결은 그 심볼이 있는 파일에 해당한다.
@@ -46,6 +49,7 @@ export function targetHash(db: Db, cover: CoverTarget, files?: readonly { path: 
 export interface LinkRow {
   docId: string;
   cover: CoverTarget;
+  source: LinkSource;
   current: string | null;
   reviewed: string | null;
   state: LinkState;
@@ -73,7 +77,13 @@ export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Review
   let reviewsChanged = false;
 
   for (const doc of active) {
-    for (const cover of doc.covers) {
+    // 본문 링크는 covers에 이미 적은 대상을 빼고 더한다. 같은 키의 검토 기록을 함께 쓰므로 출처만 다르다.
+    const written = new Set(doc.covers.map(c => c.key));
+    const targets = [
+      ...doc.covers.map(cover => ({ cover, source: 'covers' as const })),
+      ...bodyCovers(db, doc, new Set(Object.keys(reviews[doc.id] ?? {}))).filter(c => !written.has(c.key)).map(cover => ({ cover, source: 'body' as const })),
+    ];
+    for (const { cover, source } of targets) {
       const current = targetHash(db, cover, files);
       let entry = reviews[doc.id]?.[cover.key];
       if (!entry && current !== null) {
@@ -83,13 +93,14 @@ export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Review
       }
       const reviewed = entry?.hash ?? null;
       const state: LinkState = current === null ? 'broken' : reviewed === current ? 'ok' : 'stale';
-      rows.push({ docId: doc.id, cover, current, reviewed, state });
+      rows.push({ docId: doc.id, cover, source, current, reviewed, state });
     }
   }
 
   if (!prune) return { rows, reviewsChanged };
   // 사라진 문서·연결의 기록은 지운다. 남겨 두면 같은 키가 다시 생길 때 엉뚱한 기준점과 비교하게 된다.
-  const live = new Map(active.map(d => [d.id, new Set(d.covers.map(c => c.key))]));
+  const live = new Map<string, Set<string>>();
+  for (const r of rows) (live.get(r.docId) ?? live.set(r.docId, new Set()).get(r.docId)!).add(r.cover.key);
   for (const docId of Object.keys(reviews)) {
     const keys = live.get(docId);
     for (const key of Object.keys(reviews[docId]!)) {
@@ -107,8 +118,8 @@ export function writeLinks(db: Db, rows: readonly LinkRow[]): void {
   db.run('DELETE FROM links');
   for (const r of rows) {
     db.run(
-      'INSERT OR REPLACE INTO links (doc_id, target_kind, target, reviewed_hash, state) VALUES (?, ?, ?, ?, ?)',
-      r.docId, r.cover.kind, r.cover.key, r.reviewed, r.state,
+      'INSERT OR REPLACE INTO links (doc_id, target_kind, target, reviewed_hash, state, source) VALUES (?, ?, ?, ?, ?, ?)',
+      r.docId, r.cover.kind, r.cover.key, r.reviewed, r.state, r.source,
     );
   }
 }

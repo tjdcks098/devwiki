@@ -1,4 +1,5 @@
 import type { Db } from '../db/adapter.ts';
+import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { coversPath } from '../link/links.ts';
 import type { Translate } from '../i18n/index.ts';
 import { clipText, section } from './text.ts';
@@ -39,7 +40,11 @@ export interface FileContext {
  * DB만 읽는다 (hook 지연을 작게 유지하기 위해 Markdown을 다시 읽지 않는다).
  */
 export function renderFileContext(db: Db, t: Translate, paths: readonly string[]): FileContext {
-  const links = db.all<LinkRow>("SELECT doc_id, target_kind, target, state FROM links WHERE state != 'broken'");
+  // 주제 페이지 연결은 규칙이 아니라 서술이라 편집 전 주입에서 뺀다 (NARRATIVE_TYPES).
+  const links = db.all<LinkRow>(
+    `SELECT l.doc_id, l.target_kind, l.target, l.state FROM links l JOIN intent_docs d ON d.id = l.doc_id
+     WHERE l.state != 'broken' AND d.type NOT IN (${NARRATIVE_TYPES_SQL})`,
+  );
   const byDoc = new Map<string, { files: Set<string>; stale: Set<string> }>();
   for (const path of paths) {
     for (const link of links) {

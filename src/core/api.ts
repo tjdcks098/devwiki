@@ -15,11 +15,12 @@ import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { gitChangedFiles, isExcluded } from './code/files.ts';
 import { targetHash } from './link/links.ts';
-import type { CoverTarget } from './intent/model.ts';
+import { NARRATIVE_TYPES_SQL, type CoverTarget } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
+import { watchWiki as watchWikiFiles } from './watch.ts';
 import { computeReport, modeAt, parsePeriodBound, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
@@ -285,6 +286,11 @@ export function recordUsage(wiki: Wiki, event: UsageEvent): void {
 export type { Report };
 export { parsePeriodBound, THRESHOLDS };
 
+/** 화면에 보이는 위키 상태가 바뀌면 onChange를 부른다 (GUI 서버 푸시). 멈추는 함수를 돌려준다. */
+export function watchWiki(wiki: Wiki, onChange: () => void): () => void {
+  return watchWikiFiles(wiki.paths, wiki.db, onChange);
+}
+
 /** 효과 지표 보고서 (M1-PLAN.md §3.1). 위키를 갱신한 뒤 usage.log와 지금 상태로 계산한다. */
 export async function getReport(wiki: Wiki, period: Period = {}, now = new Date()): Promise<Report> {
   await refreshWiki(wiki, { now });
@@ -295,7 +301,8 @@ export async function getReport(wiki: Wiki, period: Period = {}, now = new Date(
       "SELECT count(DISTINCT l.doc_id) AS n FROM links l JOIN intent_docs d ON d.id = l.doc_id WHERE d.type = 'decision' AND d.status = 'accepted'",
     ),
     proposals: wiki.db.all<{ id: string }>("SELECT id FROM intent_docs WHERE status = 'proposed' ORDER BY id").map(r => r.id),
-    stale: count("SELECT count(*) AS n FROM links WHERE state = 'stale'"),
+    // 측정 지표는 결정 쪽 stale만 센다 (주제 페이지 stale이 섞이면 검증 기간 전후 비교가 어긋난다).
+    stale: count(`SELECT count(*) AS n FROM links l JOIN intent_docs d ON d.id = l.doc_id WHERE l.state = 'stale' AND d.type NOT IN (${NARRATIVE_TYPES_SQL})`),
     openRequests: listRequests(wiki).filter(r => r.status === 'open').length,
   };
   return computeReport(readUsage(wiki.paths.usageLog), current, period, now);

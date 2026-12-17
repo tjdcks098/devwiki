@@ -21,6 +21,29 @@ export function post<T>(path: string, body: Record<string, unknown> = {}): Promi
 
 export const enc = encodeURIComponent;
 
+// 서버 푸시: 위키가 바뀌면 서버가 알려 준다. 화면 전체가 연결 하나를 같이 쓴다.
+// 끊겼다가 다시 이어지면 그사이 놓친 변경이 있을 수 있어 그때도 알린다.
+const changeListeners = new Set<() => void>();
+let events: EventSource | undefined;
+
+/** 위키가 바뀔 때마다 fn을 부른다. 구독을 끝내는 함수를 돌려준다. */
+export function onWikiChange(fn: () => void): () => void {
+  changeListeners.add(fn);
+  if (!events) {
+    events = new EventSource('/api/events');
+    let opened = false;
+    const notify = () => {
+      for (const l of changeListeners) l();
+    };
+    events.addEventListener('change', notify);
+    events.addEventListener('open', () => {
+      if (opened) notify();
+      opened = true;
+    });
+  }
+  return () => changeListeners.delete(fn);
+}
+
 // 서버(core/api)가 돌려주는 모양. UI는 Node 코드를 불러올 수 없어 여기에 다시 적는다.
 export interface DocSummary {
   id: string;
