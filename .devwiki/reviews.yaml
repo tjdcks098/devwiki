@@ -52,10 +52,12 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 8bb0d9c7d9cc6927bb09947e027219f457c296f2
+    hash: 45da8fcd055b312b4ed450f0d89e7eae36646abd
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: gui.link.pending·gui.link.missing을 en·ko 같은 키로 추가. 타입 검사 통과.
+    note: 2026-12-18 cmd.log.opts, log.badAt, log.badMode 키를 en.ts(기본)와 ko.ts에 같이
+      추가했다. CLI는 키로만 메시지를 낸다. 검증용 scripts/review-transcripts.ts의 한국어 출력은 배포물 밖
+      내부 도구라 카탈로그 대상이 아니다.
 DEC-011:
   src/core/code/extract.ts:
     hash: e96059e91314020f59d306ce1948072eb0b8eeda
@@ -122,18 +124,21 @@ DEC-020:
     reviewed_at: 2026-12-17
 DEC-021:
   src/cli/**:
-    hash: 8c93e01b5c24e3ac5c70cc3ff7cb23848655db6e
-    reviewed_at: 2026-12-17
-    reviewed_by: ai
-    note: 셸 감지 판단(pushAfterShell, gitChangedFiles, onFilesChanged)은 core에 두고, hooks는
-      SHELL_TOOLS 매칭과 core 호출만, install은 매처만 추가, CLI는 보고서 한 줄 표시만 추가. 어댑터끼리 호출
-      없음.
-  src/core/api.ts:
-    hash: a3eb9e766cd67e4c3ce7ec4a94b119b3fe9a090a
+    hash: 8ebb415cbfb737db3b3751ad585b83768b1d5abc
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: covers 상태 판정(pending/missing, targetHash 사용)은 core/api의 getIntentDoc에 두고,
-      web/ui는 받은 상태를 배지로 보여주기만 함. 어댑터는 core/api만 부름.
+    note: 2026-12-18 사건 기록에 at·mode·ref 옵션을 더함. 모드 판정(modeAt)은 core/usage/report.ts,
+      기록 조합은 core/api.ts의 recordIncident에 두고, CLI(src/cli/commands.ts)는 인자 검사 후
+      core/api만 부른다. 대화 기록 대조 스크립트는 배포물 밖 scripts/이고 core/api와 core 유틸만
+      import한다. 어댑터끼리의 호출 없음.
+  src/core/api.ts:
+    hash: 2fed79bb3e69151d1a3afbb0afe345068b477a7b
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 2026-12-18 사건 기록에 at·mode·ref 옵션을 더함. 모드 판정(modeAt)은 core/usage/report.ts,
+      기록 조합은 core/api.ts의 recordIncident에 두고, CLI(src/cli/commands.ts)는 인자 검사 후
+      core/api만 부른다. 대화 기록 대조 스크립트는 배포물 밖 scripts/이고 core/api와 core 유틸만
+      import한다. 어댑터끼리의 호출 없음.
   src/git/**:
     hash: 894530af63963d1f4a7b9d46780dce7cd1288b98
     reviewed_at: 2026-12-17
@@ -198,6 +203,20 @@ DEC-027:
   src/core/intent/sync.ts:
     hash: 2cceee5a88db8e0c10577957193d0746ef9e4bfb
     reviewed_at: 2026-12-18
+DEC-028:
+  src/git/install.ts:
+    hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
+    reviewed_at: 2026-12-18
+  src/hooks/install.ts:
+    hash: f3ad880c67840cd6e141722402460254686df533
+    reviewed_at: 2026-12-18
+DEC-029:
+  scripts/review-transcripts.ts:
+    hash: 6de92af07d95ed4fef227e188ad3e150dc45e9c5
+    reviewed_at: 2026-12-18
+  src/core/usage/report.ts:
+    hash: b106b02f9323686486b5c1305d9272f3ca60d348
+    reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
     hash: f90cc5fd1cdb57cc6308a2dffde9547bed88afe7
@@ -207,11 +226,12 @@ GOAL-003:
       방식 유지, 비용만 줄어듦.
 GOAL-004:
   src/core/api.ts:
-    hash: a3eb9e766cd67e4c3ce7ec4a94b119b3fe9a090a
+    hash: 2fed79bb3e69151d1a3afbb0afe345068b477a7b
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: GUI가 문서의 covers를 인덱스에서 그대로 읽어, 승인 전에도 AI가 적은 연결과 사람이 보는 연결이 같아짐. 목표에 더 맞게
-      고친 것.
+    note: 2026-12-18 recordIncident에 옵션(at·mode·ref)만 더함. 사건은 여전히 같은 usage.log에 같은
+      형식으로 쓰이고 report(CLI·GUI 공통 getReport)가 그대로 집계한다. 인터페이스별로 다른 데이터 경로를 만들지
+      않았다.
 NOGO-001:
   src/core/search.ts:
     hash: 11020a6e737b66bf694dd013959900d2d7e7d89e
@@ -219,4 +239,11 @@ NOGO-001:
 NOTE-001:
   src/core/push/push.ts:
     hash: feb19aadf70121a8fc3da7b13885f8422e86b59d
+    reviewed_at: 2026-12-18
+NOTE-002:
+  package.json:
+    hash: f2d23e4fa772d3985a3ab8b6192dac934d9f85b7
+    reviewed_at: 2026-12-18
+  scripts/copy-grammars.mjs:
+    hash: d3f4a5c475d6f369e4942542bab98447c8ff0642
     reviewed_at: 2026-12-18

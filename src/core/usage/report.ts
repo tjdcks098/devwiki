@@ -25,6 +25,19 @@ export function readUsage(file: string): UsageRecord[] {
   return out;
 }
 
+/**
+ * 어떤 시각의 push 모드: 그 시각 이전의 마지막 push 기록이 쓴 모드. 기록이 없으면 undefined다.
+ * 대화 기록을 나중에 검토해 사건을 남길 때, 그 일이 관찰 기간이었는지 push 기간이었는지 정하는 데 쓴다.
+ */
+export function modeAt(records: readonly UsageRecord[], at: Date): PushMode | undefined {
+  let found: PushMode | undefined;
+  for (const e of records) {
+    if (e.type !== 'push' || Date.parse(e.ts) > at.getTime()) continue;
+    if (e['mode'] === 'inject' || e['mode'] === 'observe') found = e['mode'];
+  }
+  return found;
+}
+
 /** 성공 기준(초기값, M1-PLAN.md §3.1). 검증 중에 조정할 수 있다. */
 export const THRESHOLDS = { reach: 0.95, linkRate: 0.8, proposalMaxDays: 7 } as const;
 

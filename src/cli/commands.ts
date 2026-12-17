@@ -303,16 +303,32 @@ const logCommand: Command = {
   name: 'log',
   summary: 'cmd.log.summary',
   positionals: true,
-  optionHelp: ['cmd.log.args'],
-  run: (ctx, _values, positionals) =>
+  options: { at: { type: 'string' }, mode: { type: 'string' }, ref: { type: 'string' } },
+  optionHelp: ['cmd.log.args', 'cmd.log.opts'],
+  run: (ctx, values, positionals) =>
     withWiki(ctx.root, wiki => {
       const [kind, ...rest] = positionals;
       if (!kind) {
         ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.log.args') }));
         return EXIT.usage;
       }
-      recordIncident(wiki, kind, rest.join(' '));
-      ctx.out(ctx.t('log.done', { kind, mode: wiki.config.push.mode }));
+      const atRaw = values['at'];
+      const at = typeof atRaw === 'string' ? new Date(atRaw) : undefined;
+      if (at && Number.isNaN(at.getTime())) {
+        ctx.err(ctx.t('log.badAt', { value: String(atRaw) }));
+        return EXIT.usage;
+      }
+      const mode = values['mode'];
+      if (mode !== undefined && mode !== 'inject' && mode !== 'observe') {
+        ctx.err(ctx.t('log.badMode', { value: String(mode) }));
+        return EXIT.usage;
+      }
+      const recorded = recordIncident(wiki, kind, rest.join(' '), {
+        ...(at ? { at } : {}),
+        ...(mode ? { mode } : {}),
+        ...(typeof values['ref'] === 'string' ? { ref: values['ref'] } : {}),
+      });
+      ctx.out(ctx.t('log.done', { kind, mode: recorded.mode }));
       return EXIT.ok;
     }),
 };

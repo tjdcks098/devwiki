@@ -73,6 +73,12 @@ test('log는 사건을 기록하고 report가 그것을 집계해 보여준다',
   assert.match(readFileSync(join(root, '.devwiki', 'usage.log'), 'utf8'), /"note":"blocked for nothing"/);
   assert.equal(runCli(['log', 'oops', 'x', '--root', root]).code, 1);
   assert.equal(runCli(['log', '--root', root]).code, 2);
+  const late = runCli(['log', 'requery', 'asked again', '--at', '2026-12-20T12:00:00+09:00', '--mode', 'observe', '--ref', 'S-001', '--root', root]);
+  assert.equal(late.code, 0, late.stderr);
+  assert.match(late.stdout, /push mode: observe/);
+  assert.match(readFileSync(join(root, '.devwiki', 'usage.log'), 'utf8'), /"ts":"2026-12-20T03:00:00.000Z","type":"incident","kind":"requery","note":"asked again","mode":"observe","ref":"S-001"/);
+  assert.equal(runCli(['log', 'requery', 'x', '--at', 'yesterday', '--root', root]).code, 2, '잘못된 시각');
+  assert.equal(runCli(['log', 'requery', 'x', '--mode', 'push', '--root', root]).code, 2, '잘못된 모드');
 
   const report = runCli(['report', '--since', '2026-01-01', '--root', root]);
   assert.equal(report.code, 0, report.stderr);

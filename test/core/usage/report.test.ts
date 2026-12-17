@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { getReport, recordIncident, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
 import { DevWikiError } from '../../../src/core/errors.ts';
-import { computeReport, type CurrentState, type UsageRecord } from '../../../src/core/usage/report.ts';
+import { computeReport, modeAt, readUsage, type CurrentState, type UsageRecord } from '../../../src/core/usage/report.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 const NOW = new Date('2026-12-20T12:00:00Z');
@@ -114,6 +114,31 @@ test('사건 기록은 종류와 메모를 검사하고 지금의 push 모드를
   };
   assert.equal(key(() => recordIncident(wiki, 'oops', 'x')), 'log.badKind');
   assert.equal(key(() => recordIncident(wiki, 'violation', '  ')), 'log.noteRequired');
+});
+
+test('사건을 일어난 시각으로 남기면 그 시각의 push 모드를 hook 기록에서 찾는다', () => {
+  const { wiki } = setupFixtureWiki();
+  const log = join(wiki.paths.dir, 'usage.log');
+  writeFileSync(
+    log,
+    [
+      { ts: '2026-12-19T01:00:00.000Z', type: 'push', mode: 'observe', event: 'session_start' },
+      { ts: '2026-12-26T01:00:00.000Z', type: 'push', mode: 'inject', event: 'session_start' },
+    ]
+      .map(e => JSON.stringify(e))
+      .join('\n') + '\n',
+  );
+  assert.equal(modeAt(readUsage(log), new Date('2026-12-18T00:00:00Z')), undefined, '기록 이전');
+  assert.equal(modeAt(readUsage(log), new Date('2026-12-20T00:00:00Z')), 'observe');
+  assert.equal(modeAt(readUsage(log), new Date('2026-12-27T00:00:00Z')), 'inject');
+
+  // 설정은 inject지만 그때는 관찰 기간이었다.
+  assert.deepEqual(recordIncident(wiki, 'requery', '다시 물음', { at: new Date('2026-12-20T03:00:00Z'), ref: 'S-004' }), { mode: 'observe' });
+  assert.deepEqual(recordIncident(wiki, 'violation', '명시한 모드가 우선', { at: new Date('2026-12-20T03:00:00Z'), mode: 'inject' }), { mode: 'inject' });
+  assert.deepEqual(recordIncident(wiki, 'violation', '기록 이전은 지금 설정', { at: new Date('2026-12-01T00:00:00Z') }), { mode: 'inject' });
+  const incidents = readUsage(log).filter(e => e.type === 'incident');
+  assert.deepEqual(incidents[0], { ts: '2026-12-20T03:00:00.000Z', type: 'incident', kind: 'requery', note: '다시 물음', mode: 'observe', ref: 'S-004' });
+  assert.equal(computeReport(readUsage(log), STATE, { since: new Date('2026-12-19T00:00:00Z') }, NOW).modes.observe?.incidents.requery, 1, '보고서가 관찰 기간 사건으로 센다');
 });
 
 test('getReport는 위키의 지금 상태(연결률, 대기 제안)와 제안 기록을 합친다', async () => {

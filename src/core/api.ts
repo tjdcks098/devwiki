@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
-import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, type Config } from './config/index.ts';
+import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, type Config, type PushMode } from './config/index.ts';
 import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
@@ -20,7 +20,7 @@ import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
-import { computeReport, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
+import { computeReport, modeAt, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
 export type InitMode = (typeof INIT_MODES)[number];
@@ -301,14 +301,27 @@ export async function getReport(wiki: Wiki, period: Period = {}, now = new Date(
   return computeReport(readUsage(wiki.paths.usageLog), current, period, now);
 }
 
+export interface IncidentOptions {
+  /** 일이 일어난 시각. 대화 기록을 나중에 검토해 남길 때 준다 (기본: 지금) */
+  at?: Date;
+  /** 그때의 push 모드. 주지 않으면 그 시각 직전의 hook 기록에서 찾고, 없으면 지금 설정을 쓴다 */
+  mode?: PushMode;
+  /** 근거를 다시 찾아갈 단서 (대화 기록의 세션 ID, 검토 장면 번호 등) */
+  ref?: string;
+}
+
 /**
- * 사람이 본 사건을 기록한다. 지금의 push 모드를 함께 남겨, 관찰 주간과 push 주간을 나눠 비교할 수 있게 한다.
+ * 사람이 본 사건을 기록한다. 그때의 push 모드를 함께 남겨, 관찰 기간과 push 기간을 나눠 비교할 수 있게 한다.
  */
-export function recordIncident(wiki: Wiki, kind: string, note: string, now = new Date()): void {
+export function recordIncident(wiki: Wiki, kind: string, note: string, options: IncidentOptions = {}): { mode: PushMode } {
   if (!INCIDENT_KINDS.includes(kind as IncidentKind)) throw new DevWikiError('log.badKind', { kind, kinds: INCIDENT_KINDS.join(', ') });
   if (!note.trim()) throw new DevWikiError('log.noteRequired');
+  const at = options.at ?? new Date();
+  const mode = options.mode ?? (options.at ? modeAt(readUsage(wiki.paths.usageLog), at) : undefined) ?? wiki.config.push.mode;
+  const event = { ts: at.toISOString(), type: 'incident', kind, note: note.trim(), mode, ...(options.ref ? { ref: options.ref } : {}) };
   // 기록 실패를 삼키는 logUsage와 달리, 사람이 직접 남긴 기록이 조용히 사라지면 안 되므로 쓰기 오류를 그대로 알린다.
-  appendFileSync(wiki.paths.usageLog, JSON.stringify({ ts: now.toISOString(), type: 'incident', kind, note: note.trim(), mode: wiki.config.push.mode }) + '\n', 'utf8');
+  appendFileSync(wiki.paths.usageLog, JSON.stringify(event) + '\n', 'utf8');
+  return { mode };
 }
 
 // ── push (AI 도구 hook이 부른다) ─────────────────────────────
