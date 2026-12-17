@@ -1,9 +1,10 @@
 ---
 id: VISION
 type: vision
-status: proposed
+status: accepted
 title: AI와 사람이 함께 보는, 방향을 잃지 않게 하는 프로젝트 위키
 proposed_at: 2026-12-17
+accepted_at: 2026-12-17
 ---
 
 # AI와 사람이 함께 보는, 방향을 잃지 않게 하는 프로젝트 위키

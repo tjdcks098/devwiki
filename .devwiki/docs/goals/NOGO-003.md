@@ -1,10 +1,13 @@
 ---
 id: NOGO-003
 type: non-goal
-status: proposed
+status: accepted
 title: 효과 검증 전에는 M1b 기능을 만들지 않는다
 strength: should
 proposed_at: 2026-12-17
+accepted_at: 2026-12-17
+decided_at: 2026-12-17
+last_confirmed: 2026-12-17
 ---
 
 # 효과 검증 전에는 M1b 기능을 만들지 않는다

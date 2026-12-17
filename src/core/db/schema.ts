@@ -73,6 +73,7 @@ const MIGRATIONS: readonly string[] = [
     decided_at     TEXT,
     last_confirmed TEXT,
     strength       TEXT,
+    body           TEXT NOT NULL DEFAULT '',  -- hook이 Markdown을 다시 읽지 않고 DB만으로 컨텍스트를 만들게 하기 위해 둔다
     file_hash      TEXT NOT NULL
   );
 

@@ -13,3 +13,6 @@ spikes/**/hook-log.jsonl
 
 # 빌드 시 문법 패키지에서 복사 (scripts/copy-grammars.mjs)
 grammars/
+
+# 이 PC 전용 MCP 등록 (node 절대 경로를 담음). 여러 PC용 등록은 A4의 devwiki hooks install에서 다룬다.
+.mcp.json

@@ -1,12 +1,15 @@
 ---
 id: GOAL-003
 type: goal
-status: proposed
+status: accepted
 title: 위키 갱신을 프로그램이 자동으로 해 AI 토큰을 아낀다
 covers:
   - src/core/code/**
 strength: should
 proposed_at: 2026-12-17
+accepted_at: 2026-12-17
+decided_at: 2026-12-17
+last_confirmed: 2026-12-17
 ---
 
 # 위키 갱신을 프로그램이 자동으로 해 AI 토큰을 아낀다

@@ -1,5 +1,7 @@
 import type { ParseArgsConfig } from 'node:util';
 import {
+  getBrief,
+  getFileContext,
   getIndexStatus,
   getIntentStatus,
   INIT_MODES,
@@ -11,9 +13,11 @@ import {
   type Wiki,
 } from '../core/api.ts';
 import type { MessageKey, Translate } from '../core/i18n/index.ts';
+import { serveStdio } from '../mcp/server.ts';
 
 export interface CommandContext {
   root: string;
+  version: string;
   t: Translate;
   out: (line: string) => void;
   err: (line: string) => void;
@@ -117,11 +121,50 @@ const statusCommand: Command = {
     }),
 };
 
+const briefCommand: Command = {
+  name: 'brief',
+  summary: 'cmd.brief.summary',
+  run: ctx =>
+    withWiki(ctx.root, async wiki => {
+      ctx.out((await getBrief(wiki, { source: 'cli' })).text);
+      return EXIT.ok;
+    }),
+};
+
+const contextCommand: Command = {
+  name: 'context',
+  summary: 'cmd.context.summary',
+  positionals: true,
+  optionHelp: ['cmd.context.args'],
+  run: (ctx, _values, positionals) =>
+    withWiki(ctx.root, async wiki => {
+      if (positionals.length === 0) {
+        ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.context.args') }));
+        return EXIT.usage;
+      }
+      ctx.out((await getFileContext(wiki, positionals, { source: 'cli' })).text ?? ctx.t('context.none'));
+      return EXIT.ok;
+    }),
+};
+
+const mcpCommand: Command = {
+  name: 'mcp',
+  summary: 'cmd.mcp.summary',
+  // stdout은 MCP 프로토콜 전용이라 아무것도 출력하지 않는다.
+  run: ctx =>
+    withWiki(ctx.root, async wiki => {
+      await serveStdio(wiki, ctx.version);
+      return EXIT.ok;
+    }),
+};
+
 export const COMMANDS: readonly Command[] = [
   initCommand,
   updateCommand,
   statusCommand,
-  { name: 'mcp', summary: 'cmd.mcp.summary', plannedFor: 'M1a A3' },
+  briefCommand,
+  contextCommand,
+  mcpCommand,
   { name: 'hooks', summary: 'cmd.hooks.summary', plannedFor: 'M1a A4' },
   { name: 'serve', summary: 'cmd.serve.summary', plannedFor: 'M1a A5' },
 ];

@@ -1,0 +1,70 @@
+# DevWiki가 관리하는 파일입니다. 직접 고치지 마세요.
+# 의도 문서의 covers 대상을 마지막으로 검토한 시점의 해시입니다. 현재 해시와 다르면 stale입니다.
+# index.db와 달리 커밋해서, 인덱스를 다시 만들거나 다른 PC에서도 검토 상태가 유지되게 합니다.
+
+DEC-004:
+  src/core/db/schema.ts:
+    hash: 34a17c13679694168dcd855836b6e5abd14caf34
+    reviewed_at: 2026-12-17
+  src/core/intent/**:
+    hash: 183691a4a9aca5387bfced29d8cd759b4ab786df
+    reviewed_at: 2026-12-17
+DEC-005:
+  src/core/link/links.ts:
+    hash: 528a6b29a1dcfcc6e8687a33eda9a5aeada90eb0
+    reviewed_at: 2026-12-17
+  src/core/link/reviews.ts:
+    hash: 975ce95ee7ba04d2b090fafe61ed715ba7cdbff8
+    reviewed_at: 2026-12-17
+DEC-006:
+  src/cli/**:
+    hash: d4cb12c4f5f560b9ee49eea6841ab5d307a38b1d
+    reviewed_at: 2026-12-17
+  src/core/api.ts:
+    hash: 1fbfa3ed94cba462922eb0cdb72830f131d449a6
+    reviewed_at: 2026-12-17
+DEC-007:
+  package.json:
+    hash: ef99162aeeb7478fd9d538a64dd13a2ce22fa923
+    reviewed_at: 2026-12-17
+  scripts/copy-grammars.mjs:
+    hash: d3f4a5c475d6f369e4942542bab98447c8ff0642
+    reviewed_at: 2026-12-17
+DEC-008:
+  src/core/db/adapter.ts:
+    hash: f839b38ff01b99f2dc7c8de7a822b3a8708930c7
+    reviewed_at: 2026-12-17
+DEC-009:
+  src/core/search.ts#toPrefixQuery:
+    hash: 8e73069c19817745768a479a118dc9dee8f475dc
+    reviewed_at: 2026-12-17
+DEC-010:
+  src/core/errors.ts:
+    hash: 2f1322385cb543c4f5a3d41fee769503825e0192
+    reviewed_at: 2026-12-17
+  src/core/i18n/**:
+    hash: 0e2f18ad436df9851906c88d395cacd657bc56a8
+    reviewed_at: 2026-12-17
+DEC-011:
+  src/core/code/extract.ts:
+    hash: e96059e91314020f59d306ce1948072eb0b8eeda
+    reviewed_at: 2026-12-17
+DEC-012:
+  src/core/intent/store.ts#loadDocs:
+    hash: af992da49ab4f6456a654cfa9aa1f87dc09a3290
+    reviewed_at: 2026-12-17
+  src/core/link/links.ts#computeLinks:
+    hash: 84c9130bfaaaddb7f4617883dc129073ab3a59ee
+    reviewed_at: 2026-12-17
+GOAL-003:
+  src/core/code/**:
+    hash: 1c5063368879982a14805a35e31c584fa5e559c7
+    reviewed_at: 2026-12-17
+GOAL-004:
+  src/core/api.ts:
+    hash: 1fbfa3ed94cba462922eb0cdb72830f131d449a6
+    reviewed_at: 2026-12-17
+NOGO-001:
+  src/core/search.ts:
+    hash: 11020a6e737b66bf694dd013959900d2d7e7d89e
+    reviewed_at: 2026-12-17

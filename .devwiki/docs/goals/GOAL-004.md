@@ -1,12 +1,15 @@
 ---
 id: GOAL-004
 type: goal
-status: proposed
+status: accepted
 title: AI용 인터페이스와 사람용 GUI가 같은 데이터를 본다
 covers:
   - src/core/api.ts
 strength: should
 proposed_at: 2026-12-17
+accepted_at: 2026-12-17
+decided_at: 2026-12-17
+last_confirmed: 2026-12-17
 ---
 
 # AI용 인터페이스와 사람용 GUI가 같은 데이터를 본다

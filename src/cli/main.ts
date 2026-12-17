@@ -91,7 +91,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   try {
-    return await command.run({ root, t, out, err }, values, positionals);
+    return await command.run({ root, version: readVersion(), t, out, err }, values, positionals);
   } catch (e) {
     if (e instanceof DevWikiError) {
       err(t('cli.error', { detail: e.format(t) }));

@@ -1,5 +1,6 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, type Config } from './config/index.ts';
 import { Db } from './db/adapter.ts';
@@ -8,8 +9,11 @@ import { DevWikiError } from './errors.ts';
 import { createTranslator, resolveLang, type Lang, type Translate } from './i18n/index.ts';
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
 import { intentStatus, resolveStale, syncIntent, type IntentStatus, type SyncResult } from './intent/sync.ts';
-import { wikiPaths, type WikiPaths } from './paths.ts';
+import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
+import { renderBrief, type Brief } from './render/brief.ts';
+import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchDocs, type DocHit } from './search.ts';
+import { logUsage, type UsageEvent } from './usage/log.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
 export type InitMode = (typeof INIT_MODES)[number];
@@ -138,6 +142,38 @@ export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): Doc
 
 export function getIntentStatus(wiki: Wiki): IntentStatus {
   return intentStatus(intentCtx(wiki));
+}
+
+// ── AI에게 주는 텍스트 ──────────────────────────────────────
+
+export type { Brief, FileContext };
+
+export interface ServeOptions {
+  /** 렌더링 전에 인덱스를 갱신할지 (기본 true). 증분이라 변경이 없으면 수십 ms다 */
+  refresh?: boolean;
+  /** 사용 기록에 남길 호출 주체 (mcp, hook, cli 등) */
+  source: string;
+}
+
+/** 세션 시작 brief. 갱신 → 렌더링 → 사용 기록. */
+export async function getBrief(wiki: Wiki, options: ServeOptions): Promise<Brief> {
+  if (options.refresh !== false) await refreshWiki(wiki);
+  const brief = renderBrief(wiki.db, wiki.t, { tokens: wiki.config.brief.tokens, staleTop: wiki.config.brief.staleTop });
+  logUsage(wiki.paths.usageLog, { type: 'brief', source: options.source, tokens: brief.tokens, docs: brief.docIds.length, omitted: brief.omittedDecisions });
+  return brief;
+}
+
+/** 파일들에 걸린 결정. 그 파일들만 갱신한 뒤 렌더링한다. paths는 루트 기준이거나 절대 경로다. */
+export async function getFileContext(wiki: Wiki, paths: readonly string[], options: ServeOptions): Promise<FileContext> {
+  const rel = paths.map(p => toRepoRelative(wiki.root, resolve(wiki.root, p)));
+  if (options.refresh !== false) await refreshWiki(wiki, { paths: rel });
+  const context = renderFileContext(wiki.db, wiki.t, rel);
+  logUsage(wiki.paths.usageLog, { type: 'context', source: options.source, files: rel, docs: context.docIds });
+  return context;
+}
+
+export function recordUsage(wiki: Wiki, event: UsageEvent): void {
+  logUsage(wiki.paths.usageLog, event);
 }
 
 export function openWiki(root: string): Wiki {

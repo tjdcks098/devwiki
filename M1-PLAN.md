@@ -219,6 +219,30 @@ src/
 
 **완료 기준:** 이 프로젝트의 Claude Code 세션에서 MCP로 brief와 파일 컨텍스트를 조회한다.
 
+**결과 (2026-12-17, Claude Code 연결 전까지 완료):**
+- **선행 작업:** DevWiki 의도 문서 23개를 사용자 검토 후 모두 승인했다. 코드 연결 18개의 기준점이 `reviews.yaml`에 기록됐다.
+- **렌더러(`core/render/`):**
+  - **brief:** 우선순위(비전 > 비목표 > 목표 > stale > 결정) 순으로 예산을 채운다. 결정은 must 먼저, 그다음 최근 순이다. 맨 위에 DEC-003 규칙 문구를 넣고, 결정 요약은 70자로 자른다.
+  - **파일 컨텍스트:** 연결된 결정의 결정·이유·기각된 대안 절과 stale 경고를 보여준다.
+  - **토큰 추정:** 한글 1글자 ≈ 1토큰, 나머지 4글자 ≈ 1토큰.
+- **hook 대비:** 렌더러는 DB만 읽는다. 그래서 스키마의 `intent_docs`에 `body`를 추가했다.
+- **API:** `getBrief`·`getFileContext`가 갱신 → 렌더링 → 사용 기록을 묶는다(DEC-006). 사용 기록은 `usage.log`(JSONL)에 brief·context·mcp.call 이벤트로 남는다.
+- **MCP:**
+  - `devwiki mcp`가 stdio로 도구 5개를 제공한다. 도구 설명도 메시지 카탈로그를 쓴다.
+  - 사용자용 오류는 번역해 `isError`로 돌려준다.
+  - 의존성: `@modelcontextprotocol/server` 2.5.0, `zod`. 개발용으로 client를 추가했다.
+  - 문법 패키지의 네이티브 빌드 스크립트는 `allowScripts`에 거부로 명시했다.
+- **CLI:** 확인용으로 `devwiki brief`, `devwiki context <files>`를 추가했다.
+- **구현 중 찾아 고친 문제:**
+  - **brief가 예산에 꽉 차서 가장 기본인 DEC-001이 빠졌다.** 결정 요약을 140자에서 70자로 줄였다. 이제 결정 15개가 약 1,700토큰에 모두 들어간다.
+  - **테스트 결과가 실행 PC의 언어에 따라 달라졌다.** 테스트 helper에서 `DEVWIKI_LANG=en`으로 고정했다.
+- **dogfooding 첫 신호:**
+  - A3 작업이 결정에 연결된 코드를 고쳐 stale 7개가 생겼다. 의존성을 추가하자 의존성 정책(DEC-007)이 검토 대상이 됐다.
+  - 7개 모두 검토해 결정과 맞음을 확인하고 해소했다.
+  - **마찰 관찰:** 활발히 개발하는 동안 넓은 연결(`src/cli/**`, `src/core/intent/**`)은 금방 stale이 된다. 검증 기간의 마찰 지표로 본다.
+- **검증:** 테스트 85개(MCP 통합 테스트 포함)가 Node 24·26에서 통과했다. 타입 검사와 빌드도 통과했다.
+- **Claude Code 등록:** 프로젝트 루트 `.mcp.json`에 fnm 기본 node의 절대 경로로 등록했다. 이 PC 전용이라 gitignore한다. Claude Code는 MCP 서버를 세션 시작 시 불러오므로, **실제 조회 확인은 새 세션에서 해야 한다(미확인)**. 여러 PC용 등록은 A4의 `devwiki hooks install`에서 다룬다.
+
 ### A4. Push
 
 - hook 처리기:

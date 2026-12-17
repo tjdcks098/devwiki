@@ -1,10 +1,13 @@
 ---
 id: NOGO-002
 type: non-goal
-status: proposed
+status: accepted
 title: "특정 도메인(예: AI 서비스 개발) 전용으로 만들지 않는다"
 strength: should
 proposed_at: 2026-12-17
+accepted_at: 2026-12-17
+decided_at: 2026-12-17
+last_confirmed: 2026-12-17
 ---
 
 # 특정 도메인(예: AI 서비스 개발) 전용으로 만들지 않는다

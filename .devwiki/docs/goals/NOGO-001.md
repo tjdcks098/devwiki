@@ -1,12 +1,15 @@
 ---
 id: NOGO-001
 type: non-goal
-status: proposed
+status: accepted
 title: 임베딩 기반 의미 검색은 하지 않는다
 covers:
   - src/core/search.ts
 strength: should
 proposed_at: 2026-12-17
+accepted_at: 2026-12-17
+decided_at: 2026-12-17
+last_confirmed: 2026-12-17
 ---
 
 # 임베딩 기반 의미 검색은 하지 않는다

@@ -1,10 +1,13 @@
 ---
 id: GOAL-001
 type: goal
-status: proposed
+status: accepted
 title: AI의 방향 이탈을 막는다
 strength: should
 proposed_at: 2026-12-17
+accepted_at: 2026-12-17
+decided_at: 2026-12-17
+last_confirmed: 2026-12-17
 ---
 
 # AI의 방향 이탈을 막는다
