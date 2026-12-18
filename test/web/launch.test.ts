@@ -115,7 +115,8 @@ test('허브: 등록된 프로젝트만 보이고 열며, 쓰기는 토큰이 �
   mkdirSync(join(missing, 'gone'));
   registerProject(join(missing, 'gone'));
   const cli = new URL('../../src/cli/main.ts', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-  const hub = await startHub({ port: 0, selfCli: decodeURIComponent(cli) });
+  const windows: string[] = [];
+  const hub = await startHub({ port: 0, selfCli: decodeURIComponent(cli), openWindow: url => windows.push(url) });
   after(() => hub.close());
   const hubPort = Number(new URL(hub.url).port);
   assert.deepEqual(await probe(hubPort), { kind: 'hub' });
@@ -131,12 +132,17 @@ test('허브: 등록된 프로젝트만 보이고 열며, 쓰기는 토큰이 �
 
   const opened = await write('open', { root });
   assert.equal(opened.status, 200);
-  assert.equal(opened.json()['url'], `http://127.0.0.1:${port}/`);
+  assert.deepEqual(opened.json(), { url: `http://127.0.0.1:${port}/`, newWindow: false });
+  assert.deepEqual(windows, [], '보통 프로젝트는 허브 창에서 넘어간다');
   const hello = (await call(port, 'GET', '/api/hello')).json();
   try {
     assert.equal(hello['root'], root);
     // 이미 떠 있으면 다시 띄우지 않는다
     assert.deepEqual(await ensureProjectServer(findProject(root)!, decodeURIComponent(cli)), { url: `http://127.0.0.1:${port}/`, started: false });
+    // 자기 CLI를 적은(고정본) 프로젝트는 허브 창을 두고 따로 연다
+    registerProject(root, { cli: decodeURIComponent(cli) });
+    assert.deepEqual((await write('open', { root })).json(), { url: `http://127.0.0.1:${port}/`, newWindow: true });
+    assert.deepEqual(windows, [`http://127.0.0.1:${port}/`]);
   } finally {
     // 띄운 서버는 유휴 종료(5분)를 기다리지 않고 끈다. 임시 폴더를 지우기 전에 끈다
     process.kill(hello['pid'] as number);

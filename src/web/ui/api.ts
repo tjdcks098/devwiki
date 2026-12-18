@@ -21,6 +21,23 @@ export function post<T>(path: string, body: Record<string, unknown> = {}): Promi
 
 export const enc = encodeURIComponent;
 
+let serverPid: number | undefined;
+
+/**
+ * dev 감시가 서버를 다시 띄웠으면 페이지를 새로 고친다. 새 서버는 토큰이 달라 쓰기가 실패하고, 화면 코드도 바뀌었을 수 있다.
+ * SSE가 이어질 때마다 부른다. 처음에는 서버를 기억만 한다. 보던 주소(#...)는 새로 고쳐도 남는다.
+ */
+export async function reloadIfServerRestarted(): Promise<boolean> {
+  const hello = await get<{ pid: number; dev?: boolean }>('hello').catch(() => undefined);
+  if (!hello) return false;
+  if (serverPid === undefined || hello.pid === serverPid || !hello.dev) {
+    serverPid ??= hello.pid;
+    return false;
+  }
+  location.reload();
+  return true;
+}
+
 // 서버 푸시: 위키가 바뀌면 서버가 알려 준다. 화면 전체가 연결 하나를 같이 쓴다.
 // 끊겼다가 다시 이어지면 그사이 놓친 변경이 있을 수 있어 그때도 알린다.
 const changeListeners = new Set<() => void>();
@@ -37,8 +54,11 @@ export function onWikiChange(fn: () => void): () => void {
     };
     events.addEventListener('change', notify);
     events.addEventListener('open', () => {
-      if (opened) notify();
+      const again = opened;
       opened = true;
+      void reloadIfServerRestarted().then(reloaded => {
+        if (again && !reloaded) notify();
+      });
     });
   }
   return () => changeListeners.delete(fn);

@@ -117,8 +117,10 @@ export function staticFile(path: string, indexName = 'index.html'): { file: stri
 export interface HelloInfo {
   app: 'devwiki';
   root: string;
-  /** 진단용: 런처가 띄운 서버를 찾아 끌 때 쓴다 */
+  /** 진단용: 런처가 띄운 서버를 찾아 끌 때 쓴다. 화면은 이 값이 바뀌면 서버가 다시 뜬 것으로 안다 */
   pid: number;
+  /** dev 감시(devwatch) 아래에서 도는지. 그러면 화면은 서버가 다시 뜰 때 스스로 새로 고친다 */
+  dev: boolean;
 }
 
 export interface ServeHandle {
@@ -225,7 +227,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
 
   const query = async (parts: string[], params: URLSearchParams): Promise<unknown> => {
     const [resource, id, sub] = parts;
-    if (resource === 'hello' && !id) return { app: 'devwiki', root: wiki.paths.root, pid: process.pid } satisfies HelloInfo;
+    if (resource === 'hello' && !id) return { app: 'devwiki', root: wiki.paths.root, pid: process.pid, dev: process.env['DEVWIKI_DEV'] === '1' } satisfies HelloInfo;
     if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined };
     if (resource === 'overview') {
       recordUsage(wiki, { type: 'gui.view', page: 'home' });

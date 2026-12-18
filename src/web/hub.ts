@@ -10,7 +10,7 @@ import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
 import { createTranslator, resolveLang } from '../core/i18n/index.ts';
 import { findProject, isWikiRoot, listProjects, projectGuiPort, rootKey, unregisterProject } from '../core/api.ts';
-import { ensureProjectServer, probe } from './launch.ts';
+import { ensureProjectServer, openAppWindow, probe } from './launch.ts';
 import { HttpError, readJson, send, staticFile, TYPES, type ServeHandle } from './server.ts';
 
 export interface HubOptions {
@@ -19,6 +19,8 @@ export interface HubOptions {
   selfCli: string;
   idleExitMs?: number;
   onIdle?: () => void;
+  /** 고정본 프로젝트를 따로 열 창. 기본은 앱 창 (테스트가 실제 창을 띄우지 않게 바꾼다) */
+  openWindow?: (url: string) => void;
 }
 
 export interface HubProject {
@@ -88,7 +90,7 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
       }
       const path = url.pathname.slice('/api/'.length);
       if (req.method === 'GET') {
-        if (path === 'hello') return send(res, 200, { app: 'devwiki-hub', pid: process.pid });
+        if (path === 'hello') return send(res, 200, { app: 'devwiki-hub', pid: process.pid, dev: process.env['DEVWIKI_DEV'] === '1' });
         if (path === 'messages') {
           const keys = (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('hub.'));
           return send(res, 200, { messages: Object.fromEntries(keys.map(k => [k, t(k)])) });
@@ -114,7 +116,13 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
       const body = await readJson(req);
       const project = typeof body['root'] === 'string' ? findProject(body['root']) : undefined;
       if (!project) throw new HttpError(404, 'not registered');
-      if (path === 'open') return send(res, 200, { url: (await ensureProjectServer(project, options.selfCli)).url });
+      if (path === 'open') {
+        const { url } = await ensureProjectServer(project, options.selfCli);
+        // 고정본(다른 판)의 화면에는 허브로 돌아오는 링크가 없다. 허브 창은 두고 따로 연다
+        if (project.cli === undefined) return send(res, 200, { url, newWindow: false });
+        (options.openWindow ?? openAppWindow)(url);
+        return send(res, 200, { url, newWindow: true });
+      }
       if (path === 'remove') return send(res, 200, { removed: unregisterProject(project.root) });
       throw new HttpError(404, 'not found');
     } catch (e) {

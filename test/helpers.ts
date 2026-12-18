@@ -12,6 +12,8 @@ process.env['DEVWIKI_LANG'] = 'en';
 const HOME = mkdtempSync(join(tmpdir(), 'devwiki-home-'));
 process.env['DEVWIKI_HOME'] = HOME;
 process.on('exit', () => rmSync(HOME, { recursive: true, force: true }));
+// 런처가 띄운 서버를 dev 감시로 돌리지 않는다. 감시는 서버를 꺼도 고칠 때까지 남는다
+process.env['DEVWIKI_DEVWATCH'] = '0';
 
 const CLI = fileURLToPath(new URL('../src/cli/main.ts', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/sample-ts/', import.meta.url));

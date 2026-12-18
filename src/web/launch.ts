@@ -13,6 +13,15 @@ import { GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, projectGuiPort, rootK
 export const IDLE_EXIT_SECONDS = 300;
 const START_TIMEOUT_MS = 15_000;
 const ICON = fileURLToPath(new URL('../../web-dist/devwiki.ico', import.meta.url));
+const DEVWATCH = fileURLToPath(new URL('./devwatch.ts', import.meta.url));
+
+/**
+ * 소스(.ts)로 실행한 CLI면 dev다: 서버를 감시(devwatch)로 띄워 코드를 고치면 바로 다시 뜨게 한다.
+ * 테스트는 DEVWIKI_DEVWATCH=0으로 끈다(감시가 남지 않게).
+ */
+export function isDevCli(cli: string): boolean {
+  return cli.endsWith('.ts') && process.env['DEVWIKI_DEVWATCH'] !== '0' && existsSync(DEVWATCH);
+}
 
 export type Probe = { kind: 'free' } | { kind: 'project'; root: string } | { kind: 'hub' } | { kind: 'other' };
 
@@ -61,10 +70,15 @@ const HIDDEN_CONSOLE_RELAY =
   "const c=require('node:child_process').spawn(process.execPath,process.argv.slice(1),{stdio:'ignore',windowsHide:true});" +
   "c.on('exit',k=>process.exit(k??0));c.on('error',()=>process.exit(1))";
 
-function spawnDetached(args: string[], hiddenConsole = false): void {
+function spawnDetached(args: string[], how: { hiddenConsole?: boolean; devWatch?: 'server' | 'hub' | undefined } = {}): void {
   // 창 없이 떼어 놓는다: 런처(와 바로가기의 콘솔)가 끝나도 서버는 남는다.
   // 작업 폴더는 홈으로 둔다. 프로젝트 폴더로 두면 Windows에서 서버가 떠 있는 동안 그 폴더를 옮기거나 지울 수 없다 (--root로 넘기니 상관없다)
-  const argv = hiddenConsole && process.platform === 'win32' ? ['-e', HIDDEN_CONSOLE_RELAY, ...args] : args;
+  // dev 감시는 서버를 숨은 콘솔로 띄우므로 중계가 따로 필요 없다
+  const argv = how.devWatch
+    ? [DEVWATCH, ...(how.devWatch === 'hub' ? ['--vite'] : []), '--', ...args]
+    : how.hiddenConsole && process.platform === 'win32'
+      ? ['-e', HIDDEN_CONSOLE_RELAY, ...args]
+      : args;
   spawn(process.execPath, argv, { cwd: homedir(), detached: true, stdio: 'ignore', windowsHide: true }).unref();
 }
 
@@ -105,7 +119,7 @@ export async function ensureProjectServer(project: RegisteredProject, selfCli: s
     const args = [cli, 'serve', '--root', project.root, '--port', String(port)];
     const own = cli === selfCli;
     if (own) args.push('--idle-exit', String(IDLE_EXIT_SECONDS));
-    spawnDetached(args, !own);
+    spawnDetached(args, own ? { devWatch: isDevCli(cli) ? 'server' : undefined } : { hiddenConsole: true });
     if (await waitFor(port, p => p.kind === 'project' && rootKey(p.root) === key)) return { url, started: true };
     throw new DevWikiError('app.startFailed', { root: project.root, port });
   }
@@ -118,7 +132,8 @@ export async function ensureHub(selfCli: string, port = HUB_PORT): Promise<Ensur
   const found = await probe(port);
   if (found.kind === 'hub') return { url, started: false };
   if (found.kind !== 'free') throw new DevWikiError('app.hubPortBusy', { port });
-  spawnDetached([selfCli, 'hub', '--port', String(port), '--idle-exit', String(IDLE_EXIT_SECONDS)]);
+  // dev 허브는 화면 코드도 vite build --watch로 함께 빌드한다
+  spawnDetached([selfCli, 'hub', '--port', String(port), '--idle-exit', String(IDLE_EXIT_SECONDS)], { devWatch: isDevCli(selfCli) ? 'hub' : undefined });
   if (await waitFor(port, p => p.kind === 'hub')) return { url, started: true };
   throw new DevWikiError('app.hubStartFailed', { port });
 }

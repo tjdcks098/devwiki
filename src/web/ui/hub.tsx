@@ -1,7 +1,7 @@
 // 허브 화면: 사용자 전체 프로젝트 목록에서 하나를 골라 같은 창에서 그 프로젝트 GUI로 간다.
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { get, post } from './api.ts';
+import { get, post, reloadIfServerRestarted } from './api.ts';
 import './style.css';
 
 interface HubProject {
@@ -28,8 +28,11 @@ function Hub() {
     const events = new EventSource('/api/events');
     let opened = false;
     events.addEventListener('open', () => {
-      if (opened) void load();
+      const again = opened;
       opened = true;
+      void reloadIfServerRestarted().then(reloaded => {
+        if (again && !reloaded) void load();
+      });
     });
     // 다른 프로젝트 창을 닫고 돌아오면 실행 상태가 바뀌었을 수 있다
     const onFocus = () => void load();
@@ -43,8 +46,13 @@ function Hub() {
   const open = (p: HubProject) => {
     setBusy(p.root);
     setError(null);
-    post<{ url: string }>('open', { root: p.root }).then(
-      r => location.assign(r.url),
+    post<{ url: string; newWindow: boolean }>('open', { root: p.root }).then(
+      r => {
+        if (!r.newWindow) return location.assign(r.url);
+        // 고정본은 서버가 따로 창을 열었다. 이 창은 목록에 남는다
+        setBusy(null);
+        void load();
+      },
       (e: Error) => {
         setBusy(null);
         setError(t('hub.failed', { error: e.message }));
