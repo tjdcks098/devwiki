@@ -46,8 +46,10 @@ nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decorat
 nav a:hover { color: var(--text); background: var(--code-bg); }
 nav a.current { color: var(--text); background: var(--code-bg); font-weight: 600; }
 
-main { max-width: 1080px; margin: 0 auto; padding: 24px; }
-section { margin: 24px 0; scroll-margin-top: 3.5rem; }
+/* 공백 없는 긴 토큰(경로, a_b·c_d 나열)이 좁은 화면에서 줄 끝을 넘으면 그 자리에서 끊는다 */
+main { max-width: 1080px; margin: 0 auto; padding: 24px; overflow-wrap: break-word; }
+/* --nav-h: 붙박이 nav의 실제 높이(App이 잰다). 폭에 따라 nav가 1~3줄이 되므로 고정값으로는 절 머리가 nav에 가린다 */
+section { margin: 24px 0; scroll-margin-top: calc(var(--nav-h, 3.5rem) + 8px); }
 h1 { font-size: 1.6rem; margin: 8px 0; line-height: 1.3; }
 h2 { font-size: 1.05rem; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
 /* 링크는 밑줄 없이 색으로만 구분한다. 문장 속 바깥 링크만 옅은 밑줄을 남긴다(.markdown a[target]) */
@@ -58,7 +60,9 @@ a:hover { color: color-mix(in srgb, var(--accent) 75%, var(--text)); }
 /* 작은 테두리 버튼처럼 보이는 이동 링크 (뒤로, 그래프의 열기) */
 .ghost-link { display: inline-flex; align-items: center; gap: 4px; padding: 1px 10px; border: 1px solid var(--border); border-radius: 6px; color: var(--muted); font-size: 0.85rem; background: var(--surface); }
 .ghost-link:hover { color: var(--text); border-color: var(--muted); }
-code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.9em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+button.ghost-link { font: inherit; font-size: 0.85rem; cursor: pointer; }
+code { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.9em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px;; overflow-wrap: break-word; }
+/* break-word는 줄 끝에서 넘칠 때만 끊는다 (anywhere와 달리 표 칸 최소 폭을 줄이지 않는다) */
 pre { background: var(--code-bg); padding: 12px; border-radius: 8px; overflow-x: auto; }
 pre code { background: none; padding: 0; }
 
@@ -93,7 +97,7 @@ button {
 button:hover { border-color: var(--muted); }
 button:disabled { opacity: 0.5; cursor: wait; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
-button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; margin-top: 8px; }
 .text-action { margin-top: 8px; width: 100%; }
@@ -154,7 +158,8 @@ a.doc-chip:hover { border-color: var(--muted); background: var(--code-bg); }
 .toggle button { margin-right: 0.2rem; }
 
 /* 본문 Markdown 표 */
-.md-table { border-collapse: collapse; margin: 0.6rem 0; font-size: 0.92rem; }
+/* 좁은 화면에서 표만 가로로 스크롤한다 (페이지 전체가 넘치지 않게) */
+.md-table { border-collapse: collapse; margin: 0.6rem 0; font-size: 0.92rem; display: block; max-width: 100%; overflow-x: auto; }
 .md-table th, .md-table td { border: 1px solid var(--border); padding: 0.3rem 0.6rem; text-align: left; vertical-align: top; }
 .md-table th { background: var(--code-bg); }
 
@@ -162,7 +167,7 @@ a.doc-chip:hover { border-color: var(--muted); background: var(--code-bg); }
 .md-image { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 4px; margin: 0.4rem 0; display: block; }
 
 /* [[ID#절]]로 옮겨 갈 때 제목이 위 막대에 가리지 않게 */
-.markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { scroll-margin-top: 3.5rem; }
+.markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { scroll-margin-top: calc(var(--nav-h, 3.5rem) + 8px); }
 
 /* ── 대시보드·탭 개선 ─────────────────────────────────────────── */
 /* 상태 점과 연결 배지의 점: 글자보다 색으로 먼저 읽히게 (ok 초록 · stale 노랑 · 끊김 빨강) */
@@ -245,7 +250,8 @@ a.code-link:hover code { border-color: var(--accent); }
 .gnode-pending { stroke: var(--warn); stroke-width: 2; stroke-dasharray: 3 2; }
 .gnode-selected { stroke: var(--text); stroke-width: 3; }
 .gnode-stale { fill: none; stroke: var(--warn); stroke-width: 2; }
-.gnode-g { cursor: pointer; }
+.gnode-g { cursor: pointer; outline: none; }
+.gnode-g:focus-visible .gnode { stroke: var(--accent); stroke-width: 3; }
 .glabel { font-size: 11px; text-anchor: middle; fill: var(--text); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; pointer-events: none; }
 .gedge { stroke: var(--border); stroke-width: 1.2; }
 .gedge-parent { stroke: var(--muted); stroke-width: 1.6; }
@@ -335,8 +341,6 @@ ul.decision-list > li { padding: 4px 0; }
 .link-flag { display: inline-flex; gap: 3px; align-items: baseline; font-size: 0.8rem; }
 
 @media (max-width: 900px) {
-  /* nav가 두 줄이 되므로 절로 옮겨 갈 때 더 띄운다 */
-  section, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { scroll-margin-top: 6rem; }
   .doc-layout { grid-template-columns: minmax(0, 1fr); }
   .doc-side { position: static; max-height: none; }
   nav .search { margin-left: 0; width: 100%; }
@@ -352,3 +356,71 @@ ul.decision-list > li { padding: 4px 0; }
 .report-frame { display: block; box-sizing: content-box; width: calc(100% - 2px); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .verify-list li { margin: 4px 0; }
 .chips li { display: inline-block; margin: 0 6px 6px 0; }
+
+/* 문서 페이지: 대체·거절된 결정은 접어 둔다 */
+details.retired { margin-top: 8px; }
+details.retired li { margin: 4px 0; }
+.card-codes { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.coverage-cell { white-space: nowrap; }
+.coverage-cell .bar { margin-right: 8px; vertical-align: middle; }
+.link-list li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.link-list li:last-child { border-bottom: none; }
+.link-target { margin-top: 2px; }
+/* 위쪽 .card(섹션 상자)의 아래 여백이 카드 목록의 gap과 겹치지 않게 */
+ul.cards .card { margin-bottom: 0; }
+/* 심볼 표: 긴 시그니처는 줄바꿈해 화면 밖으로 밀지 않는다 */
+.sym-table td.sig { min-width: 12rem; }
+.sym-table td.sig code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sym-table td.lines { white-space: nowrap; }
+.columns > * { min-width: 0; }
+/* 검토 필요: 문서별 묶음 */
+.stale-groups > li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.stale-groups > li:last-child { border-bottom: none; }
+.stale-doc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+ul.plain.stale-targets { margin: 6px 0 0 18px; }
+.stale-targets li { margin: 4px 0; }
+/* 좁은 화면: 표가 넘치면 안에서 가로로 스크롤되지만, 제목 칸 최소 폭을 줄여 대부분의 열이 한 화면에 들어오게 한다 */
+@media (max-width: 960px) {
+  .db-table .col-title { min-width: 12rem; }
+  .db-table td, .db-table th:not(:has(button)) { padding-left: 8px; padding-right: 8px; }
+  .db-table .col-topics { min-width: 6rem; }
+  /* 가로로 스크롤해도 어느 행인지 보이게 ID 열을 고정한다 */
+  .db-table .col-id { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+  .db-table th.col-id { z-index: 2; }
+}
+.request-files summary { cursor: pointer; }
+.request-files .chips { margin-top: 6px; }
+/* 구조 탭 목차: 주제 이름 옆에 결정 수, 아래에 한 줄 요약 */
+.tree-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tree-summary { margin: 2px 0 6px 1.2rem; max-width: 60rem; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+/* 좁은 화면에서는 옆 칸이 본문 아래로 내려가므로 목차는 뺀다 (연결 요약·역링크는 남김) */
+@media (max-width: 900px) {
+  .doc-side .toc { display: none; }
+}
+.tabs .tab.empty { opacity: 0.45; }
+.ai-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.tl-pages { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; vertical-align: middle; max-width: 100%; min-width: 0; }
+.notice.supersede .markdown p { margin: 0.3rem 0 0; }
+/* 심볼의 문서 주석: 두 줄까지만, 전문은 마우스를 올리면 */
+.sym-doc { white-space: normal; max-width: 28rem; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* 좁은 화면: 심볼 표의 행을 세로로 쌓는다 (종류·줄 → 이름·설명 → 시그니처) */
+@media (max-width: 700px) {
+  .sym-table, .sym-table tbody { display: block; }
+  .sym-table tr { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .sym-table td { display: block; padding: 0; border: none; white-space: normal; }
+  .sym-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .sym-table td.sig { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
+  .sym-table td.lines { grid-column: 2; grid-row: 1; text-align: right; }
+}
+.sym-doc-chip { margin-left: 6px; }
+.search-results li.search-group { cursor: default; padding: 8px 8px 2px; border-top: 1px solid var(--border); margin-top: 4px; }
+.search-results li.search-group:hover { background: none; }
+/* 검색에서 고른 심볼 행 */
+.sym-table tr.focused { background: var(--warn-bg); }
+
+/* 끊긴 연결의 후보: 이름을 바꾸거나 옮긴 곳 */
+.candidates { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 2px 0 0 18px; }
+
+/* 제안 카드: 같은 코드에 이미 걸린 결정 */
+.related-rules { margin: 8px 0; }
+.related-rules ul { margin-top: 4px; }

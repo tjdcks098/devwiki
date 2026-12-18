@@ -98,7 +98,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
       parsers ??= await loadParsers();
       const tree = parsers.parse(parseLang, content.toString('utf8').replace(/^﻿/, ''));
       try {
-        symbols = extractSymbols(tree.rootNode);
+        symbols = extractSymbols(tree.rootNode, parseLang);
         parseStatus = tree.rootNode.hasError ? 'partial' : 'ok';
       } finally {
         // WASM 메모리는 GC가 회수하지 않는다.

@@ -19,7 +19,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 | `wiki_context_for` | 파일에 걸린 결정과 주제 요약 |
 | `wiki_page` | 위키 페이지 전문(서술 + 자동 부분) |
 | `wiki_search` | 의도 문서 검색 |
-| `wiki_propose` | 문서 제안·기록(주제 페이지는 `parent`로 목차 지정) |
+| `wiki_propose` | 문서 제안·기록(주제 페이지는 `parent`로 목차 지정). covers 중 지금 코드에 없는 대상은 이유·후보와 고칠 파일 경로를 응답에 덧붙인다 |
 | `wiki_resolve_stale` | stale 해소(메모 필수) |
 | `wiki_request_add` / `wiki_request_update` | 요청 목록 |
 | `wiki_report` | 긴 작업의 보고서 쓰기(제목, 본문 HTML, 검증 칸). 사용자가 보고서를 요청한 세션에서만 쓴다 |

@@ -7,11 +7,13 @@ import {
   confirmAiResolutions,
   listDecisions,
   getDocTable,
+  getIntentDoc,
   getOverview,
   getRecentFeed,
   getTodo,
   getWikiGraph,
   refreshWiki,
+  rejectIntentDoc,
   reopenAiResolution,
   resolveStaleLinks,
   writeIntentDoc,
@@ -172,4 +174,180 @@ test('한번에 확인은 넘긴 항목을 한 번에 기록하고, 하나라도
   assert.equal(confirmAiResolutions(wiki, both), 2);
   assert.deepEqual((await getTodo(wiki)).ai, []);
   assert.equal(confirmAiResolutions(wiki, both), 0, '이미 확인한 것은 다시 세지 않는다');
+});
+
+test('활동: 같은 날 같은 문서를 같은 메모로 검토한 기록은 대상들을 묶어 한 건으로 보인다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Two places', covers: ['src/auth/**', 'src/util/**'] });
+  acceptIntentDoc(wiki, dec.id);
+  appendFileSync(join(root, 'src/auth/service.ts'), '\n// a\n');
+  appendFileSync(join(root, 'src/util/helpers.ts'), '\n// b\n');
+  await refreshWiki(wiki);
+  assert.equal(resolveStaleLinks(wiki, dec.id, { reviewer: 'ai', note: 'both checked' }), 2);
+
+  const reviews = (await getRecentFeed(wiki)).filter(e => e.kind === 'review' && e.doc.id === dec.id);
+  assert.equal(reviews.length, 1);
+  assert.deepEqual(reviews[0]!.kind === 'review' && reviews[0]!.targets, ['src/auth/**', 'src/util/**']);
+});
+
+test('문서 페이지: 끌어온 결정이 대체됐으면 무엇이 대체했는지 함께 준다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  const old = writeIntentDoc(wiki, { type: 'decision', title: 'Old rule' });
+  acceptIntentDoc(wiki, old.id);
+  const next = writeIntentDoc(wiki, { type: 'decision', title: 'New rule', supersedes: old.id });
+  acceptIntentDoc(wiki, next.id);
+  writeTopic(root, 'TOPIC-001', 'Rules', `- [[${old.id}]]\n- [[${next.id}]]\n`);
+  await refreshWiki(wiki);
+
+  const refs = (await getIntentDoc(wiki, 'TOPIC-001')).wiki.refs;
+  const byId = new Map(refs.map(r => [r.doc!.id, r.doc!]));
+  assert.equal(byId.get(old.id)!.status, 'superseded');
+  assert.equal(byId.get(old.id)!.supersededBy?.id, next.id);
+  assert.equal(byId.get(next.id)!.supersededBy, null);
+});
+
+test('할 일의 검토 필요·끊긴 연결은 문서 제목을 함께 준다 (화면이 문서별로 묶어 보인다)', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Auth rule', covers: ['src/auth/**'] });
+  acceptIntentDoc(wiki, dec.id);
+  appendFileSync(join(root, 'src/auth/service.ts'), '\n// changed\n');
+  const todo = await getTodo(wiki);
+  assert.deepEqual(todo.stale, [{ docId: dec.id, title: 'Auth rule', target: 'src/auth/**' }]);
+});
+
+test('구조 목차는 주제마다 첫 문단 한 줄 요약을 준다 (제목과 같으면 뺀다)', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  writeTopic(root, 'TOPIC-001', 'Auth', '인증은 토큰으로 한다.\n\n## 자세히\n\n본문.');
+  writeTopic(root, 'TOPIC-002', 'Same', 'Same', 'TOPIC-001');
+  await refreshWiki(wiki);
+  const [auth] = (await getOverview(wiki)).topics;
+  assert.equal(auth!.summary, '인증은 토큰으로 한다.');
+  assert.equal(auth!.children[0]!.id, 'TOPIC-002');
+  assert.equal('summary' in auth!.children[0]!, false);
+});
+
+test('문서 상세: 대체 제안은 옛 결정의 요약을, 대체된 결정은 대체한 결정을 주고, 대체된 결정의 연결은 추적 안 함이다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const old = writeIntentDoc(wiki, { type: 'decision', title: 'Old', body: '## Decision\n\nCheck in every handler.', covers: ['src/auth/**'] }).id;
+  acceptIntentDoc(wiki, old);
+  const next = writeIntentDoc(wiki, { type: 'decision', title: 'New', supersedes: old, body: '## Decision\n\nCheck in middleware.' }).id;
+
+  const proposal = await getIntentDoc(wiki, next);
+  assert.deepEqual(proposal.wiki.supersedes, { id: old, title: 'Old', type: 'decision', status: 'accepted', summary: 'Check in every handler.' });
+  assert.equal((await getIntentDoc(wiki, old)).wiki.supersededBy?.id, next);
+
+  acceptIntentDoc(wiki, next);
+  const retired = await getIntentDoc(wiki, old);
+  assert.equal(retired.status, 'superseded');
+  assert.deepEqual(retired.links.map(l => l.state), ['untracked']);
+  assert.equal((await getIntentDoc(wiki, next)).wiki.supersedes?.status, 'superseded');
+});
+
+test('문서 상세: 대체 문서가 여럿이면 실제로 대체한 것, 살아 있는 제안, 거절된 것 순으로 고르고, 거절된 문서의 연결도 추적 안 함이다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const old = writeIntentDoc(wiki, { type: 'decision', title: 'Old', body: '## Decision\n\nA.', covers: ['src/auth/**'] }).id;
+  acceptIntentDoc(wiki, old);
+  const live = writeIntentDoc(wiki, { type: 'decision', title: 'Live proposal', supersedes: old, body: '## Decision\n\nB.' }).id;
+  const dropped = writeIntentDoc(wiki, { type: 'decision', title: 'Rejected', supersedes: old, body: '## Decision\n\nC.', covers: ['src/auth/**'] }).id;
+  rejectIntentDoc(wiki, dropped, 'no');
+  assert.ok(Number(dropped.split('-')[1]) > Number(live.split('-')[1]), '거절된 쪽 번호가 더 크다');
+
+  assert.equal((await getIntentDoc(wiki, old)).wiki.supersededBy?.id, live, '거절된 것보다 살아 있는 제안');
+  assert.deepEqual((await getIntentDoc(wiki, dropped)).links.map(l => l.state), ['untracked']);
+
+  acceptIntentDoc(wiki, live);
+  assert.equal((await getIntentDoc(wiki, old)).wiki.supersededBy?.id, live, '승인되면 그대로 대체한 문서');
+});
+
+test('문서 상세: 심볼 연결에는 그 심볼의 문서 주석을 붙인다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const id = writeIntentDoc(wiki, { type: 'decision', title: 'Auth owner', body: '## Decision\n\nOne class.', covers: ['src/auth/service.ts#AuthService', 'src/auth/**'] }).id;
+  const links = (await getIntentDoc(wiki, id)).links;
+  assert.deepEqual(links.map(l => [l.target, l.symbolDoc]), [
+    ['src/auth/service.ts#AuthService', '로그인과 세션을 담당한다.'],
+    ['src/auth/**', undefined],
+  ]);
+});
+
+test('문서 상세: 실제로 대체했다가 다시 대체된 문서가, 나중에 나온 제안보다 먼저다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const a = writeIntentDoc(wiki, { type: 'decision', title: 'A', body: '## Decision\n\nA.' }).id;
+  acceptIntentDoc(wiki, a);
+  const b = writeIntentDoc(wiki, { type: 'decision', title: 'B', supersedes: a, body: '## Decision\n\nB.' }).id;
+  acceptIntentDoc(wiki, b);
+  const c = writeIntentDoc(wiki, { type: 'decision', title: 'C', supersedes: b, body: '## Decision\n\nC.' }).id;
+  acceptIntentDoc(wiki, c);
+  writeIntentDoc(wiki, { type: 'decision', title: 'Late proposal', supersedes: a, body: '## Decision\n\nP.' });
+  const view = await getIntentDoc(wiki, a);
+  assert.deepEqual([view.status, view.wiki.supersededBy?.id, view.wiki.supersededBy?.status], ['superseded', b, 'superseded']);
+});
+
+test('할 일: 끊긴 연결에 이름을 바꾸거나 옮긴 곳일 수 있는 후보를 붙인다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const covers = ['src/auth/service.ts#AuthService.loginUser', 'src/util/service.ts#createAuth', 'src/old/service.ts', 'src/nope/**'];
+  const id = writeIntentDoc(wiki, { type: 'decision', title: 'Renamed things', body: '## Decision\n\nX.', covers }).id;
+  acceptIntentDoc(wiki, id);
+  const broken = new Map((await getTodo(wiki)).broken.filter(b => b.docId === id).map(b => [b.target, b.candidates]));
+  assert.deepEqual(broken.get('src/auth/service.ts#AuthService.loginUser'), ['src/auth/service.ts#AuthService.login'], '같은 파일의 비슷한 이름');
+  assert.deepEqual(broken.get('src/util/service.ts#createAuth'), ['src/auth/service.ts#createAuth'], '다른 파일로 옮긴 같은 이름');
+  assert.deepEqual(broken.get('src/old/service.ts'), ['src/auth/service.ts'], '이름이 같은 다른 경로');
+  assert.deepEqual(broken.get('src/nope/**'), [], 'glob은 찾지 않는다');
+});
+
+test('문서 상세: 아직 연결이 없는 제안도 적어 둔 covers로 같은 코드를 다루는 결정을 찾는다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const rule = writeIntentDoc(wiki, { type: 'decision', title: 'Auth rule', body: '## Decision\n\nA.', covers: ['src/auth/**'] }).id;
+  acceptIntentDoc(wiki, rule);
+  const other = writeIntentDoc(wiki, { type: 'decision', title: 'Util rule', body: '## Decision\n\nU.', covers: ['src/util/**'] }).id;
+  acceptIntentDoc(wiki, other);
+  const proposal = writeIntentDoc(wiki, { type: 'decision', title: 'Lock after 5 failures', body: '## Decision\n\nL.', covers: ['src/auth/service.ts#AuthService.login'] }).id;
+  const view = await getIntentDoc(wiki, proposal);
+  assert.equal(view.status, 'proposed');
+  assert.deepEqual(view.wiki.related.map(r => r.id), [rule], '같은 파일을 다루는 승인 결정만');
+});
+
+test('Rust 심볼 연결: Type::fn으로 이어지고, 끊긴 연결에는 같은 파일의 비슷한 이름을 후보로 준다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  mkdirSync(join(root, 'src/engine'), { recursive: true });
+  writeFileSync(join(root, 'src/engine/store.rs'), 'pub struct Store;\nimpl Store {\n    pub fn get(&self) -> u32 { 0 }\n}\n');
+  await refreshWiki(wiki);
+  const id = writeIntentDoc(wiki, { type: 'decision', title: 'Store reads', body: '## Decision\n\nS.', covers: ['src/engine/store.rs#Store::get', 'src/engine/store.rs#Store::getter'] }).id;
+  acceptIntentDoc(wiki, id);
+  const states = new Map((await getIntentDoc(wiki, id)).links.map(l => [l.target, l.state]));
+  assert.equal(states.get('src/engine/store.rs#Store::get'), 'ok');
+  assert.equal(states.get('src/engine/store.rs#Store::getter'), 'broken');
+  const broken = (await getTodo(wiki)).broken.find(b => b.docId === id);
+  assert.deepEqual(broken?.candidates, ['src/engine/store.rs#Store::get']);
+});
+
+test('제안할 때 지금 없는 연결 대상을 이유와 후보로 알리고, 적은 대로 저장한다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  writeFileSync(join(root, 'src/tool.py'), 'def run():\n    pass\n');
+  await refreshWiki(wiki);
+  const w = writeIntentDoc(wiki, {
+    type: 'decision',
+    title: 'Mixed targets',
+    body: '## Decision\n\nM.',
+    covers: ['src/auth/service.ts', 'src/gone.ts', 'src/none/**', 'src/tool.py#run', 'src/auth/service.ts#AuthService.loginUser'],
+  });
+  assert.deepEqual(w.coverIssues.map(i => [i.target, i.reason, i.lang, i.candidates]), [
+    ['src/gone.ts', 'noFile', null, []],
+    ['src/none/**', 'noMatch', null, []],
+    ['src/tool.py#run', 'unsupported', 'python', ['src/tool.py']],
+    ['src/auth/service.ts#AuthService.loginUser', 'noSymbol', null, ['src/auth/service.ts#AuthService.login']],
+  ], '있는 파일(src/auth/service.ts)은 알리지 않는다');
+  assert.equal((await getIntentDoc(wiki, w.id)).links.length, 5, '경고만 하고 적은 대로 저장한다');
+
+  acceptIntentDoc(wiki, w.id);
+  const reasons = new Map((await getTodo(wiki)).broken.filter(b => b.docId === w.id).map(b => [b.target, b.reason]));
+  assert.equal(reasons.get('src/tool.py#run'), 'unsupported', '할 일 탭의 끊긴 연결도 같은 이유를 준다');
+  assert.equal(reasons.get('src/gone.ts'), 'noFile');
 });

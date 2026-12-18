@@ -70,6 +70,7 @@ test('코드 페이지: 디렉터리는 바로 아래 항목과 걸린 문서 �
   assert.equal(file.kind, 'file');
   if (file.kind !== 'file') return;
   assert.ok(file.symbols.some(s => s.qualifiedName === 'AuthService'));
+  assert.equal(file.symbols.find(s => s.qualifiedName === 'AuthService')?.doc, '로그인과 세션을 담당한다.', '심볼의 문서 주석을 함께 준다');
   assert.deepEqual(file.docs.map(d => [d.id, d.source]).sort(), [[newer, 'covers'], ['TOPIC-001', 'body']].sort());
   await assert.rejects(getCodeView(wiki, 'src/nope'), (e: Error & { key?: string }) => e.key === 'code.notFound');
 });

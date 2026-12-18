@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 
 /** tree-sitter로 파싱하는 언어 */
-export type ParseLang = 'typescript' | 'tsx' | 'javascript';
+export type ParseLang = 'typescript' | 'tsx' | 'javascript' | 'rust';
 
 const PARSE_LANGS: Record<string, ParseLang> = {
   '.ts': 'typescript',
@@ -12,6 +12,7 @@ const PARSE_LANGS: Record<string, ParseLang> = {
   '.mjs': 'javascript',
   '.cjs': 'javascript',
   '.jsx': 'javascript',
+  '.rs': 'rust',
 };
 
 // 파싱하지 않는 파일도 언어 이름은 기록한다 (status 집계와 이후 언어 확장용).
@@ -24,7 +25,6 @@ const OTHER_LANGS: Record<string, string> = {
   '.html': 'html',
   '.py': 'python',
   '.go': 'go',
-  '.rs': 'rust',
   '.java': 'java',
   '.kt': 'kotlin',
   '.cs': 'csharp',

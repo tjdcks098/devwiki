@@ -21,11 +21,11 @@ created_at: 2026-12-18
 
 ## 파싱
 
-tree-sitter(WASM, `src/core/code/parser.ts`)로 TypeScript·TSX·JavaScript만 파싱한다(`src/core/code/lang.ts`). 다른 언어는 언어 이름과 해시만 기록해 파일 단위 연결은 되지만 심볼 연결은 안 된다. 심볼(클래스·함수·메서드 등)은 `src/core/code/extract.ts`가 뽑고 `Class.method` 같은 정규 이름과 해시를 붙인다. 심볼 해시 덕에 파일의 다른 곳이 바뀌어도 그 심볼만 다루는 결정은 stale이 되지 않는다.
+tree-sitter(WASM, `src/core/code/parser.ts`)로 TypeScript·TSX·JavaScript·Rust를 파싱한다(`src/core/code/lang.ts`). 다른 언어는 언어 이름과 해시만 기록해 파일 단위 연결은 되지만 심볼 연결은 안 된다. 심볼(클래스·함수·메서드 등)은 `src/core/code/extract.ts`가 뽑고 `Class.method` 같은 정규 이름과 해시를 붙인다. Rust는 `src/core/code/extract-rust.ts`가 같은 기준으로 뽑되 이름은 Rust 표기(`Type::method`, struct·trait·module·macro 종류 포함)를 따른다([[DEC-053]] 제안). tree-sitter-rust는 `x as T <= y`를 오류로 읽어 그런 줄이 있는 파일은 partial로 보이지만, 오류가 함수 본문 안에 갇혀 심볼은 빠지지 않는다. 심볼 해시 덕에 파일의 다른 곳이 바뀌어도 그 심볼만 다루는 결정은 stale이 되지 않는다.
 
 ## 검색
 
-의도 문서와 심볼은 FTS5 표(`fts_docs`, `fts_symbols`)로 찾는다(`src/core/search.ts`). 한국어 조사 때문에 낱말마다 접두 질의로 바꾼다. 임베딩 검색은 하지 않는다.
+의도 문서는 FTS5 표 `fts_docs`로 찾는다(`src/core/search.ts`). 한국어 조사 때문에 낱말마다 접두 질의로 바꾼다. 문서 검색은 대체·거절된 문서를 뒤로 보내고, 그 안에서 제목에 맞은 문서를 앞에 둔다(bm25 열 가중치 제목 5, 본문 1). 코드는 이름으로만 찾는다(`searchCode`, 끊긴 연결 후보 `similarTargets`는 `.`과 `::` 모두 마지막 조각으로 비교한다): 심볼 이름(`symbols.qualified_name`)과 파일 경로에 낱말이 모두 부분 일치하는 것을, 이름이 첫 낱말로 시작하는 심볼, export된 것, 짧은 이름 순으로 준다. camelCase 이름 중간(`Stale`)도 맞아야 해서 FTS 접두 질의 대신 LIKE를 쓴다. 스키마의 `fts_symbols`는 아직 채우지 않는다. 임베딩 검색은 하지 않는다.
 
 ## 정한 것
 

@@ -8,7 +8,7 @@ async function extract(source: string, lang: ParseLang = 'typescript'): Promise<
   const parsers = await loadParsers();
   const tree = parsers.parse(lang, source);
   try {
-    return { symbols: extractSymbols(tree.rootNode), hasError: tree.rootNode.hasError };
+    return { symbols: extractSymbols(tree.rootNode, lang), hasError: tree.rootNode.hasError };
   } finally {
     tree.delete();
   }
@@ -127,4 +127,75 @@ test('JavaScript와 TSX도 처리한다', async () => {
   const tsx = await extract('export const Greeting = ({ name }: { name: string }) => <p>Hello {name}</p>;', 'tsx');
   assert.equal(tsx.hasError, false);
   assert.deepEqual(tsx.symbols.map(s => [s.name, s.kind]), [['Greeting', 'function']]);
+});
+
+test('Rust: 최상위 항목과 impl·trait 함수를 Type::fn 이름으로 뽑는다', async () => {
+  const { symbols, hasError } = await extract(`
+use std::fmt;
+pub fn add(a: i32, b: i32) -> i32 { a + b }
+fn helper() {}
+pub struct Point { pub x: i32 }
+pub(crate) union U { a: u32 }
+pub enum Kind { A, B(u8) }
+pub type Alias = Vec<u8>;
+pub const MAX: u32 = 3;
+const HIDDEN: u32 = 1;
+static NAME: &str = "x";
+pub trait Shape { fn area(&self) -> f64; }
+impl<T: Clone> Point { pub fn new() -> Self { todo!() } fn hidden(&self) {} }
+impl fmt::Display for Point { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { Ok(()) } }
+impl Shape for Vec<u8> { fn area(&self) -> f64 { 0.0 } }
+mod inner { pub fn deep() {} }
+mod outside;
+macro_rules! sq { ($x:expr) => { $x * $x }; }
+`, 'rust');
+  assert.equal(hasError, false);
+  assert.deepEqual(symbols.map(s => [s.qualifiedName, s.kind, s.exported]), [
+    ['add', 'function', true],
+    ['helper', 'function', false],
+    ['Point', 'struct', true],
+    ['U', 'struct', true],
+    ['Kind', 'enum', true],
+    ['Alias', 'type', true],
+    ['MAX', 'variable', true],
+    ['Shape', 'trait', true],
+    ['Shape::area', 'method', true],
+    ['Point::new', 'method', true],
+    ['Point::hidden', 'method', false],
+    ['Point::fmt', 'method', true],
+    ['Vec::area', 'method', true],
+    ['inner', 'module', false],
+    ['sq', 'macro', false],
+  ], '비공개 상수·static, mod 선언, mod 안의 함수는 뽑지 않는다');
+  assert.equal(byName(symbols, 'add').signature, 'pub fn add(a: i32, b: i32) -> i32');
+  assert.equal(byName(symbols, 'Alias').signature, 'pub type Alias = Vec<u8>');
+  assert.equal(byName(symbols, 'MAX').signature, 'pub const MAX: u32 = 3');
+  assert.equal(byName(symbols, 'sq').signature, 'macro_rules! sq');
+});
+
+test('Rust: 속성을 건너뛰고 바로 위의 /// 줄들과 /** */만 문서로 붙인다', async () => {
+  const { symbols } = await extract(`
+//! crate doc
+/// Adds.
+/// Second line.
+#[inline]
+#[must_use]
+pub fn add() {}
+
+/// Too far.
+
+fn far() {}
+// plain comment
+fn plain() {}
+/** Block doc */
+struct B;
+#[macro_export]
+macro_rules! m { () => {} }
+`, 'rust');
+  assert.equal(byName(symbols, 'add').doc, 'Adds.\nSecond line.');
+  assert.equal(byName(symbols, 'far').doc, null);
+  assert.equal(byName(symbols, 'plain').doc, null);
+  assert.equal(byName(symbols, 'B').doc, 'Block doc');
+  assert.equal(byName(symbols, 'm').exported, true, '#[macro_export] 매크로는 공개');
+  assert.equal(byName(symbols, 'add').startLine, 7, '위치는 속성이 아니라 항목 기준');
 });

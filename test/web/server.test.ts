@@ -66,7 +66,8 @@ test('읽기 API는 홈 요약, 문서 목록·상세, 요청, 메시지를 준�
   const messages = (await call(port, 'GET', '/api/messages')).json() as { lang: string; messages: Record<string, string> };
   assert.equal(messages.lang, 'en');
   assert.equal(messages.messages['gui.action.accept'], 'Accept');
-  assert.ok(Object.keys(messages.messages).every(k => k.startsWith('gui.')), 'GUI 문구만 내려준다');
+  assert.ok(Object.keys(messages.messages).every(k => k.startsWith('gui.') || k.startsWith('link.reason.')), 'GUI 문구와 끊긴 연결 이유만 내려준다');
+  assert.ok('link.reason.unsupported' in messages.messages, '끊긴 연결 이유 문구도 내려준다');
 
   const views = readFileSync(join(wiki.paths.dir, 'usage.log'), 'utf8').split('\n').filter(l => l.includes('"gui.view"'));
   assert.ok(views.length >= 3, 'GUI 열람을 기록한다');
@@ -111,6 +112,8 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
   const graph = (await call(port, 'GET', '/api/graph')).json() as { nodes: { id: string }[] };
   assert.ok(graph.nodes.some(n => n.id === accepted));
   const hits = (await call(port, 'GET', '/api/search?q=tokens')).json() as unknown as { id: string }[];
+  const code = (await call(port, 'GET', '/api/search/code?q=AuthService')).json() as unknown as { path: string; symbol: string | null }[];
+  assert.deepEqual([code[0]?.path, code[0]?.symbol], ['src/auth/service.ts', 'AuthService'], '코드 이름 검색');
   assert.deepEqual(hits.map(h => h.id), [accepted]);
   const table = (await call(port, 'GET', '/api/doc-table')).json() as unknown as { id: string; links: number }[];
   assert.ok(table.some(r => r.id === accepted && r.links === 1));
@@ -131,6 +134,32 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
   assert.equal((await write('/api/reviews/reopen', { docId: accepted, target: 'src/auth/**' })).status, 200);
   const reopened = (await call(port, 'GET', '/api/todo')).json() as { stale: { target: string }[] };
   assert.deepEqual(reopened.stale.map(s => s.target), ['src/auth/**']);
+
+  // 묶음: 사람은 보이는 대상만 한 요청으로 해소하고, AI 해소 여러 개는 한 요청으로 되돌린다
+  const two = writeIntentDoc(wiki, { type: 'decision', title: 'Two areas', body: '## Decision\n\nBoth.', covers: ['src/auth/**', 'src/util/**'] }).id;
+  acceptIntentDoc(wiki, two);
+  await refreshWiki(wiki);
+  appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const evenMore = 3;\n');
+  appendFileSync(join(root, 'src', 'util', 'helpers.ts'), '\nexport const evenMore = 3;\n');
+  await refreshWiki(wiki);
+  const staleOf = async (id: string) => ((await call(port, 'GET', '/api/todo')).json() as { stale: { docId: string; target: string }[] }).stale.filter(s => s.docId === id).map(s => s.target);
+  assert.deepEqual(await staleOf(two), ['src/auth/**', 'src/util/**']);
+  assert.equal((await write(`/api/docs/${two}/resolve`, { targets: ['src/auth/**'] })).json()['resolved'], 1);
+  assert.deepEqual(await staleOf(two), ['src/util/**'], '보낸 대상만 해소하고 나머지는 남긴다');
+  assert.equal((await write(`/api/docs/${two}/resolve`, { targets: [] })).status, 400, '빈 targets는 문서 전체로 넘어가지 않는다');
+  assert.equal((await write(`/api/docs/${two}/resolve`, { targets: [''] })).status, 400);
+  assert.deepEqual(await staleOf(two), ['src/util/**']);
+
+  resolveStaleLinks(wiki, two, { reviewer: 'ai', note: 'checked' });
+  appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const evenMoreMore = 4;\n');
+  await refreshWiki(wiki);
+  resolveStaleLinks(wiki, two, { reviewer: 'ai', note: 'checked' });
+  const keys = [{ docId: two, target: 'src/auth/**' }, { docId: two, target: 'src/util/**' }];
+  const bad = await write('/api/reviews/reopen', { items: [...keys, { docId: two, target: 'src/nope/**' }] });
+  assert.equal(bad.status, 400, '하나라도 AI 해소가 아니면 거부');
+  assert.deepEqual(await staleOf(two), [], '거부되면 아무것도 되돌리지 않는다');
+  assert.equal((await write('/api/reviews/reopen', { items: keys })).json()['reopened'], 2);
+  assert.deepEqual(await staleOf(two), ['src/auth/**', 'src/util/**']);
 });
 
 test('다른 사이트에서 온 요청과 다른 Host로 온 요청은 거부한다', async () => {

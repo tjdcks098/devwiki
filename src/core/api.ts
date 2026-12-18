@@ -8,7 +8,7 @@ import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
 import { createTranslator, resolveLang, type Lang, type Translate } from './i18n/index.ts';
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
-import { aiResolutions, confirmResolutions, intentStatus, reopenResolution, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
+import { aiResolutions, confirmResolutions, intentStatus, reopenResolutions, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
@@ -17,11 +17,11 @@ import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
 import { gitChangedFiles, isExcluded } from './code/files.ts';
-import { coversPath, targetHash } from './link/links.ts';
-import { NARRATIVE_TYPES_SQL, type CoverTarget } from './intent/model.ts';
+import { coversPath, missingReason, targetHash, type MissingReason } from './link/links.ts';
+import { NARRATIVE_TYPES_SQL, parseCover, type CoverTarget } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
-import { searchDocs, type DocHit } from './search.ts';
+import { searchCode, searchDocs, similarTargets, type CodeHit, type DocHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
 import { watchWiki as watchWikiFiles } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
@@ -133,12 +133,31 @@ export function syncIntentDocs(wiki: Wiki, now = new Date()): SyncResult {
 }
 
 /** 승인이 필요한 종류는 제안으로, 나머지는 바로 기록한다. 기록 후 동기화한다. */
-export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), source = 'api'): WrittenDoc {
+export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), source = 'api'): WrittenDoc & { coverIssues: CoverIssue[] } {
   const written = createDoc(wiki.paths, input, now);
   syncIntentDocs(wiki, now);
   // 제안 시각은 "제안 처리 지연"(축적 지표)을 재는 데 쓴다.
   logUsage(wiki.paths.usageLog, { type: 'intent', action: written.status === 'proposed' ? 'propose' : written.status === 'open' ? 'open' : 'record', id: written.id, docType: input.type, source }, now);
-  return written;
+  const covers = (input.covers ?? []).flatMap(raw => parseCover(raw) ?? []);
+  return { ...written, coverIssues: covers.flatMap(c => coverIssue(wiki, c) ?? []) };
+}
+
+/** 지금 코드에서 찾지 못하는 연결 대상. 적은 대로 저장하되(앞으로 만들 코드일 수 있다) 고칠 수 있게 이유와 후보를 알린다 */
+export interface CoverIssue {
+  target: string;
+  reason: MissingReason;
+  /** reason이 'unsupported'일 때 그 파일의 언어 */
+  lang: string | null;
+  /** 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (covers 표기). 언어 미지원이면 그 파일 자체다 */
+  candidates: string[];
+}
+
+/** 마지막 색인 기준이다. 대상이 있으면 null */
+function coverIssue(wiki: Wiki, cover: CoverTarget): CoverIssue | null {
+  const miss = missingReason(wiki.db, cover);
+  if (!miss) return null;
+  const candidates = miss.reason === 'unsupported' ? [cover.key.split('#')[0]!] : similarTargets(wiki.db, cover.key);
+  return { target: cover.key, ...miss, candidates };
 }
 
 /** 승인·거절은 사람의 사용 지표(M1-PLAN.md §3.1 "사람 사용")라 기록한다. source는 cli·gui 등이다. */
@@ -170,9 +189,11 @@ export interface DocDetail extends DocSummary {
   lastConfirmed: string | null;
   /**
    * 문서가 적어 둔 covers와 그 상태. 승인·미결 문서는 ok | stale | broken이다.
-   * 제안·거절·대체된 문서는 아직 추적하지 않으므로 pending(대상이 있음) | missing(대상이 없음)이다.
+   * 제안은 아직 추적하지 않으므로 pending(대상이 있음) | missing(대상이 없음)이다.
+   * 대체·거절된 문서는 앞으로도 추적하지 않으므로 untracked다("승인 후 추적"이라고 하면 틀린 말이 된다).
    */
-  links: { kind: string; target: string; state: string; source: string }[];
+  /** symbolDoc: 심볼 연결이면 그 심볼의 문서 주석. 결정이 다루는 코드가 무엇을 하는지 문서 화면에서 바로 읽게 한다 */
+  links: { kind: string; target: string; state: string; source: string; symbolDoc?: string }[];
   implementation: string | null;
   /** 파일 내용의 해시. 화면이 "마지막으로 본 뒤 바뀜"을 판단하는 데 쓴다 */
   /** 본문 해시: "본 뒤 바뀜"의 기준 (frontmatter만 바뀐 승인 등은 제외) */
@@ -192,6 +213,19 @@ export async function listIntentDocs(wiki: Wiki): Promise<DocSummary[]> {
 }
 
 /** 문서 상세. 인덱스를 먼저 갱신해 방금 고친 문서도 새 내용으로 보여준다 */
+/** 심볼 연결(경로#이름)의 문서 주석. 오버로드처럼 같은 이름이 여럿이면 주석이 있는 첫 것 */
+function symbolDocOf(db: Db, kind: string, key: string): { symbolDoc?: string } {
+  if (kind !== 'symbol') return {};
+  const at = key.indexOf('#');
+  const doc = db.get<{ doc: string }>(
+    'SELECT doc FROM symbols WHERE file = ? AND qualified_name = ? AND doc IS NOT NULL ORDER BY start_line LIMIT 1',
+    key.slice(0, at),
+    key.slice(at + 1),
+  )?.doc;
+  return doc ? { symbolDoc: doc } : {};
+}
+
+/** 문서 상세: 본문, 적어 둔 covers와 그 상태(제안·대체 문서 포함), 위키 관계(부모·자식·링크·대체) */
 export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
   await refreshWiki(wiki);
   const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string; implementation: string | null; file_hash: string }>(
@@ -204,15 +238,17 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
     wiki.db.all<{ target: string; state: string }>('SELECT target, state FROM links WHERE doc_id = ?', id).map(r => [r.target, r.state]),
   );
   const covers = JSON.parse(row.covers) as CoverTarget[];
-  const links = covers.map(c => ({
+  const retired = row.status === 'superseded' || row.status === 'rejected';
+  const links: DocDetail['links'] = covers.map(c => ({
     kind: c.kind,
     target: c.key,
-    state: tracked.get(c.key) ?? (targetHash(wiki.db, c) === null ? 'missing' : 'pending'),
+    state: tracked.get(c.key) ?? (retired ? 'untracked' : targetHash(wiki.db, c) === null ? 'missing' : 'pending'),
     source: 'covers',
+    ...symbolDocOf(wiki.db, c.kind, c.key),
   }));
   // 주제 페이지 본문에서 읽은 코드 링크는 covers에 없으므로 links 테이블에서 더한다.
   for (const b of wiki.db.all<{ target_kind: string; target: string; state: string }>("SELECT target_kind, target, state FROM links WHERE doc_id = ? AND source = 'body' ORDER BY target", id)) {
-    links.push({ kind: b.target_kind as CoverTarget['kind'], target: b.target, state: b.state, source: 'body' });
+    links.push({ kind: b.target_kind as CoverTarget['kind'], target: b.target, state: b.state, source: 'body', ...symbolDocOf(wiki.db, b.target_kind, b.target) });
   }
   return {
     id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
@@ -256,8 +292,9 @@ export interface Overview {
 export interface Todo {
   proposals: DocSummary[];
   ai: (AiResolution & { title: string })[];
-  stale: { docId: string; target: string }[];
-  broken: { docId: string; target: string }[];
+  stale: { docId: string; title: string; target: string }[];
+  /** 왜 끊겼는지와 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (CoverIssue) */
+  broken: ({ docId: string; title: string; target: string } & Pick<CoverIssue, 'reason' | 'lang' | 'candidates'>)[];
   open: DocSummary[];
   requests: RequestItem[];
   /** 문서 경고. 메시지 키 그대로이고, 보여주는 쪽(GUI 서버)이 번역한다 (DEC-010) */
@@ -348,8 +385,13 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
   return {
     proposals: docs.filter(d => d.status === 'proposed'),
     ai: aiResolutions(intentCtx(wiki)).map(r => ({ ...r, title: titles.get(r.docId) ?? r.docId })),
-    stale: status.stale,
-    broken: status.broken,
+    stale: status.stale.map(l => ({ ...l, title: titles.get(l.docId) ?? l.docId })),
+    broken: status.broken.map(l => {
+      const cover = parseCover(l.target);
+      // 인덱스가 갱신돼 대상이 생겼는데 아직 다시 판정하기 전이면 이유를 모른다. 후보만 준다
+      const issue = (cover && coverIssue(wiki, cover)) ?? { reason: 'noSymbol' as const, lang: null, candidates: similarTargets(wiki.db, l.target) };
+      return { ...l, title: titles.get(l.docId) ?? l.docId, reason: issue.reason, lang: issue.lang, candidates: issue.candidates };
+    }),
     open: docs.filter(d => d.status === 'open'),
     requests: listRequests(wiki),
     warnings: status.warnings,
@@ -369,8 +411,14 @@ export function confirmAiResolutions(wiki: Wiki, keys: readonly ReviewKey[], now
 
 /** AI의 stale 해소가 맞지 않다고 보고 다시 stale로 돌린다 */
 export function reopenAiResolution(wiki: Wiki, docId: string, target: string, now = new Date()): void {
-  reopenResolution(intentCtx(wiki), docId, target, now);
-  logUsage(wiki.paths.usageLog, { type: 'resolve.reopen', doc: docId, target }, now);
+  reopenAiResolutions(wiki, [{ docId, target }], now);
+}
+
+/** 여러 건을 한 번에 되돌린다. 하나라도 AI 해소가 아니면 아무것도 바꾸지 않는다 */
+export function reopenAiResolutions(wiki: Wiki, keys: readonly ReviewKey[], now = new Date()): number {
+  const count = reopenResolutions(intentCtx(wiki), keys, now);
+  for (const { docId, target } of keys) logUsage(wiki.paths.usageLog, { type: 'resolve.reopen', doc: docId, target }, now);
+  return count;
 }
 
 /** 구조 탭의 관계 그래프 */
@@ -420,6 +468,11 @@ export async function getCodeView(wiki: Wiki, path: string): Promise<CodeDirView
 
 export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): DocHit[] {
   return searchDocs(wiki.db, query, limit);
+}
+
+/** GUI 검색창의 코드 결과: 파일·심볼 이름으로 찾는다 */
+export function searchCodeNames(wiki: Wiki, query: string, limit?: number): CodeHit[] {
+  return searchCode(wiki.db, query, limit);
 }
 
 export function getIntentStatus(wiki: Wiki): IntentStatus {

@@ -13,6 +13,7 @@ const out = join(root, 'grammars');
 const sources = [
   { pkg: 'tree-sitter-typescript', files: ['tree-sitter-typescript.wasm', 'tree-sitter-tsx.wasm'] },
   { pkg: 'tree-sitter-javascript', files: ['tree-sitter-javascript.wasm'] },
+  { pkg: 'tree-sitter-rust', files: ['tree-sitter-rust.wasm'] },
 ];
 
 mkdirSync(out, { recursive: true });

@@ -58,7 +58,7 @@ export interface DocDetail extends DocSummary {
   strength: string | null;
   decidedAt: string | null;
   lastConfirmed: string | null;
-  links: { kind: string; target: string; state: string; source: string }[];
+  links: { kind: string; target: string; state: string; source: string; symbolDoc?: string }[];
   implementation: string | null;
   bodyHash: string;
   wiki: PageExtras;
@@ -73,7 +73,7 @@ export interface DocBrief {
 
 export interface RefInfo {
   target: string;
-  doc: (DocBrief & { strength: string | null; decidedAt: string | null; implementation: string | null; summary: string }) | null;
+  doc: (DocBrief & { strength: string | null; decidedAt: string | null; implementation: string | null; summary: string; supersededBy: DocBrief | null }) | null;
 }
 
 export interface PageExtras {
@@ -82,11 +82,14 @@ export interface PageExtras {
   refs: RefInfo[];
   backlinks: DocBrief[];
   related: DocBrief[];
+  supersedes: (DocBrief & { summary: string }) | null;
+  supersededBy: DocBrief | null;
 }
 
 export interface TreeNode {
   id: string;
   title: string;
+  summary?: string;
   children: TreeNode[];
 }
 
@@ -175,7 +178,7 @@ export type CodeView =
       path: string;
       lang: string | null;
       parseStatus: string;
-      symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; exported: boolean; startLine: number; endLine: number }[];
+      symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; doc: string | null; exported: boolean; startLine: number; endLine: number }[];
       docs: CodeLinkInfo[];
     };
 
@@ -193,6 +196,8 @@ export interface RequestItem {
 export interface LinkIssue {
   docId: string;
   target: string;
+  /** 할 일·보고서처럼 여러 문서를 섞어 보이는 곳에서만 온다 */
+  title?: string;
 }
 
 export interface Overview {
@@ -231,7 +236,8 @@ export interface Todo {
   proposals: DocSummary[];
   ai: AiResolution[];
   stale: LinkIssue[];
-  broken: LinkIssue[];
+  /** candidates: 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (covers 표기) */
+  broken: (LinkIssue & { reason: string; lang: string | null; candidates: string[] })[];
   open: DocSummary[];
   requests: RequestItem[];
   warnings: { path: string; message: string }[];
@@ -250,6 +256,14 @@ export interface WikiGraph {
   edges: { from: string; to: string; kind: 'parent' | 'ref' | 'code' }[];
 }
 
+export interface CodeHit {
+  path: string;
+  symbol: string | null;
+  kind: string;
+  line: number | null;
+  doc: string | null;
+}
+
 export interface DocHit {
   id: string;
   type: string;
@@ -261,7 +275,7 @@ export interface DocHit {
 /** 타임라인 한 줄. day는 현지 날짜, 커밋만 시각(at)을 안다 (core/wiki/timeline.ts) */
 export type TimelineEvent =
   | { kind: 'doc'; day: string; doc: DocBrief; change: 'proposed' | 'deferred' | 'created' | 'accepted' | 'rejected' | 'superseded'; by?: string; reason?: string }
-  | { kind: 'review'; day: string; doc: DocBrief; target: string; by: string | null; note: string | null }
+  | { kind: 'review'; day: string; doc: DocBrief; target: string; by: string | null; note: string | null; targets?: string[] }
   | { kind: 'commit'; day: string; at: string; hash: string; author: string; subject: string; files: string[]; pages: DocBrief[]; unreviewed: string[] }
   | { kind: 'uncommitted'; day: string; at: string; files: string[]; pages: DocBrief[]; unreviewed: string[] };
 

@@ -19,7 +19,7 @@ export interface DocBrief {
 /** 본문의 [[..]] 하나. 찾은 문서면 펼쳐 보여줄 내용을 함께 준다 */
 export interface RefInfo {
   target: string;
-  doc: (DocBrief & { strength: string | null; decidedAt: string | null; implementation: string | null; summary: string }) | null;
+  doc: (DocBrief & { strength: string | null; decidedAt: string | null; implementation: string | null; summary: string; supersededBy: DocBrief | null }) | null;
 }
 
 export interface PageExtras {
@@ -29,7 +29,24 @@ export interface PageExtras {
   backlinks: DocBrief[];
   /** 이 페이지와 같은 코드를 다루는 결정 (본문에서 링크하지 않은 것) */
   related: DocBrief[];
+  /** 이 문서가 대체하는(대체하려는) 문서와 그 요약. 제안을 승인하기 전에 무엇이 바뀌는지 보이게 한다 */
+  supersedes: (DocBrief & { summary: string }) | null;
+  /** 이 문서를 대체한(대체하려는) 문서. 승인된 것을 먼저 고른다 */
+  supersededBy: DocBrief | null;
 }
+
+/**
+ * 이 문서를 대체한(대체하려는) 문서 하나. 실제로 대체한 쪽(승인됨, 또는 승인됐다가 다시 대체됨)을 먼저,
+ * 그다음 아직 살아 있는 제안을 고르고, 거절된 것은 마지막이다. 같은 상태면 번호가 큰(나중) 것. 번호는 숫자로 비교한다(DEC-999 < DEC-1000).
+ */
+const supersederOf = (db: Db, id: string): DocBrief | null =>
+  db.get<DocBrief>(
+    `SELECT id, title, type, status FROM intent_docs WHERE supersedes = ?
+     ORDER BY CASE status WHEN 'accepted' THEN 0 WHEN 'superseded' THEN 1 WHEN 'proposed' THEN 2 ELSE 3 END,
+              CAST(substr(id, instr(id, '-') + 1) AS INTEGER) DESC
+     LIMIT 1`,
+    id,
+  ) ?? null;
 
 interface LinkRowDb {
   doc_id: string;
@@ -43,6 +60,13 @@ const brief = (db: Db, id: string): DocBrief | undefined =>
   db.get<DocBrief>('SELECT id, title, type, status FROM intent_docs WHERE id = ?', id);
 
 /** 연결 대상이 가리키는 실제 파일들 (glob은 인덱스의 파일로 펼친다) */
+/** 문서가 적어 둔 covers (상태와 상관없이 저장된다, DEC-050) */
+function coversOf(db: Db, id: string): Pick<LinkRowDb, 'target_kind' | 'target'>[] {
+  const raw = db.get<{ covers: string | null }>('SELECT covers FROM intent_docs WHERE id = ?', id)?.covers;
+  if (!raw) return [];
+  return (JSON.parse(raw) as { kind: LinkRowDb['target_kind']; key: string }[]).map(c => ({ target_kind: c.kind, target: c.key }));
+}
+
 function filesOf(db: Db, links: readonly Pick<LinkRowDb, 'target_kind' | 'target'>[]): Set<string> {
   const all = db.all<{ path: string }>('SELECT path FROM files').map(f => f.path);
   const out = new Set<string>();
@@ -57,7 +81,11 @@ function filesOf(db: Db, links: readonly Pick<LinkRowDb, 'target_kind' | 'target
 }
 
 export function pageExtras(db: Db, id: string): PageExtras {
-  const self = db.get<{ parent: string | null }>('SELECT parent FROM intent_docs WHERE id = ?', id);
+  const self = db.get<{ parent: string | null; supersedes: string | null }>('SELECT parent, supersedes FROM intent_docs WHERE id = ?', id);
+  const replaced = self?.supersedes
+    ? db.get<DocBrief & { body: string }>('SELECT id, title, type, status, body FROM intent_docs WHERE id = ?', self.supersedes)
+    : undefined;
+  const supersedes = replaced ? { id: replaced.id, title: replaced.title, type: replaced.type, status: replaced.status, summary: clipText(summaryOf(replaced.body), 400) } : null;
   const parent = self?.parent ? (brief(db, self.parent) ?? null) : null;
   const children = db.all<DocBrief>("SELECT id, title, type, status FROM intent_docs WHERE parent = ? AND type = 'topic' ORDER BY title, id", id);
 
@@ -76,6 +104,8 @@ export function pageExtras(db: Db, id: string): PageExtras {
           ? {
               id: row.id, title: row.title, type: row.type, status: row.status, strength: row.strength,
               decidedAt: row.decided_at, implementation: row.implementation, summary: clipText(summaryOf(row.body), 400),
+              // 대체된 결정을 끌어온 페이지가 지금 유효한 결정으로 바로 가게 한다
+              supersededBy: supersederOf(db, row.id),
             }
           : null,
       };
@@ -88,7 +118,9 @@ export function pageExtras(db: Db, id: string): PageExtras {
   );
 
   // 같은 코드를 다루는 결정. 주제 페이지가 "이 동작에 걸린 규칙"을 링크하지 않았어도 보이게 한다.
-  const mine = filesOf(db, db.all<LinkRowDb>('SELECT target_kind, target FROM links WHERE doc_id = ?', id));
+  // 제안은 아직 연결(links)이 없으므로 문서가 적어 둔 covers로 찾는다. 승인하기 전에 겹치는 결정이 보여야 한다.
+  const ownLinks = db.all<LinkRowDb>('SELECT target_kind, target FROM links WHERE doc_id = ?', id);
+  const mine = filesOf(db, ownLinks.length ? ownLinks : coversOf(db, id));
   const linked = new Set(refs.map(r => r.doc?.id).filter(Boolean));
   const related: DocBrief[] = [];
   if (mine.size) {
@@ -106,13 +138,20 @@ export function pageExtras(db: Db, id: string): PageExtras {
       }
     }
   }
-  return { parent, children, refs, backlinks, related };
+  return { parent, children, refs, backlinks, related, supersedes, supersededBy: supersederOf(db, id) };
 }
 
 // ── 홈: 목차와 최근 바뀐 페이지 ─────────────────────────────
 
 export function topicTreeOf(db: Db): TreeNode[] {
-  return topicTree(db.all<{ id: string; title: string; parent: string | null }>("SELECT id, title, parent FROM intent_docs WHERE type = 'topic' AND status = 'accepted'"));
+  const rows = db.all<{ id: string; title: string; parent: string | null; body: string }>("SELECT id, title, parent, body FROM intent_docs WHERE type = 'topic' AND status = 'accepted'");
+  const summaries = new Map(rows.map(r => [r.id, clipText(summaryOf(r.body), 120)]));
+  const withSummary = (nodes: TreeNode[]): TreeNode[] =>
+    nodes.map(n => {
+      const summary = summaries.get(n.id);
+      return { ...n, ...(summary && summary !== n.title ? { summary } : {}), children: withSummary(n.children) };
+    });
+  return withSummary(topicTree(rows));
 }
 
 /**
@@ -157,7 +196,9 @@ function fileChanges(root: string, paths: readonly string[]): Map<string, FileCh
     for (const entry of log.split('\0').slice(1)) {
       const [head, ...files] = entry.split('\n');
       const [author, at] = (head ?? '').split('\t');
-      for (const f of files.map(x => x.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: at ?? '' });
+      // git은 작성자 시간대(+09:00)로, 파일 수정 시각은 UTC(Z)로 온다. 문자열로 정렬하므로 UTC ISO로 맞춘다.
+      const iso = at ? new Date(at).toISOString() : '';
+      for (const f of files.map(x => x.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: iso });
     }
   }
   const dirty = new Set(
@@ -289,7 +330,8 @@ export interface CodeFileView {
   path: string;
   lang: string | null;
   parseStatus: string;
-  symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; exported: boolean; startLine: number; endLine: number }[];
+  /** doc은 소스의 문서 주석(JSDoc 등). 모르는 언어의 코드를 사람이 읽을 때 가장 먼저 필요한 설명이다 */
+  symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; doc: string | null; exported: boolean; startLine: number; endLine: number }[];
   docs: CodeLinkInfo[];
 }
 
@@ -314,11 +356,11 @@ export function codeView(db: Db, path: string): CodeDirView | CodeFileView | und
   const file = db.get<{ path: string; lang: string | null; parse_status: string }>('SELECT path, lang, parse_status FROM files WHERE path = ?', clean);
   if (file) {
     const symbols = db
-      .all<{ name: string; qualified_name: string; kind: string; signature: string | null; exported: number; start_line: number; end_line: number }>(
-        'SELECT name, qualified_name, kind, signature, exported, start_line, end_line FROM symbols WHERE file = ? ORDER BY start_line',
+      .all<{ name: string; qualified_name: string; kind: string; signature: string | null; doc: string | null; exported: number; start_line: number; end_line: number }>(
+        'SELECT name, qualified_name, kind, signature, doc, exported, start_line, end_line FROM symbols WHERE file = ? ORDER BY start_line',
         clean,
       )
-      .map(s => ({ name: s.name, qualifiedName: s.qualified_name, kind: s.kind, signature: s.signature, exported: s.exported === 1, startLine: s.start_line, endLine: s.end_line }));
+      .map(s => ({ name: s.name, qualifiedName: s.qualified_name, kind: s.kind, signature: s.signature, doc: s.doc, exported: s.exported === 1, startLine: s.start_line, endLine: s.end_line }));
     return { kind: 'file', path: clean, lang: file.lang, parseStatus: file.parse_status, symbols, docs: linksByFile(db, [clean]).get(clean) ?? [] };
   }
   const prefix = clean ? `${clean}/` : '';

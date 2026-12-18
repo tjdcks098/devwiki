@@ -20,7 +20,7 @@ export type DocChange = 'proposed' | 'deferred' | 'created' | 'accepted' | 'reje
  */
 export type TimelineEvent =
   | { kind: 'doc'; day: string; doc: DocBrief; change: DocChange; by?: string; reason?: string }
-  | { kind: 'review'; day: string; doc: DocBrief; target: string; by: string | null; note: string | null }
+  | { kind: 'review'; day: string; doc: DocBrief; target: string; by: string | null; note: string | null; targets?: string[] }
   | { kind: 'commit'; day: string; at: string; hash: string; author: string; subject: string; files: string[]; pages: DocBrief[]; unreviewed: string[] }
   | { kind: 'uncommitted'; day: string; at: string; files: string[]; pages: DocBrief[]; unreviewed: string[] };
 
@@ -159,7 +159,8 @@ function gitEvents(
     const [head, ...rest] = entry.split('\n');
     const [hash = '', author = '', at = '', ...subject] = (head ?? '').split('\t');
     const day = localDate(new Date(at));
-    events.push({ kind: 'commit', day, at, hash, author, subject: subject.join('\t'), ...split(rest.map(s => s.trim()).filter(Boolean), day) });
+    // 커밋 전 변경(파일 수정 시각, UTC)과 같은 형식으로 맞춰 문자열 정렬이 맞게 한다
+    events.push({ kind: 'commit', day, at: at ? new Date(at).toISOString() : at, hash, author, subject: subject.join('\t'), ...split(rest.map(s => s.trim()).filter(Boolean), day) });
   }
 
   // 커밋 전 변경: -z 형식에서 이름이 바뀐 항목은 원래 이름이 다음 필드로 따로 온다
@@ -221,7 +222,31 @@ export function docTimeline(paths: WikiPaths, db: Db, id: string, limit = 150): 
 /** 홈의 최근 활동: 모든 문서의 상태 변화와 검토(사람·AI). git은 읽지 않는다 (페이지 변경은 recentPages가 따로 준다) */
 export function activityFeed(paths: WikiPaths, db: Db, limit = 30): TimelineEvent[] {
   const docs = db.all<ScopeDoc>('SELECT id, title, type, status, path FROM intent_docs');
-  return sortEvents([...docEvents(paths.root, docs, db), ...reviewEvents(loadReviews(paths.reviews), docs)]).slice(0, limit);
+  return sortEvents([...docEvents(paths.root, docs, db), ...groupReviews(reviewEvents(loadReviews(paths.reviews), docs))]).slice(0, limit);
+}
+
+/**
+ * 같은 날 같은 문서를 같은 주체가 같은 메모로 검토한 기록은 하나로 묶는다 (targets에 대상 전부).
+ * AI는 한 결정의 여러 covers를 한 번에 해소하므로, 묶지 않으면 같은 카드가 대상 수만큼 늘어선다.
+ */
+function groupReviews(events: TimelineEvent[]): TimelineEvent[] {
+  const groups = new Map<string, Extract<TimelineEvent, { kind: 'review' }>>();
+  const out: TimelineEvent[] = [];
+  for (const e of events) {
+    if (e.kind !== 'review') {
+      out.push(e);
+      continue;
+    }
+    const key = JSON.stringify([e.day, e.doc.id, e.by, e.note]);
+    const found = groups.get(key);
+    if (found) found.targets!.push(e.target);
+    else {
+      const group = { ...e, targets: [e.target] };
+      groups.set(key, group);
+      out.push(group);
+    }
+  }
+  return out;
 }
 
 /** 결정 섹션의 시간순 보기: 모든 결정의 상태 변화 (결정 로그). git은 읽지 않는다 */

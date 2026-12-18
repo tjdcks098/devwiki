@@ -151,13 +151,6 @@ export function aiResolutions(ctx: IntentContext): AiResolution[] {
   return out.sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt) || a.docId.localeCompare(b.docId) || a.target.localeCompare(b.target));
 }
 
-function aiEntry(ctx: IntentContext, docId: string, target: string) {
-  const reviews = loadReviews(ctx.paths.reviews);
-  const entry = reviews[docId]?.[target];
-  if (!entry || entry.reviewed_by !== 'ai') throw new DevWikiError('reviews.notAiResolved', { id: docId, target });
-  return { reviews, entry };
-}
-
 export interface ReviewKey {
   docId: string;
   target: string;
@@ -184,12 +177,20 @@ export function confirmResolutions(ctx: IntentContext, keys: readonly ReviewKey[
 /**
  * AI의 해소가 맞지 않다고 보고 다시 stale로 돌린다. 기준 해시를 비워 지금 코드와 다르게 만든다.
  * 다음에 누군가 해소하면 그때의 해시가 기준이 된다.
+ * 여러 건이면 모두 AI 해소인지 먼저 확인한 뒤 한 번에 쓴다. 일부만 되돌려진 채 실패하지 않게 하기 위해서다.
+ * @returns 되돌린 수 (같은 키는 한 번)
  */
-export function reopenResolution(ctx: IntentContext, docId: string, target: string, now: Date): void {
-  const { reviews } = aiEntry(ctx, docId, target);
-  reviews[docId]![target] = { hash: '', reviewed_at: localDate(now) };
+export function reopenResolutions(ctx: IntentContext, keys: readonly ReviewKey[], now: Date): number {
+  const reviews = loadReviews(ctx.paths.reviews);
+  const unique = [...new Map(keys.map(k => [`${k.docId}\0${k.target}`, k])).values()];
+  for (const { docId, target } of unique) {
+    const entry = reviews[docId]?.[target];
+    if (!entry || entry.reviewed_by !== 'ai') throw new DevWikiError('reviews.notAiResolved', { id: docId, target });
+  }
+  for (const { docId, target } of unique) reviews[docId]![target] = { hash: '', reviewed_at: localDate(now) };
   saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
   syncIntent(ctx, now);
+  return unique.length;
 }
 
 function writeDocsIndex(db: Db, docs: readonly IntentDoc[]): void {

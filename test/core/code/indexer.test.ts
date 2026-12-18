@@ -191,3 +191,19 @@ test('getIndexStatus는 집계를 돌려준다', async () => {
   assert.ok(s.symbols > 0);
   assert.ok(s.lastFullScan);
 });
+
+test('Rust 파일도 파싱하고, 옛 추출기가 지원 안 함으로 남긴 .rs 파일은 다시 파싱한다', async () => {
+  const { root, wiki } = setup();
+  mkdirSync(join(root, 'src/engine'), { recursive: true });
+  writeFileSync(join(root, 'src/engine/store.rs'), 'pub struct Store;\nimpl Store {\n    pub fn get(&self) -> u32 { 0 }\n}\n');
+  await updateCodeIndex(wiki);
+  assert.equal(wiki.db.get<{ lang: string; parse_status: string }>("SELECT lang, parse_status FROM files WHERE path = 'src/engine/store.rs'")?.parse_status, 'ok');
+  assert.deepEqual(symbolNames(wiki, 'src/engine/store.rs'), ['Store', 'Store::get']);
+
+  // Rust를 읽지 못하던 판이 만든 인덱스를 흉내 낸다 (파일은 그대로라 크기·시각으로는 건너뛰게 된다)
+  wiki.db.run("UPDATE meta SET value = '1' WHERE key = 'extractor_version'");
+  wiki.db.run("DELETE FROM symbols WHERE file = 'src/engine/store.rs'");
+  wiki.db.run("UPDATE files SET parse_status = 'unsupported' WHERE path = 'src/engine/store.rs'");
+  await updateCodeIndex(wiki);
+  assert.deepEqual(symbolNames(wiki, 'src/engine/store.rs'), ['Store', 'Store::get']);
+});

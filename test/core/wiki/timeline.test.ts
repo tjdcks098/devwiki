@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { acceptIntentDoc, getDecisionLog, getDocTimeline, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
+import { recentPages } from '../../../src/core/wiki/page.ts';
 import type { TimelineEvent } from '../../../src/core/wiki/timeline.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
@@ -57,6 +58,9 @@ test('주제 페이지 타임라인: 링크한 결정의 변화, 연결 코드�
     ['docs', 'Tester', [], [dec, 'TOPIC-001']],
     ['init', 'Tester', ['src/auth/service.ts', 'src/util/helpers.ts'], []],
   ]);
+  // 커밋은 +09:00으로 적었지만 파일 수정 시각(UTC)과 같은 기준으로 정렬하도록 UTC ISO로 준다
+  const init = commits(tl.events).find(c => c.subject === 'init')!;
+  assert.equal(init.at, new Date(dayFromToday(-3, 10)).toISOString());
   const dirty = tl.events.filter(e => e.kind === 'uncommitted');
   assert.deepEqual(dirty.map(e => e.kind === 'uncommitted' && e.pages.map(p => p.id)), [['TOPIC-001']], '커밋 전 서술 변경');
   assert.ok(tl.events.some(e => e.kind === 'doc' && e.doc.id === dec && e.change === 'accepted'));
@@ -91,4 +95,23 @@ test('git 저장소가 아니면 문서 기록만 준다', async () => {
   const tl = await getDocTimeline(wiki, dec);
   assert.equal(tl.git, false);
   assert.deepEqual(tl.events.map(e => e.kind === 'doc' && e.change), ['proposed']);
+});
+
+test('최근 바뀐 페이지: 커밋 시각(작성자 시간대)과 커밋 전 수정 시각(UTC)을 같은 기준으로 정렬한다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  assert.equal(spawnSync('git', ['-C', root, 'init', '-q']).status, 0);
+  writeFileSync(join(root, '.gitignore'), '.devwiki/index.db*\n.devwiki/usage.log\n.devwiki/sessions/\n');
+  const dir = join(root, '.devwiki', 'docs', 'topics');
+  mkdirSync(dir, { recursive: true });
+  for (const id of ['TOPIC-001', 'TOPIC-002']) writeFileSync(join(dir, `${id}.md`), `---\nid: ${id}\ntype: topic\ntitle: ${id}\n---\n\n본문.\n`);
+  await refreshWiki(wiki);
+  // 2시간 전 커밋을 +14:00 시간대로 적는다. 문자열로는 지금(UTC)보다 늦어 보여, 시각을 맞추지 않으면 커밋이 위로 간다.
+  const before = new Date(Date.now() - 2 * 3_600_000 + 14 * 3_600_000).toISOString().slice(0, 19) + '+14:00';
+  commitAll(root, 'docs', before);
+  appendFileSync(join(dir, 'TOPIC-002.md'), '\n한 줄 더.\n');
+  await refreshWiki(wiki);
+
+  const pages = recentPages(root, wiki.db);
+  assert.deepEqual(pages.map(p => [p.id, p.uncommitted]), [['TOPIC-002', true], ['TOPIC-001', false]]);
+  assert.ok(pages.every(p => p.changedAt.endsWith('Z')), 'UTC ISO로 맞춘다');
 });

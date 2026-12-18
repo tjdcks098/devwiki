@@ -131,6 +131,7 @@ export function GraphView({ graph, labels }: { graph: WikiGraph; labels: GraphLa
   };
 
   const picked = selected ? graph.nodes.find(n => n.id === selected) : undefined;
+  const open = (id: string) => { location.hash = `#/docs/${encodeURIComponent(id)}`; };
   const types = [...new Set(graph.nodes.map(n => n.type))];
 
   return (
@@ -186,7 +187,25 @@ export function GraphView({ graph, labels }: { graph: WikiGraph; labels: GraphLa
             const dim = neighbors && !neighbors.has(n.id);
             const showLabel = n.type !== 'decision' || (neighbors?.has(n.id) ?? false);
             return (
-              <g key={n.id} class={`gnode-g ${dim ? 'dim' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => setSelected(n.id === selected ? null : n.id)}>
+              <g
+                key={n.id}
+                class={`gnode-g ${dim ? 'dim' : ''}`}
+                transform={`translate(${p.x},${p.y})`}
+                // 키보드로도 쓴다: Tab으로 옮기고 Enter·Space로 고르며, 고른 노드에서 한 번 더 누르면 연다.
+                // SVG 요소에는 tabIndex prop이 그대로 "tabIndex" 속성으로 붙어 무시되므로 소문자 속성을 직접 단다
+                ref={el => el?.setAttribute('tabindex', '0')}
+                role="button"
+                aria-label={`${n.id} ${n.title}`}
+                aria-pressed={n.id === selected}
+                onClick={() => setSelected(n.id === selected ? null : n.id)}
+                onDblClick={() => open(n.id)}
+                onKeyDown={e => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault();
+                  if (n.id === selected) open(n.id);
+                  else setSelected(n.id);
+                }}
+              >
                 <title>{`${n.id} ${n.title}`}</title>
                 {n.stale > 0 && <circle r={r + 4} class="gnode-stale" />}
                 <circle r={r} class={`gnode gnode-${n.type} ${n.status !== 'accepted' ? 'gnode-pending' : ''} ${n.id === selected ? 'gnode-selected' : ''}`} />

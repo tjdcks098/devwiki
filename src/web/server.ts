@@ -28,8 +28,9 @@ import {
   listRequests,
   recordUsage,
   rejectIntentDoc,
-  reopenAiResolution,
+  reopenAiResolutions,
   reopenUserRequest,
+  searchCodeNames,
   searchIntentDocs,
   resolveStaleLinks,
   watchWiki,
@@ -80,7 +81,7 @@ class HttpError extends Error {
 /** GUI가 쓰는 메시지(gui.*)만 현재 언어로 내려준다 (DEC-010). */
 function guiMessages(wiki: Wiki): Record<string, string> {
   return Object.fromEntries(
-    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.')).map(k => [k, wiki.t(k)]),
+    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.') || k.startsWith('link.reason.')).map(k => [k, wiki.t(k)]),
   );
 }
 
@@ -133,8 +134,16 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'docs' && id && action === 'resolve') {
       const target = str(body['target']);
       const note = str(body['note']);
-      const count = resolveStaleLinks(wiki, id, { reviewer: 'human', ...(note ? { note } : {}), ...(target ? { coverKey: target } : {}) });
-      return { resolved: count };
+      const base = { reviewer: 'human' as const, ...(note ? { note } : {}) };
+      // targets: 화면에 보인 대상 여러 개를 한 요청으로 (중간에 끊겨 일부만 처리되지 않게)
+      // targets를 주면 그것만 해소한다. 비었거나 문자열이 아니면 문서 전체로 넘어가지 않고 거부한다
+      if (body['targets'] !== undefined) {
+        const raw = body['targets'];
+        const targets = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && x.length > 0) : [];
+        if (!targets.length || targets.length !== (raw as unknown[]).length) throw new HttpError(400, 'targets must be non-empty strings');
+        return { resolved: targets.reduce((n, t) => n + resolveStaleLinks(wiki, id, { ...base, coverKey: t }), 0) };
+      }
+      return { resolved: resolveStaleLinks(wiki, id, { ...base, ...(target ? { coverKey: target } : {}) }) };
     }
     if (resource === 'requests' && id && action === 'close') {
       const status = str(body['status']);
@@ -144,8 +153,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'requests' && id && action === 'reopen') return reopenUserRequest(wiki, id);
     if (resource === 'reviews' && (id === 'confirm' || id === 'reopen') && !action) {
-      // 한 건은 {docId, target}, 여러 건(한번에 확인)은 {items: [{docId, target}, ...]}
-      const raw = id === 'confirm' && Array.isArray(body['items']) ? (body['items'] as unknown[]) : [body];
+      // 한 건은 {docId, target}, 여러 건(한번에 확인·묶음 되돌리기)은 {items: [{docId, target}, ...]}
+      const raw = Array.isArray(body['items']) ? (body['items'] as unknown[]) : [body];
       const keys = raw.map(item => {
         const rec = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
         const docId = str(rec['docId']);
@@ -155,8 +164,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       });
       if (!keys.length) throw new HttpError(400, 'items is empty');
       if (id === 'confirm') return { confirmed: confirmAiResolutions(wiki, keys) };
-      reopenAiResolution(wiki, keys[0]!.docId, keys[0]!.target);
-      return { ok: true };
+      return { reopened: reopenAiResolutions(wiki, keys) };
     }
     throw new HttpError(404, 'not found');
   };
@@ -193,6 +201,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       recordUsage(wiki, { type: 'gui.view', page: 'report', id });
       return getWikiReport(wiki, id);
     }
+    if (resource === 'search' && id === 'code' && !sub) return searchCodeNames(wiki, params.get('q') ?? '', 8);
     if (resource === 'search' && !id) {
       const q = params.get('q') ?? '';
       recordUsage(wiki, { type: 'gui.view', page: 'search' });

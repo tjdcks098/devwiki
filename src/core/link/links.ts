@@ -46,6 +46,20 @@ export function targetHash(db: Db, cover: CoverTarget, files?: readonly { path: 
   }
 }
 
+/** 연결 대상이 지금 없는 이유. 무엇을 고쳐야 하는지 사람과 AI에게 알리는 데 쓴다 */
+export type MissingReason = 'noFile' | 'noMatch' | 'unsupported' | 'noSymbol';
+
+/** 대상이 있으면 null. 심볼을 읽지 못하는 언어의 파일에 건 심볼 연결은 'unsupported'다 (언제나 끊긴다) */
+export function missingReason(db: Db, cover: CoverTarget): { reason: MissingReason; lang: string | null } | null {
+  if (targetHash(db, cover) !== null) return null;
+  if (cover.kind === 'glob') return { reason: 'noMatch', lang: null };
+  const file = cover.kind === 'symbol' ? cover.key.split('#')[0]! : cover.key;
+  const row = db.get<{ lang: string | null; parse_status: string }>('SELECT lang, parse_status FROM files WHERE path = ?', file);
+  if (!row) return { reason: 'noFile', lang: null };
+  if (cover.kind === 'symbol' && row.parse_status === 'unsupported') return { reason: 'unsupported', lang: row.lang };
+  return { reason: 'noSymbol', lang: null };
+}
+
 export interface LinkRow {
   docId: string;
   cover: CoverTarget;

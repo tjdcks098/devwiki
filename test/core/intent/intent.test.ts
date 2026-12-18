@@ -10,6 +10,7 @@ import {
   refreshWiki,
   rejectIntentDoc,
   resolveStaleLinks,
+  searchCodeNames,
   searchIntentDocs,
   syncIntentDocs,
   writeIntentDoc,
@@ -49,13 +50,14 @@ async function withAcceptedDecision() {
 test('결정은 제안으로, 스펙은 바로 기록한다', async () => {
   const { root, wiki } = setupFixtureWiki();
   const dec = writeIntentDoc(wiki, { type: 'decision', title: '결정', covers: ['src/**'] }, NOW);
-  assert.deepEqual(dec, { id: 'DEC-001', path: '.devwiki/proposals/DEC-001.md', status: 'proposed' });
+  // 코드 인덱스를 만들기 전이라 src/**에 맞는 파일이 없다고 알린다 (경고만, 저장은 그대로)
+  assert.deepEqual(dec, { id: 'DEC-001', path: '.devwiki/proposals/DEC-001.md', status: 'proposed', coverIssues: [{ target: 'src/**', reason: 'noMatch', lang: null, candidates: [] }] });
   assert.deepEqual(frontmatter(root, dec.path), {
     id: 'DEC-001', type: 'decision', status: 'proposed', title: '결정', covers: ['src/**'], strength: 'should', proposed_at: '2026-12-17',
   });
 
   const spec = writeIntentDoc(wiki, { type: 'spec', title: '스펙', covers: [{ symbol: 'src/types.ts#User' }] }, NOW);
-  assert.deepEqual(spec, { id: 'SPEC-001', path: '.devwiki/docs/specs/SPEC-001.md', status: 'accepted' });
+  assert.deepEqual(spec, { id: 'SPEC-001', path: '.devwiki/docs/specs/SPEC-001.md', status: 'accepted', coverIssues: [{ target: 'src/types.ts#User', reason: 'noFile', lang: null, candidates: [] }] });
   assert.deepEqual(frontmatter(root, spec.path)['covers'], [{ symbol: 'src/types.ts#User' }]);
   assert.equal(frontmatter(root, spec.path)['strength'], undefined, '수명 관리 대상이 아니면 strength를 쓰지 않는다');
 
@@ -104,7 +106,7 @@ test('미결 결정은 승인 없이 docs/에 기록되고, 그것을 대체하�
   const { root, wiki } = setupFixtureWiki();
   await refreshWiki(wiki, { now: NOW });
   const open = writeIntentDoc(wiki, { type: 'decision', open: true, title: '캐시를 쓸까', covers: ['src/util/**'] }, NOW);
-  assert.deepEqual(open, { id: 'DEC-001', path: '.devwiki/docs/decisions/DEC-001.md', status: 'open' });
+  assert.deepEqual(open, { id: 'DEC-001', path: '.devwiki/docs/decisions/DEC-001.md', status: 'open', coverIssues: [] });
   const fm = frontmatter(root, open.path);
   assert.equal(fm['deferred_at'], '2026-12-17');
   assert.equal(fm['strength'], undefined, '미결에는 강도가 없다');
@@ -283,4 +285,30 @@ test('문서 경고는 상태 조회에 모인다', async () => {
   writeFileSync(join(root, '.devwiki/docs/notes/bad.md'), '# frontmatter 없음\n');
   syncIntentDocs(wiki, NOW);
   assert.deepEqual(getIntentStatus(wiki).warnings.map(w => w.key), ['intent.warn.noFrontmatter']);
+});
+
+test('검색은 제목에 맞은 문서를 앞에, 대체·거절된 문서를 뒤에 둔다', async () => {
+  const { wiki } = await withAcceptedDecision();
+  const body = writeIntentDoc(wiki, { type: 'decision', title: '다른 이야기', body: '## Decision\n\n캐시 캐시 캐시 캐시를 쓴다.' }, NOW).id;
+  const titled = writeIntentDoc(wiki, { type: 'decision', title: '캐시 규칙', body: '## Decision\n\n하나만.' }, NOW).id;
+  const old = writeIntentDoc(wiki, { type: 'decision', title: '캐시 옛 규칙', body: '## Decision\n\n캐시.' }, NOW).id;
+  acceptIntentDoc(wiki, old, NOW);
+  const next = writeIntentDoc(wiki, { type: 'decision', title: '새 규칙', supersedes: old, body: '## Decision\n\n대체.' }, NOW).id;
+  acceptIntentDoc(wiki, next, NOW);
+  assert.deepEqual(searchIntentDocs(wiki, '캐시').map(h => h.id), [titled, body, old]);
+});
+
+test('코드 이름 검색: 심볼은 이름이 검색어로 시작하는 것부터, 파일은 경로로 찾고, 한 글자나 LIKE 기호는 그대로 다룬다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const hits = searchCodeNames(wiki, 'auth');
+  assert.deepEqual({ ...hits[0] }, { path: 'src/auth/service.ts', symbol: 'AuthService', kind: 'class', line: hits[0]!.line, doc: '로그인과 세션을 담당한다.' });
+  assert.ok(hits.some(h => h.symbol === null && h.path === 'src/auth/service.ts'), '경로에 맞는 파일도 준다');
+  assert.deepEqual(searchCodeNames(wiki, 'hash login').map(h => h.symbol), [], '낱말은 모두 한 이름에 들어가야 한다');
+  assert.deepEqual(searchCodeNames(wiki, 'AuthService login').map(h => h.symbol), ['AuthService.login']);
+  assert.deepEqual(searchCodeNames(wiki, 'a'), [], '한 글자는 찾지 않는다');
+  assert.deepEqual(searchCodeNames(wiki, 'a b'), [], '한 글자 낱말만 여럿이어도 찾지 않는다');
+  const two = searchCodeNames(wiki, 'auth', 2);
+  assert.deepEqual(two.map(h => h.symbol === null), [false, true], '심볼이 많아도 파일 자리를 남긴다');
+  assert.deepEqual(searchCodeNames(wiki, '%_'), [], 'LIKE 기호는 글자 그대로');
 });

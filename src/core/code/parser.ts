@@ -11,6 +11,7 @@ const GRAMMAR_FILES: Record<ParseLang, string> = {
   typescript: 'tree-sitter-typescript.wasm',
   tsx: 'tree-sitter-tsx.wasm',
   javascript: 'tree-sitter-javascript.wasm',
+  rust: 'tree-sitter-rust.wasm',
 };
 
 export interface Parsers {

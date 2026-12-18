@@ -11,6 +11,8 @@ export interface TreeInput {
 export interface TreeNode {
   id: string;
   title: string;
+  /** 목차에 한 줄로 보일 요약 (GUI 구조 탭). brief는 따로 만든다 */
+  summary?: string;
   children: TreeNode[];
 }
 
