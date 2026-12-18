@@ -8,6 +8,7 @@ proposed_at: 2026-12-17
 accepted_at: 2026-12-17
 decided_at: 2026-12-17
 last_confirmed: 2026-12-17
+covers: []
 ---
 
 # AI의 방향 이탈을 막는다

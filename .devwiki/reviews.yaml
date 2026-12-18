@@ -2,6 +2,13 @@
 # 의도 문서의 covers 대상을 마지막으로 검토한 시점의 해시입니다. 현재 해시와 다르면 stale입니다.
 # index.db와 달리 커밋해서, 인덱스를 다시 만들거나 다른 PC에서도 검토 상태가 유지되게 합니다.
 
+DEC-001:
+  src/core/push/**:
+    hash: 9b5ba100716f668c5ed40c9cbb3b577e04d72879
+    reviewed_at: 2026-12-18
+  src/hooks/**:
+    hash: b5c644937f35a5240efb9bc7f89f5c8db139cf74
+    reviewed_at: 2026-12-18
 DEC-004:
   src/core/db/schema.ts:
     hash: 2d576e40afce72c8725e046d1e3c2e89d330c1e8
@@ -9,11 +16,14 @@ DEC-004:
     reviewed_by: ai
     note: "2026-12-18 W2: 스키마 v4로 intent_docs.supersedes 열 추가(문서 frontmatter에서 다시
       만드는 캐시, 마이그레이션이 문서 캐시를 지움). 원본은 그대로 Markdown."
+    confirmed_at: 2026-12-18
   src/core/intent/**:
-    hash: f58854cd2aa2c90d381d69fe269d5507bb26973f
+    hash: d3a91a6a43e79fe48aa8a3102da431bcaad5509c
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: confirmResolutions는 reviews.yaml(원본)에 confirmed_at만 기록하고 index.db에는 쓰지 않음.
+    note: parse.ts는 대체·거절 문서의 covers 경고만 뺐고 원본 Markdown은 그대로. 규칙 버전을 3으로 올려 index.db
+      캐시(경고 포함)를 다시 만듦.
+    confirmed_at: 2026-12-18
 DEC-005:
   src/core/link/links.ts:
     hash: e63ff1c085a3e8bf8ed1160a4cadf7d5405cd679
@@ -21,12 +31,14 @@ DEC-005:
     reviewed_by: ai
     note: 2026-12-18 computeLinks가 이 문서의 reviews.yaml 키를 bodyCovers에 넘겨 지워진 본문 링크를
       broken으로 유지. 검토 기록은 여전히 커밋되는 reviews.yaml이고 형식은 그대로.
+    confirmed_at: 2026-12-18
   src/core/link/reviews.ts:
     hash: 0846b84fa263d3320f03f0b436a937981b7aef79
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: ReviewEntry에 선택 필드 confirmed_at만 더함. 검토 기록은 여전히 커밋되는 reviews.yaml에 있고
       saveReviews가 키를 정렬해 씀.
+    confirmed_at: 2026-12-18
 DEC-007:
   package.json:
     hash: 40d1fa7a2d6ddfb8cab373b8dcd03ba0e1a994cc
@@ -34,6 +46,7 @@ DEC-007:
     reviewed_by: ai
     note: "2026-12-18 package.json: prepare를 scripts/prepare.mjs(Node 내장만 사용)로 바꾸고
       files에 그 파일만 더함. 의존성 추가 없음, 문법은 여전히 WASM만 복사해 동봉(grammars/)."
+    confirmed_at: 2026-12-18
   scripts/copy-grammars.mjs:
     hash: d3f4a5c475d6f369e4942542bab98447c8ff0642
     reviewed_at: 2026-12-17
@@ -54,6 +67,7 @@ DEC-010:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 한번에 확인 문구 2개를 en·ko 카탈로그에 함께 넣음.
+    confirmed_at: 2026-12-18
 DEC-011:
   src/core/code/extract.ts:
     hash: e96059e91314020f59d306ce1948072eb0b8eeda
@@ -66,12 +80,21 @@ DEC-012:
     note: "2026-12-18 W1: loadDocs는 목차 경고(checkTree)만 더하고 unreadable 계산은 그대로.
       computeLinks의 정리(prune)는 여전히 prune 인자가 true일 때만 하며, 살아 있는 키 집합을
       rows(covers+본문 링크)에서 만들도록 바꿨을 뿐이다."
+    confirmed_at: 2026-12-18
   src/core/link/links.ts#computeLinks:
     hash: 768cf7246f51ccfd901db6efa8896407754c2ae7
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 2026-12-18 computeLinks 변경은 bodyCovers에 검토 기록 키를 넘기는 것뿐. prune 인자 규칙(읽지 못한
       문서가 있으면 정리 안 함)은 그대로.
+    confirmed_at: 2026-12-18
+DEC-015:
+  src/core/render/brief.ts:
+    hash: c413465ece146855ea06a551f3cc67c38dcf5f92
+    reviewed_at: 2026-12-18
+  src/core/render/context.ts:
+    hash: 0a84dddbc50cc92b5b4793ca07eb709b6e541aec
+    reviewed_at: 2026-12-18
 DEC-016:
   src/core/intent/sync.ts#resolveStale:
     hash: d7c8c1748d39ae8b9a10f00ead4e0d06f09f4dae
@@ -86,6 +109,7 @@ DEC-016:
     note: "2026-12-18 W4: MCP에 wiki_page(읽기 전용)와 wiki_propose의 parent 인자만 추가.
       wiki_resolve_stale의 note 필수·해소 주체 기록은 그대로이고, 주제 페이지 stale도 같은 도구로 해소하라고
       안내한다."
+    confirmed_at: 2026-12-18
 DEC-018:
   src/core/push/push.ts:
     hash: 673ff4fe4af87643954ea559c7c11a2383d56ec7
@@ -94,6 +118,7 @@ DEC-018:
     note: '2026-12-18 W4: 결정의 Read 부착·처음 편집 1회 차단·결정 단위 "본 것"은 그대로. 주제 요약은 Read 때 같은
       방식(내용 해시)으로 한 번 붙고, 차단 판단에는 쓰지 않는다(결정 docs가 없으면 통과). 테스트
       test/core/push/topic.test.ts.'
+    confirmed_at: 2026-12-18
   src/core/push/session.ts:
     hash: 64044d94e028f496fd376bfbe575317113360451
     reviewed_at: 2026-12-17
@@ -104,6 +129,7 @@ DEC-018:
     note: '2026-12-18 W4: 결정의 Read 부착·처음 편집 1회 차단·결정 단위 "본 것"은 그대로. 주제 요약은 Read 때 같은
       방식(내용 해시)으로 한 번 붙고, 차단 판단에는 쓰지 않는다(결정 docs가 없으면 통과). 테스트
       test/core/push/topic.test.ts.'
+    confirmed_at: 2026-12-18
 DEC-019:
   src/core/api.ts#closeUserRequest:
     hash: cde9052a6b9f869b4ee7d5f1b084449072b818b9
@@ -117,6 +143,7 @@ DEC-019:
     reviewed_by: ai
     note: "2026-12-18 W4: onStop의 차단 조건(바꾼 파일·이번 세션 열린 요청)과 1회 차단은 그대로. 회고 글에 주제 페이지
       stale 한 줄만 더함."
+    confirmed_at: 2026-12-18
   src/core/requests/requests.ts:
     hash: 94b47b0ca823bccda570e016e2853878cedf8e64
     reviewed_at: 2026-12-17
@@ -127,6 +154,7 @@ DEC-020:
     reviewed_by: ai
     note: reviews/confirm이 items 목록도 받게 했을 뿐 같은 POST 처리(토큰·Origin 검사) 안에 있음. 항목마다
       docId·target을 검사해 빠지면 400.
+    confirmed_at: 2026-12-18
   src/web/ui/api.ts:
     hash: 2fbf9647577b1c2ea17cbea3d28cddcffd994a0b
     reviewed_at: 2026-12-18
@@ -134,6 +162,7 @@ DEC-020:
     note: server.ts에 GET todo·graph·search, POST reviews/confirm·reopen을 더함. 새 쓰기
       경로도 기존 POST 처리(토큰·Origin 검사) 안에 있어 토큰 없으면 403(테스트로 확인). UI는 HTML 문자열 없이
       Preact 요소·SVG로만 그림.
+    confirmed_at: 2026-12-18
   src/web/ui/markdown.tsx:
     hash: b671246d0fba833303d05f34b18165fa406449b1
     reviewed_at: 2026-12-18
@@ -141,6 +170,7 @@ DEC-020:
     note: "2026-12-18 W6: /files/ 이미지 경로도 같은 Host 검사 안에 있고 GET만, 저장소 안
       png·jpg·gif·webp만, realpath로 저장소 밖 차단, SVG 제외. 이미지는 Preact img 요소로 그려 HTML
       문자열 없음. 경로 조작·SVG·코드 파일 404를 테스트로 확인."
+    confirmed_at: 2026-12-18
 DEC-021:
   src/cli/**:
     hash: 4e7e0ad11d92a13ec98e40671a4f4000fb5dd180
@@ -149,12 +179,14 @@ DEC-021:
     note: "2026-12-18 W6: 이전 로직은 core/wiki/migrate.ts, api.ts의
       planDocMigration·applyDocMigration을 CLI migrate가 부르기만 한다. 웹은 이미지 전달·화면
       그리기만 추가."
+    confirmed_at: 2026-12-18
   src/core/api.ts:
     hash: bc76a43f26946c7251d6d55153e640f10fd20b1d
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 여러 건 확인 로직(전부 검사 후 한 번에 기록)은
       core(confirmResolutions·confirmAiResolutions)에 두고 서버는 요청 모양만 풀어 넘김.
+    confirmed_at: 2026-12-18
   src/git/**:
     hash: 894530af63963d1f4a7b9d46780dce7cd1288b98
     reviewed_at: 2026-12-17
@@ -165,18 +197,21 @@ DEC-021:
     note: 셸 감지 판단(pushAfterShell, gitChangedFiles, onFilesChanged)은 core에 두고, hooks는
       SHELL_TOOLS 매칭과 core 호출만, install은 매처만 추가, CLI는 보고서 한 줄 표시만 추가. 어댑터끼리 호출
       없음.
+    confirmed_at: 2026-12-18
   src/mcp/**:
     hash: 5a79297dcda13df31a7692412e9495e1806b2036
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: "2026-12-18 W4: 페이지 글 합성은 core/render/page.ts, 노출은 core/api getWikiPage.
       MCP 서버는 도구 등록과 인자 전달만 한다."
+    confirmed_at: 2026-12-18
   src/web/**:
     hash: d69a40351b25f089d594f189bad90d99dc00b367
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 여러 건 확인 로직(전부 검사 후 한 번에 기록)은
       core(confirmResolutions·confirmAiResolutions)에 두고 서버는 요청 모양만 풀어 넘김.
+    confirmed_at: 2026-12-18
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: f1e61c73e8cde7288b5bcfcd75bf655e21dde025
@@ -190,6 +225,7 @@ DEC-022:
     reviewed_by: ai
     note: "2026-12-18 W4: 셸 사후 감지와 blind 기록은 그대로(결정만 센다). 알림에 주제 stale을 더하고
       topicStale로 따로 기록."
+    confirmed_at: 2026-12-18
   src/core/usage/report.ts#computeReport:
     hash: 92f40bd420153b7735f335e2801a22cef2efc05e
     reviewed_at: 2026-12-17
@@ -213,6 +249,7 @@ DEC-024:
     reviewed_by: ai
     note: 지문에 INTENT_RULES_VERSION을 섞었을 뿐 증분 처리(지문 같고 코드 안 바뀌면 건너뜀)와 문서를 쓰는 동작의 전체
       동기화는 그대로. 규칙 버전이 바뀐 첫 동기화만 다시 만든다(테스트 추가).
+    confirmed_at: 2026-12-18
 DEC-027:
   src/core/api.ts#getIntentDoc:
     hash: b8526a650572a8d12b09c8c68397af9726bf91c4
@@ -220,6 +257,7 @@ DEC-027:
     reviewed_by: ai
     note: "2026-12-18: getIntentDoc 응답의 fileHash를 bodyHash로 바꿈(화면의 본 뒤 바뀜 기준).
       covers 전체를 상태와 함께 보여주는 동작은 그대로."
+    confirmed_at: 2026-12-18
   src/core/db/schema.ts:
     hash: 2d576e40afce72c8725e046d1e3c2e89d330c1e8
     reviewed_at: 2026-12-18
@@ -227,11 +265,13 @@ DEC-027:
     note: "2026-12-18 W2: getIntentDoc은 여전히 covers 전체를 상태와 함께 보여주고(pending/missing
       포함), 주제 페이지 본문 링크(source=body)를 덧붙일 뿐이다. 상세·목록이 인덱스를 먼저 갱신하게 바꿔 방금 고친 문서도
       새 내용으로 보인다."
+    confirmed_at: 2026-12-18
   src/core/intent/sync.ts:
-    hash: 12a0367338eeaa65062e357ec25b5c7a07ccaab3
+    hash: 5f00ee14f9516d23e93642566ade371985a5e3b3
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: sync.ts 변경은 confirmResolutions뿐이고 covers 저장(writeDocsIndex)은 그대로.
+    note: sync.ts는 INTENT_RULES_VERSION 값만 올림. covers를 상태와 무관하게 저장하는 동작은 그대로.
+    confirmed_at: 2026-12-18
 DEC-029:
   scripts/review-transcripts.ts:
     hash: 9d158d051bc0db6b64dbf4c44f3637fada12114f
@@ -240,6 +280,7 @@ DEC-029:
     note: 2026-12-18 기간 경계를 시각까지 받는 parsePeriodBound를 report.ts에 두고, 대조 스크립트와 report
       CLI가 같이 쓴다. 장면 뽑기 규칙·블라인드 절차는 그대로. 관찰 시작을 문서 작업이 끝난 00:56으로 잡기 위한 변경(보고
       쪽만, 고정본 무관).
+    confirmed_at: 2026-12-18
   src/core/usage/report.ts:
     hash: e03a4d7014c40e5671f07e4ee8e3dd224e81f516
     reviewed_at: 2026-12-18
@@ -247,6 +288,7 @@ DEC-029:
     note: 2026-12-18 기간 경계를 시각까지 받는 parsePeriodBound를 report.ts에 두고, 대조 스크립트와 report
       CLI가 같이 쓴다. 장면 뽑기 규칙·블라인드 절차는 그대로. 관찰 시작을 문서 작업이 끝난 00:56으로 잡기 위한 변경(보고
       쪽만, 고정본 무관).
+    confirmed_at: 2026-12-18
 DEC-031:
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
@@ -259,6 +301,7 @@ DEC-031:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 개발 소스만 바뀌었고 CivilSim은 고정본 유지. 확인은 7816(DevWiki 자신)에서만 함.
+    confirmed_at: 2026-12-18
 DEC-032:
   src/core/intent/model.ts:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
@@ -267,23 +310,27 @@ DEC-032:
     note: "2026-12-18 W1: topic·reference 종류, parent 목차, [[ID]]/[[제목]] 링크(doc_refs),
       주제 페이지 본문 코드 링크와 stale, 결정 implementation 필드를 구현. brief·주입·차단은 주제 페이지를 아직
       넣지 않음(W4에서 주제 요약·알림으로). GUI는 서버 푸시로 실시간 반영(DEC-034 기각 사유 반영)."
+    confirmed_at: 2026-12-18
   src/core/render/brief.ts:
     hash: c413465ece146855ea06a551f3cc67c38dcf5f92
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: "2026-12-18 W5: DevWiki 주제 페이지 10개를 실제로 써서 GUI·brief·파일 컨텍스트로 확인. brief 목차
       우선순위(DEC-041 제안), Markdown 표 그리기. 구조(주제 뼈대, 결정은 ID로 끌어옴)는 그대로."
+    confirmed_at: 2026-12-18
   src/core/render/context.ts:
     hash: 0a84dddbc50cc92b5b4793ca07eb709b6e541aec
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: "2026-12-18 W4: AI 쪽도 주제 페이지가 뼈대(brief 목차, 파일별 주제 요약, wiki_page 전문). 결정
       원본은 결정 문서, 주제 페이지는 ID로 끌어온다는 구조 그대로."
+    confirmed_at: 2026-12-18
   src/web/ui/**:
     hash: 123806c7a9217cf056be2c1d5f77273de6176d5c
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 할 일 탭에 버튼 하나를 더했을 뿐 주제 뼈대·결정 섹션 구조는 그대로.
+    confirmed_at: 2026-12-18
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
@@ -293,12 +340,14 @@ DEC-035:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 확인 뒤 done()으로 다시 불러오고 SSE 알림 구조는 그대로.
+    confirmed_at: 2026-12-18
   src/web/ui/api.ts:
     hash: 2fbf9647577b1c2ea17cbea3d28cddcffd994a0b
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 새 화면(홈·구조·할 일·결정)도 useLoad를 써서 onWikiChange(SSE) 알림에 다시 불러옴. api.ts의
       EventSource 공유 구조는 그대로.
+    confirmed_at: 2026-12-18
 DEC-037:
   src/core/db/schema.ts:
     hash: 2d576e40afce72c8725e046d1e3c2e89d330c1e8
@@ -306,6 +355,7 @@ DEC-037:
     reviewed_by: ai
     note: "2026-12-18 W2: src/core/wiki/page.ts(합성) 추가와 v4(supersedes). 위키 기능은
       core/wiki에 모은다는 결정대로이고 본문 코드 링크 규칙은 바꾸지 않음."
+    confirmed_at: 2026-12-18
   src/core/intent/model.ts:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
     reviewed_at: 2026-12-18
@@ -315,6 +365,7 @@ DEC-037:
     reviewed_by: ai
     note: "그래프(graph.ts)와 활동 피드(timeline.ts activityFeed)도 src/core/wiki/에 둠. 스키마는
       바꾸지 않았고 doc_refs·links를 읽기만 함. refs.ts는 맨 앞 # 제목 줄만 링크에서 뺌."
+    confirmed_at: 2026-12-18
 DEC-038:
   src/core/wiki/page.ts#recentPages:
     hash: ebe9b83226016203a7a95f45c1925b9b66289abc
@@ -323,12 +374,14 @@ DEC-038:
     note: '2026-12-18: "본 뒤 바뀜" 기준을 파일 해시에서 본문 해시(bodyHash)로 바꿈. 승인처럼 frontmatter만
       바뀐 경우 경고가 뜨던 문제(사용자 보고) 수정. 기억 장소(localStorage)와 git 작성자·시각은 결정대로 그대로. 예전
       기준으로 기억한 항목은 본문이 같으면 조용히 새 기준으로 바꾼다.'
+    confirmed_at: 2026-12-18
   src/web/ui/seen.ts:
     hash: 5c91333c522db838d5ddaf4305c9aab1c934cfa4
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: seen.ts에 seenSince(이 브라우저에서 처음 연 시각, localStorage)를 더해 그 전에 바뀐 페이지는 '새
       페이지'로 표시하지 않음. 판단은 여전히 브라우저 localStorage 기준이고 작성자·시각은 git에서 읽음.
+    confirmed_at: 2026-12-18
 DEC-039:
   src/core/wiki/timeline.ts:
     hash: 77cfc1460d057acbd8adb578fa55723f73d6c4e8
@@ -336,6 +389,7 @@ DEC-039:
     reviewed_by: ai
     note: activityFeed는 docEvents·reviewEvents를 보여줄 때 합성해 쓰고 파일에 쓰지 않음. git은 읽지 않으며
       '검토 뒤 변경' 표시 규칙은 손대지 않음.
+    confirmed_at: 2026-12-18
 DEC-041:
   src/core/intent/model.ts#NARRATIVE_TYPES:
     hash: 8d09164952de3a4efb778772414fdd3d9e0f0512
@@ -372,11 +426,13 @@ DEC-043:
     reviewed_by: ai
     note: "extractDocRefs는 맨 앞 # 제목 줄을 빼는 것만 바뀌고 [[ID#절|글자]] 처리(refDocPart)는 그대로.
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
+    confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
     hash: a560776dac16d1535fbeaf498b1aa63e2f6820ff
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: startServer의 /files/ 이미지 경로는 건드리지 않음. reviews/confirm 요청 모양만 넓힘.
+    confirmed_at: 2026-12-18
   src/web/ui/markdown.tsx:
     hash: b671246d0fba833303d05f34b18165fa406449b1
     reviewed_at: 2026-12-18
@@ -399,12 +455,17 @@ DEC-044:
     reviewed_by: ai
     note: 할 일 탭의 AI 해소 확인에 한번에 확인(화면에 보인 항목만, 한 번 더 물음)을 더함. confirmed_at 덧붙이기·메모
       유지라는 결정 그대로.
+    confirmed_at: 2026-12-18
 DEC-045:
   src/core/intent/sync.ts#syncIntent:
     hash: 53be7d5851f42095cbd12a4293d616b7b54ed816
     reviewed_at: 2026-12-18
   src/core/wiki/refs.ts:
     hash: b74f632b23057ddf84fe3b03a7ae667e44556466
+    reviewed_at: 2026-12-18
+DEC-046:
+  src/core/intent/parse.ts:
+    hash: dcc02a3b3a6600e3a94cf630450cb83cc4bfdb0a
     reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
@@ -413,28 +474,32 @@ GOAL-003:
     reviewed_by: ai
     note: matchesPattern에 glob 고정 앞부분 빠른 길만 추가(빠른 길 없는 기준과 결과가 같음을 테스트로 확인). 증분 갱신
       방식 유지, 비용만 줄어듦.
+    confirmed_at: 2026-12-18
 GOAL-004:
   src/core/api.ts:
     hash: bc76a43f26946c7251d6d55153e640f10fd20b1d
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: GUI의 한번에 확인도 core/api의 같은 reviews.yaml 데이터를 씀.
+    confirmed_at: 2026-12-18
 NOGO-001:
   src/core/search.ts:
     hash: 11020a6e737b66bf694dd013959900d2d7e7d89e
     reviewed_at: 2026-12-17
 NOGO-004:
   src/**:
-    hash: e59a56283e2f6c7b2231cce75863af2d7bdcea44
+    hash: 4ed26393ef00a4d5f1793f6258fc7a3782f50a99
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 사람용 GUI 기능이고 push 판정과 무관. 검증 대상에는 반영하지 않음.
+    note: 문서 경고 규칙 정리는 push 판정과 무관한 위키 품질 개선이고 검증 대상(CivilSim 고정본)에는 반영하지 않음.
+    confirmed_at: 2026-12-18
 NOTE-001:
   src/core/push/push.ts:
     hash: 673ff4fe4af87643954ea559c7c11a2383d56ec7
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: "2026-12-18 W4: 묶음 편집의 1회 차단 동작은 바뀌지 않음. 주제 페이지는 차단하지 않으므로 이 문제를 늘리지 않는다."
+    confirmed_at: 2026-12-18
 NOTE-002:
   package.json:
     hash: 40d1fa7a2d6ddfb8cab373b8dcd03ba0e1a994cc
@@ -442,6 +507,7 @@ NOTE-002:
     reviewed_by: ai
     note: "2026-12-18 NOTE-002에 적힌 문제를 고침: prepare가 설치된 쪽에서는 건너뛴다(시험 확인). 메모 본문에 확인
       내용과 대응을 덧붙였다."
+    confirmed_at: 2026-12-18
   scripts/copy-grammars.mjs:
     hash: d3f4a5c475d6f369e4942542bab98447c8ff0642
     reviewed_at: 2026-12-18
@@ -452,21 +518,25 @@ TOPIC-001:
     reviewed_by: ai
     note: "2026-12-18 W6: CLI에 migrate 추가, api에 이전 함수, i18n 키, 서버 이미지 경로, 화면 절 이동.
       전체 구조 설명(core/api 중심, 어댑터)은 그대로 맞다."
+    confirmed_at: 2026-12-18
   src/core/api.ts:
     hash: bc76a43f26946c7251d6d55153e640f10fd20b1d
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 구조·문구 카탈로그 서술은 그대로 맞음.
+    confirmed_at: 2026-12-18
   src/core/i18n/en.ts:
     hash: 60f7dc70af3eac6920d3b4c0fafe8aa934c052ef
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 구조·문구 카탈로그 서술은 그대로 맞음.
+    confirmed_at: 2026-12-18
   src/core/i18n/ko.ts:
     hash: 8f5c594617afdd219d01b1a04c050a468ff21112
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 구조·문구 카탈로그 서술은 그대로 맞음.
+    confirmed_at: 2026-12-18
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
     reviewed_at: 2026-12-18
@@ -481,11 +551,13 @@ TOPIC-001:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 구조·문구 카탈로그 서술은 그대로 맞음.
+    confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
     hash: bd36bde4cf0a4f82ec64997b30c7afc861c64ca7
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 구조·문구 카탈로그 서술은 그대로 맞음.
+    confirmed_at: 2026-12-18
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -513,16 +585,22 @@ TOPIC-003:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
     reviewed_at: 2026-12-18
   src/core/intent/parse.ts:
-    hash: e9e67405d99e8c9c62cd24a859f361e94cdc0dcc
+    hash: dcc02a3b3a6600e3a94cf630450cb83cc4bfdb0a
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "종류 절에 covers 경고 규칙(키 없음은 경고, covers: []는 코드 없음 명시, 대체·거절 문서는 제외)을 더함. 규칙
+      버전 서술은 그대로 맞음."
+    confirmed_at: 2026-12-18
   src/core/intent/proposals.ts:
     hash: afcb572f1dc4dc1fa28a45a06a4701798c105dbe
     reviewed_at: 2026-12-18
   src/core/intent/sync.ts:
-    hash: 12a0367338eeaa65062e357ec25b5c7a07ccaab3
+    hash: 5f00ee14f9516d23e93642566ade371985a5e3b3
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: confirmResolutions 추가는 검토 기록 쪽 변경이라 의도 문서·동기화 서술은 그대로 맞음.
+    note: "종류 절에 covers 경고 규칙(키 없음은 경고, covers: []는 코드 없음 명시, 대체·거절 문서는 제외)을 더함. 규칙
+      버전 서술은 그대로 맞음."
+    confirmed_at: 2026-12-18
 TOPIC-004:
   src/core/link/links.ts#computeLinks:
     hash: 768cf7246f51ccfd901db6efa8896407754c2ae7
@@ -532,6 +610,7 @@ TOPIC-004:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 검토 기록과 해소 절에 confirmed_at 확인과 다시 stale로(hash 비우기) 서술을 더함.
+    confirmed_at: 2026-12-18
   src/core/wiki/refs.ts#bodyCovers:
     hash: 864381b81c38cb7a9c5ec5cc3648b727f482cee0
     reviewed_at: 2026-12-18
@@ -548,6 +627,7 @@ TOPIC-005:
     reviewed_by: ai
     note: "2026-12-18 W5: brief가 주제 목차를 결정보다 먼저 채우게 바뀜(예산 순서). 페이지의 brief 설명은 보여주는
       순서(비전·비목표·목표·주제 목차·미결·요청·결정·stale)라 그대로 맞다."
+    confirmed_at: 2026-12-18
   src/core/render/context.ts#renderFileContext:
     hash: 471b1c14e9a3b0fb3ebed58e0c298522ab078911
     reviewed_at: 2026-12-18
@@ -579,6 +659,7 @@ TOPIC-007:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 타임라인 절에 홈 최근 활동(activityFeed, git 제외)을 더함. 기존 타임라인 서술은 그대로 맞음.
+    confirmed_at: 2026-12-18
   src/core/wiki/tree.ts:
     hash: 3bb3de9d100e56a8cd27cba407a0aa5994103c4a
     reviewed_at: 2026-12-18
@@ -586,6 +667,7 @@ TOPIC-007:
     note: '2026-12-18 W5: tree.ts 정렬을 ID 순으로 바꿈. 페이지 서술에 "같은 단계는 ID 순(쓴 순서)"을 덧붙였고
       나머지 설명(parent, 순환·없는 상위는 맨 위와 경고)은 그대로 맞다. (이 세션의 MCP 서버가 W1 이전 코드라 주제 문서를
       몰라 개발 소스 API로 해소)'
+    confirmed_at: 2026-12-18
 TOPIC-008:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
@@ -598,6 +680,7 @@ TOPIC-008:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: AI 해소 확인 절에 한번에 확인(items, 한 번 더 묻기, 전부 아니면 아무것도 기록 안 함)을 더함.
+    confirmed_at: 2026-12-18
   src/web/ui/graph.tsx:
     hash: 5c63320f88dfd11fa53fbc9a0d2c4e9870bdf5b1
     reviewed_at: 2026-12-18
@@ -606,12 +689,14 @@ TOPIC-008:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: AI 해소 확인 절에 한번에 확인(items, 한 번 더 묻기, 전부 아니면 아무것도 기록 안 함)을 더함.
+    confirmed_at: 2026-12-18
   src/web/ui/markdown.tsx:
     hash: b671246d0fba833303d05f34b18165fa406449b1
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: "2026-12-18 W6: 서술에 본문 이미지(/files/, 저장소 안 png·jpg·gif·webp만, SVG 제외)를
       덧붙였다. 나머지 설명 그대로."
+    confirmed_at: 2026-12-18
 TOPIC-009:
   scripts/prepare.mjs:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
@@ -621,12 +706,14 @@ TOPIC-009:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: "2026-12-18 W6: CLI 목록에 migrate를 덧붙였다. MCP 도구 목록은 그대로(이전은 CLI만)."
+    confirmed_at: 2026-12-18
   src/core/api.ts:
     hash: bc76a43f26946c7251d6d55153e640f10fd20b1d
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: api.ts의 confirmAiResolution이 confirmAiResolutions(여러 건)로 바뀜. GUI 전용이고
       MCP·CLI 서술은 그대로 맞음.
+    confirmed_at: 2026-12-18
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
     reviewed_at: 2026-12-18

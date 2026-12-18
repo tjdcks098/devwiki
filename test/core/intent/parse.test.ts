@@ -33,6 +33,11 @@ test('필수 필드가 빠지면 경고만 하고, id·type이 없으면 건너�
   assert.equal(noCovers.doc.status, 'accepted');
   assert.deepEqual(warningKeys(noCovers), ['intent.warn.missingField:status', 'intent.warn.missingField:covers']);
 
+  // 효력 없는 문서는 covers를 따지지 않고, 코드와 무관한 문서는 covers: []로 경고를 끈다
+  assert.deepEqual(warningKeys(parseIntentDoc('d.md', doc('id: DEC-002\ntype: decision\nstatus: superseded'))), []);
+  assert.deepEqual(warningKeys(parseIntentDoc('d.md', doc('id: DEC-003\ntype: decision\nstatus: rejected'))), []);
+  assert.deepEqual(warningKeys(parseIntentDoc('d.md', doc('id: DEC-004\ntype: decision\nstatus: accepted\ncovers: []'))), []);
+
   assert.equal(parseIntentDoc('d.md', doc('type: decision')).doc, undefined);
   assert.equal(parseIntentDoc('d.md', '# frontmatter 없음').doc, undefined);
   assert.deepEqual(warningKeys(parseIntentDoc('d.md', '# 없음')), ['intent.warn.noFrontmatter:']);

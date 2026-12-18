@@ -23,6 +23,8 @@ created_at: 2026-12-18
 
 결정에는 강도(must/should), 결정일·확인일, 구현 상태(`implementation: design | done`)가 붙는다. 주제 페이지는 `parent`로 목차 트리를 만든다.
 
+비전·목표·비목표·결정은 `covers`(적용되는 코드)를 적는다. 키가 아예 없으면 "코드를 걸지 판단하지 않았다"는 뜻으로 보고 경고한다(`src/core/intent/parse.ts`). 원칙·계획처럼 코드와 무관한 문서는 `covers: []`로 적어 경고를 끈다. 대체·거절된 문서는 효력이 없어 경고하지 않는다.
+
 ## 흐름
 
 1. AI가 `wiki_propose`로 제안하면 `.devwiki/proposals/`에 `proposed`로 쓴다.
@@ -43,6 +45,7 @@ created_at: 2026-12-18
 - [[DEC-015]]
 - [[DEC-024]]
 - [[DEC-045]]
+- [[DEC-046]]
 - [[DEC-012]]
 - [[DEC-026]]
 - [[DEC-027]]

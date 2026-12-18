@@ -80,7 +80,8 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
 
   const covers = [];
   if (fm['covers'] === undefined) {
-    if (info.expectsCovers) warn('intent.warn.missingField', { field: 'covers' });
+    // 대체·거절된 문서는 효력이 없어 코드를 걸지 따질 이유가 없다. 코드와 무관한 유효 문서는 covers: []로 적어 경고를 끈다.
+    if (info.expectsCovers && status !== 'superseded' && status !== 'rejected') warn('intent.warn.missingField', { field: 'covers' });
   } else if (!Array.isArray(fm['covers'])) {
     warn('intent.warn.badCover', { value: JSON.stringify(fm['covers']) });
   } else {

@@ -60,7 +60,7 @@ function readCache(db: Db): DocsCache | undefined {
  * 문서에서 인덱스를 만드는 규칙(문서 링크·본문 코드 링크 추출 등)이 바뀌면 올린다.
  * 지문에 섞여 있어, 파일이 그대로여도 새 규칙으로 다시 만든다 (코드 쪽 EXTRACTOR_VERSION과 같은 역할, DEC-011).
  */
-const INTENT_RULES_VERSION = 2;
+const INTENT_RULES_VERSION = 3;
 
 const fingerprintOf = (paths: WikiPaths) => `r${INTENT_RULES_VERSION}:${docsFingerprint(paths)}`;
 
