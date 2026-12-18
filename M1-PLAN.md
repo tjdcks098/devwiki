@@ -480,7 +480,7 @@ A6 완료 후 대상 프로젝트를 정하고 3주간 측정한다. 매주 회�
 | W3 타임라인 ✅ | 주제 페이지·결정 섹션의 시간순 이력: 결정 변화 + 연결 코드의 git 커밋 + 서술 변경 | git에서 만듦, 토큰 0. 2026-12-18 완료: `src/core/wiki/timeline.ts`, API `/api/docs/:id/timeline`·`/api/decisions/log`, 문서 페이지 아래 타임라인·결정 섹션 시간순. "검토 뒤 변경"은 검토한 날보다 뒤만(제안 DEC-039) |
 | W4 AI 쪽 ✅ | brief 주제 목차, 파일을 다룰 때 주제 요약, `wiki_page` MCP 도구, 주제 페이지 stale 알림(편집 직후·회고) | push 판정에 따라 조정. 2026-12-18 구현: 읽을 때 주제 요약(막지 않음), 편집 직후·회고에 주제 stale 알림, brief 주제 목차, `wiki_page`(`src/core/render/page.ts`). 측정은 결정만 센다. DEC-036 대체 제안 DEC-040 |
 | W5 DevWiki 주제 페이지 ✅ | DevWiki 자신의 주제 페이지를 이 세션이 쓴다(DEC-026: 그 프로젝트를 개발하는 세션이 쓴다) | 실제로 써 보며 W1~W4를 다듬음. 2026-12-18: 주제 10개(TOPIC-001~010). 다듬은 것: brief 목차 우선(제안 DEC-041), 목차 ID 순·작성 기준(제안 DEC-042), GUI Markdown 표 |
-| W6 이전 도구 | 기존 문서를 .devwiki로 옮기고 상대 링크를 고치는 도구. CivilSim 이전은 기간 뒤 CivilSim 세션이 함 | |
+| W6 이전 도구 ✅ | 기존 문서를 .devwiki로 옮기고 상대 링크를 고치는 도구. CivilSim 이전은 기간 뒤 CivilSim 세션이 함 | 2026-12-18: `devwiki migrate plan/apply`, `[[ID#절]]`, GUI 이미지 표시 (제안 DEC-043). CivilSim 복제본으로 54개 이전 확인 |
 
 ### 구조 (2026-12-18 합의)
 

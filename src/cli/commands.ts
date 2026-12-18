@@ -1,6 +1,8 @@
 import type { ParseArgsConfig } from 'node:util';
 import {
   acceptIntentDoc,
+  applyDocMigration,
+  planDocMigration,
   getBrief,
   getFileContext,
   getIndexStatus,
@@ -334,6 +336,38 @@ const logCommand: Command = {
     }),
 };
 
+const migrateCommand: Command = {
+  name: 'migrate',
+  summary: 'cmd.migrate.summary',
+  positionals: true,
+  options: { force: { type: 'boolean' }, 'dry-run': { type: 'boolean' } },
+  optionHelp: ['cmd.migrate.args', 'cmd.migrate.opts'],
+  run: (ctx, values, positionals) =>
+    withWiki(ctx.root, async wiki => {
+      const [step, dir, ...rest] = positionals;
+      if (step === 'plan' && dir && rest.length === 0) {
+        const { plan, path } = planDocMigration(wiki, dir, values['force'] === true);
+        const count = (kind: string) => plan.files.filter(f => f.kind === kind).length;
+        ctx.out(ctx.t('migrate.planned', { path, total: plan.files.length, topic: count('topic'), reference: count('reference'), checklist: count('checklist') }));
+        return EXIT.ok;
+      }
+      if (step === 'apply' && !dir) {
+        const r = await applyDocMigration(wiki, values['dry-run'] === true);
+        if (r.dryRun) ctx.out(ctx.t('migrate.dryRun'));
+        for (const w of r.written) ctx.out(`  ${w.id} ← ${w.source} (${ctx.t('migrate.lines', { n: w.lines })})`);
+        ctx.out(ctx.t(r.dryRun ? 'migrate.wouldWrite' : 'migrate.written', { count: r.written.length, requests: r.requests }));
+        for (const w of r.warnings) ctx.out(`  ⚠ ${ctx.t(w.key, w.params)}`);
+        if (r.outsideRefs.length) {
+          ctx.out(ctx.t('migrate.outsideRefs', { count: r.outsideRefs.length }));
+          for (const o of r.outsideRefs) ctx.out(`  ${o.file}:${o.line}  ${o.source} → ${o.id}`);
+        }
+        return EXIT.ok;
+      }
+      ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.migrate.args') }));
+      return EXIT.usage;
+    }),
+};
+
 const reportCommand: Command = {
   name: 'report',
   summary: 'cmd.report.summary',
@@ -422,4 +456,5 @@ export const COMMANDS: readonly Command[] = [
   serveCommand,
   logCommand,
   reportCommand,
+  migrateCommand,
 ];

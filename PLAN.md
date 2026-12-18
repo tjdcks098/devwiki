@@ -438,6 +438,7 @@ M1-PLAN.md §3.1에 두 지표를 더한다.
 ### 13.7 기존 프로젝트 문서의 이전 (CivilSim)
 
 - **범위:** 주제 설계 문서 → 주제 페이지, 조사 자료(`docs/knowledge-research/`) → 자료, 할 일 목록(`checklist.md`) → 요청 목록(`requests.md`). 이미지와 보고서는 그 자리에 둔다.
+- **도구 (W6, 제안 DEC-043):** `devwiki migrate plan docs` → 계획 고치기 → `devwiki migrate apply --dry-run` → `apply`. 옮긴 뒤 알려 주는 바깥 참조(코드 주석, README, 결정 covers)는 CivilSim 세션이 고친다.
 - **시점과 주체:** 검증 기간이 끝난 뒤, CivilSim 세션이 옮긴다(DEC-026). 문서 안의 상대 링크(`../src/...`)를 고치는 일은 DevWiki 도구가 한다(토큰 0). 본문의 "사용자가 정한 것" 표는 결정 문서로 옮기고 `[[DEC-xxx]]`로 바꾸는 일을 점진적으로 한다.
 
 ### 13.8 근거 수집 (관찰 기간)

@@ -143,3 +143,9 @@ button:focus-visible, a:focus-visible, textarea:focus-visible { outline: 2px sol
 .md-table { border-collapse: collapse; margin: 0.6rem 0; font-size: 0.92rem; }
 .md-table th, .md-table td { border: 1px solid var(--border); padding: 0.3rem 0.6rem; text-align: left; vertical-align: top; }
 .md-table th { background: var(--code-bg); }
+
+/* 본문 이미지 (저장소 안 파일, /files/) */
+.md-image { max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 4px; margin: 0.4rem 0; display: block; }
+
+/* [[ID#절]]로 옮겨 갈 때 제목이 위 막대에 가리지 않게 */
+.markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { scroll-margin-top: 3.5rem; }

@@ -51,12 +51,11 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: aed1231dd1db454b9de7fe27ddf053d8b87a9c16
+    hash: b0d66ee1091f6102b67998d7a077aee42c529589
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W4: brief.topics, context.topic*,
-      push.topicStaleNotice·stopTopicStale, mcp.tool.page·arg.parent, page.* 문구를
-      en·ko 모두에 추가. core는 키만 쓴다."
+    note: "2026-12-18 W6: migrate 관련 사용자 메시지를 en·ko 카탈로그에 키로 추가(migrate.*,
+      cmd.migrate.*). core는 키와 params만 다룬다."
 DEC-011:
   src/core/code/extract.ts:
     hash: e96059e91314020f59d306ce1948072eb0b8eeda
@@ -125,12 +124,12 @@ DEC-019:
     reviewed_at: 2026-12-17
 DEC-020:
   src/web/server.ts:
-    hash: 7a7ceb8409f3ba8c01d7a1557ef2f070a5a0808c
+    hash: b773107bf2c000a9ea62115b09810e6a53a2d232
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W3: 새 라우트 GET /api/docs/:id/timeline, /api/decisions/log는 읽기
-      전용이라 Host 검사만 거치고 쓰기 경로 없음. 타임라인 화면은 Preact 요소로만 그리고(커밋 제목·메모는 텍스트), 링크는 앱
-      안 해시뿐."
+    note: "2026-12-18 W6: /files/ 이미지 경로도 같은 Host 검사 안에 있고 GET만, 저장소 안
+      png·jpg·gif·webp만, realpath로 저장소 밖 차단, SVG 제외. 이미지는 Preact img 요소로 그려 HTML
+      문자열 없음. 경로 조작·SVG·코드 파일 404를 테스트로 확인."
   src/web/ui/api.ts:
     hash: 93afce9e5c7ed8b9b1002e5db186383c0d57ff22
     reviewed_at: 2026-12-18
@@ -138,25 +137,27 @@ DEC-020:
     note: "2026-12-18: ui/api.ts 타입 필드 이름만 바꿈(fileHash→bodyHash). 서버 보안 경로와 그리기 방식
       변화 없음."
   src/web/ui/markdown.tsx:
-    hash: 7286227ac6b3449b43c4ec5c045c6a185b1047b7
+    hash: b671246d0fba833303d05f34b18165fa406449b1
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W5: markdown.tsx에 GFM 표 그리기 추가. 표도 Preact 요소(table/th/td)로만
-      만들고 칸 안은 기존 inline()을 거쳐 링크 규칙(앱 안 해시·http(s)만) 그대로. HTML 문자열 없음."
+    note: "2026-12-18 W6: /files/ 이미지 경로도 같은 Host 검사 안에 있고 GET만, 저장소 안
+      png·jpg·gif·webp만, realpath로 저장소 밖 차단, SVG 제외. 이미지는 Preact img 요소로 그려 HTML
+      문자열 없음. 경로 조작·SVG·코드 파일 404를 테스트로 확인."
 DEC-021:
   src/cli/**:
-    hash: 1f3017434c8259992cba0f9bfe237846956db554
+    hash: 4e7e0ad11d92a13ec98e40671a4f4000fb5dd180
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 2026-12-18 기간 경계 해석(parsePeriodBound)을 CLI에서 core/usage/report.ts로 옮기고
-      core/api에서 내보냄. CLI는 core/api만 import하고 인자 검사·출력만 한다. 검증용 스크립트는 배포물 밖에서
-      core 유틸을 직접 쓴다.
+    note: "2026-12-18 W6: 이전 로직은 core/wiki/migrate.ts, api.ts의
+      planDocMigration·applyDocMigration을 CLI migrate가 부르기만 한다. 웹은 이미지 전달·화면
+      그리기만 추가."
   src/core/api.ts:
-    hash: 66ea0fbbca0b8721a838e4dd6f078fb19c1ccae2
+    hash: 21d4d55f16fbdef1427cdfd6846ff23528497a51
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W4: 페이지 글 합성은 core/render/page.ts, 노출은 core/api getWikiPage.
-      MCP 서버는 도구 등록과 인자 전달만 한다."
+    note: "2026-12-18 W6: 이전 로직은 core/wiki/migrate.ts, api.ts의
+      planDocMigration·applyDocMigration을 CLI migrate가 부르기만 한다. 웹은 이미지 전달·화면
+      그리기만 추가."
   src/git/**:
     hash: 894530af63963d1f4a7b9d46780dce7cd1288b98
     reviewed_at: 2026-12-17
@@ -174,10 +175,12 @@ DEC-021:
     note: "2026-12-18 W4: 페이지 글 합성은 core/render/page.ts, 노출은 core/api getWikiPage.
       MCP 서버는 도구 등록과 인자 전달만 한다."
   src/web/**:
-    hash: 84802b8599342ceb02724e50f991da08e77ac24a
+    hash: af38aa8411df582baefbe099b3fe00eaa1f31a17
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W5: 화면 그리기(Markdown 표)만 바뀜. 로직 위치 변화 없음."
+    note: "2026-12-18 W6: 이전 로직은 core/wiki/migrate.ts, api.ts의
+      planDocMigration·applyDocMigration을 CLI migrate가 부르기만 한다. 웹은 이미지 전달·화면
+      그리기만 추가."
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: f1e61c73e8cde7288b5bcfcd75bf655e21dde025
@@ -255,10 +258,11 @@ DEC-031:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 7a7ceb8409f3ba8c01d7a1557ef2f070a5a0808c
+    hash: b773107bf2c000a9ea62115b09810e6a53a2d232
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 2026-12-18 W3 서버 변경은 개발 소스만. CivilSim GUI는 고정본(d048d99)이라 영향 없음.
+    note: "2026-12-18 W6: 개발 소스 server.ts만 바뀜. CivilSim은 고정본 서버를 쓰므로 영향 없음. 시험은 임시
+      폴더의 CivilSim 복제본에서만 했다."
 DEC-032:
   src/core/intent/model.ts:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
@@ -280,21 +284,20 @@ DEC-032:
     note: "2026-12-18 W4: AI 쪽도 주제 페이지가 뼈대(brief 목차, 파일별 주제 요약, wiki_page 전문). 결정
       원본은 결정 문서, 주제 페이지는 ID로 끌어온다는 구조 그대로."
   src/web/ui/**:
-    hash: 3f835bc00554061814d9a2f520969c0fb9866b98
+    hash: 1a23d47c09972399f73a68678000f1039f1f891f
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W5: DevWiki 주제 페이지 10개를 실제로 써서 GUI·brief·파일 컨텍스트로 확인. brief 목차
-      우선순위(DEC-041 제안), Markdown 표 그리기. 구조(주제 뼈대, 결정은 ID로 끌어옴)는 그대로."
+    note: "2026-12-18 W6: 화면에 [[ID#절]] 절 이동과 본문 이미지 표시 추가. 주제 뼈대·결정 ID 끌어오기 구조 그대로."
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 7a7ceb8409f3ba8c01d7a1557ef2f070a5a0808c
+    hash: b773107bf2c000a9ea62115b09810e6a53a2d232
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W3: SSE 구조는 그대로. 타임라인도 useLoad를 써서 위키 변경 푸시 때 다시 불러온다. 서버 쪽은
-      라우트만 추가."
+    note: "2026-12-18 W6: server.ts에 /files/ 이미지 경로만 추가. SSE(/api/events)와 감시 동작은
+      그대로."
   src/web/ui/api.ts:
     hash: 93afce9e5c7ed8b9b1002e5db186383c0d57ff22
     reviewed_at: 2026-12-18
@@ -311,11 +314,11 @@ DEC-037:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
     reviewed_at: 2026-12-18
   src/core/wiki/**:
-    hash: 09fb33ae29d9a9d22e3a0ea23661a4ed2ceef596
+    hash: e29952a83012dad7b55bab1e6af96d5216129407
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W5: tree.ts 같은 단계 정렬을 제목순에서 ID 순으로(작성 기준 결정 제안). 위키 기능
-      위치·스키마·링크 규칙은 그대로."
+    note: "2026-12-18 W6: 위키 기능(migrate.ts, refs.ts의 [[ID#절]]·이미지 제외)을
+      src/core/wiki에 둠. 스키마 변화 없음, doc_refs에는 문서 부분만 저장."
 DEC-038:
   src/core/wiki/page.ts#recentPages:
     hash: ebe9b83226016203a7a95f45c1925b9b66289abc
@@ -354,6 +357,22 @@ DEC-042:
   src/core/wiki/tree.ts#topicTree:
     hash: fa6eb99ed00b8aa2b260d0071b29d2482133462a
     reviewed_at: 2026-12-18
+DEC-043:
+  src/core/wiki/migrate.ts:
+    hash: 2acd56e28042af00842ecc46915edc416d704574
+    reviewed_at: 2026-12-18
+  src/core/wiki/refs.ts#extractCodeMentions:
+    hash: c5682996ded8192be8c82076d250a0794c7c2e3e
+    reviewed_at: 2026-12-18
+  src/core/wiki/refs.ts#extractDocRefs:
+    hash: 98471371fdedc0caf1b65c9e64a342ae7399a7c5
+    reviewed_at: 2026-12-18
+  src/web/server.ts#startServer:
+    hash: 4bc4dfb9f974c53b646dc8836a84c3d95cfcd123
+    reviewed_at: 2026-12-18
+  src/web/ui/markdown.tsx:
+    hash: b671246d0fba833303d05f34b18165fa406449b1
+    reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
     hash: f90cc5fd1cdb57cc6308a2dffde9547bed88afe7
@@ -363,22 +382,22 @@ GOAL-003:
       방식 유지, 비용만 줄어듦.
 GOAL-004:
   src/core/api.ts:
-    hash: 66ea0fbbca0b8721a838e4dd6f078fb19c1ccae2
+    hash: 21d4d55f16fbdef1427cdfd6846ff23528497a51
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W4: wiki_page는 GUI 주제 페이지와 같은 pageExtras(인덱스)를 써서 같은 자동 부분을
-      보여준다."
+    note: "2026-12-18 W6: migrate는 CLI만이지만 결과 문서는 같은 인덱스로 AI(brief·wiki_page)와 GUI가
+      함께 본다."
 NOGO-001:
   src/core/search.ts:
     hash: 11020a6e737b66bf694dd013959900d2d7e7d89e
     reviewed_at: 2026-12-17
 NOGO-004:
   src/**:
-    hash: 695ec1e275f98e6debf6b73f329753efc65cd26d
+    hash: 3a5d353d616173e702d76e6984b70e849ecdfb05
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W5: DevWiki 자신의 주제 페이지 작성과 그에 따른 GUI·brief 다듬기. 검증 대상
-      CivilSim은 고정본, 측정 지표 정의 변화 없음."
+    note: "2026-12-18 W6: 이전 도구와 GUI 이미지·절 링크는 검증과 무관한 개선. CivilSim 원본은 손대지 않았고 고정본도
+      그대로."
 NOTE-001:
   src/core/push/push.ts:
     hash: 673ff4fe4af87643954ea559c7c11a2383d56ec7
@@ -397,17 +416,29 @@ NOTE-002:
     reviewed_at: 2026-12-18
 TOPIC-001:
   src/cli/commands.ts:
-    hash: 3f1841ef0fedbefcafb2b3e7e5f12808d51e7665
+    hash: a572c1d928232cf3166db069bd449ec83c5915e7
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: CLI에 migrate 추가, api에 이전 함수, i18n 키, 서버 이미지 경로, 화면 절 이동.
+      전체 구조 설명(core/api 중심, 어댑터)은 그대로 맞다."
   src/core/api.ts:
-    hash: 66ea0fbbca0b8721a838e4dd6f078fb19c1ccae2
+    hash: 21d4d55f16fbdef1427cdfd6846ff23528497a51
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: CLI에 migrate 추가, api에 이전 함수, i18n 키, 서버 이미지 경로, 화면 절 이동.
+      전체 구조 설명(core/api 중심, 어댑터)은 그대로 맞다."
   src/core/i18n/en.ts:
-    hash: 55ddfc99b62b840a6fbccefda5622b02f2b5210e
+    hash: de518ee1c2b5e9062352f423ae9c75a2d7e9274d
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: CLI에 migrate 추가, api에 이전 함수, i18n 키, 서버 이미지 경로, 화면 절 이동.
+      전체 구조 설명(core/api 중심, 어댑터)은 그대로 맞다."
   src/core/i18n/ko.ts:
-    hash: e7242c43b7bea73f849f2f95ea590ce8fac59337
+    hash: 3c8e798c82ad3b6d1f96daa781924532cac259a5
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: CLI에 migrate 추가, api에 이전 함수, i18n 키, 서버 이미지 경로, 화면 절 이동.
+      전체 구조 설명(core/api 중심, 어댑터)은 그대로 맞다."
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
     reviewed_at: 2026-12-18
@@ -418,11 +449,17 @@ TOPIC-001:
     hash: a1e0434bbe200e3e4633ac8001b1a01fb008e506
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 7a7ceb8409f3ba8c01d7a1557ef2f070a5a0808c
+    hash: b773107bf2c000a9ea62115b09810e6a53a2d232
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: CLI에 migrate 추가, api에 이전 함수, i18n 키, 서버 이미지 경로, 화면 절 이동.
+      전체 구조 설명(core/api 중심, 어댑터)은 그대로 맞다."
   src/web/ui/main.tsx:
-    hash: 146ba42d3d5a98165388dbe3d0ffd8ee70ffae57
+    hash: e4cbb48f142a36f78f12efc2cb39a6564c8415b9
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: CLI에 migrate 추가, api에 이전 함수, i18n 키, 서버 이미지 경로, 화면 절 이동.
+      전체 구조 설명(core/api 중심, 어댑터)은 그대로 맞다."
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -498,6 +535,9 @@ TOPIC-007:
   src/core/render/page.ts:
     hash: 6a79487a7dcabd60685c71da3d8d8dba29deec02
     reviewed_at: 2026-12-18
+  src/core/wiki/migrate.ts:
+    hash: 2acd56e28042af00842ecc46915edc416d704574
+    reviewed_at: 2026-12-18
   src/core/wiki/page.ts#pageExtras:
     hash: 91bb0052483023701fc92e6a6caab6602c73447f
     reviewed_at: 2026-12-18
@@ -519,27 +559,37 @@ TOPIC-008:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 7a7ceb8409f3ba8c01d7a1557ef2f070a5a0808c
-    reviewed_at: 2026-12-18
-  src/web/ui/main.tsx:
-    hash: 146ba42d3d5a98165388dbe3d0ffd8ee70ffae57
-    reviewed_at: 2026-12-18
-  src/web/ui/markdown.tsx:
-    hash: 7286227ac6b3449b43c4ec5c045c6a185b1047b7
+    hash: b773107bf2c000a9ea62115b09810e6a53a2d232
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: '2026-12-18 W5: markdown.tsx에 표 그리기 추가. "HTML 문자열 없이 Preact 요소로 그린다", 링크
-      규칙 설명 그대로 맞다.'
+    note: "2026-12-18 W6: 서술에 본문 이미지(/files/, 저장소 안 png·jpg·gif·webp만, SVG 제외)를
+      덧붙였다. 나머지 설명 그대로."
+  src/web/ui/main.tsx:
+    hash: e4cbb48f142a36f78f12efc2cb39a6564c8415b9
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: 서술에 본문 이미지(/files/, 저장소 안 png·jpg·gif·webp만, SVG 제외)를
+      덧붙였다. 나머지 설명 그대로."
+  src/web/ui/markdown.tsx:
+    hash: b671246d0fba833303d05f34b18165fa406449b1
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: 서술에 본문 이미지(/files/, 저장소 안 png·jpg·gif·webp만, SVG 제외)를
+      덧붙였다. 나머지 설명 그대로."
 TOPIC-009:
   scripts/prepare.mjs:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: 3f1841ef0fedbefcafb2b3e7e5f12808d51e7665
+    hash: a572c1d928232cf3166db069bd449ec83c5915e7
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: CLI 목록에 migrate를 덧붙였다. MCP 도구 목록은 그대로(이전은 CLI만)."
   src/core/api.ts:
-    hash: 66ea0fbbca0b8721a838e4dd6f078fb19c1ccae2
+    hash: 21d4d55f16fbdef1427cdfd6846ff23528497a51
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: "2026-12-18 W6: CLI 목록에 migrate를 덧붙였다. MCP 도구 목록은 그대로(이전은 CLI만)."
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
     reviewed_at: 2026-12-18

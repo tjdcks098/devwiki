@@ -27,7 +27,7 @@ created_at: 2026-12-18
 
 ## 보안
 
-127.0.0.1에만 열고, 모든 요청의 Host를 검사하며, 쓰기 요청은 Origin과 실행마다 새로 만드는 토큰까지 확인한다. 문서는 HTML 문자열 없이 Preact 요소로 그린다(`src/web/ui/markdown.tsx`). 링크는 앱 안 주소와 http(s)만 건다.
+127.0.0.1에만 열고, 모든 요청의 Host를 검사하며, 쓰기 요청은 Origin과 실행마다 새로 만드는 토큰까지 확인한다. 문서는 HTML 문자열 없이 Preact 요소로 그린다(`src/web/ui/markdown.tsx`). 링크는 앱 안 주소와 http(s)만 건다. 본문 이미지는 `/files/<경로>`로 받는데, 서버는 저장소 안의 png·jpg·gif·webp만 읽기 전용으로 준다(SVG 제외).
 
 ## 정한 것
 
@@ -35,3 +35,4 @@ created_at: 2026-12-18
 - [[DEC-035]]
 - [[DEC-038]]
 - [[DEC-027]]
+- [[DEC-043]]

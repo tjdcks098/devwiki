@@ -25,6 +25,8 @@ import { renderWikiPage } from './render/page.ts';
 import { decisionLog, docTimeline, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
 import { bodyHash, codeView, decisionList, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
+import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
+import { loadDocs } from './intent/store.ts';
 import { computeReport, modeAt, parsePeriodBound, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
@@ -507,6 +509,25 @@ export function closeUserRequest(wiki: Wiki, id: string, input: CloseRequestInpu
 /** 사람만 쓴다 (MCP에는 열지 않는다). */
 export function reopenUserRequest(wiki: Wiki, id: string, now = new Date()): RequestItem {
   return reopenRequest(wiki.paths, id, wiki.t, now);
+}
+
+// ── 기존 문서 이전 (W6, PLAN.md §13.7) ──
+
+/** 이전 계획 파일(.devwiki/migrate-plan.yaml)을 만든다. 이미 있으면 force일 때만 덮어쓴다. */
+export function planDocMigration(wiki: Wiki, sourceDir: string, force = false): { plan: MigratePlan; path: string } {
+  const file = planFile(wiki.paths);
+  const path = toRepoRelative(wiki.paths.root, file);
+  if (existsSync(file) && !force) throw new DevWikiError('migrate.planExists', { path });
+  const plan = planMigration(wiki.paths, loadDocs(wiki.paths).docs, sourceDir);
+  writeFileSync(file, renderPlan(plan, wiki.t), 'utf8');
+  return { plan, path };
+}
+
+/** 계획 파일대로 옮긴다. 옮긴 뒤 인덱스를 갱신해 새 문서와 링크를 바로 읽게 한다. */
+export async function applyDocMigration(wiki: Wiki, dryRun: boolean, now = new Date()): Promise<MigrateResult> {
+  const result = applyMigration(wiki.paths, loadDocs(wiki.paths).docs, readPlan(wiki.paths), wiki.t, now, dryRun);
+  if (!dryRun) await refreshWiki(wiki);
+  return result;
 }
 
 export function openWiki(root: string): Wiki {

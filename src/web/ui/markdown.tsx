@@ -2,7 +2,9 @@
 // HTML 문자열을 만들지 않고 Preact 요소를 직접 만든다. 그래서 문서에 어떤 글자가 들어 있어도 스크립트로 실행되지 않는다.
 import type { ComponentChildren, VNode } from 'preact';
 
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^[\]\n]+\]\])|(\[[^\]]+\]\([^)\s]+\))/g;
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^[\]\n]+\]\])|(!\[[^\]]*\]\([^)\s]+\))|(\[[^\]]+\]\([^)\s]+\))/g;
+/** 서버가 내주는 이미지 종류 (src/web/server.ts IMAGE_TYPES와 같게). SVG는 스크립트를 품을 수 있어 뺀다 */
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
 
 /** 본문 링크를 화면 링크로 바꾸는 데 필요한 것. 없으면 글자 그대로 보여준다 */
 export interface LinkContext {
@@ -10,6 +12,39 @@ export interface LinkContext {
   refs?: ReadonlyMap<string, { id: string; title: string } | null>;
   /** 코드 페이지로 이을 파일 경로 (이 문서가 연결한 파일) */
   codeFiles?: ReadonlySet<string>;
+  /** 이 문서 파일의 루트 기준 경로. 상대 경로 링크·이미지를 풀 때 쓴다 */
+  docPath?: string;
+}
+
+/** 링크 대상을 저장소 루트 기준 경로로 푼다. '/'로 시작하면 루트 기준, 아니면 문서 위치 기준. URL·루트 밖이면 null */
+function repoPath(href: string, docPath: string | undefined): string | null {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//') || href.startsWith('#')) return null;
+  let raw = href.split('#')[0]!;
+  try {
+    raw = decodeURI(raw);
+  } catch {
+    // 잘못된 퍼센트 인코딩은 적힌 그대로 쓴다
+  }
+  const base = raw.startsWith('/') ? [] : (docPath ?? '').split('/').slice(0, -1);
+  const parts = [...base];
+  for (const seg of raw.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      if (!parts.length) return null;
+      parts.pop();
+    } else parts.push(seg);
+  }
+  return parts.length ? parts.join('/') : null;
+}
+
+/** 문서 화면 주소. [[ID#절]]의 절은 주소 뒤에 붙이고 화면이 그 제목으로 옮겨 간다 */
+export function docHref(id: string, section?: string | null): string {
+  return `#/docs/${encodeURIComponent(id)}${section ? `#${encodeURIComponent(section)}` : ''}`;
+}
+
+/** 제목 비교용 이름: GitHub 앵커처럼 소문자, 공백은 '-', 글자·숫자·'-'·'_' 밖은 뺀다 */
+export function slug(text: string): string {
+  return text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-');
 }
 
 const encPath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
@@ -28,15 +63,31 @@ function inline(text: string, ctx: LinkContext): ComponentChildren[] {
       out.push(<strong>{token.slice(2, -2)}</strong>);
     } else if (m[3]) {
       const [target, label] = token.slice(2, -2).split('|').map(s => s.trim()) as [string, string | undefined];
-      const doc = ctx.refs?.get(target);
+      const hash = target.indexOf('#');
+      const docPart = (hash < 0 ? target : target.slice(0, hash)).trim();
+      const section = hash < 0 ? null : target.slice(hash + 1).trim() || null;
+      const doc = ctx.refs?.get(docPart);
+      // 절은 앵커 표기(공백 → '-')로 적혀 오므로 보일 때는 공백으로 되돌린다
+      const sectionText = section?.replace(/-/g, ' ');
+      const text = label || (doc ? (section ? `${doc.title} § ${sectionText}` : doc.title) : target);
       out.push(
-        doc ? <a class="wikilink" href={`#/docs/${encodeURIComponent(doc.id)}`} title={doc.id}>{label || doc.title}</a>
-          : <span class="wikilink missing" title={target}>{label || target}</span>,
+        doc ? <a class="wikilink" href={docHref(doc.id, section)} title={section ? `${doc.id} § ${section}` : doc.id}>{text}</a>
+          : <span class="wikilink missing" title={target}>{text}</span>,
       );
+    } else if (m[4]) {
+      const [, alt, href] = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token) ?? [];
+      const path = href ? repoPath(href, ctx.docPath) : null;
+      // 저장소 안의 이미지만 서버(/files/)에서 불러온다. 외부 이미지는 불러오지 않고 이름만 보여준다.
+      out.push(path && IMAGE_EXT.test(path) ? <img class="md-image" src={`/files/${encPath(path)}`} alt={alt ?? ''} title={alt || path} loading="lazy" />
+        : <span title={href}>{alt || href}</span>);
     } else {
       const [, label, href] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token) ?? [];
-      // http(s) 링크만 건다. 나머지(상대 경로, javascript: 등)는 이름만 보여주고 주소는 툴팁에 둔다.
-      out.push(href && /^https?:\/\//.test(href) ? <a href={href} target="_blank" rel="noreferrer">{label}</a> : <span title={href}>{label}</span>);
+      // http(s) 링크와, 이 문서가 연결한 코드 파일(코드 페이지)만 건다. 나머지(javascript: 등)는 이름만 보여주고 주소는 툴팁에 둔다.
+      const path = href ? repoPath(href, ctx.docPath) : null;
+      out.push(href && /^https?:\/\//.test(href) ? <a href={href} target="_blank" rel="noreferrer">{label}</a>
+        : path && ctx.codeFiles?.has(path) ? <a href={`#/code/${encPath(path)}`}>{label}</a>
+        : path && IMAGE_EXT.test(path) ? <a href={`/files/${encPath(path)}`} target="_blank" rel="noreferrer">{label}</a>
+        : <span title={href}>{label}</span>);
     }
     last = m.index + token.length;
   }

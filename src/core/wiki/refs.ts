@@ -23,18 +23,25 @@ export function stripFences(body: string): string {
 }
 
 const INLINE_CODE = /`([^`\n]+)`/g;
-/** [[대상]] 또는 [[대상|보이는 글자]] */
+/** [[대상]], [[대상|보이는 글자]], [[대상#절]] */
 const WIKI_LINK = /\[\[([^[\]\n|]+)(?:\|[^[\]\n]*)?\]\]/g;
-const MD_LINK = /\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+/** 앞의 '!'까지 잡아 이미지(![..](..))를 가려낸다 */
+const MD_LINK = /(!?)\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 const PATH_LIKE = /^[\p{L}\p{N}_.\-/]+(?:#[^\s#]+)?$/u;
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
-/** 본문의 [[..]] 대상들 (적힌 그대로, 처음 나온 순서, 중복 없이). 코드 블록과 인라인 코드 안은 건너뛴다. */
+/** [[대상#절]]에서 문서 부분. 절은 화면에서 그 제목으로 옮겨 갈 때만 쓴다 */
+export function refDocPart(target: string): string {
+  const hash = target.indexOf('#');
+  return (hash < 0 ? target : target.slice(0, hash)).trim();
+}
+
+/** 본문의 [[..]] 대상들 (문서 부분만, 처음 나온 순서, 중복 없이). 코드 블록과 인라인 코드 안은 건너뛴다. */
 export function extractDocRefs(body: string): string[] {
   const text = stripFences(body).replace(INLINE_CODE, '');
   const seen = new Set<string>();
   for (const m of text.matchAll(WIKI_LINK)) {
-    const target = m[1]!.trim();
+    const target = refDocPart(m[1]!);
     if (target) seen.add(target);
   }
   return [...seen];
@@ -67,6 +74,7 @@ export interface CodeMention {
  * 본문의 코드 경로 후보. 인덱스에 있는지는 보지 않는다 (bodyCovers가 거른다).
  * - 인라인 코드 안의 경로: 저장소 루트 기준 (`src/a.ts`, `src/a.ts#Name`)
  * - Markdown 링크: 문서 위치 기준 상대 경로 ([a](../../src/a.ts)). '/'로 시작하면 루트 기준. URL과 문서 안 앵커는 뺀다.
+ * - 이미지(![a](shot.png))는 뺀다. 스크린샷이 바뀌었다고 서술을 다시 확인하라고 알릴 일은 아니다.
  */
 export function extractCodeMentions(body: string, docPath: string): CodeMention[] {
   const text = stripFences(body);
@@ -86,7 +94,8 @@ export function extractCodeMentions(body: string, docPath: string): CodeMention[
     if (PATH_LIKE.test(raw)) add(raw, null);
   }
   for (const m of text.replace(INLINE_CODE, '').matchAll(MD_LINK)) {
-    let target = m[1]!;
+    if (m[1]) continue;
+    let target = m[2]!;
     if (URL_SCHEME.test(target) || target.startsWith('#')) continue;
     try {
       target = decodeURI(target);

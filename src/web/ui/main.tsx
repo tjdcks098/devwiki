@@ -20,7 +20,7 @@ import {
   type Timeline,
   type TimelineEvent,
 } from './api.ts';
-import { Markdown } from './markdown.tsx';
+import { Markdown, slug } from './markdown.tsx';
 import { foldDiff, getSeen, lineDiff, markSeen } from './seen.ts';
 import './style.css';
 
@@ -368,10 +368,17 @@ function DiffView({ before, after }: { before: string; after: string }) {
   );
 }
 
-function DocPage({ id }: { id: string }) {
+function DocPage({ id, section }: { id: string; section: string | null }) {
   const { data, error, reload } = useLoad(() => get<DocDetail>(`docs/${enc(id)}`), [id]);
   const [showDiff, setShowDiff] = useState(false);
   const [, setSeenTick] = useState(0);
+  // [[ID#절]]로 들어오면 본문에서 그 제목을 찾아 보여준다. 못 찾으면 페이지 맨 위에 둔다.
+  useEffect(() => {
+    if (!data || !section) return;
+    const want = slug(section);
+    const heading = [...document.querySelectorAll('.markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6')].find(h => slug(h.textContent ?? '') === want);
+    heading?.scrollIntoView({ block: 'start' });
+  }, [data, section]);
   // 처음 여는 페이지는 지금 내용을 "본 것"으로 기억한다. 다음에 바뀌면 차이를 보여줄 기준이다.
   useEffect(() => {
     if (!data) return;
@@ -429,7 +436,7 @@ function DocPage({ id }: { id: string }) {
           {showDiff && <DiffView before={seen.body} after={data.body} />}
         </div>
       )}
-      <Markdown source={body} links={{ refs: refMap, codeFiles }} />
+      <Markdown source={body} links={{ refs: refMap, codeFiles, docPath: data.path }} />
       {decided.length > 0 && (
         <Section title={t('gui.page.decided')} count={decided.length}>
           {decided.map(r => (
@@ -732,7 +739,7 @@ function Proposals() {
         <article key={d.id} class="card">
           <div><Badge kind="type" value={d.type} /> <span class="doc-id">{d.id}</span></div>
           <h2>{d.title}</h2>
-          <Markdown source={d.body.replace(/^#\s+.*(\r?\n)+/, '')} links={{ refs: new Map(d.wiki.refs.map(r => [r.target, r.doc])) }} />
+          <Markdown source={d.body.replace(/^#\s+.*(\r?\n)+/, '')} links={{ refs: new Map(d.wiki.refs.map(r => [r.target, r.doc])), docPath: d.path }} />
           {/* 연결을 상태와 함께 보여준다. 대상이 없는 경로는 승인 전에 눈에 띄어야 한다. */}
           <p class="small">
             <strong>{t('gui.doc.links')}</strong>{' '}
@@ -787,10 +794,11 @@ const NAV = [
 
 function App() {
   const hash = useHash();
-  const doc = /^#\/docs\/(.+)$/.exec(hash);
+  // 문서 주소 뒤의 '#절'은 [[ID#절]] 링크가 붙인다 (docHref)
+  const doc = /^#\/docs\/([^#]+)(?:#(.*))?$/.exec(hash);
   const code = /^#\/code(?:\/(.*))?$/.exec(hash);
   const codePath = code ? (code[1] ?? '').split('/').map(decodeURIComponent).join('/') : '';
-  const page = doc ? <DocPage id={decodeURIComponent(doc[1]!)} />
+  const page = doc ? <DocPage id={decodeURIComponent(doc[1]!)} section={doc[2] ? decodeURIComponent(doc[2]) : null} />
     : code ? <CodePage path={codePath} />
     : hash === '#/docs' ? <Docs />
     : hash === '#/decisions' ? <Decisions />

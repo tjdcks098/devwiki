@@ -176,3 +176,25 @@ test('타임라인 API: 문서별 타임라인과 결정 로그', async () => {
   assert.ok(log.some(e => e.doc.id === accepted));
   assert.equal((await call(port, 'GET', '/api/docs/DEC-999/timeline')).status, 404);
 });
+
+test('/files/는 저장소 안의 이미지만 읽기 전용으로 준다 (SVG·코드·저장소 밖은 404)', async () => {
+  const { root, port, write } = await serve();
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  mkdirSync(join(root, 'docs'), { recursive: true });
+  writeFileSync(join(root, 'docs', 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  writeFileSync(join(root, 'docs', 'x.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  writeFileSync(join(root, '..', 'outside-devwiki-test.png'), 'x');
+  after(() => import('node:fs').then(fs => fs.rmSync(join(root, '..', 'outside-devwiki-test.png'), { force: true })));
+
+  const png = await new Promise<{ status: number; type: string }>((resolve, reject) => {
+    request({ host: '127.0.0.1', port, path: '/files/docs/shot.png', headers: { host: `127.0.0.1:${port}` } }, res => {
+      res.resume();
+      resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type']) });
+    }).on('error', reject).end();
+  });
+  assert.deepEqual(png, { status: 200, type: 'image/png' });
+  for (const path of ['/files/docs/x.svg', '/files/src/auth/service.ts', '/files/%2e%2e/outside-devwiki-test.png', '/files/..%2foutside-devwiki-test.png', '/files/docs/none.png']) {
+    assert.equal((await call(port, 'GET', path)).status, 404, path);
+  }
+  assert.equal((await write('/files/docs/shot.png')).status, 405);
+});

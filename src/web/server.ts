@@ -2,10 +2,10 @@
 // 보안: GUI에는 승인·거절 같은 쓰기 동작이 있어, 사용자가 연 다른 사이트가 localhost로 요청을 보내는 공격(CSRF)과
 // DNS rebinding을 막아야 한다. 그래서 127.0.0.1에만 열고, Host·Origin을 확인하고, 쓰기 요청에는 시작할 때마다 새로 만드는 토큰을 요구한다.
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join, normalize, sep } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   acceptIntentDoc,
@@ -36,6 +36,15 @@ const TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+};
+
+/** 문서 본문의 이미지로 내주는 종류. SVG는 스크립트를 품을 수 있어 뺀다 (DEC-020) */
+const IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
 };
 
 export interface ServeOptions {
@@ -220,6 +229,28 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     send(res, 200, readFileSync(file), TYPES[extname(file)] ?? 'application/octet-stream');
   };
 
+  /**
+   * 문서가 보여주는 저장소 안의 이미지 (/files/<루트 기준 경로>). 읽기 전용이고 이미지 종류만 준다.
+   * 링크를 따라가도 저장소 밖으로 나가지 않도록 실제 경로(realpath)로 확인한다.
+   */
+  const serveRepoImage = (path: string, res: ServerResponse) => {
+    let rel: string;
+    try {
+      rel = decodeURIComponent(path.slice('/files/'.length));
+    } catch {
+      throw new HttpError(400, 'bad path');
+    }
+    const type = IMAGE_TYPES[extname(rel).toLowerCase()];
+    const root = realpathSync(wiki.paths.root);
+    const file = resolve(root, rel);
+    const real = type && existsSync(file) ? realpathSync(file) : null;
+    if (!real || !real.startsWith(root + sep) || !statSync(real).isFile()) {
+      send(res, 404, 'not found', 'text/plain; charset=utf-8');
+      return;
+    }
+    send(res, 200, readFileSync(real), type!);
+  };
+
   const server = createServer(async (req, res) => {
     try {
       // DNS rebinding 방지: 이 서버의 주소로 들어온 요청만 받는다.
@@ -227,7 +258,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
-        serveStatic(url.pathname, res);
+        if (url.pathname.startsWith('/files/')) serveRepoImage(url.pathname, res);
+        else serveStatic(url.pathname, res);
         return;
       }
       const parts = url.pathname.slice('/api/'.length).split('/').filter(Boolean).map(decodeURIComponent);
