@@ -1,0 +1,64 @@
+// 코드 화면의 소스 보기 (GUI). 인덱스에 있는 파일만, 저장소 안의 실제 파일만 읽는다.
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
+import type { Db } from '../db/adapter.ts';
+import { DevWikiError } from '../errors.ts';
+
+/** 브라우저가 한 번에 그리고 강조할 수 있는 크기. 넘으면 보여주지 않는다 */
+export const SOURCE_MAX_BYTES = 2 * 1024 * 1024;
+
+export interface SourceFile {
+  path: string;
+  lang: string | null;
+  text: string;
+}
+
+const realRoots = new Map<string, string>();
+
+/**
+ * 저장소 안의 실제 경로. 링크를 따라 저장소 밖으로 나가거나 없는 파일이면 null이다.
+ * 색인·소스 보기·검색·diff가 링크를 통해 밖 파일(비밀 등)을 읽지 않게 하는 공통 관문이다.
+ */
+export function realInside(root: string, path: string): string | null {
+  try {
+    let realRoot = realRoots.get(root);
+    if (realRoot === undefined) {
+      realRoot = realpathSync(root);
+      realRoots.set(root, realRoot);
+    }
+    const real = realpathSync(resolve(realRoot, path));
+    // 드라이브 루트(D:\)는 이미 구분자로 끝난다
+    return real.startsWith(realRoot.endsWith(sep) ? realRoot : realRoot + sep) ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 저장소를 훑는 계산(쓰인 곳·의존 관계)이 파일 하나를 읽을 때. 너무 크거나 인덱스 뒤에 지워졌으면 null이고 그 파일은 건너뛴다 */
+export function readCodeText(root: string, path: string): string | null {
+  const abs = realInside(root, path);
+  if (abs === null) return null;
+  try {
+    if (statSync(abs).size > SOURCE_MAX_BYTES) return null;
+    return readFileSync(abs, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 인덱스에 있는 파일의 지금 내용. 제외 설정으로 인덱스에서 뺀 파일(비밀 등)은 읽지 않고,
+ * 링크를 따라 저장소 밖으로 나가는 경로도 막는다 (실제 경로로 확인).
+ */
+export function readSource(db: Db, root: string, path: string): SourceFile {
+  const row = db.get<{ lang: string | null }>('SELECT lang FROM files WHERE path = ?', path);
+  if (!row) throw new DevWikiError('code.notFound', { path });
+  const real = realInside(root, path);
+  if (real === null) throw new DevWikiError('code.notFound', { path });
+  const size = statSync(real).size;
+  if (size > SOURCE_MAX_BYTES) throw new DevWikiError('code.tooLarge', { path, size: Math.round(size / 1024), max: SOURCE_MAX_BYTES / 1024 });
+  const buf = readFileSync(real);
+  // NUL이 있으면 글자 파일이 아니다
+  if (buf.subarray(0, 8000).includes(0)) throw new DevWikiError('code.binary', { path });
+  return { path, lang: row.lang, text: buf.toString('utf8') };
+}

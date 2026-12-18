@@ -15,7 +15,7 @@ created_at: 2026-12-18
 
 - 결정 등은 frontmatter `covers`에 적은 것만 연결이다: 파일 경로, glob(`src/auth/**`), 심볼(`src/a.ts#Class.method`).
 - 주제 페이지는 `covers`에 더해 본문의 코드 링크도 연결로 읽는다(`src/core/wiki/refs.ts#bodyCovers`). 인라인 코드의 경로는 루트 기준, Markdown 링크는 문서 위치 기준이다. 처음 연결은 인덱스에 있는 파일만 하고, 한 번 연결된 대상은 지워져도 broken으로 남는다.
-- 문서를 쓸 때 covers 중 지금 없는 대상은 적은 대로 저장하되 이유와 후보를 알린다([[DEC-054]] 제안). 이유는 파일 없음·glob에 맞는 파일 없음·심볼을 읽지 못하는 언어·심볼 없음 넷이다(`src/core/link/links.ts#missingReason`). `wiki_propose` 응답과 할 일 탭의 끊긴 연결이 같은 판정(`src/core/api.ts#coverIssue`)을 쓴다.
+- 문서를 쓸 때 covers 중 지금 없는 대상은 적은 대로 저장하되 이유와 후보를 알린다([[DEC-054]] 제안). 이유는 파일 없음·glob에 맞는 파일 없음·심볼을 읽지 못하는 언어·심볼 없음 넷이다(`src/core/link/links.ts#missingReason`). `wiki_propose` 응답, 편집 뒤 알림([[DEC-055]] 제안), 할 일 탭의 끊긴 연결이 같은 판정(`src/core/link/links.ts#coverIssue`)을 쓴다.
 
 ## 상태
 
@@ -34,6 +34,14 @@ created_at: 2026-12-18
 AI가 해소할 때는 `wiki_resolve_stale`에 무엇을 확인했는지 메모를 꼭 남긴다. 사람은 GUI의 "검토 완료"나 `devwiki resolve`로 한다. 코드가 결정과 어긋나면 해소하지 말고 사람에게 알린다.
 
 AI가 해소한 기록은 사람이 GUI 할 일 탭에서 확인한다. 확인하면 `confirmed_at`이 덧붙고 AI 메모는 남는다. 맞지 않으면 "다시 stale로"를 누른다. 기준 해시가 비워져(`hash: ''`) 다시 stale이 된다.
+
+## 검토 뒤 바뀐 내용
+
+stale을 검토할 때 "마지막 검토 뒤 무엇이 바뀌었나"를 diff로 본다(GUI의 stale 대상 옆 "바뀐 내용", `GET /api/review-diff`, `src/core/link/snapshots.ts`). reviews.yaml에는 해시만 있어서, 연결이 ok인 동안 대상 파일들의 내용을 index.db(`review_snapshots`·`snapshot_texts`, 스키마 v5)에 담아 둔다. ok인 순간의 현재 내용이 곧 검토한 내용이라 동기화 한 곳(`snapshotReviewed`)에서 처리하고, 할 일이 없어 건너뛰는 동기화에서도 돈다. 담긴 것이 없으면 파일 연결만 git 기록에서 내용 해시가 맞는 판을 찾는다(core.autocrlf로 작업 트리가 CRLF이면 CRLF로 맞춰 견준다). 심볼·glob은 되짚지 못해 "찾지 못함"으로 보인다. 바뀐 파일만 최대 30개를 보이고, 검토한 날·주체·메모를 함께 보인다([[DEC-062]]).
+
+## 해소 근거
+
+AI가 해소한 것을 사람이 확인할 때 "해소 직전 검토한 판 → 해소한 판"을 diff로 본다(GUI 할 일 탭의 "해소 근거", `GET /api/resolution-diff`, `resolutionDiff`). 해소(`resolveStale`)할 때 바뀐 대상마다 이전 검토 해시를 index.db의 `review_prev`(스키마 v6)에 남긴다. 그 판의 담아 둔 내용은 원래 해소로 검토 해시가 바뀌면 정리되지만, `review_prev`가 가리키는 동안은 남긴다. 해소한 판의 내용은 해소 직후 동기화에서 담긴다. 같은 연결을 다시 해소하거나 되돌리면 그 기록을 지운다. 담긴 것이 없으면 "검토 뒤 바뀐 내용"과 같이 파일 연결만 git 기록에서 찾는다. 이 기능 전에 한 해소와 색인을 새로 만든 뒤에는 근거를 찾지 못한다(index.db는 캐시라서).
 
 ## 정한 것
 

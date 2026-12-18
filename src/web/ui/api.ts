@@ -62,6 +62,7 @@ export interface DocDetail extends DocSummary {
   implementation: string | null;
   bodyHash: string;
   wiki: PageExtras;
+  rejection?: { reason: string; at: string | null };
 }
 
 export interface DocBrief {
@@ -283,4 +284,119 @@ export interface Timeline {
   events: TimelineEvent[];
   truncated: boolean;
   git: boolean;
+}
+
+export interface SourceFile {
+  path: string;
+  lang: string | null;
+  text: string;
+}
+
+export interface UsageResult {
+  name: string;
+  usages: { path: string; line: number; text: string; inside: string | null }[];
+  total: number;
+}
+
+export interface CodeGapsView {
+  path: string;
+  total: number;
+  gaps: { path: string; lang: string | null; symbols: number; size: number; otherDocs: number }[];
+}
+
+export interface FileDeps {
+  supported: boolean;
+  uses: { path: string; lines: number[] }[];
+  external: { spec: string; lines: number[] }[];
+  usedBy: { path: string; lines: number[] }[];
+}
+
+export interface DirDeps {
+  uses: { dir: string; files: number; links: number }[];
+  usedBy: { dir: string; files: number; links: number }[];
+  scanned: number;
+}
+
+export interface ReviewDiff {
+  base: 'snapshot' | 'git' | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  note: string | null;
+  files: { path: string; change: 'changed' | 'added' | 'removed'; before: string | null; after: string | null; symbols?: SymbolChanges }[];
+  more: number;
+}
+
+export interface LineChanges {
+  available: boolean;
+  added: [number, number][];
+  modified: [number, number][];
+  deletedAfter: number[];
+  before: { line: number; text: string }[];
+}
+
+export interface FileHistory {
+  available: boolean;
+  commits: { hash: string | null; author: string | null; date: string | null; subject: string | null; path: string }[];
+  more: boolean;
+  untracked: boolean;
+}
+
+export interface FilePatch {
+  patch: string;
+  truncated: boolean;
+}
+
+export interface DirGraph {
+  depth: number;
+  nodes: { dir: string; files: number }[];
+  edges: { from: string; to: string; links: number; files: number }[];
+  scanned: number;
+}
+
+export interface WorkingChanges {
+  available: boolean;
+  files: {
+    path: string;
+    status: 'M' | 'A' | 'D' | 'R' | '?';
+    from: string | null;
+    added: number | null;
+    removed: number | null;
+    indexed: boolean;
+    hash: string | null;
+    docs: { id: string; title: string; type: string; state: string }[];
+  }[];
+  wikiFiles: number;
+}
+
+export interface TextSearch {
+  hits: { path: string; line: number; text: string; at: number }[];
+  files: number;
+  more: boolean;
+  scanned: number;
+}
+
+export interface FileBlame {
+  available: boolean;
+  untracked: boolean;
+  runs: { start: number; end: number; hash: string | null }[];
+  commits: Record<string, { author: string; date: string; subject: string }>;
+}
+
+export interface CodeActivity {
+  available: boolean;
+  docs: string[];
+  commits: { hash: string; author: string; date: string; subject: string; files: { path: string; docs: string[] }[] }[];
+  more: boolean;
+}
+
+export interface LastCodeChanges {
+  available: boolean;
+  docs: Record<string, { at: string | null; uncommitted: boolean }>;
+}
+
+export interface SymbolChanges {
+  supported: boolean;
+  added: { name: string; kind: string; line: number }[];
+  modified: { name: string; kind: string; line: number }[];
+  removed: { name: string; kind: string; line: number }[];
 }

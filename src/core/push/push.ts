@@ -2,8 +2,8 @@
 import type { PushMode } from '../config/index.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
-import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
-import { coversPath } from '../link/links.ts';
+import { NARRATIVE_TYPES_SQL, parseCover } from '../intent/model.ts';
+import { coverIssue, coversPath, describeCoverIssue, type CoverIssue } from '../link/links.ts';
 import type { WikiPaths } from '../paths.ts';
 import { renderFileContext } from '../render/context.ts';
 import { estimateTokens } from '../render/text.ts';
@@ -115,34 +115,58 @@ export function onBeforeEdit(ctx: PushContext, file: string): PushAction {
   });
 }
 
-/** 편집 직후 (인덱스 갱신 뒤에 부른다): 바뀐 파일을 기록하고, 이 파일 때문에 새로 stale이 된 연결을 알린다. */
-export function onAfterEdit(ctx: PushContext, file: string): PushAction {
-  return onFilesChanged(ctx, [file], 'edit');
+/** 편집 직후 (인덱스 갱신 뒤에 부른다): 바뀐 파일을 기록하고, 이 파일 때문에 새로 stale이 되거나 끊긴 연결을 알린다. */
+export function onAfterEdit(ctx: PushContext, file: string, brokenBefore?: ReadonlySet<string>): PushAction {
+  return onFilesChanged(ctx, [file], 'edit', brokenBefore);
+}
+
+/** 지금 끊긴 연결들 ('문서|대상'). 인덱스 갱신 전에 잡아 두면 이번 편집이 끊은 것과 원래 끊겨 있던 것을 가른다 */
+export function brokenKeys(db: Db): Set<string> {
+  return new Set(db.all<{ doc_id: string; target: string }>("SELECT doc_id, target FROM links WHERE state = 'broken'").map(r => `${r.doc_id}|${r.target}`));
 }
 
 /**
- * 파일이 바뀐 뒤 (인덱스 갱신 뒤에 부른다): 바뀐 파일을 회고 대상으로 기록하고, 새로 stale이 된 연결을 알린다.
+ * 파일이 바뀐 뒤 (인덱스 갱신 뒤에 부른다): 바뀐 파일을 회고 대상으로 기록하고, 새로 stale이 되거나 끊긴 연결을 알린다.
+ * 끊김(이름 변경·삭제)은 stale보다 급하다: 그대로 두면 그 코드를 다시 고칠 때 결정이 밀어 넣어지지 않는다 (DEC-055).
  * via가 shell이면 Edit·Write 도구가 아니라 셸 명령이 바꾼 파일이다 (사후 감지). 그중 결정이 걸린 파일은
  * 편집 전에 결정을 보여줄 기회가 없었던 편집이라 blind로 기록한다. 도달률이 이 사각지대를 세게 하기 위해서다.
  */
-export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 'edit' | 'shell'): PushAction {
+export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 'edit' | 'shell', brokenBefore?: ReadonlySet<string>): PushAction {
   // 셸 명령은 대부분 파일을 바꾸지 않는다. 그때마다 기록하면 잡음이므로 아무것도 남기지 않는다.
   if (files.length === 0) return NONE;
   const stale = staleLinksFor(ctx.db, files);
   const topicStale = staleLinksFor(ctx.db, files, 'topic');
+  const broken = brokenLinksFor(ctx.db, files);
+  const topicBroken = brokenLinksFor(ctx.db, files, 'topic');
   const where = via === 'edit' ? { file: files[0] } : { files, via, blind: files.filter(f => docsCovering(ctx.db, [f]).length > 0) };
   return withSession(ctx, state => {
     for (const file of files) {
       if (!state.changed.includes(file)) state.changed.push(file);
       state.edits.push({ file, at: ctx.now.toISOString() });
     }
+    // 다시 살아난 끊김은 기록을 지워, 또 끊기면 다시 알린다
+    for (const l of [...linksFor(ctx.db, files), ...linksFor(ctx.db, files, 'topic')]) {
+      const key = `${l.doc_id}|${l.target}`;
+      if (l.state !== 'broken' && state.notified[key] === BROKEN_MARK) delete state.notified[key];
+    }
     const isFresh = (s: StaleLink) => state.notified[`${s.docId}|${s.target}`] !== s.hash;
     const fresh = stale.filter(isFresh);
     const freshTopics = topicStale.filter(isFresh);
-    if (fresh.length === 0 && freshTopics.length === 0) return decide(ctx, 'after_edit', NONE, where);
-    for (const s of [...fresh, ...freshTopics]) state.notified[`${s.docId}|${s.target}`] = s.hash;
+    const freshBroken = broken.filter(isFresh);
+    const freshTopicBroken = topicBroken.filter(isFresh);
+    if (fresh.length + freshTopics.length + freshBroken.length + freshTopicBroken.length === 0) return decide(ctx, 'after_edit', NONE, where);
+    for (const s of [...fresh, ...freshTopics, ...freshBroken, ...freshTopicBroken]) state.notified[`${s.docId}|${s.target}`] = s.hash;
+    // 편집 전부터 끊겨 있던 것은 "이 편집으로"라고 하지 않고 따로 알리고 따로 센다 (세션이 바뀌면 다시 알린다)
+    const earlier = (b: BrokenLink) => brokenBefore?.has(`${b.docId}|${b.target}`) ?? false;
+    const newBroken = freshBroken.filter(b => !earlier(b));
+    const newTopicBroken = freshTopicBroken.filter(b => !earlier(b));
+    const earlierBroken = [...freshBroken, ...freshTopicBroken].filter(earlier);
     const list = (items: StaleLink[]) => items.map(s => `${s.docId} (${s.title}) → ${s.target}`).join('\n');
+    const brokenList = (items: BrokenLink[]) => items.map(b => `${b.docId} (${b.title}) → ${b.target}: ${describeCoverIssue(ctx.t, b.issue)} [${b.path}]`).join('\n');
     const text = [
+      ...(newBroken.length ? [ctx.t('push.brokenNotice', { items: brokenList(newBroken) })] : []),
+      ...(newTopicBroken.length ? [ctx.t('push.topicBrokenNotice', { items: brokenList(newTopicBroken) })] : []),
+      ...(earlierBroken.length ? [ctx.t('push.brokenEarlierNotice', { items: brokenList(earlierBroken) })] : []),
       ...(fresh.length ? [ctx.t('push.staleNotice', { items: list(fresh) })] : []),
       ...(freshTopics.length ? [ctx.t('push.topicStaleNotice', { items: list(freshTopics) })] : []),
     ].join('\n\n');
@@ -151,6 +175,9 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
       ...where,
       ...(fresh.length ? { stale: fresh.map(s => s.docId) } : {}),
       ...(freshTopics.length ? { topicStale: freshTopics.map(s => s.docId) } : {}),
+      ...(newBroken.length ? { broken: newBroken.map(s => s.docId) } : {}),
+      ...(newTopicBroken.length ? { topicBroken: newTopicBroken.map(s => s.docId) } : {}),
+      ...(earlierBroken.length ? { brokenEarlier: earlierBroken.map(s => s.docId) } : {}),
     });
   });
 }
@@ -181,11 +208,15 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
     const linked = docsCovering(ctx.db, changed);
     const stale = staleLinksFor(ctx.db, changed);
     const topicStale = staleLinksFor(ctx.db, changed, 'topic');
+    const broken = brokenLinksFor(ctx.db, changed);
+    const topicBroken = brokenLinksFor(ctx.db, changed, 'topic');
     if (changed.length) {
       if (lines.length) lines.push('');
       lines.push(ctx.t('push.stopHeader', { count: changed.length }), ...changed.slice(0, 10).map(f => `- ${f}`));
       if (changed.length > 10) lines.push(`- ${ctx.t('cli.andMore', { count: changed.length - 10 })}`);
       if (linked.length) lines.push('', ctx.t('push.stopDecisions', { items: linked.join(', ') }));
+      if (broken.length) lines.push(ctx.t('push.stopBroken', { items: broken.map(s => `${s.docId} → ${s.target}`).join(', ') }));
+      if (topicBroken.length) lines.push(ctx.t('push.stopTopicBroken', { items: topicBroken.map(s => `${s.docId} → ${s.target}`).join(', ') }));
       if (stale.length) lines.push(ctx.t('push.stopStale', { items: stale.map(s => `${s.docId} → ${s.target}`).join(', ') }));
       if (topicStale.length) lines.push(ctx.t('push.stopTopicStale', { items: topicStale.map(s => `${s.docId} → ${s.target}`).join(', ') }));
       lines.push('', ctx.t('push.stopAsk'));
@@ -195,6 +226,8 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
       docs: linked,
       stale: stale.length,
       ...(topicStale.length ? { topicStale: topicStale.length } : {}),
+      ...(broken.length ? { broken: broken.length } : {}),
+      ...(topicBroken.length ? { topicBroken: topicBroken.length } : {}),
       requests: requests.map(r => r.id),
       ...(reportDue ? { report: true } : {}),
     });
@@ -208,13 +241,14 @@ interface LinkRow {
   state: string;
   reviewed_hash: string | null;
   title: string;
+  path: string;
 }
 
 /** rules: 결정 등 규칙 문서 (주제·자료 제외, DEC-036) / topic: 승인된 주제 페이지 */
 function linksFor(db: Db, files: readonly string[], kind: 'rules' | 'topic' = 'rules'): LinkRow[] {
   const where = kind === 'rules' ? `d.type NOT IN (${NARRATIVE_TYPES_SQL})` : "d.type = 'topic' AND d.status = 'accepted'";
   const rows = db.all<LinkRow>(
-    `SELECT l.doc_id, l.target_kind, l.target, l.state, l.reviewed_hash, d.title
+    `SELECT l.doc_id, l.target_kind, l.target, l.state, l.reviewed_hash, d.title, d.path
      FROM links l JOIN intent_docs d ON d.id = l.doc_id
      WHERE ${where} ORDER BY l.doc_id, l.target`,
   );
@@ -237,4 +271,24 @@ function staleLinksFor(db: Db, files: readonly string[], kind: 'rules' | 'topic'
   return linksFor(db, files, kind)
     .filter(r => r.state === 'stale')
     .map(r => ({ docId: r.doc_id, target: r.target, title: r.title, hash: `${r.reviewed_hash ?? ''}` }));
+}
+
+/** 끊긴 연결을 알렸다는 표시. stale의 검토 해시와 겹치지 않는 값이다 */
+const BROKEN_MARK = 'broken';
+
+/** 파일들에 걸린 끊긴 연결과 고칠 단서. 고칠 문서 경로(path)를 함께 준다 */
+interface BrokenLink extends StaleLink {
+  path: string;
+  issue: Pick<CoverIssue, 'reason' | 'lang' | 'candidates'>;
+}
+
+function brokenLinksFor(db: Db, files: readonly string[], kind: 'rules' | 'topic' = 'rules'): BrokenLink[] {
+  return linksFor(db, files, kind)
+    .filter(r => r.state === 'broken')
+    .map(r => {
+      const cover = parseCover(r.target);
+      // 끊긴 연결은 대상이 없으므로 이유가 나온다. 판정이 엇갈리면(색인이 먼저 바뀜) 후보 없이 심볼 없음으로 둔다
+      const issue = (cover && coverIssue(db, cover)) ?? { reason: 'noSymbol' as const, lang: null, candidates: [] };
+      return { docId: r.doc_id, target: r.target, title: r.title, hash: BROKEN_MARK, path: r.path, issue };
+    });
 }

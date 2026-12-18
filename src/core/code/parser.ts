@@ -3,19 +3,25 @@ import { fileURLToPath } from 'node:url';
 import { Language, Parser, type Tree } from 'web-tree-sitter';
 import { DevWikiError } from '../errors.ts';
 import type { ParseLang } from './lang.ts';
+import { parsedLanguages } from './languages/index.ts';
 
 // src/core/code/와 dist/core/code/ 모두 세 단계 위가 패키지 루트다.
 const GRAMMAR_DIR = fileURLToPath(new URL('../../../grammars/', import.meta.url));
 
-const GRAMMAR_FILES: Record<ParseLang, string> = {
-  typescript: 'tree-sitter-typescript.wasm',
-  tsx: 'tree-sitter-tsx.wasm',
-  javascript: 'tree-sitter-javascript.wasm',
-  rust: 'tree-sitter-rust.wasm',
-};
+const GRAMMAR_FILES: Record<ParseLang, string> = Object.fromEntries(parsedLanguages().map(l => [l.id, l.parse!.wasm]));
 
 export interface Parsers {
   parse(lang: ParseLang, source: string): Tree;
+}
+
+/** 파싱하고 fn이 끝나면 트리를 지운다. WASM 메모리는 GC가 회수하지 않는다 */
+export function withTree<T>(parsers: Parsers, lang: ParseLang, source: string, fn: (root: Tree['rootNode']) => T): T {
+  const tree = parsers.parse(lang, source.replace(/^\uFEFF/, ''));
+  try {
+    return fn(tree.rootNode);
+  } finally {
+    tree.delete();
+  }
 }
 
 let loading: Promise<Parsers> | undefined;
@@ -39,7 +45,9 @@ async function load(): Promise<Parsers> {
   }
   return {
     parse(lang, source) {
-      const tree = parsers[lang].parse(source);
+      const parser = parsers[lang];
+      if (!parser) throw new Error(`no grammar for ${lang}`);
+      const tree = parser.parse(source);
       if (!tree) throw new Error(`tree-sitter returned no tree for ${lang}`);
       return tree;
     },

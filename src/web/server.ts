@@ -5,13 +5,34 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { basename, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   acceptIntentDoc,
   closeUserRequest,
   confirmAiResolutions,
   getCodeView,
+  getSourceFile,
+  getSymbolUsages,
+  getFileDeps,
+  getDirDeps,
+  getReviewDiff,
+  getFileHistory,
+  getWorkingChanges,
+  getResolutionDiff,
+  getFileBlame,
+  getCodeActivity,
+  getLastCodeChanges,
+  getSymbolChanges,
+  getRecentInDir,
+  getSymbolHistory,
+  getWorkingLineChanges,
+  getWorkingSymbolCounts,
+  searchCodeLines,
+  getWorkingPatch,
+  getDirGraph,
+  getFileCommitPatch,
+  getCodeGaps,
   getDocTable,
   getDecisionLog,
   getDocTimeline,
@@ -103,6 +124,11 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+
+/** HTML 본문·속성에 넣을 글자 */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
 
 export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHandle> {
   const host = options.host ?? '127.0.0.1';
@@ -201,6 +227,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       recordUsage(wiki, { type: 'gui.view', page: 'report', id });
       return getWikiReport(wiki, id);
     }
+    if (resource === 'search' && id === 'text' && !sub) return searchCodeLines(wiki, params.get('q') ?? '', { path: params.get('path') ?? '', word: params.get('word') === '1', caseSensitive: params.get('case') === '1' });
     if (resource === 'search' && id === 'code' && !sub) return searchCodeNames(wiki, params.get('q') ?? '', 8);
     if (resource === 'search' && !id) {
       const q = params.get('q') ?? '';
@@ -230,6 +257,68 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'decisions' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'decisions' });
       return listDecisions(wiki);
+    }
+    if (resource === 'code-gaps') {
+      // 코드 탭 안의 보기 전환이라 코드 화면을 본 기록(gui.view)에 이미 들어간다
+      return getCodeGaps(wiki, params.get('path') ?? '');
+    }
+    if (resource === 'changes-symbols') {
+      return getWorkingSymbolCounts(wiki);
+    }
+    if (resource === 'line-changes') {
+      return getWorkingLineChanges(wiki, params.get('path') ?? '');
+    }
+    if (resource === 'symbol-history') {
+      return getSymbolHistory(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
+    }
+    if (resource === 'code-recent') {
+      return getRecentInDir(wiki, params.get('path') ?? '');
+    }
+    if (resource === 'symbol-changes') {
+      return getSymbolChanges(wiki, params.get('path') ?? '', params.get('commit') || null, params.get('at') || undefined);
+    }
+    if (resource === 'code-changed') {
+      return getLastCodeChanges(wiki);
+    }
+    if (resource === 'code-activity') {
+      return getCodeActivity(wiki, params.get('doc') ?? '');
+    }
+    if (resource === 'blame') {
+      return getFileBlame(wiki, params.get('path') ?? '');
+    }
+    if (resource === 'resolution-diff') {
+      return getResolutionDiff(wiki, params.get('doc') ?? '', params.get('target') ?? '');
+    }
+    if (resource === 'changes') {
+      return getWorkingChanges(wiki);
+    }
+    if (resource === 'changes-patch') {
+      return getWorkingPatch(wiki, params.get('path') ?? '');
+    }
+    if (resource === 'dir-graph') {
+      return getDirGraph(wiki, Number(params.get('depth') ?? 2));
+    }
+    if (resource === 'history') {
+      return getFileHistory(wiki, params.get('path') ?? '');
+    }
+    if (resource === 'history-patch') {
+      return getFileCommitPatch(wiki, params.get('path') ?? '', params.get('commit') || null, params.get('at') || undefined);
+    }
+    if (resource === 'review-diff') {
+      return getReviewDiff(wiki, params.get('doc') ?? '', params.get('target') ?? '');
+    }
+    if (resource === 'dir-deps') {
+      return getDirDeps(wiki, params.get('path') ?? '');
+    }
+    if (resource === 'deps') {
+      return getFileDeps(wiki, params.get('path') ?? '');
+    }
+    if (resource === 'usages') {
+      return getSymbolUsages(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
+    }
+    if (resource === 'source') {
+      // 소스 보기는 코드 화면을 본 기록(gui.view)에 이미 들어가므로 따로 남기지 않는다
+      return getSourceFile(wiki, params.get('path') ?? '');
     }
     if (resource === 'code') {
       // 경로에 '/'가 들어 있어 쿼리 문자열로 받는다.
@@ -272,6 +361,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     });
   };
 
+  // 어느 프로젝트의 위키인지: 저장소 폴더 이름. 여러 프로젝트의 GUI를 함께 띄워도 탭과 상단에서 가린다
+  const project = basename(wiki.paths.root) || wiki.paths.root;
   const serveStatic = (path: string, res: ServerResponse) => {
     const index = join(STATIC_DIR, 'index.html');
     if (!existsSync(index)) {
@@ -287,7 +378,10 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (rel === 'index.html') {
       // 쓰기 요청용 토큰을 페이지에 심는다. 다른 출처의 페이지는 이 값을 읽을 수 없다.
-      const html = readFileSync(file, 'utf8').replace('</head>', `<meta name="devwiki-token" content="${token}" />\n</head>`);
+      // 폴더 이름은 HTML 특수 문자를 가질 수 있어 escape한다 (DEC-020)
+      const html = readFileSync(file, 'utf8')
+        .replace('<title>DevWiki</title>', () => `<title>${escapeHtml(project)} · DevWiki</title>`)
+        .replace('</head>', () => `<meta name="devwiki-token" content="${token}" />\n<meta name="devwiki-project" content="${escapeHtml(project)}" data-root="${escapeHtml(wiki.paths.root)}" />\n</head>`);
       send(res, 200, html, TYPES['.html']);
       return;
     }

@@ -57,6 +57,13 @@ function frontmatterOf(root: string, path: string): Record<string, unknown> {
 const dayOf = (v: unknown): string | undefined =>
   typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : v instanceof Date ? localDate(v) : undefined;
 
+/** 거절된 문서의 사유와 날짜. 인덱스에 담지 않으므로 문서 화면이 열 때 파일에서 읽는다 */
+export function rejectionOf(root: string, path: string): { reason: string; at: string | null } | null {
+  const fm = frontmatterOf(root, path);
+  const reason = fm['rejected_reason'];
+  return typeof reason === 'string' && reason.trim() ? { reason: reason.trim(), at: dayOf(fm['rejected_at']) ?? null } : null;
+}
+
 const toBrief = (d: ScopeDoc): DocBrief => ({ id: d.id, title: d.title, type: d.type, status: d.status });
 
 /** 문서 frontmatter의 날짜 필드로 상태 변화를 만든다. 대체된 날은 대체한 문서가 승인된 날이다 */

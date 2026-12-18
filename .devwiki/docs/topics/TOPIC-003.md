@@ -28,7 +28,7 @@ created_at: 2026-12-18
 ## 흐름
 
 1. AI가 `wiki_propose`로 제안하면 `.devwiki/proposals/`에 `proposed`로 쓴다.
-2. 사람이 GUI나 `devwiki accept`로 승인하면 `docs/`로 옮기고 날짜를 적는다. `supersedes`가 있으면 옛 문서를 `superseded`로 바꾼다.
+2. 사람이 GUI(제안이 여럿이면 골라서 한꺼번에도, [[DEC-061]])나 `devwiki accept`로 승인하면 `docs/`로 옮기고 날짜를 적는다. `supersedes`가 있으면 옛 문서를 `superseded`로 바꾼다. 승인이 필요 없는 문서(노트·스펙 등)는 쓰는 순간 효력이 생기므로 대체도 쓸 때 바로 반영한다(`src/core/intent/proposals.ts#markSuperseded`). 다만 승인이 필요한 문서(결정·목표 등)는 승인이 필요 없는 문서로 대체할 수 없다. 사람 승인 없이 결정을 밀어내는 길이 되기 때문이다(`intent.supersedeNeedsApproval`).
 3. 거절은 사유가 필수이고 파일은 이력으로 남는다.
 4. "나중에 정하자"는 미결(`open`) 결정으로 바로 기록하고, 그 코드를 다루는 AI에게 임의로 정하지 말라고 알린다.
 

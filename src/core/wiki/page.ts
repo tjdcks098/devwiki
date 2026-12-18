@@ -169,8 +169,15 @@ export interface RecentPage extends DocBrief {
   uncommitted: boolean;
 }
 
+/**
+ * git에 넘기는 경로를 글자 그대로 쓰게 한다. 그냥 넘기면 git이 '*'·'[id]'·':(glob)'을 패턴으로 읽어
+ * 다른 파일(제외 설정에 걸린 것 포함)의 이력·diff가 섞인다
+ */
+export const lit = (path: string): string => `:(literal)${path}`;
+
 export function git(root: string, args: string[]): string | undefined {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  // quotePath를 끄지 않으면 한글 등 비 ASCII 경로가 "\355..." 꼴로 나와 경로 비교가 모두 어긋난다
+  const r = spawnSync('git', ['-c', 'core.quotePath=false', '-C', root, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : undefined;
 }
 
@@ -335,6 +342,40 @@ export interface CodeFileView {
   docs: CodeLinkInfo[];
 }
 
+/** 주제·자료 페이지가 설명하지 않는 파일. 코드 탭의 "설명 없는 파일만"이 쓴다 */
+export interface CodeGap {
+  path: string;
+  lang: string | null;
+  symbols: number;
+  size: number;
+  /** 설명은 없지만 걸린 다른 문서(결정·목표 등) 수. 0이 아니면 "규칙은 있지만 설명은 없음" */
+  otherDocs: number;
+}
+
+export interface CodeGapsView {
+  path: string;
+  /** 경로 아래 전체 파일 수 */
+  total: number;
+  gaps: CodeGap[];
+}
+
+/** 사람이 읽을 설명(주제·자료 페이지)이 있는 문서인가. 코드 탭 막대와 "설명 없는 파일"이 같은 기준을 쓴다 */
+const describes = (l: { type: string }) => l.type === 'topic' || l.type === 'reference';
+
+/** 경로(디렉터리, 빈 문자열은 루트) 아래에서 주제·자료 페이지가 설명하지 않는 파일 전부. 경로 아래에 파일이 없으면 undefined */
+export function codeGaps(db: Db, path: string): CodeGapsView | undefined {
+  const clean = path.replace(/^\/+|\/+$/g, '');
+  const prefix = clean ? `${clean}/` : '';
+  const under = db.all<{ path: string; lang: string | null; size: number }>('SELECT path, lang, size FROM files ORDER BY path').filter(f => f.path.startsWith(prefix));
+  if (!under.length) return undefined;
+  const byFile = linksByFile(db, under.map(f => f.path));
+  const symbolCount = new Map(db.all<{ file: string; n: number }>('SELECT file, COUNT(*) AS n FROM symbols GROUP BY file').map(r => [r.file, r.n]));
+  const gaps = under
+    .filter(f => !(byFile.get(f.path) ?? []).some(describes))
+    .map(f => ({ path: f.path, lang: f.lang, symbols: symbolCount.get(f.path) ?? 0, size: f.size, otherDocs: new Set((byFile.get(f.path) ?? []).map(l => l.id)).size }));
+  return { path: clean, total: under.length, gaps };
+}
+
 /** 파일마다 걸린 문서 연결. 디렉터리·파일 화면이 같이 쓴다 */
 function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo[]> {
   const links = db.all<LinkRowDb & DocBrief>(
@@ -376,7 +417,7 @@ export function codeView(db: Db, path: string): CodeDirView | CodeFileView | und
     const key = `${kind}:${name}`;
     const e = entries.get(key) ?? { kind, path: prefix + name, name, files: 0, docs: 0, stale: 0, described: 0, docIds: new Set<string>(), staleKeys: new Set<string>() };
     e.files++;
-    if ((byFile.get(p) ?? []).some(l => l.type === 'topic' || l.type === 'reference')) e.described++;
+    if ((byFile.get(p) ?? []).some(describes)) e.described++;
     for (const l of byFile.get(p) ?? []) {
       e.docIds.add(l.id);
       if (l.state === 'stale') e.staleKeys.add(`${l.id}|${l.target}`);

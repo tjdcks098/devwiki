@@ -24,7 +24,7 @@ hook과 도구가 `.devwiki/usage.log`(JSONL)에 사건을 남기고(`src/core/u
 
 ## 고정본
 
-검증 중 DevWiki를 계속 고치면 측정 조건이 바뀐다. 그래서 CivilSim에는 특정 커밋을 pack한 고정본만 연결한다(hook, MCP, post-commit, GUI 서버 모두). 교체는 관찰·push 기간 경계에서만 하고, `scripts/freeze.ts`가 만들고 진입점을 바꾼다. 개발 소스를 고쳐도 CivilSim에는 영향이 없다.
+검증 중 DevWiki를 계속 고치면 측정 조건이 바뀐다. 그래서 CivilSim에는 특정 커밋을 pack한 고정본만 연결한다(hook, MCP, post-commit, GUI 서버 모두). 교체는 관찰·push 기간 경계에서만 하고, `scripts/freeze.ts`가 만들고 진입점을 바꾼다. 개발 소스를 고쳐도 CivilSim에는 영향이 없다. 새 고정본이 한 번 돌면 index.db 스키마가 올라가므로(v6), 옛 고정본으로 되돌릴 때는 index.db를 지운다(옛 판은 새 스키마를 열지 못해 hook이 조용히 빈 출력이 된다). 2026-12-19 기간부터 after_edit의 `broken`은 그 편집이 끊은 연결만이고, 편집 전부터 끊겨 있던 것은 `brokenEarlier`로 따로 센다.
 
 ## 정한 것
 

@@ -15,6 +15,7 @@ import {
   writeIntentDoc,
   writeWikiReport,
   type Wiki,
+  describeCoverIssue,
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { DOC_TYPES } from '../core/intent/model.ts';
@@ -117,8 +118,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         const head = t(key, { id: w.id, path: w.path });
         if (!w.coverIssues.length) return head;
         // 찾지 못한 연결은 그대로 저장되므로, 이 자리에서 알려야 AI가 바로 고친다 (모르면 그 결정은 밀어 넣어지지 않는다)
-        const lines = w.coverIssues.map(i =>
-          `- ${i.target}: ${t(`link.reason.${i.reason}`, { lang: i.lang ?? '' })}${i.candidates.length ? ` ${t('mcp.coverIssue.candidates', { list: i.candidates.join(', ') })}` : ''}`);
+        const lines = w.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`);
         return [head, '', t('mcp.coverIssues', { path: w.path }), ...lines].join('\n');
       })(),
   );

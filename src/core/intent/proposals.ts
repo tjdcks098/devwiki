@@ -47,7 +47,12 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
   });
 
   const { docs } = loadDocs(paths);
-  if (input.supersedes && !docs.some(d => d.id === input.supersedes)) throw new DevWikiError('intent.notFound', { id: input.supersedes });
+  const replaced = input.supersedes ? docs.find(d => d.id === input.supersedes) : undefined;
+  if (input.supersedes && !replaced) throw new DevWikiError('intent.notFound', { id: input.supersedes });
+  // 승인이 필요 없는 문서는 쓰는 순간 대체를 반영하므로, 승인이 필요한 문서(결정 등)를 사람 승인 없이 밀어내지 못하게 한다
+  if (replaced && !TYPE_INFO[input.type].needsApproval && !input.open && TYPE_INFO[replaced.type].needsApproval) {
+    throw new DevWikiError('intent.supersedeNeedsApproval', { id: replaced.id, type: input.type });
+  }
   const existingVision = docs.find(d => d.type === 'vision');
   if (input.type === 'vision' && existingVision) throw new DevWikiError('intent.visionExists', { path: existingVision.path });
 
@@ -75,7 +80,17 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
   );
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, content, 'utf8');
+  // 승인이 필요 없는 문서(노트·스펙 등)는 쓰는 순간 효력이 생기므로, 대체도 바로 반영한다
+  if (status === 'accepted' && input.supersedes) markSuperseded(paths, input.supersedes, id);
   return { id, path: toRepoRelative(paths.root, file), status };
+}
+
+/** 대체된 문서의 상태를 superseded로 바꾸고 대체한 문서를 적는다 */
+function markSuperseded(paths: WikiPaths, oldId: string, newId: string): void {
+  const old = loadDocs(paths).docs.find(d => d.id === oldId);
+  if (!old) return;
+  const oldFile = join(paths.root, old.path);
+  writeFileSync(oldFile, updateFrontmatter(readFileSync(oldFile, 'utf8'), { status: 'superseded', superseded_by: newId }), 'utf8');
 }
 
 function findProposal(paths: WikiPaths, id: string) {
@@ -107,13 +122,7 @@ export function acceptProposal(paths: WikiPaths, id: string, now: Date): Written
   writeFileSync(to, updated, 'utf8');
   if (to !== from) unlinkSync(from);
 
-  if (doc.supersedes) {
-    const old = loadDocs(paths).docs.find(d => d.id === doc.supersedes);
-    if (old) {
-      const oldFile = join(paths.root, old.path);
-      writeFileSync(oldFile, updateFrontmatter(readFileSync(oldFile, 'utf8'), { status: 'superseded', superseded_by: doc.id }), 'utf8');
-    }
-  }
+  if (doc.supersedes) markSuperseded(paths, doc.supersedes, doc.id);
   return { id, path: toRepoRelative(paths.root, to), status: 'accepted' };
 }
 

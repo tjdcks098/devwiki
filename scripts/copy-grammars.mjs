@@ -10,11 +10,11 @@ const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const out = join(root, 'grammars');
 
-const sources = [
-  { pkg: 'tree-sitter-typescript', files: ['tree-sitter-typescript.wasm', 'tree-sitter-tsx.wasm'] },
-  { pkg: 'tree-sitter-javascript', files: ['tree-sitter-javascript.wasm'] },
-  { pkg: 'tree-sitter-rust', files: ['tree-sitter-rust.wasm'] },
-];
+// 어떤 문법을 복사할지는 언어 모듈 목록(src/core/code/languages/)이 정한다. 패키지 하나에 문법이 여럿일 수 있다(typescript·tsx).
+const { parsedLanguages } = await import('../src/core/code/languages/index.ts');
+const byPackage = new Map();
+for (const { parse } of parsedLanguages()) byPackage.set(parse.package, [...(byPackage.get(parse.package) ?? []), parse.wasm]);
+const sources = [...byPackage].map(([pkg, files]) => ({ pkg, files }));
 
 mkdirSync(out, { recursive: true });
 const notices = ['# Third-party grammar licenses', ''];

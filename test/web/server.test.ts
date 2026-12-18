@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acceptIntentDoc, addUserRequest, refreshWiki, resolveStaleLinks, writeIntentDoc, writeWikiReport } from '../../src/core/api.ts';
+import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, refreshWiki, resolveStaleLinks, writeIntentDoc, writeWikiReport } from '../../src/core/api.ts';
 import { startServer } from '../../src/web/server.ts';
 import { setupFixtureWiki } from '../helpers.ts';
 
@@ -193,6 +194,26 @@ test('정적 파일은 빌드 폴더 밖으로 나가지 못하고, 첫 페이�
   }
 });
 
+test('첫 페이지에 프로젝트(저장소 폴더 이름)를 심고, HTML 특수 문자는 escape한다', async t => {
+  if (!existsSync(fileURLToPath(new URL('../../web-dist/index.html', import.meta.url)))) return t.skip('GUI를 빌드하지 않음');
+  const parent = mkdtempSync(join(tmpdir(), 'devwiki-test-'));
+  const root = join(parent, "Tom & Jerry's");
+  mkdirSync(root);
+  cpSync(fileURLToPath(new URL('../fixtures/sample-ts', import.meta.url)), root, { recursive: true });
+  createWikiSkeleton(root);
+  const wiki = openWiki(root);
+  const handle = await startServer(wiki, { port: 0 });
+  after(() => {
+    handle.close();
+    wiki.close();
+    rmSync(parent, { recursive: true, force: true });
+  });
+  const body = (await call(Number(new URL(handle.url).port), 'GET', '/')).body;
+  assert.ok(body.includes('<title>Tom &amp; Jerry&#39;s · DevWiki</title>'));
+  assert.ok(body.includes('<meta name="devwiki-project" content="Tom &amp; Jerry&#39;s"'));
+  assert.ok(!body.includes("Tom & Jerry's"), '날 글자로 들어가지 않는다');
+});
+
 test('서버 푸시: 위키가 바뀌면 열린 /api/events 연결에 change를 보낸다', async () => {
   const { port, wiki, handle } = await serve();
   const received = await new Promise<string>((resolve, reject) => {
@@ -231,6 +252,40 @@ test('위키 화면 API: 결정 섹션과 코드 화면 (경로는 쿼리 문자
   assert.equal(file.kind, 'file');
   assert.deepEqual(file.docs.map(d => d.id), [accepted]);
   assert.equal((await call(port, 'GET', '/api/code?path=nope')).status, 404);
+  const source = (await call(port, 'GET', '/api/source?path=src%2Fauth%2Fservice.ts')).json() as { lang: string; text: string };
+  assert.equal(source.lang, 'typescript');
+  assert.match(source.text, /export/);
+  assert.equal((await call(port, 'GET', '/api/source?path=..%2Fpackage.json')).status, 404, '저장소 밖은 주지 않는다');
+  const graph = (await call(port, 'GET', '/api/dir-graph?depth=2')).json() as { edges: { from: string; to: string }[] };
+  assert.ok(graph.edges.some(e => e.from === 'src/auth' && e.to === 'src/util'));
+  const history = (await call(port, 'GET', '/api/history?path=src%2Ftypes.ts')).json() as { available: boolean };
+  assert.equal(typeof history.available, 'boolean');
+  // git 저장소가 아니어도 커밋 전 변경·줄별 커밋·최근 코드 변경은 오류 없이 '없음'으로 답한다
+  for (const url of ['/api/changes', '/api/blame?path=src%2Ftypes.ts', '/api/code-changed', '/api/code-recent?path=src', '/api/symbol-history?path=src%2Ftypes.ts&symbol=User', '/api/line-changes?path=src%2Ftypes.ts']) {
+    const r = await call(port, 'GET', url);
+    assert.equal(r.status, 200, url);
+    assert.equal(typeof (r.json() as { available: boolean }).available, 'boolean', url);
+  }
+  const text = (await call(port, 'GET', '/api/search/text?q=export')).json() as { hits: { path: string }[] };
+  assert.ok(text.hits.length > 0);
+  assert.equal((await call(port, 'GET', '/api/search/text?q=x&path=..')).status, 200, '한 글자는 빈 결과');
+  assert.equal((await call(port, 'GET', '/api/changes-patch?path=..%2Fpackage.json')).status, 404, '바뀐 파일 목록 밖은 주지 않는다');
+  assert.deepEqual((await call(port, 'GET', '/api/changes-symbols')).json(), {}, 'git 저장소가 아니면 빈 결과');
+  assert.equal((await call(port, 'GET', '/api/line-changes?path=..%2Fpackage.json')).status, 404, '인덱스 밖 경로는 주지 않는다');
+  assert.equal((await call(port, 'GET', '/api/symbol-changes?path=..%2Fpackage.json')).status, 404, '바뀐 심볼도 바뀐 파일 목록 밖은 주지 않는다');
+  assert.equal((await call(port, 'GET', '/api/symbol-changes?path=src%2Ftypes.ts&commit=..%2Fx')).status, 404, '커밋은 16진수만');
+  for (const at of ['src%2Ftypes.ts%00', '..%2Fx', '--all', 'C%3A%2Fx']) {
+    assert.equal((await call(port, 'GET', `/api/symbol-changes?path=src%2Ftypes.ts&commit=abcdef1&at=${at}`)).status, 404, `옛 경로 at=${at}`);
+    assert.equal((await call(port, 'GET', `/api/history-patch?path=src%2Ftypes.ts&commit=abcdef1&at=${at}`)).status, 404, `옛 경로 at=${at}`);
+  }
+  const dirDeps = (await call(port, 'GET', '/api/dir-deps?path=src%2Fauth')).json() as { uses: { dir: string }[] };
+  assert.deepEqual(dirDeps.uses.map(d => d.dir), ['src/util']);
+  const deps = (await call(port, 'GET', '/api/deps?path=src%2Fauth%2Fservice.ts')).json() as { uses: { path: string }[] };
+  assert.deepEqual(deps.uses.map(d => d.path), ['src/util/helpers.ts']);
+  const gaps = (await call(port, 'GET', '/api/code-gaps?path=src%2Fauth')).json() as { total: number; gaps: unknown[] };
+  assert.equal(gaps.total, 1);
+  const usages = (await call(port, 'GET', '/api/usages?path=src%2Futil%2Fhelpers.ts&symbol=hashPassword')).json() as { name: string; usages: { path: string; inside: string | null }[] };
+  assert.deepEqual(usages.usages.map(u => [u.path, u.inside]), [['src/auth/service.ts', null], ['src/auth/service.ts', 'AuthService.login']]);
 });
 
 test('타임라인 API: 문서별 타임라인과 결정 로그', async () => {

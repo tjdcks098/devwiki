@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { getSourceFile, searchCodeLines, updateCodeIndex } from '../../../src/core/api.ts';
+import { realInside, SOURCE_MAX_BYTES } from '../../../src/core/code/source.ts';
+import { DevWikiError } from '../../../src/core/errors.ts';
+import { setupFixtureWiki as setup } from '../../helpers.ts';
+
+const errorKey = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof DevWikiError) return e.key;
+    throw e;
+  }
+  return null;
+};
+
+test('소스 보기는 인덱스에 있는 파일의 지금 내용과 언어를 준다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  const file = getSourceFile(wiki, 'src/auth/service.ts');
+  assert.equal(file.lang, 'typescript');
+  assert.equal(file.text, readFileSync(join(root, 'src/auth/service.ts'), 'utf8'));
+});
+
+test('소스 보기는 인덱스에 없는 파일, 저장소 밖 경로, 글자가 아닌 파일, 너무 큰 파일을 주지 않는다', async () => {
+  const { root, wiki } = setup();
+  writeFileSync(join(root, 'src/blob.dat'), Buffer.from([0x41, 0x00, 0x42]));
+  writeFileSync(join(root, 'src/huge.txt'), 'a'.repeat(SOURCE_MAX_BYTES + 1));
+  await updateCodeIndex(wiki);
+  // 인덱스를 만든 뒤 생긴 파일(또는 제외 설정으로 뺀 파일)은 디스크에 있어도 읽지 않는다
+  writeFileSync(join(root, 'src/later.ts'), 'export const x = 1;\n');
+  assert.equal(errorKey(() => getSourceFile(wiki, 'src/later.ts')), 'code.notFound');
+  assert.equal(errorKey(() => getSourceFile(wiki, '../outside.ts')), 'code.notFound');
+  assert.equal(errorKey(() => getSourceFile(wiki, 'src/blob.dat')), 'code.binary');
+  assert.equal(errorKey(() => getSourceFile(wiki, 'src/huge.txt')), 'code.tooLarge');
+});
+
+test('저장소 밖을 가리키는 링크는 색인·소스 보기·본문 검색에 들어오지 않고, 안을 가리키는 링크는 그대로 쓴다', async t => {
+  const { root, wiki } = setup();
+  const outside = mkdtempSync(join(tmpdir(), 'devwiki-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'secret.ts'), 'export const leaked = "outside-secret";\n');
+  try {
+    symlinkSync(join(outside, 'secret.ts'), join(root, 'src/out.ts'), 'file');
+    symlinkSync(join(root, 'src/types.ts'), join(root, 'src/alias.ts'), 'file');
+  } catch {
+    t.skip('이 환경은 링크를 만들 수 없다');
+    return;
+  }
+  // 폴더를 직접 돌 때는 링크를 아예 넣지 않는다. git 목록(ls-files)은 링크도 넣으므로 git 저장소에서 본다
+  if (spawnSync('git', ['init', '-q'], { cwd: root }).status !== 0) {
+    t.skip('git이 없음');
+    return;
+  }
+  await updateCodeIndex(wiki);
+  assert.equal(errorKey(() => getSourceFile(wiki, 'src/out.ts')), 'code.notFound');
+  assert.equal((await searchCodeLines(wiki, 'outside-secret')).hits.length, 0);
+  assert.equal(getSourceFile(wiki, 'src/alias.ts').text, readFileSync(join(root, 'src/types.ts'), 'utf8'));
+});
+
+test('중간 디렉터리가 저장소 밖을 가리키는 링크(junction)여도 색인하지 않는다', async t => {
+  const { root, wiki } = setup();
+  const outside = mkdtempSync(join(tmpdir(), 'devwiki-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'secret.ts'), 'export function leakedSecretFn() {}\n');
+  try {
+    symlinkSync(outside, join(root, 'src/ext'), 'junction');
+  } catch {
+    t.skip('이 환경은 링크를 만들 수 없다');
+    return;
+  }
+  await updateCodeIndex(wiki, { paths: ['src/ext/secret.ts'] });
+  assert.equal(wiki.db.get('SELECT 1 AS x FROM files WHERE path = ?', 'src/ext/secret.ts'), undefined);
+  assert.equal(wiki.db.get("SELECT 1 AS x FROM symbols WHERE name = 'leakedSecretFn'"), undefined);
+});
+
+test('드라이브 루트도 저장소 루트로 쓸 수 있다', { skip: process.platform !== 'win32' && 'Windows 전용' }, () => {
+  const drive = process.env.SystemDrive ?? 'C:';
+  assert.notEqual(realInside(`${drive}\\`, 'Windows'), null);
+});

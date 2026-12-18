@@ -33,6 +33,7 @@
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
     "@types/node": "^24.19.5",
+    "highlight.js": "11.13.0",
     "preact": "11.3.0",
     "tree-sitter-javascript": "0.25.0",
     "tree-sitter-rust": "0.24.0",

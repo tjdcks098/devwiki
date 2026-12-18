@@ -1,7 +1,7 @@
 // 결정·문서 탭의 DB 표 (Notion 표처럼). 열 머리를 누르면 정렬하고, 행을 누르면 그 페이지로 간다.
 // 필터와 검색은 표를 쓰는 화면이 행을 걸러서 넘긴다.
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 export interface Column<T> {
   key: string;
@@ -10,6 +10,18 @@ export interface Column<T> {
   /** 정렬 값. 없으면 이 열로는 정렬하지 않는다. null은 방향과 상관없이 맨 뒤에 둔다 */
   sort?: (row: T) => string | number | null;
   class?: string;
+}
+
+/** 한 쪽에 보일 행 수. 첫 값보다 행이 적으면 쪽 나눔을 보이지 않는다 */
+export const PAGE_SIZES = [10, 25, 50, 100];
+const DEFAULT_PAGE_SIZE = 50;
+
+/** 쪽 나눔 문구. 표 모듈은 번역 목록을 모르므로 쓰는 화면이 넘긴다 */
+export interface PagerText {
+  prev: string;
+  next: string;
+  range: (from: number, to: number, total: number) => string;
+  size: (n: number) => string;
 }
 
 export interface SortState {
@@ -83,7 +95,7 @@ function compare(a: string | number | null, b: string | number | null): number {
   return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
-export function DataTable<T>({ viewKey, rows, columns, rowKey, rowHref, rowClass, initialSort, empty }: {
+export function DataTable<T>({ viewKey, rows, columns, rowKey, rowHref, rowClass, initialSort, empty, resetKey, pager }: {
   /** 정렬 상태를 방문 기록에 적을 이름 (화면마다 다르게) */
   viewKey: string;
   rows: T[];
@@ -93,8 +105,20 @@ export function DataTable<T>({ viewKey, rows, columns, rowKey, rowHref, rowClass
   rowClass?: (row: T) => string;
   initialSort: SortState;
   empty: ComponentChildren;
+  /** 필터·검색 값. 바뀌면 1쪽으로 돌아간다 (뒤로 와서 다시 만들어질 때는 보던 쪽 그대로) */
+  resetKey: string;
+  pager: PagerText;
 }) {
   const [sort, setSort] = useViewState<SortState>(`${viewKey}.sort`, initialSort);
+  const [page, setPage] = useViewState(`${viewKey}.page`, 1);
+  const [size, setSize] = useViewState(`${viewKey}.size`, DEFAULT_PAGE_SIZE);
+  const lastReset = useRef(resetKey);
+  useEffect(() => {
+    if (lastReset.current === resetKey) return;
+    lastReset.current = resetKey;
+    setPage(1);
+  }, [resetKey]);
+  const wrap = useRef<HTMLDivElement>(null);
   const col = columns.find(c => c.key === sort.key);
   const sorted = col?.sort
     ? [...rows].sort((a, b) => {
@@ -105,9 +129,21 @@ export function DataTable<T>({ viewKey, rows, columns, rowKey, rowHref, rowClass
         return sort.dir === 'asc' ? compare(va, vb) : compare(vb, va);
       })
     : rows;
-  const toggle = (key: string) => setSort(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+  const toggle = (key: string) => {
+    setSort(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+    setPage(1);
+  };
+  const pages = Math.max(1, Math.ceil(sorted.length / size));
+  const current = Math.min(page, pages);
+  const shown = sorted.slice((current - 1) * size, current * size);
+  // 쪽을 넘기면 표 머리가 보이게 한다 (쪽 버튼은 표 아래에 있다)
+  const go = (p: number) => {
+    setPage(p);
+    const top = wrap.current?.getBoundingClientRect().top ?? 0;
+    if (top < 0) wrap.current?.scrollIntoView({ block: 'start' });
+  };
   return (
-    <div class="db-wrap">
+    <div class="db-wrap" ref={wrap}>
       <table class="db-table">
         <thead>
           <tr>
@@ -126,7 +162,7 @@ export function DataTable<T>({ viewKey, rows, columns, rowKey, rowHref, rowClass
           </tr>
         </thead>
         <tbody>
-          {sorted.map(row => (
+          {shown.map(row => (
             <tr
               key={rowKey(row)}
               class={rowClass?.(row) ?? ''}
@@ -142,6 +178,52 @@ export function DataTable<T>({ viewKey, rows, columns, rowKey, rowHref, rowClass
         </tbody>
       </table>
       {sorted.length === 0 && <p class="muted db-empty">{empty}</p>}
+      {sorted.length > PAGE_SIZES[0]! && (
+        <Pager page={current} pages={pages} size={size} total={sorted.length} go={go} setSize={n => { setSize(n); setPage(1); }} text={pager} />
+      )}
     </div>
+  );
+}
+
+/** 지금 쪽 둘레와 처음·끝 쪽만 번호로 보이고 사이는 …로 줄인다 */
+function pageList(page: number, pages: number): (number | null)[] {
+  const keep = new Set([1, pages, page - 1, page, page + 1].filter(p => p >= 1 && p <= pages));
+  const out: (number | null)[] = [];
+  for (const p of [...keep].sort((a, b) => a - b)) {
+    if (out.length && p - (out.at(-1) as number) > 1) out.push(null);
+    out.push(p);
+  }
+  return out;
+}
+
+function Pager({ page, pages, size, total, go, setSize, text }: {
+  page: number;
+  pages: number;
+  size: number;
+  total: number;
+  go: (p: number) => void;
+  setSize: (n: number) => void;
+  text: PagerText;
+}) {
+  const from = (page - 1) * size + 1;
+  const to = Math.min(total, page * size);
+  return (
+    <nav class="pager" aria-label={text.range(from, to, total)}>
+      <span class="muted small">{text.range(from, to, total)}</span>
+      {pages > 1 && (
+        <span class="pager-pages">
+          <button disabled={page === 1} onClick={() => go(page - 1)}>{text.prev}</button>
+          {pageList(page, pages).map((p, k) =>
+            p === null ? <span key={`gap${k}`} class="muted">…</span> : (
+              <button key={p} class={p === page ? 'current' : ''} aria-current={p === page ? 'page' : undefined} onClick={() => go(p)}>{p}</button>
+            ),
+          )}
+          <button disabled={page === pages} onClick={() => go(page + 1)}>{text.next}</button>
+        </span>
+      )}
+      <select value={size} onChange={e => setSize(Number((e.target as HTMLSelectElement).value))}>
+        {PAGE_SIZES.map(n => <option key={n} value={n}>{text.size(n)}</option>)}
+      </select>
+    </nav>
   );
 }

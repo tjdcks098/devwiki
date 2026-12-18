@@ -114,6 +114,54 @@ test('편집 후 새로 stale이 된 연결을 한 번만 알린다', async () =
   assert.equal((await pushAfterEdit(wiki, S, file)).kind, 'none', '같은 stale은 반복해서 알리지 않는다');
 });
 
+test('편집으로 연결 대상이 사라지면 이유·후보·고칠 문서와 함께 한 번 알리고, 되살아났다 다시 끊기면 또 알린다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Login checks the password', covers: ['src/auth/service.ts#AuthService.login'] });
+  acceptIntentDoc(wiki, dec.id);
+  const topic = writeIntentDoc(wiki, { type: 'topic', title: 'Auth', body: 'Login flow.', covers: ['src/auth/service.ts#AuthService.login'] });
+  const file = join(root, 'src/auth/service.ts');
+  const original = readFileSync(file, 'utf8');
+  const renamed = original.replace('login(user', 'loginUser(user');
+
+  rewrite(file, renamed);
+  const notice = await pushAfterEdit(wiki, S, file);
+  assert.equal(notice.kind, 'notice');
+  for (const s of [
+    'can no longer be found',
+    `${dec.id} (Login checks the password) → src/auth/service.ts#AuthService.login: no symbol with that name in this file`,
+    'src/auth/service.ts#AuthService.loginUser',
+    '[.devwiki/docs/decisions/',
+    'topic pages point to',
+    `${topic.id} (Auth) → src/auth/service.ts#AuthService.login`,
+  ]) assert.ok(notice.text!.includes(s), s);
+  const after = events(root).filter(e => e['event'] === 'after_edit').at(-1)!;
+  assert.deepEqual(after['broken'], [dec.id]);
+  assert.deepEqual(after['topicBroken'], [topic.id]);
+
+  rewrite(file, renamed + '\n');
+  assert.equal((await pushAfterEdit(wiki, S, file)).kind, 'none', '같은 끊김은 반복해서 알리지 않는다');
+
+  // 다른 세션에서 같은 파일을 고치면 원래 끊겨 있던 것으로 알리고 따로 센다 (이 편집이 끊은 것이 아니다)
+  rewrite(file, renamed + '\n\n');
+  const other = await pushAfterEdit(wiki, 'other-session', file);
+  assert.ok(other.text!.includes('already broken before this edit'), other.text);
+  assert.ok(!other.text!.includes('can no longer be found'), other.text);
+  const later = events(root).filter(e => e['event'] === 'after_edit').at(-1)!;
+  assert.equal(later['broken'], undefined);
+  assert.deepEqual(later['brokenEarlier'], [dec.id, topic.id]);
+
+  const stop = pushStop(wiki, S, false);
+  assert.ok(stop.text!.includes(`Links now broken: ${dec.id} → src/auth/service.ts#AuthService.login`), stop.text);
+  assert.ok(stop.text!.includes(`Topic page links now broken: ${topic.id}`), stop.text);
+
+  rewrite(file, original);
+  const restored = await pushAfterEdit(wiki, S, file);
+  assert.ok(!restored.text?.includes('can no longer be found'), '되살아나면 끊김을 알리지 않는다');
+  rewrite(file, renamed);
+  assert.match((await pushAfterEdit(wiki, S, file)).text ?? '', /can no longer be found/, '다시 끊기면 또 알린다');
+});
+
 test('응답 끝: 이번 턴에 바꾼 파일이 있으면 한 번 막고 회고를 요청한다', async () => {
   const { root, wiki, id } = await seeded();
   assert.equal(pushStop(wiki, S, false).kind, 'none', '바꾼 파일이 없으면 통과');

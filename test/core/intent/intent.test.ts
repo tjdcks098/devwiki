@@ -5,6 +5,7 @@ import test from 'node:test';
 import { parse } from 'yaml';
 import {
   acceptIntentDoc,
+  getIntentDoc,
   getIntentStatus,
   openWiki,
   refreshWiki,
@@ -82,6 +83,9 @@ test('잘못된 입력은 오류로 막는다', () => {
   writeIntentDoc(wiki, { type: 'vision', title: '비전' });
   assert.equal(code(() => writeIntentDoc(wiki, { type: 'vision', title: '또 비전' })), 'intent.visionExists');
   assert.equal(code(() => acceptIntentDoc(wiki, 'DEC-404')), 'intent.notFound');
+  // 승인이 필요 없는 노트로 결정을 승인 없이 밀어내지 못한다
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: '결정' });
+  assert.equal(code(() => writeIntentDoc(wiki, { type: 'note', title: '노트', supersedes: dec.id })), 'intent.supersedeNeedsApproval');
   assert.equal(code(() => rejectIntentDoc(wiki, 'VISION', ' ')), 'intent.reasonRequired');
 });
 
@@ -100,6 +104,22 @@ test('승인하면 docs/로 옮기고 날짜를 기록하며, 대체된 결정�
   assert.equal(frontmatter(root, path)['status'], 'superseded');
   assert.equal(frontmatter(root, path)['superseded_by'], next.id);
   assert.throws(() => acceptIntentDoc(wiki, next.id, NOW), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.notProposed');
+});
+
+test('승인이 필요 없는 문서는 대체도 바로 반영하고, 제안은 승인할 때까지 기다린다', () => {
+  const { root, wiki } = setupFixtureWiki();
+  const old = writeIntentDoc(wiki, { type: 'note', title: '심볼 대신 파일 경로를 쓴다' }, NOW);
+  const next = writeIntentDoc(wiki, { type: 'note', title: '이제 심볼도 쓴다', supersedes: old.id }, NOW);
+  assert.equal(next.status, 'accepted');
+  assert.equal(frontmatter(root, old.path)['status'], 'superseded');
+  assert.equal(frontmatter(root, old.path)['superseded_by'], next.id);
+  assert.equal(frontmatter(root, next.path)['supersedes'], old.id);
+
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: '결정', covers: ['src/**'] }, NOW);
+  acceptIntentDoc(wiki, dec.id, NOW);
+  const decPath = '.devwiki/docs/decisions/DEC-001.md';
+  writeIntentDoc(wiki, { type: 'decision', title: '새 결정', supersedes: dec.id, covers: ['src/**'] }, NOW);
+  assert.equal(frontmatter(root, decPath)['status'], 'accepted', '제안만으로는 대체하지 않는다');
 });
 
 test('미결 결정은 승인 없이 docs/에 기록되고, 그것을 대체하는 결정을 승인하면 해소된다', async () => {
@@ -121,7 +141,7 @@ test('미결 결정은 승인 없이 docs/에 기록되고, 그것을 대체하�
   assert.throws(() => writeIntentDoc(wiki, { type: 'goal', title: 'x', open: true }), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.openDecisionOnly');
 });
 
-test('거절하면 이유와 함께 proposals/에 남는다', () => {
+test('거절하면 이유와 함께 proposals/에 남고, 문서 상세가 사유와 날짜를 준다', async () => {
   const { root, wiki } = setupFixtureWiki();
   const p = writeIntentDoc(wiki, { type: 'goal', title: '목표' }, NOW);
   rejectIntentDoc(wiki, p.id, '범위 밖이다', NOW);
@@ -129,6 +149,9 @@ test('거절하면 이유와 함께 proposals/에 남는다', () => {
   assert.equal(fm['status'], 'rejected');
   assert.equal(fm['rejected_reason'], '범위 밖이다');
   assert.equal(getIntentStatus(wiki).byStatus.rejected, 1);
+  assert.deepEqual((await getIntentDoc(wiki, p.id)).rejection, { reason: '범위 밖이다', at: '2026-12-17' });
+  const other = writeIntentDoc(wiki, { type: 'goal', title: '다른 목표' }, NOW);
+  assert.equal((await getIntentDoc(wiki, other.id)).rejection, undefined, '거절되지 않은 문서에는 없다');
 });
 
 test('연결된 코드가 바뀌면 그 연결만 stale이 되고, 검토하면 해소된다', async () => {

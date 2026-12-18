@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { getDirDeps, getDirGraph, getFileDeps, updateCodeIndex } from '../../../src/core/api.ts';
+import { dirAtDepth } from '../../../src/core/code/deps.ts';
+import { expandUseTree, resolveRustPath } from '../../../src/core/code/languages/rust.ts';
+import { setupFixtureWiki as setup } from '../../helpers.ts';
+
+test('TS: 상대 경로 import를 파일로 풀고, 패키지는 외부로, 이 파일을 쓰는 파일을 줄과 함께 준다', async () => {
+  const { root, wiki } = setup();
+  writeFileSync(join(root, 'src/use.js'), "const h = require('./util/helpers');\nexport { hashPassword } from './util/helpers.js';\n");
+  await updateCodeIndex(wiki);
+  const service = await getFileDeps(wiki, 'src/auth/service.ts');
+  assert.ok(service.supported);
+  assert.deepEqual(service.uses, [{ path: 'src/util/helpers.ts', lines: [1] }]);
+  const helpers = await getFileDeps(wiki, 'src/util/helpers.ts');
+  assert.deepEqual(helpers.usedBy, [{ path: 'src/auth/service.ts', lines: [1] }, { path: 'src/use.js', lines: [1, 2] }], 'require와 .js로 적은 ESM 경로도 푼다');
+  await assert.rejects(getFileDeps(wiki, 'src/nope.ts'), /notFound|nope/);
+});
+
+test('Rust: use 트리를 펴서 모듈 파일로 풀고, 인라인 mod tests의 super는 이 파일이다', async () => {
+  const { root, wiki } = setup();
+  mkdirSync(join(root, 'rs/src/sim'), { recursive: true });
+  writeFileSync(join(root, 'rs/src/main.rs'), 'mod sim;\nuse bevy::prelude::*;\nfn main() {}\n');
+  writeFileSync(join(root, 'rs/src/sim/mod.rs'), 'pub mod food;\nmod util;\npub use food::Store;\n');
+  writeFileSync(join(root, 'rs/src/sim/util.rs'), 'pub fn f() {}\n');
+  writeFileSync(
+    join(root, 'rs/src/sim/food.rs'),
+    'use crate::sim::{util::f, Store as S};\nuse super::util;\npub struct Store;\n#[cfg(test)]\nmod tests {\n    use super::*;\n    use super::super::util::f;\n}\n',
+  );
+  await updateCodeIndex(wiki);
+  const food = await getFileDeps(wiki, 'rs/src/sim/food.rs');
+  assert.deepEqual(food.uses, [{ path: 'rs/src/sim/mod.rs', lines: [1] }, { path: 'rs/src/sim/util.rs', lines: [1, 2, 7] }], 'mod tests 안의 super::*는 이 파일이라 빠지고, super::super는 한 단계 위다');
+  const mod = await getFileDeps(wiki, 'rs/src/sim/mod.rs');
+  assert.deepEqual(mod.uses, [{ path: 'rs/src/sim/food.rs', lines: [1, 3] }, { path: 'rs/src/sim/util.rs', lines: [2] }]);
+  assert.deepEqual(mod.usedBy, [{ path: 'rs/src/main.rs', lines: [1] }, { path: 'rs/src/sim/food.rs', lines: [1] }]);
+  const main = await getFileDeps(wiki, 'rs/src/main.rs');
+  assert.deepEqual(main.external, [{ spec: 'bevy::prelude::*', lines: [2] }]);
+});
+
+test('Rust use 트리 펴기와 경로 풀기', () => {
+  assert.deepEqual(expandUseTree('crate::a::{b::{C, d}, e as f, self}'), ['crate::a::b::C', 'crate::a::b::d', 'crate::a::e', 'crate::a']);
+  const files = new Set(['src/main.rs', 'src/a.rs', 'src/a/b/mod.rs']);
+  const has = (p: string) => files.has(p);
+  assert.equal(resolveRustPath('src/a.rs', 'crate::a::b::C', has), 'src/a/b/mod.rs');
+  assert.equal(resolveRustPath('src/a/b/mod.rs', 'super::Thing', has), 'src/a.rs');
+  assert.equal(resolveRustPath('src/a.rs', 'crate::Root', has), 'src/main.rs');
+  assert.equal(resolveRustPath('src/a.rs', 'std::fmt', has), null);
+});
+
+test('디렉터리 의존 요약: 밖으로 나가는·밖에서 오는 연결만 상대 디렉터리별로 센다', async () => {
+  const { root, wiki } = setup();
+  writeFileSync(join(root, 'src/util/more.ts'), "import { hashPassword } from './helpers';\nexport const x = hashPassword('a');\n");
+  await updateCodeIndex(wiki);
+  const util = await getDirDeps(wiki, 'src/util');
+  assert.deepEqual(util.uses, [], '안끼리(more → helpers)는 세지 않는다');
+  assert.deepEqual(util.usedBy, [{ dir: 'src/auth', files: 1, links: 1 }]);
+  const auth = await getDirDeps(wiki, 'src/auth');
+  assert.deepEqual(auth.uses, [{ dir: 'src/util', files: 1, links: 1 }]);
+  assert.ok(auth.scanned >= 5);
+  await assert.rejects(getDirDeps(wiki, 'nope'), /notFound|nope/);
+});
+
+test('디렉터리 의존 그래프: 깊이로 묶고, 같은 묶음 안 연결은 빼며, 깊이는 1~4로 자른다', async () => {
+  const { wiki } = setup();
+  await updateCodeIndex(wiki);
+  assert.equal(dirAtDepth('src/a/b/c.ts', 2), 'src/a');
+  assert.equal(dirAtDepth('src/c.ts', 2), 'src');
+  assert.equal(dirAtDepth('README.md', 2), '');
+  const two = await getDirGraph(wiki, 2);
+  assert.ok(two.edges.some(e => e.from === 'src/auth' && e.to === 'src/util'));
+  assert.ok(two.nodes.some(n => n.dir === 'src/auth' && n.files >= 1));
+  const one = await getDirGraph(wiki, 1);
+  assert.ok(!one.edges.some(e => e.from === 'src' && e.to === 'src'), '같은 묶음 안은 선이 없다');
+  assert.equal((await getDirGraph(wiki, 99)).depth, 4);
+  assert.equal((await getDirGraph(wiki, 0)).depth, 2, '잘못된 값은 기본 2');
+});

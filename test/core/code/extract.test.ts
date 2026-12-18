@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { extractSymbols, type ExtractedSymbol } from '../../../src/core/code/extract.ts';
+import type { ExtractedSymbol } from '../../../src/core/code/extract.ts';
+import { extractSymbols } from '../../../src/core/code/languages/index.ts';
 import type { ParseLang } from '../../../src/core/code/lang.ts';
 import { loadParsers } from '../../../src/core/code/parser.ts';
 

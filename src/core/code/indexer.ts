@@ -2,9 +2,11 @@ import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { toRepoRelative } from '../paths.ts';
-import { EXTRACTOR_VERSION, extractSymbols, sha1, type ExtractedSymbol } from './extract.ts';
+import { EXTRACTOR_VERSION, sha1, type ExtractedSymbol } from './extract.ts';
+import { extractSymbols } from './languages/index.ts';
 import { gitIgnored, isExcluded, listFiles } from './files.ts';
 import { langOf, parseLangOf } from './lang.ts';
+import { realInside } from './source.ts';
 import { loadParsers, type Parsers } from './parser.ts';
 
 export interface IndexContext {
@@ -75,6 +77,8 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   for (const path of candidates) {
     let stat;
     try {
+      // 링크(중간 디렉터리의 junction 포함)를 따라 저장소 밖으로 나가는 파일은 없는 파일처럼 다룬다
+      if (realInside(root, path) === null) throw new Error('outside');
       stat = statSync(join(root, path));
     } catch {
       // 목록을 만든 뒤 지워진 파일이다.

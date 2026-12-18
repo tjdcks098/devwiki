@@ -16,12 +16,12 @@ created_at: 2026-12-18
 `src/core/code/indexer.ts#updateIndex`가 한다. 전체 스캔과, 바뀐 파일만 보는 부분 갱신(hook이 편집 직후 부름)이 있다.
 
 - 크기와 수정 시각이 같으면 내용을 읽지 않는다. 다르면 sha1 해시를 비교한다.
-- 파일 목록은 `src/core/code/files.ts`가 만든다. 설정 `exclude`와 `.gitignore`를 따른다.
+- 파일 목록은 `src/core/code/files.ts`가 만든다. 설정 `exclude`와 `.gitignore`를 따른다. git 목록에는 링크도 들어오는데, 저장소 밖을 가리키는 링크는 색인하지 않는다(`realInside`). 소스 보기·검색·diff·검토 내용 담기도 같은 확인을 거쳐 저장소 밖 파일을 읽지 않는다.
 - 추출 규칙이 바뀌면 `EXTRACTOR_VERSION`이 올라가고, 다음 전체 스캔에서 코드 파일을 모두 다시 파싱한다.
 
 ## 파싱
 
-tree-sitter(WASM, `src/core/code/parser.ts`)로 TypeScript·TSX·JavaScript·Rust를 파싱한다(`src/core/code/lang.ts`). 다른 언어는 언어 이름과 해시만 기록해 파일 단위 연결은 되지만 심볼 연결은 안 된다. 심볼(클래스·함수·메서드 등)은 `src/core/code/extract.ts`가 뽑고 `Class.method` 같은 정규 이름과 해시를 붙인다. Rust는 `src/core/code/extract-rust.ts`가 같은 기준으로 뽑되 이름은 Rust 표기(`Type::method`, struct·trait·module·macro 종류 포함)를 따른다([[DEC-053]] 제안). tree-sitter-rust는 `x as T <= y`를 오류로 읽어 그런 줄이 있는 파일은 partial로 보이지만, 오류가 함수 본문 안에 갇혀 심볼은 빠지지 않는다. 심볼 해시 덕에 파일의 다른 곳이 바뀌어도 그 심볼만 다루는 결정은 stale이 되지 않는다.
+언어별 처리는 언어마다 모듈 하나에 모은다(`src/core/code/languages/`, [[DEC-057]] 제안). 모듈은 확장자, tree-sitter 문법(npm 패키지와 wasm 파일), 심볼 추출기, 코드 화면의 "쓰인 곳" 찾기에 쓸 이름 노드 종류와 서로 부를 수 있는 언어 묶음(group, [[DEC-059]]), 파일 사이 의존 관계용 import 읽기·해석(`deps`, [[DEC-060]])을 담고, 목록(`languages/index.ts`)에 한 줄로 올린다. 확장자 판정(`src/core/code/lang.ts`), 파서(WASM, `src/core/code/parser.ts`), 문법 복사(`scripts/copy-grammars.mjs`)는 이 목록만 읽는다. 지금 TypeScript·TSX·JavaScript(`languages/typescript.ts`, 추출기 하나에 문법만 셋)와 Rust(`languages/rust.ts`)를 파싱한다. 문법이 없는 언어(markdown·python 등)는 이름만 올려 언어 이름과 해시를 기록하므로 파일 단위 연결은 되지만 심볼 연결은 안 된다. 심볼(클래스·함수·메서드 등)에는 `Class.method` 같은 정규 이름과 해시를 붙이고, 공통 도구(해시·시그니처 자르기)와 추출 규칙 버전은 `src/core/code/extract.ts`에 있다. Rust는 TypeScript와 같은 기준으로 뽑되 이름은 Rust 표기(`Type::method`, struct·trait·module·macro 종류 포함)를 따른다([[DEC-053]]). tree-sitter-rust는 `x as T <= y`를 오류로 읽어 그런 줄이 있는 파일은 partial로 보이지만, 오류가 함수 본문 안에 갇혀 심볼은 빠지지 않는다. 심볼 해시 덕에 파일의 다른 곳이 바뀌어도 그 심볼만 다루는 결정은 stale이 되지 않는다.
 
 ## 검색
 

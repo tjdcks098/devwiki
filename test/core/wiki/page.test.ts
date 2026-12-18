@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { acceptIntentDoc, getCodeView, getIntentDoc, getOverview, listDecisions, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
+import { acceptIntentDoc, getCodeGaps, getCodeView, getIntentDoc, getOverview, listDecisions, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 async function wikiWithTopics() {
@@ -73,6 +73,22 @@ test('코드 페이지: 디렉터리는 바로 아래 항목과 걸린 문서 �
   assert.equal(file.symbols.find(s => s.qualifiedName === 'AuthService')?.doc, '로그인과 세션을 담당한다.', '심볼의 문서 주석을 함께 준다');
   assert.deepEqual(file.docs.map(d => [d.id, d.source]).sort(), [[newer, 'covers'], ['TOPIC-001', 'body']].sort());
   await assert.rejects(getCodeView(wiki, 'src/nope'), (e: Error & { key?: string }) => e.key === 'code.notFound');
+});
+
+test('설명 없는 파일: 주제·자료 페이지가 설명하지 않는 파일만, 결정만 걸린 파일은 다른 문서 수와 함께', async () => {
+  const { wiki } = await wikiWithTopics();
+  acceptIntentDoc(wiki, writeIntentDoc(wiki, { type: 'decision', title: 'Types stay flat', body: '## Decision\n\nFlat.', covers: ['src/types.ts'] }).id);
+  const src = await getCodeGaps(wiki, 'src');
+  const dir = await getCodeView(wiki, 'src');
+  const undescribed = dir.kind === 'dir' ? dir.entries.reduce((n, e) => n + e.files - e.described, 0) : -1;
+  assert.equal(src.gaps.length, undescribed, '디렉터리 막대와 같은 기준');
+  assert.equal(src.total, dir.kind === 'dir' ? dir.entries.reduce((n, e) => n + e.files, 0) : -1);
+  assert.ok(!src.gaps.some(g => g.path === 'src/auth/service.ts' || g.path === 'src/util/helpers.ts'), '주제 페이지가 설명하는 파일은 빠진다');
+  const types = src.gaps.find(g => g.path === 'src/types.ts');
+  assert.equal(types?.otherDocs, 1, '결정만 걸린 파일');
+  assert.ok((types?.symbols ?? 0) > 0);
+  assert.deepEqual((await getCodeGaps(wiki, 'src/auth')).gaps, []);
+  await assert.rejects(getCodeGaps(wiki, 'src/nope'), (e: Error & { key?: string }) => e.key === 'code.notFound');
 });
 
 test('승인처럼 frontmatter만 바뀌면 본문 해시("본 뒤 바뀜" 기준)는 그대로다', async () => {

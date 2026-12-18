@@ -3,6 +3,7 @@ import { DevWikiError } from '../errors.ts';
 import type { Translate } from '../i18n/index.ts';
 import { computeLinks, resolveLinks, writeLinks } from '../link/links.ts';
 import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
+import { pruneSnapshots, recordResolution, snapshotReviewed } from '../link/snapshots.ts';
 import type { WikiPaths } from '../paths.ts';
 import { extractDocRefs, resolveRef } from '../wiki/refs.ts';
 import { localDate } from '../time.ts';
@@ -68,7 +69,10 @@ export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions =
   const fingerprint = fingerprintOf(ctx.paths);
   const cache = readCache(ctx.db);
   const docsSame = cache?.fingerprint === fingerprint;
-  if (docsSame && options.codeChanged === false) return resultFromIndex(ctx.db, cache);
+  if (docsSame && options.codeChanged === false) {
+    ctx.db.transaction(() => snapshotReviewed(ctx.db, ctx.paths.root));
+    return resultFromIndex(ctx.db, cache);
+  }
 
   const loaded: LoadedDocs = docsSame ? cache : loadDocs(ctx.paths);
   const reviews = loadReviews(ctx.paths.reviews);
@@ -79,6 +83,8 @@ export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions =
   ctx.db.transaction(() => {
     if (!docsSame) writeDocsIndex(ctx.db, loaded.docs);
     writeLinks(ctx.db, rows);
+    pruneSnapshots(ctx.db);
+    snapshotReviewed(ctx.db, ctx.paths.root);
     ctx.db.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', CACHE_KEY, JSON.stringify(stored));
   });
   return {
@@ -118,12 +124,18 @@ export function resolveStale(ctx: IntentContext, docId: string, now: Date, input
   const today = localDate(now);
   const reviews = loadReviews(ctx.paths.reviews);
   const { rows, reviewsChanged } = computeLinks(ctx.db, loaded.docs, reviews, today, loaded.unreadable === 0);
+  const before = new Map(Object.entries(reviews[docId] ?? {}).map(([key, e]) => [key, e.hash]));
   const resolved = resolveLinks(rows, reviews, docId, today, {
     reviewer: input.reviewer,
     ...(note ? { note } : {}),
     ...(input.coverKey !== undefined ? { coverKey: input.coverKey } : {}),
   });
   if (reviewsChanged || resolved > 0) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+  // 해소 근거 diff의 앞쪽 판. 동기화의 스냅샷 정리보다 먼저 남겨야 그 판의 내용이 지워지지 않는다
+  for (const [key, e] of Object.entries(reviews[docId] ?? {})) {
+    const prev = before.get(key);
+    if (prev !== undefined && prev !== e.hash) recordResolution(ctx.db, docId, key, prev, e.hash);
+  }
   syncIntent(ctx, now);
   return resolved;
 }

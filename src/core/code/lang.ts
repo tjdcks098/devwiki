@@ -1,40 +1,15 @@
 import { posix } from 'node:path';
+import { languageOfExtension } from './languages/index.ts';
 
-/** tree-sitter로 파싱하는 언어 */
-export type ParseLang = 'typescript' | 'tsx' | 'javascript' | 'rust';
-
-const PARSE_LANGS: Record<string, ParseLang> = {
-  '.ts': 'typescript',
-  '.mts': 'typescript',
-  '.cts': 'typescript',
-  '.tsx': 'tsx',
-  '.js': 'javascript',
-  '.mjs': 'javascript',
-  '.cjs': 'javascript',
-  '.jsx': 'javascript',
-  '.rs': 'rust',
-};
-
-// 파싱하지 않는 파일도 언어 이름은 기록한다 (status 집계와 이후 언어 확장용).
-const OTHER_LANGS: Record<string, string> = {
-  '.md': 'markdown',
-  '.json': 'json',
-  '.yaml': 'yaml',
-  '.yml': 'yaml',
-  '.css': 'css',
-  '.html': 'html',
-  '.py': 'python',
-  '.go': 'go',
-  '.java': 'java',
-  '.kt': 'kotlin',
-  '.cs': 'csharp',
-};
+/** tree-sitter로 파싱하는 언어의 이름 (languages/의 parse가 있는 모듈) */
+export type ParseLang = string;
 
 export function parseLangOf(path: string): ParseLang | undefined {
-  return PARSE_LANGS[posix.extname(path).toLowerCase()];
+  const lang = languageOfExtension(posix.extname(path));
+  return lang?.parse ? lang.id : undefined;
 }
 
+/** 파싱하지 않는 파일도 언어 이름은 기록한다 (status 집계와 소스 강조용) */
 export function langOf(path: string): string | null {
-  const ext = posix.extname(path).toLowerCase();
-  return PARSE_LANGS[ext] ?? OTHER_LANGS[ext] ?? null;
+  return languageOfExtension(posix.extname(path))?.id ?? null;
 }

@@ -48,9 +48,25 @@ export function markSeen(id: string, hash: string, body: string): void {
 export type DiffLine = { op: ' ' | '+' | '-'; text: string };
 
 /** 줄 단위 차이 (LCS). 페이지 한 개 크기라 O(n·m)로 충분하다 */
+/** LCS 표 칸 수 한도. 넘으면 가운데를 통째로 지우고 더한 것으로 보인다 (화면이 멈추지 않게) */
+const LCS_CELLS = 4_000_000;
+
 export function lineDiff(before: string, after: string): DiffLine[] {
-  const a = before.split('\n');
-  const b = after.split('\n');
+  const all = { a: before.split('\n'), b: after.split('\n') };
+  // 코드 비교는 대개 앞뒤가 같다. 같은 앞뒤를 떼어 LCS는 바뀐 가운데만 한다
+  let head = 0;
+  while (head < all.a.length && head < all.b.length && all.a[head] === all.b[head]) head++;
+  let tail = 0;
+  while (tail < all.a.length - head && tail < all.b.length - head && all.a[all.a.length - 1 - tail] === all.b[all.b.length - 1 - tail]) tail++;
+  const same = (lines: string[]): DiffLine[] => lines.map(text => ({ op: ' ', text }));
+  const a = all.a.slice(head, all.a.length - tail);
+  const b = all.b.slice(head, all.b.length - tail);
+  const middle: DiffLine[] =
+    a.length * b.length > LCS_CELLS ? [...a.map(text => ({ op: '-' as const, text })), ...b.map(text => ({ op: '+' as const, text }))] : lcsDiff(a, b);
+  return [...same(all.a.slice(0, head)), ...middle, ...same(all.a.slice(all.a.length - tail))];
+}
+
+function lcsDiff(a: string[], b: string[]): DiffLine[] {
   const n = a.length;
   const m = b.length;
   const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
@@ -86,4 +102,26 @@ export function foldDiff(lines: readonly DiffLine[], context = 2): (DiffLine | n
     else if (out[out.length - 1] !== null) out.push(null);
   });
   return out;
+}
+
+// 커밋 전 변경 화면의 "봤음": 파일 경로 → 볼 때의 작업 트리 내용 해시. 그 뒤 파일이 또 바뀌면 해시가 달라 "본 뒤 바뀜"이 된다
+const CHANGES_KEY = `devwiki.changesSeen:${location.host}`;
+
+export function loadChangesSeen(): Record<string, string> {
+  try {
+    return (JSON.parse(localStorage.getItem(CHANGES_KEY) ?? '{}') as Record<string, string>) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** 지금 목록에 없는 경로(커밋했거나 되돌린 파일)는 지워 저장 공간이 쌓이지 않게 한다 */
+export function saveChangesSeen(all: Record<string, string>, current: readonly string[]): void {
+  const keep = new Set(current);
+  const kept = Object.fromEntries(Object.entries(all).filter(([path]) => keep.has(path)));
+  try {
+    localStorage.setItem(CHANGES_KEY, JSON.stringify(kept));
+  } catch {
+    // 기억하지 못할 뿐 화면은 그대로 쓴다
+  }
 }

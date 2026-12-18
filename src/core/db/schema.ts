@@ -146,6 +146,32 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE intent_docs ADD COLUMN supersedes TEXT;
   DELETE FROM meta WHERE key = 'intent_cache';
   `,
+  // v5 (2026-12-18): 검토 당시 코드 내용 (link/snapshots.ts). "마지막 검토 뒤 바뀐 내용"의 비교 기준이다.
+  // 연결이 ok인 동안 대상 파일들을 (대상, 검토 해시)별로 담고, 내용은 파일 해시로 한 번만 담는다.
+  `
+  CREATE TABLE review_snapshots (
+    target      TEXT NOT NULL,                -- covers 키
+    target_hash TEXT NOT NULL,                -- 검토한 대상 해시 (links.reviewed_hash)
+    path        TEXT NOT NULL,
+    file_hash   TEXT NOT NULL,
+    PRIMARY KEY (target, target_hash, path)
+  );
+  CREATE TABLE snapshot_texts (
+    hash TEXT PRIMARY KEY,                    -- 파일 내용 해시 (files.hash와 같은 방식)
+    text TEXT NOT NULL
+  );
+  `,
+  // v6 (2026-12-18): 해소 직전의 검토 해시 (link/snapshots.ts). 사람이 AI의 해소를 확인할 때 "해소 전 → 해소한 판"
+  // 근거 diff를 보이는 데 쓴다. 그 해소가 다시 바뀌면(재해소·되돌림) 지운다. 색인을 새로 만들면 사라지는 캐시다.
+  `
+  CREATE TABLE review_prev (
+    doc_id    TEXT NOT NULL,
+    target    TEXT NOT NULL,                  -- covers 키
+    new_hash  TEXT NOT NULL,                  -- 해소로 기록한 검토 해시
+    prev_hash TEXT NOT NULL,                  -- 해소 직전의 검토 해시
+    PRIMARY KEY (doc_id, target)
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

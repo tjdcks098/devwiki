@@ -1,6 +1,8 @@
 import { sha1 } from '../code/extract.ts';
 import { matchesPattern } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
+import type { Translate } from '../i18n/index.ts';
+import { similarTargets } from '../search.ts';
 import { ACTIVE_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import { bodyCovers } from '../wiki/refs.ts';
 import type { Reviewer, Reviews } from './reviews.ts';
@@ -58,6 +60,30 @@ export function missingReason(db: Db, cover: CoverTarget): { reason: MissingReas
   if (!row) return { reason: 'noFile', lang: null };
   if (cover.kind === 'symbol' && row.parse_status === 'unsupported') return { reason: 'unsupported', lang: row.lang };
   return { reason: 'noSymbol', lang: null };
+}
+
+/** 지금 코드에서 찾지 못하는 연결 대상과 고칠 단서 (DEC-054). 제안 응답·편집 뒤 알림·할 일 탭이 같이 쓴다 */
+export interface CoverIssue {
+  target: string;
+  reason: MissingReason;
+  /** reason이 'unsupported'일 때 그 파일의 언어 */
+  lang: string | null;
+  /** 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (covers 표기). 언어 미지원이면 그 파일 자체다 */
+  candidates: string[];
+}
+
+/** 마지막 색인 기준이다. 대상이 있으면 null */
+export function coverIssue(db: Db, cover: CoverTarget): CoverIssue | null {
+  const miss = missingReason(db, cover);
+  if (!miss) return null;
+  const candidates = miss.reason === 'unsupported' ? [cover.key.split('#')[0]!] : similarTargets(db, cover.key);
+  return { target: cover.key, ...miss, candidates };
+}
+
+/** "대상: 이유 혹시: 후보" 한 줄 */
+export function describeCoverIssue(t: Translate, issue: Pick<CoverIssue, 'reason' | 'lang' | 'candidates'>): string {
+  const reason = t(`link.reason.${issue.reason}`, { lang: issue.lang ?? '' });
+  return issue.candidates.length ? `${reason} ${t('mcp.coverIssue.candidates', { list: issue.candidates.join(', ') })}` : reason;
 }
 
 export interface LinkRow {
