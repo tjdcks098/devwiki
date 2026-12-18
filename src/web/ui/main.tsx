@@ -67,6 +67,97 @@ function openHub(e: Event) {
   );
 }
 
+interface MenuProject {
+  root: string;
+  name: string;
+  exists: boolean;
+  running: boolean;
+  pinned: boolean;
+}
+
+/**
+ * 상단의 프로젝트 이름 메뉴: 허브를 거치지 않고 다른 프로젝트로 가고, 맨 아래에서 허브(프로젝트 목록)로 간다.
+ * 목록은 이 프로젝트 서버가 준다(허브는 주소가 달라 브라우저가 막고, 여는 요청에 허브 토큰이 필요하다).
+ * 고정본은 허브로 돌아오는 링크가 없어 현재 창으로는 열지 않고 "새 창"으로만 연다.
+ */
+function ProjectMenu() {
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<{ current: string; projects: MenuProject[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    // 열 때마다 새로 읽는다: 실행 상태가 바뀌었을 수 있다
+    void get<{ current: string; projects: MenuProject[] }>('projects').then(setList, (e: Error) => alert(t('gui.projectMenu.failed', { error: e.message })));
+    const onDown = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const go = (p: MenuProject, newWindow: boolean) => {
+    setBusy(true);
+    post<{ url: string; newWindow: boolean }>('switch', { root: p.root, newWindow }).then(
+      r => {
+        if (!r.newWindow) return location.assign(r.url);
+        setBusy(false);
+        setOpen(false);
+      },
+      (e: Error) => {
+        setBusy(false);
+        alert(t('gui.projectMenu.failed', { error: e.message }));
+      },
+    );
+  };
+  // Windows 경로는 대소문자를 가리지 않는다
+  const isCurrent = (p: MenuProject) => list !== null && p.root.toLowerCase() === list.current.toLowerCase();
+  return (
+    <div class="project-menu" ref={box}>
+      <button class="project" aria-haspopup="menu" aria-expanded={open} title={t('gui.project', { root: PROJECT.root })} onClick={() => setOpen(!open)}>
+        {PROJECT.name || 'DevWiki'} <span class="caret">▾</span>
+      </button>
+      {open && (
+        <div class="project-menu-list" role="menu">
+          {list === null && <div class="muted project-menu-loading">…</div>}
+          {list?.projects.map(p => {
+            const current = isCurrent(p);
+            return (
+              <div class="project-menu-item" key={p.root}>
+                <button
+                  role="menuitem"
+                  class="project-menu-main"
+                  disabled={busy || current || !p.exists || p.pinned}
+                  title={p.pinned ? t('gui.projectMenu.pinnedOnlyNew') : p.root}
+                  onClick={() => go(p, false)}
+                >
+                  <span class="project-menu-name">{p.name}</span>
+                  {current && <span class="tag tag-info">{t('gui.projectMenu.current')}</span>}
+                  {!current && p.running && <span class="tag tag-ok">{t('gui.projectMenu.running')}</span>}
+                  {p.pinned && <span class="tag tag-purple">{t('gui.projectMenu.pinned')}</span>}
+                  {!p.exists && <span class="tag tag-danger">{t('gui.projectMenu.missing')}</span>}
+                </button>
+                <button class="project-menu-new" disabled={busy || current || !p.exists} onClick={() => go(p, true)}>
+                  {t('gui.projectMenu.newWindow')}
+                </button>
+              </div>
+            );
+          })}
+          <button role="menuitem" class="project-menu-hub" onClick={openHub}>
+            {t('gui.projectMenu.hub')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function t(key: string, params: Record<string, string | number> = {}): string {
   return (messages[key] ?? key).replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
 }
@@ -3221,17 +3312,15 @@ function App() {
   return (
     <>
       <nav ref={nav}>
+        <span class="brand">DevWiki</span>
         {hubAvailable ? (
-          <a class="brand" href="" title={t('gui.nav.projects')} onClick={openHub}>
-            DevWiki
-          </a>
+          <ProjectMenu />
         ) : (
-          <span class="brand">DevWiki</span>
-        )}
-        {PROJECT.name && (
-          <span class="project" title={t('gui.project', { root: PROJECT.root })}>
-            {PROJECT.name}
-          </span>
+          PROJECT.name && (
+            <span class="project" title={t('gui.project', { root: PROJECT.root })}>
+              {PROJECT.name}
+            </span>
+          )
         )}
         {NAV.map(n => <a key={n.hash} href={n.hash} class={current === n.hash ? 'current' : ''}>{t(n.key)}</a>)}
         <Shortcuts />

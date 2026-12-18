@@ -43,13 +43,13 @@ function Hub() {
     };
   }, []);
 
-  const open = (p: HubProject) => {
+  const open = (p: HubProject, newWindow: boolean) => {
     setBusy(p.root);
     setError(null);
-    post<{ url: string; newWindow: boolean }>('open', { root: p.root }).then(
+    post<{ url: string; newWindow: boolean }>('open', { root: p.root, newWindow }).then(
       r => {
         if (!r.newWindow) return location.assign(r.url);
-        // 고정본은 서버가 따로 창을 열었다. 이 창은 목록에 남는다
+        // 새 창은 서버가 열었다. 이 창은 목록에 남는다
         setBusy(null);
         void load();
       },
@@ -93,8 +93,17 @@ function Hub() {
               <div class="hub-root muted">{p.root}</div>
             </div>
             <div class="hub-actions">
-              <button class="primary" disabled={!p.exists || busy !== null} onClick={() => open(p)}>
+              {/* 고정본 화면에는 허브로 돌아오는 링크가 없어 현재 창으로는 열지 않는다 */}
+              <button
+                class={p.pinned ? undefined : 'primary'}
+                disabled={!p.exists || busy !== null || p.pinned}
+                title={p.pinned ? t('hub.openHereDisabled') : undefined}
+                onClick={() => open(p, false)}
+              >
                 {busy === p.root ? t('hub.opening') : t('hub.open')}
+              </button>
+              <button class={p.pinned ? 'primary' : undefined} disabled={!p.exists || busy !== null} onClick={() => open(p, true)}>
+                {t('hub.openNewWindow')}
               </button>
               <button disabled={busy !== null} onClick={() => remove(p)}>
                 {t('hub.remove')}

@@ -76,6 +76,7 @@ test('GUI 서버: hello로 자기 프로젝트를 밝히고, 보는 화면이 �
   assert.equal(hello['app'], 'devwiki');
   assert.equal(hello['root'], root);
   assert.equal((await call(port, 'GET', '/api/messages')).json()['hub'], false, 'selfCli가 없으면 허브 링크를 숨긴다');
+  assert.equal((await call(port, 'GET', '/api/projects')).status, 404, 'selfCli가 없으면 프로젝트 메뉴도 없다');
   assert.deepEqual(await probe(port), { kind: 'project', root });
 
   // 화면(SSE)이 붙어 있는 동안은 끝나지 않는다
@@ -87,6 +88,42 @@ test('GUI 서버: hello로 자기 프로젝트를 밝히고, 보는 화면이 �
   res.destroy();
   await new Promise(r => setTimeout(r, 400));
   assert.equal(idled, 1);
+});
+
+test('프로젝트 메뉴: 프로젝트 서버가 목록을 주고, 등록된 다른 프로젝트로 넘기며, 고정본은 새 창으로 연다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  registerProject(root);
+  const other = wikiDir();
+  const otherPort = await freePort();
+  writeFileSync(join(other, '.devwiki', 'config.yaml'), `gui:\n  port: ${otherPort}\n`);
+  registerProject(other);
+  const cli = decodeURIComponent(new URL('../../src/cli/main.ts', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const windows: string[] = [];
+  const handle = await startServer(wiki, { port: 0, selfCli: cli, openWindow: url => windows.push(url) });
+  after(() => handle.close());
+  const port = Number(new URL(handle.url).port);
+
+  const listed = (await call(port, 'GET', '/api/projects')).json() as { current: string; projects: { root: string }[] };
+  assert.equal(listed.current, root);
+  const roots = listed.projects.map(p => p.root);
+  assert.ok(roots.includes(root) && roots.includes(other));
+
+  const write = (body: unknown, token = handle.token) => call(port, 'POST', '/api/switch', { 'x-devwiki-token': token, 'content-type': 'application/json' }, body);
+  assert.equal((await write({ root: other }, 'wrong')).status, 403);
+  assert.equal((await write({ root: tempDir() })).status, 404, '등록되지 않은 경로로는 가지 않는다');
+  const url = `http://127.0.0.1:${otherPort}/`;
+  assert.deepEqual((await write({ root: other })).json(), { url, newWindow: false });
+  const hello = (await call(otherPort, 'GET', '/api/hello')).json();
+  try {
+    assert.equal(hello['root'], other);
+    assert.deepEqual(windows, []);
+    // 자기 CLI를 적은(고정본) 프로젝트는 현재 창을 골라도 새 창으로 연다
+    registerProject(other, { cli });
+    assert.deepEqual((await write({ root: other, newWindow: false })).json(), { url, newWindow: true });
+    assert.deepEqual(windows, [url]);
+  } finally {
+    process.kill(hello['pid'] as number);
+  }
 });
 
 test('probe: 빈 포트, 다른 프로그램, hello가 없는 옛 판(첫 페이지의 data-root)을 가린다', async () => {
@@ -134,6 +171,9 @@ test('허브: 등록된 프로젝트만 보이고 열며, 쓰기는 토큰이 �
   assert.equal(opened.status, 200);
   assert.deepEqual(opened.json(), { url: `http://127.0.0.1:${port}/`, newWindow: false });
   assert.deepEqual(windows, [], '보통 프로젝트는 허브 창에서 넘어간다');
+  assert.deepEqual((await write('open', { root, newWindow: true })).json(), { url: `http://127.0.0.1:${port}/`, newWindow: true }, '새 창을 고를 수 있다');
+  assert.deepEqual(windows, [`http://127.0.0.1:${port}/`]);
+  windows.length = 0;
   const hello = (await call(port, 'GET', '/api/hello')).json();
   try {
     assert.equal(hello['root'], root);

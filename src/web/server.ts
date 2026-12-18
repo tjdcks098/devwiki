@@ -47,6 +47,7 @@ import {
   listWikiReports,
   listDecisions,
   listIntentDocs,
+  findProject,
   listRequests,
   recordUsage,
   rejectIntentDoc,
@@ -60,7 +61,7 @@ import {
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
-import { ensureHub } from './launch.ts';
+import { describeProjects, ensureHub, openProject } from './launch.ts';
 import { REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts';
 
 // src/web/와 dist/web/ 모두 두 단계 위가 패키지 루트다.
@@ -88,8 +89,10 @@ export interface ServeOptions {
   /** 보는 화면(SSE 연결)이 하나도 없는 채로 이만큼 지나면 onIdle을 부른다. 런처가 띄운 서버만 쓴다 */
   idleExitMs?: number;
   onIdle?: () => void;
-  /** 화면의 "프로젝트 목록"이 허브를 띄울 때 쓸 DevWiki CLI. 없으면 그 링크를 숨긴다 */
+  /** 화면의 프로젝트 메뉴가 허브·다른 프로젝트 서버를 띄울 때 쓸 DevWiki CLI. 없으면 그 메뉴를 숨긴다 */
   selfCli?: string;
+  /** 프로젝트 메뉴에서 새 창으로 열 때 쓸 창. 기본은 앱 창 (테스트용) */
+  openWindow?: (url: string) => void;
 }
 
 /** 응답 공통 헤더. 허브 서버도 같이 쓴다 */
@@ -182,6 +185,13 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       if (options.selfCli === undefined) throw new HttpError(404, 'not found');
       return { url: (await ensureHub(options.selfCli)).url };
     }
+    // 프로젝트 메뉴: 허브를 거치지 않고 등록된 다른 프로젝트로 간다. 허브와 같은 함수를 쓴다
+    if (resource === 'switch' && !id) {
+      if (options.selfCli === undefined) throw new HttpError(404, 'not found');
+      const project = findProject(str(body['root']) ?? '');
+      if (!project) throw new HttpError(404, 'not registered');
+      return openProject(project, options.selfCli, body['newWindow'] === true, options.openWindow);
+    }
     if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui');
     if (resource === 'docs' && id && action === 'reject') {
       rejectIntentDoc(wiki, id, str(body['reason']) ?? '', new Date(), 'gui');
@@ -226,6 +236,10 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   };
 
   const query = async (parts: string[], params: URLSearchParams): Promise<unknown> => {
+    if (parts[0] === 'projects' && parts.length === 1) {
+      if (options.selfCli === undefined) throw new HttpError(404, 'not found');
+      return { current: wiki.paths.root, projects: await describeProjects() };
+    }
     const [resource, id, sub] = parts;
     if (resource === 'hello' && !id) return { app: 'devwiki', root: wiki.paths.root, pid: process.pid, dev: process.env['DEVWIKI_DEV'] === '1' } satisfies HelloInfo;
     if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined };

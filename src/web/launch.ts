@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DevWikiError } from '../core/errors.ts';
-import { GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, projectGuiPort, rootKey, type RegisteredProject } from '../core/api.ts';
+import { GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, listProjects, projectGuiPort, rootKey, type RegisteredProject } from '../core/api.ts';
 
 /** 런처가 띄운 서버는 보는 창이 없으면 이만큼 뒤에 스스로 끝난다 */
 export const IDLE_EXIT_SECONDS = 300;
@@ -124,6 +124,55 @@ export async function ensureProjectServer(project: RegisteredProject, selfCli: s
     throw new DevWikiError('app.startFailed', { root: project.root, port });
   }
   throw new DevWikiError(fixed ? 'app.portBusy' : 'app.noFreePort', { port: first, min: GUI_PORT_MIN, max: GUI_PORT_MAX });
+}
+
+/** 허브 목록과 프로젝트 화면의 프로젝트 메뉴가 보여 주는 한 항목 */
+export interface ProjectEntry {
+  root: string;
+  name: string;
+  /** 프로젝트 폴더가 아직 DevWiki 프로젝트인지 */
+  exists: boolean;
+  port: number;
+  running: boolean;
+  /** 자기 CLI(고정본)로 띄우는 프로젝트 */
+  pinned: boolean;
+}
+
+/** 등록된 프로젝트와 각 GUI 서버가 떠 있는지 */
+export async function describeProjects(): Promise<ProjectEntry[]> {
+  return Promise.all(
+    listProjects().map(async p => {
+      const exists = isWikiRoot(p.root);
+      let port = 0;
+      let running = false;
+      if (exists) {
+        try {
+          port = projectGuiPort(p.root).port;
+          const found = await probe(port, 500);
+          running = found.kind === 'project' && rootKey(found.root) === rootKey(p.root);
+        } catch {
+          // 설정이 깨진 프로젝트도 목록에는 보인다. 열 때 오류를 알린다
+        }
+      }
+      return { root: p.root, name: p.name, exists, port, running, pinned: p.cli !== undefined };
+    }),
+  );
+}
+
+/**
+ * 등록된 프로젝트를 연다: GUI 서버를 보장하고, 새 창을 고르면 앱 창을 연다.
+ * 고정본(다른 판)의 화면에는 허브로 돌아오는 링크가 없어 늘 새 창으로 연다.
+ */
+export async function openProject(
+  project: RegisteredProject,
+  selfCli: string,
+  newWindow: boolean,
+  openWindow: (url: string) => void = openAppWindow,
+): Promise<{ url: string; newWindow: boolean }> {
+  const { url } = await ensureProjectServer(project, selfCli);
+  const inNewWindow = newWindow || project.cli !== undefined;
+  if (inNewWindow) openWindow(url);
+  return { url, newWindow: inNewWindow };
 }
 
 /** 허브 서버를 보장한다 (고정 포트 HUB_PORT) */

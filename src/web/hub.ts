@@ -9,8 +9,8 @@ import { extname } from 'node:path';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
 import { createTranslator, resolveLang } from '../core/i18n/index.ts';
-import { findProject, isWikiRoot, listProjects, projectGuiPort, rootKey, unregisterProject } from '../core/api.ts';
-import { ensureProjectServer, openAppWindow, probe } from './launch.ts';
+import { findProject, unregisterProject } from '../core/api.ts';
+import { describeProjects, openProject, type ProjectEntry } from './launch.ts';
 import { HttpError, readJson, send, staticFile, TYPES, type ServeHandle } from './server.ts';
 
 export interface HubOptions {
@@ -19,44 +19,17 @@ export interface HubOptions {
   selfCli: string;
   idleExitMs?: number;
   onIdle?: () => void;
-  /** 고정본 프로젝트를 따로 열 창. 기본은 앱 창 (테스트가 실제 창을 띄우지 않게 바꾼다) */
+  /** 새 창으로 열 때 쓸 창. 기본은 앱 창 (테스트가 실제 창을 띄우지 않게 바꾼다) */
   openWindow?: (url: string) => void;
 }
 
-export interface HubProject {
-  root: string;
-  name: string;
-  /** 프로젝트 폴더에 .devwiki가 아직 있는지 */
-  exists: boolean;
-  port: number;
-  running: boolean;
-  /** 자기 CLI(고정본)로 띄우는 프로젝트 */
-  pinned: boolean;
-}
+export type HubProject = ProjectEntry;
 
 export function startHub(options: HubOptions): Promise<ServeHandle> {
   const token = randomBytes(24).toString('hex');
   const t = createTranslator(resolveLang('auto'));
   let allowedHosts = new Set<string>();
 
-  const projects = async (): Promise<HubProject[]> =>
-    Promise.all(
-      listProjects().map(async p => {
-        const exists = isWikiRoot(p.root);
-        let port = 0;
-        let running = false;
-        if (exists) {
-          try {
-            port = projectGuiPort(p.root).port;
-            const found = await probe(port, 500);
-            running = found.kind === 'project' && rootKey(found.root) === rootKey(p.root);
-          } catch {
-            // 설정이 깨진 프로젝트도 목록에는 보인다. 열 때 오류를 알린다
-          }
-        }
-        return { root: p.root, name: p.name, exists, port, running, pinned: p.cli !== undefined };
-      }),
-    );
 
   // 허브 화면이 하나도 없으면 유휴 타이머를 돌린다 (프로젝트 GUI 서버와 같은 방식)
   const listeners = new Set<ServerResponse>();
@@ -95,7 +68,7 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
           const keys = (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('hub.'));
           return send(res, 200, { messages: Object.fromEntries(keys.map(k => [k, t(k)])) });
         }
-        if (path === 'projects') return send(res, 200, { projects: await projects() });
+        if (path === 'projects') return send(res, 200, { projects: await describeProjects() });
         if (path === 'events') {
           res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
           res.write('retry: 2000\n\n');
@@ -116,13 +89,7 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
       const body = await readJson(req);
       const project = typeof body['root'] === 'string' ? findProject(body['root']) : undefined;
       if (!project) throw new HttpError(404, 'not registered');
-      if (path === 'open') {
-        const { url } = await ensureProjectServer(project, options.selfCli);
-        // 고정본(다른 판)의 화면에는 허브로 돌아오는 링크가 없다. 허브 창은 두고 따로 연다
-        if (project.cli === undefined) return send(res, 200, { url, newWindow: false });
-        (options.openWindow ?? openAppWindow)(url);
-        return send(res, 200, { url, newWindow: true });
-      }
+      if (path === 'open') return send(res, 200, await openProject(project, options.selfCli, body['newWindow'] === true, options.openWindow));
       if (path === 'remove') return send(res, 200, { removed: unregisterProject(project.root) });
       throw new HttpError(404, 'not found');
     } catch (e) {

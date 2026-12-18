@@ -75,11 +75,10 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 3247264a5ec81c34fa275f1f01bb91bca4f2665f
+    hash: c73faaf1bc77e2ff559c4d68f9ad6d0d2a8628af
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 목록 경로 문구(cmd.projects.summary)만 ko·en 함께 바꿨다. 키 구조는 그대로다.
-    confirmed_at: 2026-12-19
+    note: gui.projectMenu.* 문구를 ko·en 함께 더하고 안 쓰게 된 gui.nav.projects를 지웠다(짝 검사 통과).
 DEC-011:
   src/core/code/extract.ts:
     hash: 7715a7e0e1332a366a50c186f3c72ab87d6082b1
@@ -177,15 +176,17 @@ DEC-019:
     confirmed_at: 2026-12-18
 DEC-020:
   src/web/server.ts:
-    hash: c9e14a5899ff8c090a4094d1941832af4459ce3f
+    hash: 9d8d9e3380a6c9157a917a27e4af61aff34c8e9e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 토큰은 여전히 실행마다 새로 만든다. 서버가 다시 뜨면 페이지가 새로 고쳐 새 토큰을 받는다. hello에 dev 여부만 더했다.
+    note: 새 API(GET /api/projects, POST /api/switch)도 같은 Host 검사·POST 토큰·Origin 검사
+      안에 있다. 등록된 경로만 띄운다.
   src/web/ui/api.ts:
     hash: 6ad93e3cd9f5059c8861620b3082b588f381d21a
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 토큰은 여전히 실행마다 새로 만든다. 서버가 다시 뜨면 페이지가 새로 고쳐 새 토큰을 받는다. hello에 dev 여부만 더했다.
+    confirmed_at: 2026-12-19
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -226,10 +227,10 @@ DEC-021:
     note: MCP 어댑터에 연결 안내 문자열을 넘긴 것뿐이고 도메인 로직은 더하지 않았다. 문구는 i18n 키(t)로 가져온다.
     confirmed_at: 2026-12-18
   src/web/**:
-    hash: 665cf641dccbcce16afe87acc9eadcbbc49dfb06
+    hash: fda70eba681c503b6b68e887db61b34554aa81cd
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 감시(devwatch)는 웹 어댑터 모듈(src/web) 안에 있고 core를 부르지 않는다.
+    note: style.css 커서 규칙만 바꿨다. 모듈 경계와 무관하다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: 8980bf0d86c632552f49a622c2a8bf624588e9e1
@@ -305,10 +306,10 @@ DEC-031:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: c9e14a5899ff8c090a4094d1941832af4459ce3f
+    hash: 9d8d9e3380a6c9157a917a27e4af61aff34c8e9e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 고정본(다른 판 CLI)으로 띄우는 서버에는 dev 감시를 쓰지 않는다(own일 때만).
+    note: 고정본은 프로젝트 메뉴에서도 새 창으로만 연다. 고정본 코드와 진입점은 그대로다.
 DEC-032:
   src/core/intent/model.ts:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
@@ -333,24 +334,25 @@ DEC-032:
       원본은 결정 문서, 주제 페이지는 ID로 끌어온다는 구조 그대로."
     confirmed_at: 2026-12-18
   src/web/ui/**:
-    hash: 0a74c41405d67d2ac6c18b54d9581fc1784ae498
+    hash: 86ddb7658ff899f9be2db682e50c05603c3ef53e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 화면 SSE 재연결 처리만 바꿨다. 위키 페이지 구조와 무관하다.
+    note: 버튼 커서만 바꿨다. 위키 페이지 구조와 무관하다.
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: c9e14a5899ff8c090a4094d1941832af4459ce3f
+    hash: 9d8d9e3380a6c9157a917a27e4af61aff34c8e9e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: SSE 재연결 때 변경 알림은 그대로 보내고, dev 서버가 바뀌었으면 대신 새로 고친다.
+    note: SSE 동작은 바꾸지 않았다.
   src/web/ui/api.ts:
     hash: 6ad93e3cd9f5059c8861620b3082b588f381d21a
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: SSE 재연결 때 변경 알림은 그대로 보내고, dev 서버가 바뀌었으면 대신 새로 고친다.
+    confirmed_at: 2026-12-19
 DEC-037:
   src/core/db/schema.ts:
     hash: 6aaec3dc144d6558e5b1a7a13a492348d7a519f5
@@ -429,10 +431,10 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: 44fbf8f5a28312add998af2655476d8bd7b12ec9
+    hash: 90033a8dd17d4813e7ac7f7a0187c06530abbff3
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: startServer는 hello 응답에 dev만 더했다. 이전·이미지 동작과 무관하다.
+    note: startServer에 프로젝트 목록·이동 API만 더했다.
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -484,11 +486,10 @@ DEC-047:
       탭 안에서 트리 배치로만 바뀌었다.
     confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 04a80ca2690c3043dccec6a4b2773ea003758a4b
-    reviewed_at: 2026-12-18
+    hash: 89484b5abff802c9243bbb07e4f0fe619aadee89
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 일곱 탭은 그대로다. 상단 로고를 허브로 가는 링크로 바꿨다(허브를 아는 판에서만).
-    confirmed_at: 2026-12-19
+    note: 탭 구성은 그대로다. 상단 브랜드 옆 프로젝트 이름만 메뉴가 됐다.
   src/web/ui/table.tsx:
     hash: bfebef455641bcbc4ce7ea8e19bf064a9079d049
     reviewed_at: 2026-12-18
@@ -770,29 +771,40 @@ DEC-069:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
   src/web/launch.ts:
-    hash: 2297b8bd821b85e5661ab3d1d6fd8fd7d9dc08bd
+    hash: ba88f28abe16b547a874d113168a6fee42f459aa
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 자기 판 서버는 dev 감시가 숨은 콘솔로 띄운다(떼어 놓지 않고 windowsHide). 고정본은 그대로 중계로 띄운다.
-DEC-070:
+    note: launch.ts에 describeProjects·openProject를 더했다. 창 숨김·중계는 그대로다.
+DEC-072:
+  src/web/devwatch.ts:
+    hash: 4b8d148c5ebd6ac5ea425ea223e2fce8192a4953
+    reviewed_at: 2026-12-19
+  src/web/launch.ts#isDevCli:
+    hash: 609dd3f8302e22e5fdb50d211b84a7268b8a0e2c
+    reviewed_at: 2026-12-19
+  src/web/ui/api.ts#reloadIfServerRestarted:
+    hash: 4d8770779a27c02307c13b822dfcb7730e1e91e7
+    reviewed_at: 2026-12-19
+DEC-073:
   src/core/registry.ts:
     hash: 17b8e88a0e0cfe113f4d5827b85d0f55a452f3c7
     reviewed_at: 2026-12-19
   src/web/hub.ts:
-    hash: bcc61a307c4d0eaba9505f86ff1cb67557693edf
+    hash: bdbd8a1d97161867454eabace101a8d44f72c8f4
     reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: DEC-071이 대체 제안 중이다. 이번에는 dev 감시만 더했고 목록·포트·유휴 종료 규칙은 그대로다.
   src/web/launch.ts:
-    hash: 2297b8bd821b85e5661ab3d1d6fd8fd7d9dc08bd
+    hash: ba88f28abe16b547a874d113168a6fee42f459aa
     reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: DEC-071이 대체 제안 중이다. 이번에는 dev 감시만 더했고 목록·포트·유휴 종료 규칙은 그대로다.
   src/web/ui/hub.tsx:
-    hash: 923cc66e56d82b7b6cec4f25061b4541371ecf9f
+    hash: 40cd45d55f654a27493cc5336d6c153bb6e84ed2
     reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: DEC-071이 대체 제안 중이다. 이번에는 dev 감시만 더했고 목록·포트·유휴 종료 규칙은 그대로다.
+  src/web/ui/main.tsx#ProjectMenu:
+    hash: 10ed545cac47e9ef9a774c9c1d8d00b4beabacf4
+    reviewed_at: 2026-12-19
+DEC-074:
+  src/web/ui/style.css:
+    hash: 88d4709337d9b44e0f7a78570db7702132bc720c
+    reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
     hash: f9fae9b37ec84b811f03d3ffd989282a7c98025f
@@ -816,10 +828,10 @@ NOGO-001:
     confirmed_at: 2026-12-18
 NOGO-005:
   src/**:
-    hash: 1634f13f1b85b79b7d5f96214d11205ea2dbf26b
+    hash: f0cf3e1cdbb993842bcda142cebae9de1b08da08
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 사람 쪽 GUI 개발 편의 기능이다. CivilSim 고정본과 진입점은 그대로다.
+    note: 사람 쪽 GUI 스타일 수정이다. 고정본은 그대로다.
 NOTE-001:
   src/core/push/push.ts:
     hash: 3dc000d7ec1e36cdcdf238d7840a2eec55e9db9c
@@ -855,17 +867,15 @@ TOPIC-001:
     note: 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/core/i18n/en.ts:
-    hash: 44270d9dfb0952643f08fd68a388407574c5789f
+    hash: 814bf045b2e05e1c0825ee8338a2b04e168356d0
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
-    confirmed_at: 2026-12-19
   src/core/i18n/ko.ts:
-    hash: ef768a6076590f87e9ff0cfb03097a584b7c6085
+    hash: ee117197c50c5984ec968dc4194424bfe0f2f990
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
-    confirmed_at: 2026-12-19
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -887,26 +897,25 @@ TOPIC-001:
       TOPIC-009에 더했다.
     confirmed_at: 2026-12-18
   src/web/hub.ts:
-    hash: bcc61a307c4d0eaba9505f86ff1cb67557693edf
+    hash: bdbd8a1d97161867454eabace101a8d44f72c8f4
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
   src/web/launch.ts:
-    hash: 2297b8bd821b85e5661ab3d1d6fd8fd7d9dc08bd
+    hash: ba88f28abe16b547a874d113168a6fee42f459aa
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
   src/web/server.ts:
-    hash: c9e14a5899ff8c090a4094d1941832af4459ce3f
+    hash: 9d8d9e3380a6c9157a917a27e4af61aff34c8e9e
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
   src/web/ui/main.tsx:
-    hash: 04a80ca2690c3043dccec6a4b2773ea003758a4b
-    reviewed_at: 2026-12-18
+    hash: 89484b5abff802c9243bbb07e4f0fe619aadee89
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 코드 배치 목록에 허브·런처 모듈을 더했다. 나머지 구조 서술은 맞다.
-    confirmed_at: 2026-12-19
+    note: 구조 서술에 영향 없다.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1095,19 +1104,18 @@ TOPIC-008:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: c9e14a5899ff8c090a4094d1941832af4459ce3f
+    hash: 9d8d9e3380a6c9157a917a27e4af61aff34c8e9e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 앱과 허브 절에 dev 감시 항목을 더했다.
+    note: GUI 서술은 하위 주제 TOPIC-016으로 안내한다. 맞다.
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 04a80ca2690c3043dccec6a4b2773ea003758a4b
-    reviewed_at: 2026-12-18
+    hash: 89484b5abff802c9243bbb07e4f0fe619aadee89
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 앱과 허브 절을 새로 썼다(목록·포트·허브·런처·서버 확인·유휴 종료·고정본·보안).
-    confirmed_at: 2026-12-19
+    note: GUI 서술은 하위 주제 TOPIC-016으로 안내한다. 맞다.
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -1217,14 +1225,24 @@ TOPIC-016:
     hash: 4b8d148c5ebd6ac5ea425ea223e2fce8192a4953
     reviewed_at: 2026-12-19
   src/web/hub.ts:
-    hash: bcc61a307c4d0eaba9505f86ff1cb67557693edf
+    hash: bdbd8a1d97161867454eabace101a8d44f72c8f4
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 프로젝트 메뉴 항목을 더하고 ← DevWiki 서술을 고쳤다.
   src/web/launch.ts:
-    hash: 2297b8bd821b85e5661ab3d1d6fd8fd7d9dc08bd
+    hash: ba88f28abe16b547a874d113168a6fee42f459aa
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 프로젝트 메뉴 항목을 더하고 ← DevWiki 서술을 고쳤다.
   src/web/ui/api.ts:
     hash: 6ad93e3cd9f5059c8861620b3082b588f381d21a
     reviewed_at: 2026-12-19
   src/web/ui/hub.tsx:
-    hash: 923cc66e56d82b7b6cec4f25061b4541371ecf9f
+    hash: 40cd45d55f654a27493cc5336d6c153bb6e84ed2
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 허브 항목에 두 버튼, 고정본 항목에 현재 창 막기, dev 감시에 vite 잠금 주의를 적었다.
+    confirmed_at: 2026-12-19
+  src/web/ui/main.tsx:
+    hash: 89484b5abff802c9243bbb07e4f0fe619aadee89
     reviewed_at: 2026-12-19
