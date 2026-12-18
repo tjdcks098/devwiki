@@ -14,7 +14,8 @@ export interface Column<T> {
 
 /** 한 쪽에 보일 행 수. 첫 값보다 행이 적으면 쪽 나눔을 보이지 않는다 */
 export const PAGE_SIZES = [10, 25, 50, 100];
-const DEFAULT_PAGE_SIZE = 50;
+// 스크롤 없이 한 화면에 보이는 정도
+const DEFAULT_PAGE_SIZE = 10;
 
 /** 쪽 나눔 문구. 표 모듈은 번역 목록을 모르므로 쓰는 화면이 넘긴다 */
 export interface PagerText {
@@ -143,41 +144,44 @@ export function DataTable<T>({ viewKey, rows, columns, rowKey, rowHref, rowClass
     if (top < 0) wrap.current?.scrollIntoView({ block: 'start' });
   };
   return (
-    <div class="db-wrap" ref={wrap}>
-      <table class="db-table">
-        <thead>
-          <tr>
-            {columns.map(c => (
-              <th key={c.key} class={c.class} aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-                {c.sort ? (
-                  <button class="db-sort" onClick={() => toggle(c.key)}>
-                    {c.label}
-                    <span class="db-arrow">{sort.key === c.key ? (sort.dir === 'asc' ? '↑' : '↓') : ''}</span>
-                  </button>
-                ) : (
-                  c.label
-                )}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map(row => (
-            <tr
-              key={rowKey(row)}
-              class={rowClass?.(row) ?? ''}
-              onClick={e => {
-                // 칸 안의 링크·버튼은 그대로 두고, 빈 곳을 누르면 행의 페이지로 간다
-                if ((e.target as HTMLElement).closest('a, button')) return;
-                location.hash = rowHref(row);
-              }}
-            >
-              {columns.map(c => <td key={c.key} class={c.class}>{c.cell(row)}</td>)}
+    // 쪽 도구는 가로로 스크롤되는 표 상자 밖에 둔다: 넓은 표를 옆으로 밀어도 따라 움직이지 않는다
+    <div class="db-box" ref={wrap}>
+      <div class="db-wrap">
+        <table class="db-table">
+          <thead>
+            <tr>
+              {columns.map(c => (
+                <th key={c.key} class={c.class} aria-sort={sort.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                  {c.sort ? (
+                    <button class="db-sort" onClick={() => toggle(c.key)}>
+                      {c.label}
+                      <span class="db-arrow">{sort.key === c.key ? (sort.dir === 'asc' ? '↑' : '↓') : ''}</span>
+                    </button>
+                  ) : (
+                    c.label
+                  )}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {sorted.length === 0 && <p class="muted db-empty">{empty}</p>}
+          </thead>
+          <tbody>
+            {shown.map(row => (
+              <tr
+                key={rowKey(row)}
+                class={rowClass?.(row) ?? ''}
+                onClick={e => {
+                  // 칸 안의 링크·버튼은 그대로 두고, 빈 곳을 누르면 행의 페이지로 간다
+                  if ((e.target as HTMLElement).closest('a, button')) return;
+                  location.hash = rowHref(row);
+                }}
+              >
+                {columns.map(c => <td key={c.key} class={c.class}>{c.cell(row)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {sorted.length === 0 && <p class="muted db-empty">{empty}</p>}
+      </div>
       {sorted.length > PAGE_SIZES[0]! && (
         <Pager page={current} pages={pages} size={size} total={sorted.length} go={go} setSize={n => { setSize(n); setPage(1); }} text={pager} />
       )}

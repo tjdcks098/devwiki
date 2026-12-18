@@ -301,16 +301,18 @@ ul.decision-list > li { padding: 4px 0; }
 .doc-layout article { min-width: 0; max-width: 780px; }
 .doc-side { position: sticky; top: 3.5rem; align-self: start; max-height: calc(100vh - 4.5rem); overflow-y: auto; display: flex; flex-direction: column; gap: 20px; font-size: 0.875rem; padding-top: 8px; }
 .side-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 4px; }
-/* 페이지 목차 (outline.tsx): 오른쪽 가장자리에 제목마다 선 하나. 본문 여백(24px) 안에 들어가게 폭을 잡는다.
-   마우스를 올리거나 초점을 주면(터치는 누르면) 글자 목차가 선 왼쪽에 뜬다 */
-.page-outline { position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 20; display: flex; align-items: center; }
-.outline-lines { display: flex; flex-direction: column; align-items: flex-end; gap: 7px; padding: 10px 6px 10px 10px; max-height: 70vh; overflow: hidden; cursor: pointer; }
+/* 페이지 목차 (outline.tsx): 스크롤 막대 반대편(왼쪽)에 제목마다 선 하나.
+   넓은 화면에서는 창 가장자리가 아니라 본문(main, 최대 1080px 가운데 정렬) 왼쪽 여백에 붙고,
+   좁은 화면에서는 창 왼쪽 끝, 본문 여백(24px) 안에 들어간다.
+   마우스를 올리거나 초점을 주면(터치는 누르면) 글자 목차가 선 오른쪽에 뜬다 */
+.page-outline { position: fixed; left: max(0px, calc(50% - 540px - 12px)); top: 50%; transform: translateY(-50%); z-index: 20; display: flex; align-items: center; }
+.outline-lines { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 10px 10px 10px 6px; max-height: 70vh; overflow: hidden; cursor: pointer; }
 .outline-line { display: block; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--muted) 45%, transparent); transition: background 0.15s; }
 .outline-line.l2 { width: 14px; }
 .outline-line.l3 { width: 8px; }
 .outline-line.active { background: var(--accent); }
 .page-outline:hover .outline-line:not(.active) { background: var(--muted); }
-.outline-panel { position: absolute; right: 100%; top: 50%; transform: translateY(-50%); width: 260px; max-height: 70vh; overflow-y: auto; display: none; flex-direction: column; gap: 1px; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
+.outline-panel { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); width: 260px; max-height: 70vh; overflow-y: auto; display: none; flex-direction: column; gap: 1px; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
 .page-outline:hover .outline-panel, .page-outline:focus-within .outline-panel, .page-outline.open .outline-panel { display: flex; }
 .outline-title { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 2px 8px 6px; }
 .outline-item { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 5px; padding: 4px 8px; color: var(--muted); font: inherit; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -431,7 +433,12 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 .request-files .chips { margin-top: 6px; }
 /* 구조 탭 목차: 주제 이름 옆에 결정 수, 아래에 한 줄 요약 */
 .tree-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.tree-summary { margin: 2px 0 6px 1.2rem; max-width: 60rem; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.tree-toggle { width: 1.4rem; height: 1.4rem; padding: 0; border: none; background: none; border-radius: 4px; color: var(--muted); font-size: 0.8rem; line-height: 1; flex-shrink: 0; }
+.tree-toggle:hover { background: var(--code-bg); color: var(--text); }
+.tree-toggle-space { width: 1.4rem; flex-shrink: 0; }
+.tree-hidden { padding: 0 6px; border: 1px solid transparent; background: none; border-radius: 4px; }
+.tree-hidden:hover { border-color: var(--border); color: var(--text); }
+.tree-summary { margin: 2px 0 6px 2.6rem; max-width: 60rem; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 /* 좁은 화면에서는 옆 칸이 본문 아래로 밀린다. 목차는 빼고, 연결 요약·역링크는 제목 밑(doc-summary-inline)에 보인다 */
 /* 문서 요약: 개수만 보이고 누르면 아래 섹션으로 간다. 옆 칸에서는 세로로, 제목 밑에서는 가로로 줄바꿈한다 */
 .doc-summary { display: flex; flex-direction: column; gap: 2px; }

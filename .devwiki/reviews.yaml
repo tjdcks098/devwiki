@@ -75,10 +75,11 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: c73faaf1bc77e2ff559c4d68f9ad6d0d2a8628af
+    hash: 55b824f9488ef1d0d1cc9000a7c0f67ee1281a9c
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: gui.projectMenu.* 문구를 ko·en 함께 더하고 안 쓰게 된 gui.nav.projects를 지웠다(짝 검사 통과).
+    note: gui.structure.expand/collapse/hiddenChildren 문구를 ko·en 함께 더했다(짝 검사 통과).
+    confirmed_at: 2026-12-19
 DEC-011:
   src/core/code/extract.ts:
     hash: 7715a7e0e1332a366a50c186f3c72ab87d6082b1
@@ -181,6 +182,7 @@ DEC-020:
     reviewed_by: ai
     note: 새 API(GET /api/projects, POST /api/switch)도 같은 Host 검사·POST 토큰·Origin 검사
       안에 있다. 등록된 경로만 띄운다.
+    confirmed_at: 2026-12-19
   src/web/ui/api.ts:
     hash: 6ad93e3cd9f5059c8861620b3082b588f381d21a
     reviewed_at: 2026-12-19
@@ -227,10 +229,11 @@ DEC-021:
     note: MCP 어댑터에 연결 안내 문자열을 넘긴 것뿐이고 도메인 로직은 더하지 않았다. 문구는 i18n 키(t)로 가져온다.
     confirmed_at: 2026-12-18
   src/web/**:
-    hash: fda70eba681c503b6b68e887db61b34554aa81cd
+    hash: 169273cc40c02acb8fa471c9484fde38167a488c
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: style.css 커서 규칙만 바꿨다. 모듈 경계와 무관하다.
+    note: 화면 컴포넌트(TopicTree)만 바꿨다. 모듈 경계와 무관하다.
+    confirmed_at: 2026-12-19
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: 8980bf0d86c632552f49a622c2a8bf624588e9e1
@@ -294,22 +297,6 @@ DEC-029:
       CLI가 같이 쓴다. 장면 뽑기 규칙·블라인드 절차는 그대로. 관찰 시작을 문서 작업이 끝난 00:56으로 잡기 위한 변경(보고
       쪽만, 고정본 무관).
     confirmed_at: 2026-12-18
-DEC-031:
-  src/git/install.ts:
-    hash: 60b0135f43c74974b27f368eaebae984ad697fe3
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: git/install.ts의 rev-parse 호출에 windowsHide만 더했다. 개발 소스 변경이라 CivilSim 고정본에는
-      영향이 없다(고정본은 이 처리가 없어 허브로 띄우면 깜빡인다는 점을 TOPIC-008에 적었다).
-    confirmed_at: 2026-12-19
-  src/hooks/install.ts:
-    hash: f3ad880c67840cd6e141722402460254686df533
-    reviewed_at: 2026-12-18
-  src/web/server.ts:
-    hash: 9d8d9e3380a6c9157a917a27e4af61aff34c8e9e
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 고정본은 프로젝트 메뉴에서도 새 창으로만 연다. 고정본 코드와 진입점은 그대로다.
 DEC-032:
   src/core/intent/model.ts:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
@@ -334,10 +321,11 @@ DEC-032:
       원본은 결정 문서, 주제 페이지는 ID로 끌어온다는 구조 그대로."
     confirmed_at: 2026-12-18
   src/web/ui/**:
-    hash: 86ddb7658ff899f9be2db682e50c05603c3ef53e
+    hash: 587c5c9728a276a05b60b5accba4bd588ee80379
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 버튼 커서만 바꿨다. 위키 페이지 구조와 무관하다.
+    note: 주제 목차를 접을 수 있게 했다. 주제 페이지가 뼈대라는 구조는 그대로다.
+    confirmed_at: 2026-12-19
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
@@ -347,6 +335,7 @@ DEC-035:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: SSE 동작은 바꾸지 않았다.
+    confirmed_at: 2026-12-19
   src/web/ui/api.ts:
     hash: 6ad93e3cd9f5059c8861620b3082b588f381d21a
     reviewed_at: 2026-12-19
@@ -435,6 +424,7 @@ DEC-043:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: startServer에 프로젝트 목록·이동 API만 더했다.
+    confirmed_at: 2026-12-19
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -486,16 +476,17 @@ DEC-047:
       탭 안에서 트리 배치로만 바뀌었다.
     confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 89484b5abff802c9243bbb07e4f0fe619aadee89
+    hash: 0054585942e938e712fdc50edad0888aa0f6b7d1
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 탭 구성은 그대로다. 상단 브랜드 옆 프로젝트 이름만 메뉴가 됐다.
+    note: 구조 탭 구성은 그대로다. 목차 트리에 접기만 더했다.
+    confirmed_at: 2026-12-19
   src/web/ui/table.tsx:
-    hash: bfebef455641bcbc4ce7ea8e19bf064a9079d049
-    reviewed_at: 2026-12-18
+    hash: 054d42a7473f0d2664a2f9a62c4d0a5efb30ef1f
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 탭 구성과 DB 표는 그대로다. 표 쪽 크기 선택에 10을 더했다(기본 50 그대로).
-    confirmed_at: 2026-12-18
+    note: 결정·문서 탭은 여전히 정렬·필터되는 DB 표다. 기본 쪽 크기(10)와 쪽 도구 위치만 바뀌었다.
+    confirmed_at: 2026-12-19
 DEC-049:
   src/core/api.ts#getWikiReport:
     hash: cc1f0f7c8d21fa20abf80bd5a3bf76174c61c876
@@ -775,6 +766,7 @@ DEC-069:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: launch.ts에 describeProjects·openProject를 더했다. 창 숨김·중계는 그대로다.
+    confirmed_at: 2026-12-19
 DEC-072:
   src/web/devwatch.ts:
     hash: 4b8d148c5ebd6ac5ea425ea223e2fce8192a4953
@@ -803,7 +795,18 @@ DEC-073:
     reviewed_at: 2026-12-19
 DEC-074:
   src/web/ui/style.css:
-    hash: 88d4709337d9b44e0f7a78570db7702132bc720c
+    hash: 1925f13631f78eb248ef160ac7781cc59aceff56
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 접기 버튼(.tree-toggle, .tree-hidden)은 호버 효과가 있고 손가락 커서를 쓰지 않는다.
+    confirmed_at: 2026-12-19
+DEC-075:
+  src/core/usage/**:
+    hash: aacad182dc19dc45dd61cfed7b16aec878edcf00
+    reviewed_at: 2026-12-19
+DEC-076:
+  scripts/freeze.ts:
+    hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
     reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
@@ -826,12 +829,6 @@ NOGO-001:
     reviewed_by: ai
     note: similarTargets는 이름 조각 비교(LIKE·instr)만 하고 '::'를 구분자로 더했다. 임베딩 검색은 없다.
     confirmed_at: 2026-12-18
-NOGO-005:
-  src/**:
-    hash: f0cf3e1cdbb993842bcda142cebae9de1b08da08
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 사람 쪽 GUI 스타일 수정이다. 고정본은 그대로다.
 NOTE-001:
   src/core/push/push.ts:
     hash: 3dc000d7ec1e36cdcdf238d7840a2eec55e9db9c
@@ -867,15 +864,17 @@ TOPIC-001:
     note: 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/core/i18n/en.ts:
-    hash: 814bf045b2e05e1c0825ee8338a2b04e168356d0
+    hash: f0f531f1f0cc8819b1e7f3ec4a0a15365537d7e5
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/core/i18n/ko.ts:
-    hash: ee117197c50c5984ec968dc4194424bfe0f2f990
+    hash: 2b305346ef6f68b5b85875b1fc22e0cea9451f9c
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -901,21 +900,25 @@ TOPIC-001:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/web/launch.ts:
     hash: ba88f28abe16b547a874d113168a6fee42f459aa
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/web/server.ts:
     hash: 9d8d9e3380a6c9157a917a27e4af61aff34c8e9e
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: 89484b5abff802c9243bbb07e4f0fe619aadee89
+    hash: 0054585942e938e712fdc50edad0888aa0f6b7d1
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1108,14 +1111,16 @@ TOPIC-008:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: GUI 서술은 하위 주제 TOPIC-016으로 안내한다. 맞다.
+    confirmed_at: 2026-12-19
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 89484b5abff802c9243bbb07e4f0fe619aadee89
+    hash: 0054585942e938e712fdc50edad0888aa0f6b7d1
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: GUI 서술은 하위 주제 TOPIC-016으로 안내한다. 맞다.
+    note: 구조 탭 줄에 목차 접기 서술을 더했다.
+    confirmed_at: 2026-12-19
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -1202,8 +1207,11 @@ TOPIC-014:
     hash: 8269ab43966ce7bb9e2db7733718a13d53d79ef6
     reviewed_at: 2026-12-18
   src/web/ui/table.tsx:
-    hash: bfebef455641bcbc4ce7ea8e19bf064a9079d049
-    reviewed_at: 2026-12-18
+    hash: 054d42a7473f0d2664a2f9a62c4d0a5efb30ef1f
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 기본 10행과 쪽 도구를 표 상자 밖에 둔다는 서술로 고쳤다.
+    confirmed_at: 2026-12-19
 TOPIC-015:
   src/core/wiki/graph.ts:
     hash: 7718c462c59b5a0a90a85c957a0751aabeabbba0
@@ -1229,11 +1237,13 @@ TOPIC-016:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 프로젝트 메뉴 항목을 더하고 ← DevWiki 서술을 고쳤다.
+    confirmed_at: 2026-12-19
   src/web/launch.ts:
     hash: ba88f28abe16b547a874d113168a6fee42f459aa
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 프로젝트 메뉴 항목을 더하고 ← DevWiki 서술을 고쳤다.
+    confirmed_at: 2026-12-19
   src/web/ui/api.ts:
     hash: 6ad93e3cd9f5059c8861620b3082b588f381d21a
     reviewed_at: 2026-12-19
@@ -1244,5 +1254,8 @@ TOPIC-016:
     note: 허브 항목에 두 버튼, 고정본 항목에 현재 창 막기, dev 감시에 vite 잠금 주의를 적었다.
     confirmed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: 89484b5abff802c9243bbb07e4f0fe619aadee89
+    hash: 0054585942e938e712fdc50edad0888aa0f6b7d1
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 프로젝트 메뉴 코드는 그대로다.
+    confirmed_at: 2026-12-19

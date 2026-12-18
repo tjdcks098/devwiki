@@ -502,20 +502,56 @@ type Chips = Map<string, { decisions: number; stale: number }>;
 /** 한 줄 요약용: 인라인 Markdown 기호(`코드`, **굵게**, [[링크]])를 걷어 글자만 남긴다 */
 const plainText = (md: string) => md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => label ?? id).replace(/\*\*|`/g, '');
 
-function Tree({ nodes, chips }: { nodes: TreeNode[]; chips?: Chips }) {
+/** 이 깊이보다 얕은 주제만 처음부터 펼친다: 맨 위 주제와 그 바로 아래까지 보인다 (깊은 트리가 화면을 다 차지하지 않게) */
+const TREE_OPEN_DEPTH = 1;
+
+/** 주제 목차. 하위 주제가 있는 항목은 접고 펼 수 있고, 사람이 바꾼 것만 기억한다(뒤로 와도 그대로) */
+function TopicTree({ nodes, chips }: { nodes: TreeNode[]; chips?: Chips }) {
+  const [toggled, setToggled] = useViewState<Record<string, boolean>>('structure.treeOpen', {});
+  const isOpen = (id: string, depth: number) => toggled[id] ?? depth < TREE_OPEN_DEPTH;
+  const toggle = (id: string, depth: number) => setToggled(prev => ({ ...prev, [id]: !(prev[id] ?? depth < TREE_OPEN_DEPTH) }));
+  return <Tree nodes={nodes} chips={chips} depth={0} isOpen={isOpen} toggle={toggle} />;
+}
+
+function Tree({ nodes, chips, depth, isOpen, toggle }: {
+  nodes: TreeNode[];
+  chips?: Chips;
+  depth: number;
+  isOpen: (id: string, depth: number) => boolean;
+  toggle: (id: string, depth: number) => void;
+}) {
   return (
     <ul class="tree">
       {nodes.map(n => {
         const c = chips?.get(n.id);
+        const open = n.children.length > 0 && isOpen(n.id, depth);
         return (
         <li key={n.id}>
           <div class="tree-row">
+            {n.children.length > 0 ? (
+              <button
+                type="button"
+                class="tree-toggle"
+                aria-expanded={open}
+                aria-label={t(open ? 'gui.structure.collapse' : 'gui.structure.expand', { title: n.title })}
+                onClick={() => toggle(n.id, depth)}
+              >
+                {open ? '▾' : '▸'}
+              </button>
+            ) : (
+              <span class="tree-toggle-space" />
+            )}
             <DocChip id={n.id} href={`#/docs/${enc(n.id)}`} label={n.title} showId={false} title={n.id} />
             {c && c.decisions > 0 && <span class="chip">{t('gui.structure.decisions', { n: c.decisions })}</span>}
             {c && c.stale > 0 && <span class="chip chip-warn" title={t('gui.graph.stale', { n: c.stale })}><Dot tone="warn" /> {c.stale}</span>}
+            {n.children.length > 0 && !open && (
+              <button type="button" class="tree-hidden muted small" onClick={() => toggle(n.id, depth)}>
+                {t('gui.structure.hiddenChildren', { n: n.children.length })}
+              </button>
+            )}
           </div>
           {n.summary && <p class="tree-summary muted small" title={plainText(n.summary)}>{plainText(n.summary)}</p>}
-          {n.children.length > 0 && <Tree nodes={n.children} chips={chips} />}
+          {open && <Tree nodes={n.children} chips={chips} depth={depth + 1} isOpen={isOpen} toggle={toggle} />}
         </li>
         );
       })}
@@ -875,7 +911,7 @@ function Structure() {
         <DirGraphPanel />
       ) : view === 'tree' ? (
         <Section title={t('gui.home.topics')} count={ov.topicCount}>
-          {ov.topics.length ? <Tree nodes={ov.topics} chips={chipsOf(graph)} /> : <p class="muted">{t('gui.home.noTopics')}</p>}
+          {ov.topics.length ? <TopicTree nodes={ov.topics} chips={chipsOf(graph)} /> : <p class="muted">{t('gui.home.noTopics')}</p>}
         </Section>
       ) : (
         <GraphView

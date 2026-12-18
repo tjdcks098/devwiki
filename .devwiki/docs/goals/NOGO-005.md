@@ -1,7 +1,7 @@
 ---
 id: NOGO-005
 type: non-goal
-status: accepted
+status: superseded
 title: 효과 검증 전에는 push 판정에 기대는 M1b 기능을 만들지 않는다 (사람 쪽 위키와 검증 무관한 개선은 검증 기간에 만들되,
   검증 대상에는 재시작한 기간의 끝까지 반영하지 않는다)
 covers:
@@ -12,6 +12,7 @@ proposed_at: 2026-12-18
 accepted_at: 2026-12-18
 decided_at: 2026-12-18
 last_confirmed: 2026-12-18
+superseded_by: DEC-075
 ---
 
 # 효과 검증 전에는 push 판정에 기대는 M1b 기능을 만들지 않는다 (사람 쪽 위키와 검증 무관한 개선은 검증 기간에 만들되, 검증 대상에는 재시작한 기간의 끝까지 반영하지 않는다)
