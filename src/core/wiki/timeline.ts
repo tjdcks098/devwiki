@@ -218,6 +218,12 @@ export function docTimeline(paths: WikiPaths, db: Db, id: string, limit = 150): 
   };
 }
 
+/** 홈의 최근 활동: 모든 문서의 상태 변화와 검토(사람·AI). git은 읽지 않는다 (페이지 변경은 recentPages가 따로 준다) */
+export function activityFeed(paths: WikiPaths, db: Db, limit = 30): TimelineEvent[] {
+  const docs = db.all<ScopeDoc>('SELECT id, title, type, status, path FROM intent_docs');
+  return sortEvents([...docEvents(paths.root, docs, db), ...reviewEvents(loadReviews(paths.reviews), docs)]).slice(0, limit);
+}
+
 /** 결정 섹션의 시간순 보기: 모든 결정의 상태 변화 (결정 로그). git은 읽지 않는다 */
 export function decisionLog(paths: WikiPaths, db: Db): TimelineEvent[] {
   const docs = db.all<ScopeDoc>("SELECT id, title, type, status, path FROM intent_docs WHERE type = 'decision'");

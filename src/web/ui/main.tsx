@@ -1,16 +1,18 @@
 // DevWiki GUI: 사람이 위키를 훑어보고 제안·요청·stale을 처리하는 화면.
-// 홈(목차·최근 바뀐 페이지·처리할 것), 주제 페이지, 결정 섹션, 코드 페이지, 문서, 제안함, 요청 (PLAN.md §13).
+// 홈(대시보드), 구조(목차·관계 그래프), 결정, 코드, 문서, 할 일(제안·AI 해소 확인·stale·요청·경고) (PLAN.md §13).
 import { render, type ComponentChildren } from 'preact';
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
   enc,
   get,
   onWikiChange,
   post,
+  type AiResolution,
   type CodeView,
   type DecisionRow,
   type DocBrief,
   type DocDetail,
+  type DocHit,
   type DocSummary,
   type LinkIssue,
   type Overview,
@@ -19,9 +21,12 @@ import {
   type TreeNode,
   type Timeline,
   type TimelineEvent,
+  type Todo,
+  type WikiGraph,
 } from './api.ts';
+import { GraphView } from './graph.tsx';
 import { Markdown, slug } from './markdown.tsx';
-import { foldDiff, getSeen, lineDiff, markSeen } from './seen.ts';
+import { foldDiff, getSeen, lineDiff, markSeen, seenSince } from './seen.ts';
 import './style.css';
 
 // ── 메시지 (서버가 현재 언어의 gui.* 문구를 내려준다) ────────────────
@@ -76,9 +81,9 @@ function DocLink({ doc }: { doc: { id: string; title: string } }) {
 
 const codeHref = (path: string) => `#/code/${path.split('/').map(enc).join('/')}`;
 
-function Section({ title, count, children }: { title: string; count?: number; children: ComponentChildren }) {
+function Section({ title, count, id, children }: { title: string; count?: number; id?: string; children: ComponentChildren }) {
   return (
-    <section>
+    <section id={id}>
       <h2>
         {title}
         {count !== undefined && <span class="count">{count}</span>}
@@ -216,15 +221,22 @@ function RequestRow({ r, done }: { r: RequestItem; done: () => void }) {
 
 // ── 위키 구조 공통 ───────────────────────────────────────────
 
-function Tree({ nodes }: { nodes: TreeNode[] }) {
+type Chips = Map<string, { decisions: number; stale: number }>;
+
+function Tree({ nodes, chips }: { nodes: TreeNode[]; chips?: Chips }) {
   return (
     <ul class="tree">
-      {nodes.map(n => (
+      {nodes.map(n => {
+        const c = chips?.get(n.id);
+        return (
         <li key={n.id}>
           <a href={`#/docs/${enc(n.id)}`}>{n.title}</a>
-          {n.children.length > 0 && <Tree nodes={n.children} />}
+          {c && c.decisions > 0 && <span class="chip" title={t('gui.structure.decisions', { n: c.decisions })}>◆ {c.decisions}</span>}
+          {c && c.stale > 0 && <span class="chip chip-warn" title={t('gui.graph.stale', { n: c.stale })}><Dot tone="warn" /> {c.stale}</span>}
+          {n.children.length > 0 && <Tree nodes={n.children} chips={chips} />}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }
@@ -235,21 +247,63 @@ function seenState(id: string, hash: string): 'changed' | 'new' | 'same' {
   return !seen ? 'new' : seen.hash !== hash ? 'changed' : 'same';
 }
 
-function SeenBadge({ id, hash }: { id: string; hash: string }) {
+/**
+ * 처음 쓰는 브라우저에서는 모든 페이지가 "안 본 페이지"라 표시가 뜻이 없다.
+ * 이 브라우저에서 처음 GUI를 연 때보다 전에 바뀐 페이지는 본 것으로 친다.
+ */
+function unseenState(id: string, hash: string, changedAt?: string): 'changed' | 'new' | null {
   const state = seenState(id, hash);
-  return state === 'same' ? null : <Badge kind="seen" value={state} />;
+  if (state === 'same' || (state === 'new' && changedAt && Date.parse(changedAt) < seenSince())) return null;
+  return state;
 }
 
-const when = (iso: string) => (iso ? new Date(iso).toLocaleString() : '');
+function SeenBadge({ id, hash, changedAt }: { id: string; hash: string; changedAt?: string }) {
+  const state = unseenState(id, hash, changedAt);
+  return state ? <Badge kind="seen" value={state} /> : null;
+}
+
+/** "3시간 전"처럼 보여준다. 날짜만 있으면(YYYY-MM-DD) 오늘·어제·N일 전 */
+function ago(value: string): string {
+  if (!value) return '';
+  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const then = dayOnly ? new Date(`${value}T00:00:00`) : new Date(value);
+  if (Number.isNaN(then.getTime())) return value;
+  const now = new Date();
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(now) - startOf(then)) / 86_400_000);
+  if (!dayOnly && days === 0) {
+    const min = Math.floor((now.getTime() - then.getTime()) / 60_000);
+    if (min < 1) return t('gui.time.now');
+    if (min < 60) return t('gui.time.minutes', { n: min });
+    return t('gui.time.hours', { n: Math.floor(min / 60) });
+  }
+  if (days <= 0) return t('gui.time.today');
+  if (days === 1) return t('gui.time.yesterday');
+  if (days < 30) return t('gui.time.days', { n: days });
+  return then.toLocaleDateString();
+}
+
+function Ago({ value }: { value: string }) {
+  if (!value) return null;
+  const full = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Date(value).toLocaleString();
+  return <time title={full}>{ago(value)}</time>;
+}
+
+/** 상태 점: 글자 대신 색으로 상태를 먼저 보이게 한다 */
+function Dot({ tone, title }: { tone: 'ok' | 'warn' | 'danger' | 'muted' | 'info'; title?: string }) {
+  return <span class={`dot dot-${tone}`} title={title} aria-hidden={title ? undefined : 'true'} />;
+}
+
+const LINK_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'muted'> = { ok: 'ok', stale: 'warn', broken: 'danger', missing: 'danger', pending: 'muted' };
 
 function RecentList({ pages }: { pages: RecentPage[] }) {
   return (
     <ul class="plain">
       {pages.map(p => (
         <li key={p.id}>
-          <DocLink doc={p} /> <SeenBadge id={p.id} hash={p.bodyHash} />
+          <DocLink doc={p} /> <SeenBadge id={p.id} hash={p.bodyHash} changedAt={p.changedAt} />
           <div class="muted small">
-            {p.uncommitted ? t('gui.recent.uncommitted', { at: when(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: when(p.changedAt) }) : when(p.changedAt)}
+            {p.uncommitted ? t('gui.recent.uncommitted', { at: ago(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: ago(p.changedAt) }) : ago(p.changedAt)}
           </div>
         </li>
       ))}
@@ -263,66 +317,197 @@ function ImplBadge({ value }: { value: string | null }) {
 
 // ── 화면 ─────────────────────────────────────────────────────
 
+type Tone = 'ok' | 'warn' | 'danger' | 'muted' | 'info';
+
+/** 숫자 카드. 0이면 흐리게, 처리할 것이 있으면 색을 입힌다 */
+function StatCard({ label, value, tone, href }: { label: string; value: number; tone: Tone; href?: string }) {
+  const body = (
+    <>
+      <span class="stat-value">{value}</span>
+      <span class="stat-label">{label}</span>
+    </>
+  );
+  const cls = `stat stat-${value > 0 ? tone : 'zero'}`;
+  return href ? <a class={cls} href={href}>{body}</a> : <div class={cls}>{body}</div>;
+}
+
+const CHANGE_TONE: Record<string, Tone> = { accepted: 'ok', created: 'ok', proposed: 'warn', deferred: 'info', rejected: 'danger', superseded: 'muted' };
+
+/** 홈의 최근 활동 한 줄: 문서 상태 변화와 검토 */
+function ActivityItem({ e }: { e: TimelineEvent }) {
+  if (e.kind === 'doc') {
+    return (
+      <li class="feed-item">
+        <Dot tone={CHANGE_TONE[e.change] ?? 'muted'} />
+        <div>
+          <span class="small">{t(`gui.timeline.change.${e.change}`, { by: e.by ?? '' })}</span> <DocLink doc={e.doc} />
+          <div class="muted small"><Ago value={e.day} /></div>
+        </div>
+      </li>
+    );
+  }
+  if (e.kind === 'review') {
+    return (
+      <li class="feed-item">
+        <Dot tone={e.by === 'ai' ? 'info' : 'ok'} />
+        <div>
+          <span class="small">{t('gui.timeline.review', { by: t(`gui.timeline.by.${e.by ?? 'ai'}`) })}</span> <DocLink doc={e.doc} /> <code class="small">{e.target}</code>
+          {e.note && <div class="muted small clamp">{e.note}</div>}
+          <div class="muted small"><Ago value={e.day} /></div>
+        </div>
+      </li>
+    );
+  }
+  return null;
+}
+
+interface QueueItem {
+  key: string;
+  tone: Tone;
+  kind: string;
+  href: string;
+  content: ComponentChildren;
+}
+
+/** 홈의 할 일 큐: 급한 것(끊김·승인 대기)부터 몇 개만 보여주고 나머지는 할 일 탭으로 */
+function queueOf(data: Overview): QueueItem[] {
+  const link = (l: LinkIssue) => <><a href={`#/docs/${enc(l.docId)}`} class="doc-id">{l.docId}</a> → <code>{l.target}</code></>;
+  return [
+    ...data.broken.map(l => ({ key: `b:${l.docId}|${l.target}`, tone: 'danger' as Tone, kind: 'broken', href: '#/todo/broken', content: link(l) })),
+    ...data.proposals.map(d => ({ key: `p:${d.id}`, tone: 'warn' as Tone, kind: 'proposals', href: '#/todo/proposals', content: <DocLink doc={d} /> })),
+    ...(data.aiUnconfirmed > 0
+      ? [{ key: 'ai', tone: 'info' as Tone, kind: 'ai', href: '#/todo/ai', content: <a href="#/todo/ai">{t('gui.home.aiQueue', { count: data.aiUnconfirmed })}</a> }]
+      : []),
+    ...data.stale.map(l => ({ key: `s:${l.docId}|${l.target}`, tone: 'warn' as Tone, kind: 'stale', href: '#/todo/stale', content: link(l) })),
+    ...data.requests.map(r => ({ key: `r:${r.id}`, tone: 'info' as Tone, kind: 'requests', href: '#/todo/requests', content: <span>{r.text}</span> })),
+    ...data.open.map(d => ({ key: `o:${d.id}`, tone: 'info' as Tone, kind: 'open', href: '#/todo/open', content: <DocLink doc={d} /> })),
+  ];
+}
+
+const QUEUE_SHOWN = 8;
+
 function Home() {
   const { data, error, reload } = useLoad(() => get<Overview>('overview'), []);
   if (!data) return <Loading error={error} retry={reload} />;
-  const attention = data.proposals.length + data.stale.length + data.broken.length + data.requests.length + data.open.length;
+  const unseen = data.recent.filter(p => unseenState(p.id, p.bodyHash, p.changedAt));
+  const cards: { key: string; value: number; tone: Tone }[] = [
+    { key: 'proposals', value: data.proposals.length, tone: 'warn' },
+    { key: 'ai', value: data.aiUnconfirmed, tone: 'info' },
+    { key: 'stale', value: data.stale.length, tone: 'warn' },
+    { key: 'broken', value: data.broken.length, tone: 'danger' },
+    { key: 'requests', value: data.requests.length, tone: 'info' },
+    { key: 'open', value: data.open.length, tone: 'info' },
+    { key: 'warnings', value: data.warnings, tone: 'muted' },
+  ];
+  const queue = queueOf(data);
+  const { links, decisions, lastScan } = data.health;
+  const total = links.ok + links.stale + links.broken;
+  const share = (n: number) => `${total ? (n / total) * 100 : 0}%`;
+  return (
+    <>
+      <p class="vision-line">
+        {data.vision ? <><span class="muted small">{t('gui.home.vision')}</span> <DocLink doc={data.vision} /></> : <span class="muted">{t('gui.home.noVision')}</span>}
+      </p>
+      <div class="stats">
+        {cards.map(c => <StatCard key={c.key} label={t(`gui.todo.${c.key}`)} value={c.value} tone={c.tone} href={`#/todo/${c.key}`} />)}
+        <StatCard label={t('gui.home.unseen')} value={unseen.length} tone="info" href="#/home/recent" />
+      </div>
+      <div class="health card">
+        <div class="health-item health-links">
+          <div class="muted small">{t('gui.home.linkHealth')}</div>
+          <div class="bar bar-stack" title={t('gui.home.linkCounts', links)}>
+            <span class="seg seg-ok" style={{ width: share(links.ok) }} />
+            <span class="seg seg-warn" style={{ width: share(links.stale) }} />
+            <span class="seg seg-danger" style={{ width: share(links.broken) }} />
+          </div>
+          <div class="small">{t('gui.home.linkCounts', links)}</div>
+        </div>
+        <div class="health-item">
+          <div class="muted small">{t('gui.home.decisionCoverage')}</div>
+          <strong>{decisions.linked}</strong><span class="muted"> / {decisions.total}</span>
+        </div>
+        <div class="health-item">
+          <div class="muted small">{t('gui.home.lastScan')}</div>
+          <strong>{lastScan ? <Ago value={lastScan} /> : t('gui.home.never')}</strong>
+        </div>
+      </div>
+      <div class="columns">
+        <div>
+          <Section title={t('gui.home.queue')} count={queue.length}>
+            {queue.length === 0 ? <p class="all-clear">{t('gui.home.allClear')}</p> : (
+              <>
+                <ul class="plain queue">
+                  {queue.slice(0, QUEUE_SHOWN).map(q => (
+                    <li key={q.key}>
+                      <Dot tone={q.tone} /><a class="queue-kind small" href={q.href}>{t(`gui.todo.${q.kind}`)}</a><span>{q.content}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p><a href="#/todo">{t('gui.home.all', { count: queue.length })}</a></p>
+              </>
+            )}
+          </Section>
+          <Section title={t('gui.home.recent')} id="recent">
+            {data.recent.length ? <RecentList pages={data.recent} /> : <p class="muted">{t('gui.none')}</p>}
+          </Section>
+        </div>
+        <Section title={t('gui.home.activity')}>
+          {data.activity.length ? <ul class="plain feed">{data.activity.map((e, k) => <ActivityItem key={k} e={e} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
+        </Section>
+      </div>
+    </>
+  );
+}
+
+/** 목차에 붙이는 칩: 이 주제가 링크한 결정 수와 stale 연결 수 (그래프 데이터에서 센다) */
+function chipsOf(graph: WikiGraph): Chips {
+  const type = new Map(graph.nodes.map(n => [n.id, n.type]));
+  const chips: Chips = new Map(graph.nodes.filter(n => n.type === 'topic').map(n => [n.id, { decisions: 0, stale: n.stale }]));
+  for (const e of graph.edges) {
+    if (e.kind !== 'ref') continue;
+    if (type.get(e.from) === 'topic' && type.get(e.to) === 'decision') chips.get(e.from)!.decisions++;
+    else if (type.get(e.to) === 'topic' && type.get(e.from) === 'decision') chips.get(e.to)!.decisions++;
+  }
+  return chips;
+}
+
+function Structure() {
+  const { data, error, reload } = useLoad(() => Promise.all([get<Overview>('overview'), get<WikiGraph>('graph')]), []);
+  const [view, setView] = useState<'tree' | 'graph'>('tree');
+  if (!data) return <Loading error={error} retry={reload} />;
+  const [ov, graph] = data;
+  const docList = (docs: DocSummary[]) =>
+    docs.length ? <ul class="plain">{docs.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul> : <p class="muted">{t('gui.none')}</p>;
   return (
     <>
       <section class="vision">
         <h2>{t('gui.home.vision')}</h2>
-        {data.vision ? <p class="vision-title"><DocLink doc={data.vision} /></p> : <p class="muted">{t('gui.home.noVision')}</p>}
+        {ov.vision ? <p class="vision-title"><DocLink doc={ov.vision} /></p> : <p class="muted">{t('gui.home.noVision')}</p>}
       </section>
       <div class="columns">
-        <Section title={t('gui.home.topics')} count={data.topics.length}>
-          {data.topics.length ? <Tree nodes={data.topics} /> : <p class="muted">{t('gui.home.noTopics')}</p>}
-        </Section>
-        <Section title={t('gui.home.recent')}>
-          {data.recent.length ? <RecentList pages={data.recent} /> : <p class="muted">{t('gui.none')}</p>}
-        </Section>
+        <Section title={t('gui.home.goals')} count={ov.goals.length}>{docList(ov.goals)}</Section>
+        <Section title={t('gui.home.nonGoals')} count={ov.nonGoals.length}>{docList(ov.nonGoals)}</Section>
       </div>
-      {attention === 0 && <p class="all-clear">{t('gui.home.allClear')}</p>}
-      {data.proposals.length > 0 && (
-        <Section title={t('gui.home.proposals')} count={data.proposals.length}>
-          <ul class="plain">
-            {data.proposals.map(d => (
-              <li key={d.id}>
-                <Badge kind="type" value={d.type} /> <DocLink doc={d} />
-                <ProposalActions id={d.id} done={reload} />
-              </li>
-            ))}
-          </ul>
+      <p class="toggle">
+        <button class={view === 'tree' ? 'primary' : ''} onClick={() => setView('tree')}>{t('gui.structure.tree')}</button>{' '}
+        <button class={view === 'graph' ? 'primary' : ''} onClick={() => setView('graph')}>{t('gui.structure.graph')}</button>
+      </p>
+      {view === 'tree' ? (
+        <Section title={t('gui.home.topics')} count={ov.topicCount}>
+          {ov.topics.length ? <Tree nodes={ov.topics} chips={chipsOf(graph)} /> : <p class="muted">{t('gui.home.noTopics')}</p>}
         </Section>
+      ) : (
+        <GraphView
+          graph={graph}
+          labels={{
+            types: Object.fromEntries(graph.nodes.map(n => [n.type, t(`gui.type.${n.type}`)])),
+            edges: { parent: t('gui.graph.parent'), ref: t('gui.graph.ref'), code: t('gui.graph.code') },
+            open: t('gui.graph.open'),
+            stale: n => t('gui.graph.stale', { n }),
+            hint: t('gui.graph.hint'),
+          }}
+        />
       )}
-      {data.open.length > 0 && (
-        <Section title={t('gui.home.open')} count={data.open.length}>
-          <ul class="plain">{data.open.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul>
-        </Section>
-      )}
-      {data.requests.length > 0 && (
-        <Section title={t('gui.home.requests')} count={data.requests.length}>
-          <ul class="plain">{data.requests.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul>
-        </Section>
-      )}
-      {data.stale.length > 0 && (
-        <Section title={t('gui.home.stale')} count={data.stale.length}>
-          <StaleList items={data.stale} done={reload} />
-        </Section>
-      )}
-      {data.broken.length > 0 && (
-        <Section title={t('gui.home.broken')} count={data.broken.length}>
-          <ul class="plain">{data.broken.map(b => <li key={`${b.docId}|${b.target}`}><span class="doc-id">{b.docId}</span> → <code>{b.target}</code></li>)}</ul>
-        </Section>
-      )}
-      {data.warnings > 0 && <p class="muted">{t('gui.home.warnings', { count: data.warnings })}</p>}
-      <div class="columns">
-        <Section title={t('gui.home.goals')} count={data.goals.length}>
-          {data.goals.length ? <ul class="plain">{data.goals.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul> : <p class="muted">{t('gui.none')}</p>}
-        </Section>
-        <Section title={t('gui.home.nonGoals')} count={data.nonGoals.length}>
-          {data.nonGoals.length ? <ul class="plain">{data.nonGoals.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul> : <p class="muted">{t('gui.none')}</p>}
-        </Section>
-      </div>
     </>
   );
 }
@@ -401,7 +586,13 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
   const codeFiles = new Set(
     data.links.filter(l => l.state !== 'broken' && l.state !== 'missing' && l.kind !== 'glob').map(l => l.target.split('#')[0]!),
   );
+  const toc = [...body.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').matchAll(/^(#{2,3})\s+(.+?)\s*#*$/gm)].map(m => ({
+    level: m[1]!.length,
+    text: m[2]!.replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]/g, (_x, id: string, label?: string) => label ?? id).replace(/[`*_]/g, ''),
+  }));
+  const linkCount = (state: string) => data.links.filter(l => l.state === state).length;
   return (
+    <div class="doc-layout">
     <article>
       <p class="crumbs">
         <a href="#/docs">← {t('gui.back')}</a>
@@ -456,7 +647,6 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
       {missingRefs.length > 0 && (
         <p class="muted small">{t('gui.page.missingRefs', { targets: missingRefs.map(r => r.target).join(', ') })}</p>
       )}
-      {backlinks.length > 0 && <Section title={t('gui.page.backlinks')} count={backlinks.length}><DocList docs={backlinks} /></Section>}
       <Section title={t('gui.doc.links')} count={data.links.length}>
         {data.links.length === 0 ? <p class="muted">{t('gui.doc.noLinks')}</p> : (
           <ul class="plain">
@@ -472,6 +662,31 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
       </Section>
       <DocTimeline key={data.id} id={data.id} />
     </article>
+    <aside class="doc-side">
+      {toc.length > 1 && (
+        <div class="toc" role="navigation" aria-label={t('gui.page.toc')}>
+          <div class="side-title">{t('gui.page.toc')}</div>
+          {toc.map((h, k) => <a key={k} class={`toc-${h.level}`} href={`#/docs/${enc(data.id)}#${enc(h.text)}`}>{h.text}</a>)}
+        </div>
+      )}
+      {data.links.length > 0 && (
+        <div>
+          <div class="side-title">{t('gui.doc.links')}</div>
+          <div class="small">
+            {(['ok', 'stale', 'broken', 'pending', 'missing'] as const).filter(st => linkCount(st) > 0).map(st => (
+              <span key={st} class="side-stat"><Badge kind="link" value={st} /> {linkCount(st)}</span>
+            ))}
+          </div>
+        </div>
+      )}
+      {backlinks.length > 0 && (
+        <div>
+          <div class="side-title">{t('gui.page.backlinks')} <span class="count">{backlinks.length}</span></div>
+          <ul class="side-list">{backlinks.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul>
+        </div>
+      )}
+    </aside>
+    </div>
   );
 }
 
@@ -578,24 +793,36 @@ function DocTimeline({ id }: { id: string }) {
   );
 }
 
+/** 결정 한 줄. 제목은 한 줄로 자르고(전체는 title 속성), 누르면 요약·대체 관계·주제를 편다 */
 function DecisionItem({ d }: { d: DecisionRow }) {
+  const [open, setOpen] = useState(false);
   return (
     <li class={`decision-row ${d.status === 'superseded' || d.status === 'rejected' ? 'faded' : ''}`}>
-      <div>
-        <DocLink doc={d} /> {d.strength === 'must' && <span class="badge strength-must">must</span>} <ImplBadge value={d.implementation} />{' '}
-        <span class="muted small">{d.decidedAt ?? ''}</span>
+      <div class="drow">
+        <button class="drow-toggle" aria-expanded={open} aria-label={d.id} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'}</button>
+        <a class="drow-title" href={`#/docs/${enc(d.id)}`} title={d.title}>
+          <span class="doc-id">{d.id}</span> {d.title}
+        </a>
+        <span class="drow-meta">
+          {d.strength && <span class={`badge strength-${d.strength}`}>{d.strength}</span>} <ImplBadge value={d.implementation} />{' '}
+          <span class="muted small">{d.decidedAt ?? ''}</span>
+        </span>
       </div>
-      {d.summary && <div class="small"><Markdown source={d.summary} /></div>}
-      <div class="muted small">
-        {d.supersedes && <span>{t('gui.decisions.supersedes', { id: d.supersedes })} </span>}
-        {d.supersededBy && <span>{t('gui.decisions.supersededBy', { id: d.supersededBy })} </span>}
-        {d.topics.length > 0 && (
-          <span>
-            {t('gui.decisions.topics')}{' '}
-            {d.topics.map((tp, k) => <span key={tp.id}>{k > 0 && ', '}<a href={`#/docs/${enc(tp.id)}`}>{tp.title}</a></span>)}
-          </span>
-        )}
-      </div>
+      {open && (
+        <div class="drow-body">
+          {d.summary && <div class="small"><Markdown source={d.summary} /></div>}
+          <div class="muted small">
+            {d.supersedes && <span>{t('gui.decisions.supersedes', { id: d.supersedes })} </span>}
+            {d.supersededBy && <span>{t('gui.decisions.supersededBy', { id: d.supersededBy })} </span>}
+            {d.topics.length > 0 && (
+              <span>
+                {t('gui.decisions.topics')}{' '}
+                {d.topics.map((tp, k) => <span key={tp.id}>{k > 0 && ', '}<a href={`#/docs/${enc(tp.id)}`}>{tp.title}</a></span>)}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -622,10 +849,31 @@ function Decisions() {
   );
 }
 
+function FilterSelect({ label, value, options, set }: { label: string; value: string; options: [string, string][]; set: (v: string) => void }) {
+  if (!options.length) return null;
+  return (
+    <label class="filter">
+      {label}{' '}
+      <select aria-label={label} value={value} onChange={e => set((e.target as HTMLSelectElement).value)}>
+        <option value="all">{t('gui.decisions.filterAll')}</option>
+        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function DecisionSections() {
   const { data, error, reload } = useLoad(() => get<DecisionRow[]>('decisions'), []);
+  const [strength, setStrength] = useState('all');
+  const [impl, setImpl] = useState('all');
+  const [topic, setTopic] = useState('all');
   if (!data) return <Loading error={error} retry={reload} />;
-  const group = (status: string) => data.filter(d => d.status === status);
+  const uniq = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => !!v))].sort();
+  const topics = new Map(data.flatMap(d => d.topics).map(tp => [tp.id, tp.title]));
+  const shown = data.filter(
+    d => (strength === 'all' || d.strength === strength) && (impl === 'all' || d.implementation === impl) && (topic === 'all' || d.topics.some(tp => tp.id === topic)),
+  );
+  const group = (status: string) => shown.filter(d => d.status === status);
   const groups: [string, DecisionRow[]][] = [
     ['gui.decisions.open', group('open')],
     ['gui.decisions.proposed', group('proposed')],
@@ -635,18 +883,23 @@ function DecisionSections() {
   const rejected = group('rejected');
   return (
     <>
+      <div class="filters">
+        <FilterSelect label={t('gui.decisions.filterStrength')} value={strength} set={setStrength} options={uniq(data.map(d => d.strength)).map(v => [v, v])} />
+        <FilterSelect label={t('gui.decisions.filterImpl')} value={impl} set={setImpl} options={uniq(data.map(d => d.implementation)).map(v => [v, t(`gui.impl.${v}`)])} />
+        <FilterSelect label={t('gui.decisions.filterTopic')} value={topic} set={setTopic} options={[...topics].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))} />
+      </div>
       {groups.filter(([, list]) => list.length).map(([key, list]) => (
         <Section key={key} title={t(key)} count={list.length}>
-          <ul class="plain">{list.map(d => <DecisionItem key={d.id} d={d} />)}</ul>
+          <ul class="plain decision-list">{list.map(d => <DecisionItem key={d.id} d={d} />)}</ul>
         </Section>
       ))}
       {rejected.length > 0 && (
         <details>
           <summary>{t('gui.decisions.rejected')} ({rejected.length})</summary>
-          <ul class="plain">{rejected.map(d => <DecisionItem key={d.id} d={d} />)}</ul>
+          <ul class="plain decision-list">{rejected.map(d => <DecisionItem key={d.id} d={d} />)}</ul>
         </details>
       )}
-      {data.length === 0 && <p class="muted">{t('gui.none')}</p>}
+      {data.length === 0 ? <p class="muted">{t('gui.none')}</p> : shown.length === 0 && <p class="muted">{t('gui.decisions.noMatch')}</p>}
     </>
   );
 }
@@ -668,11 +921,19 @@ function CodePage({ path }: { path: string }) {
       <>
         {crumbs}
         <table class="code-table">
+          <thead>
+            <tr><th>{t('gui.code.name')}</th><th /><th>{t('gui.code.coverage')}</th><th /><th /></tr>
+          </thead>
           <tbody>
             {data.entries.map(e => (
               <tr key={e.path}>
                 <td><a href={codeHref(e.path)}>{e.kind === 'dir' ? `${e.name}/` : e.name}</a></td>
                 <td class="muted small">{e.kind === 'dir' ? t('gui.code.files', { count: e.files }) : ''}</td>
+                <td>
+                  <span class="bar" title={t('gui.code.described', { n: e.described, total: e.files })}>
+                    <span class="bar-fill" style={{ width: `${(e.described / Math.max(1, e.files)) * 100}%` }} />
+                  </span>
+                </td>
                 <td class="small">{e.docs > 0 ? t('gui.code.docs', { count: e.docs }) : ''}</td>
                 <td class="small">{e.stale > 0 && <span class="badge link-stale">{t('gui.code.stale', { count: e.stale })}</span>}</td>
               </tr>
@@ -754,19 +1015,117 @@ function Proposals() {
   );
 }
 
-function Requests() {
-  const { data, error, reload } = useLoad(() => get<RequestItem[]>('requests'), []);
+/** AI가 해소한 stale 하나: 메모를 읽고 확인하거나, 맞지 않으면 다시 stale로 돌린다 (DEC-016) */
+function AiRow({ r, done }: { r: AiResolution; done: () => void }) {
+  const body = { docId: r.docId, target: r.target };
+  return (
+    <li>
+      <div>
+        <Dot tone={r.state === 'stale' ? 'warn' : 'info'} /> <DocLink doc={{ id: r.docId, title: r.title }} /> → <code>{r.target}</code>{' '}
+        <span class="muted small"><Ago value={r.reviewedAt} /></span>
+      </div>
+      {r.note ? <blockquote class="ai-note small">{r.note}</blockquote> : <p class="muted small">{t('gui.todo.noNote')}</p>}
+      <div class="buttons">
+        <ActionButton label={t('gui.action.confirmAi')} kind="primary" run={() => post('reviews/confirm', body)} done={done} />
+        <ActionButton label={t('gui.action.reopenAi')} run={() => post('reviews/reopen', body)} done={done} />
+      </div>
+    </li>
+  );
+}
+
+/**
+ * 화면에 보인 AI 해소를 한번에 확인한다. 보낸 목록만 기록하므로 그사이 새로 생긴 해소는 남는다.
+ * 되돌릴 버튼이 없는 동작이라 한 번 더 묻는다.
+ */
+function ConfirmAll({ items, done }: { items: AiResolution[]; done: () => void }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <button onClick={() => setAsking(true)}>{t('gui.action.confirmAll', { count: items.length })}</button>;
+  return (
+    <span class="confirm-all">
+      <span class="small">{t('gui.todo.confirmAllAsk', { count: items.length })}</span>{' '}
+      <ActionButton
+        label={t('gui.action.confirm')}
+        kind="primary"
+        run={() => post('reviews/confirm', { items: items.map(r => ({ docId: r.docId, target: r.target })) })}
+        done={() => {
+          setAsking(false);
+          done();
+        }}
+      />{' '}
+      <button onClick={() => setAsking(false)}>{t('gui.action.cancel')}</button>
+    </span>
+  );
+}
+
+function TodoPage({ focus }: { focus: string | null }) {
+  const { data, error, reload } = useLoad(() => get<Todo>('todo'), []);
+  // 홈의 숫자 카드에서 들어오면 그 목록으로 내려간다
+  useEffect(() => {
+    if (data && focus) document.getElementById(`todo-${focus}`)?.scrollIntoView({ block: 'start' });
+  }, [data, focus]);
   if (!data) return <Loading error={error} retry={reload} />;
-  const open = data.filter(r => r.status === 'open');
-  const closed = data.filter(r => r.status !== 'open');
+  const open = data.requests.filter(r => r.status === 'open');
+  const closed = data.requests.filter(r => r.status !== 'open');
+  const counts = {
+    proposals: data.proposals.length,
+    ai: data.ai.length,
+    stale: data.stale.length,
+    broken: data.broken.length,
+    requests: open.length,
+    open: data.open.length,
+    warnings: data.warnings.length,
+  };
+  const nothing = Object.values(counts).every(n => n === 0);
   return (
     <>
-      <Section title={t('gui.requests.open')} count={open.length}>
+      <div class="todo-jump">
+        {Object.entries(counts).map(([key, n]) => (
+          <a key={key} href={`#/todo/${key}`} class={n > 0 ? '' : 'faded'}>{t(`gui.todo.${key}`)} <span class="count">{n}</span></a>
+        ))}
+      </div>
+      {nothing && <p class="all-clear">{t('gui.home.allClear')}</p>}
+      {counts.proposals > 0 && <Section id="todo-proposals" title={t('gui.todo.proposals')} count={counts.proposals}><Proposals /></Section>}
+      {counts.ai > 0 && (
+        <Section id="todo-ai" title={t('gui.todo.ai')} count={counts.ai}>
+          <p class="muted small">{t('gui.todo.aiHint')}</p>
+          {counts.ai > 1 && <div class="buttons"><ConfirmAll items={data.ai} done={reload} /></div>}
+          <ul class="plain">{data.ai.map(r => <AiRow key={`${r.docId}|${r.target}`} r={r} done={reload} />)}</ul>
+        </Section>
+      )}
+      {counts.stale > 0 && (
+        <Section id="todo-stale" title={t('gui.home.stale')} count={counts.stale}>
+          <StaleList items={data.stale} done={reload} />
+        </Section>
+      )}
+      {counts.broken > 0 && (
+        <Section id="todo-broken" title={t('gui.home.broken')} count={counts.broken}>
+          <ul class="plain">{data.broken.map(b => <li key={`${b.docId}|${b.target}`}><Dot tone="danger" /> <a href={`#/docs/${enc(b.docId)}`} class="doc-id">{b.docId}</a> → <code>{b.target}</code></li>)}</ul>
+        </Section>
+      )}
+      <Section id="todo-requests" title={t('gui.todo.requests')} count={counts.requests}>
         {open.length ? <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
+        {closed.length > 0 && (
+          <details>
+            <summary>{t('gui.requests.closed')} ({closed.length})</summary>
+            <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul>
+          </details>
+        )}
       </Section>
-      <Section title={t('gui.requests.closed')} count={closed.length}>
-        {closed.length ? <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
-      </Section>
+      {counts.open > 0 && (
+        <Section id="todo-open" title={t('gui.home.open')} count={counts.open}>
+          <ul class="plain">{data.open.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul>
+        </Section>
+      )}
+      {counts.warnings > 0 && (
+        <Section id="todo-warnings" title={t('gui.todo.warnings')} count={counts.warnings}>
+          <p class="muted small">{t('gui.todo.warningsHint')}</p>
+          <ul class="plain">
+            {data.warnings.map((w, k) => (
+              <li key={k}><code class="small">{w.path}</code><div class="small">{w.message}</div></li>
+            ))}
+          </ul>
+        </Section>
+      )}
     </>
   );
 }
@@ -785,34 +1144,145 @@ function useHash(): string {
 
 const NAV = [
   { hash: '#/', key: 'gui.nav.home' },
+  { hash: '#/structure', key: 'gui.nav.structure' },
   { hash: '#/decisions', key: 'gui.nav.decisions' },
   { hash: '#/code', key: 'gui.nav.code' },
   { hash: '#/docs', key: 'gui.nav.docs' },
-  { hash: '#/proposals', key: 'gui.nav.proposals' },
-  { hash: '#/requests', key: 'gui.nav.requests' },
+  { hash: '#/todo', key: 'gui.nav.todo' },
 ];
+
+/** 검색 결과의 [일치] 표시를 강조로 바꾼다 (search.ts의 snippet 형식) */
+function Snippet({ text }: { text: string }) {
+  return <>{text.split(/\[([^\]]*)\]/).map((part, k) => (k % 2 ? <mark key={k}>{part}</mark> : part))}</>;
+}
+
+/** nav의 전역 검색. '/'로 포커스, 위아래 화살표로 고르고 Enter로 연다 */
+function SearchBox() {
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState<DocHit[]>([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        e.preventDefault();
+        input.current?.focus();
+      }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (!q.trim()) {
+      setHits([]);
+      return;
+    }
+    let alive = true;
+    const timer = setTimeout(() => {
+      get<DocHit[]>(`search?q=${enc(q)}`).then(
+        h => {
+          if (!alive) return;
+          setHits(h);
+          setActive(0);
+        },
+        () => alive && setHits([]),
+      );
+    }, 150);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [q]);
+  const go = (id: string) => {
+    location.hash = `#/docs/${enc(id)}`;
+    setOpen(false);
+    setQ('');
+    input.current?.blur();
+  };
+  return (
+    <div class="search">
+      <input
+        ref={input}
+        type="search"
+        aria-label={t('gui.search.label')}
+        placeholder={t('gui.search.placeholder')}
+        value={q}
+        onInput={e => {
+          setQ((e.target as HTMLInputElement).value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={e => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActive(i => Math.min(i + 1, hits.length - 1));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive(i => Math.max(i - 1, 0));
+          } else if (e.key === 'Enter' && hits[active]) {
+            go(hits[active]!.id);
+          } else if (e.key === 'Escape') {
+            setOpen(false);
+            input.current?.blur();
+          }
+        }}
+      />
+      {open && q.trim() && (
+        <ul class="search-results" role="listbox">
+          {hits.length === 0 ? <li class="muted small">{t('gui.search.none')}</li> : hits.map((h, i) => (
+            <li
+              key={h.id}
+              role="option"
+              aria-selected={i === active}
+              class={i === active ? 'active' : ''}
+              onMouseDown={e => {
+                e.preventDefault();
+                go(h.id);
+              }}
+            >
+              <div><Badge kind="type" value={h.type} /> <span class="doc-id">{h.id}</span> {h.title}</div>
+              <div class="muted small"><Snippet text={h.snippet} /></div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 function App() {
   const hash = useHash();
   // 문서 주소 뒤의 '#절'은 [[ID#절]] 링크가 붙인다 (docHref)
   const doc = /^#\/docs\/([^#]+)(?:#(.*))?$/.exec(hash);
   const code = /^#\/code(?:\/(.*))?$/.exec(hash);
+  const todo = /^#\/todo(?:\/(\w+))?$/.exec(hash);
   const codePath = code ? (code[1] ?? '').split('/').map(decodeURIComponent).join('/') : '';
+  // 예전 주소(제안함·요청)는 할 일 탭의 그 목록으로 보낸다
+  const legacy = hash === '#/proposals' ? 'proposals' : hash === '#/requests' ? 'requests' : null;
   const page = doc ? <DocPage id={decodeURIComponent(doc[1]!)} section={doc[2] ? decodeURIComponent(doc[2]) : null} />
     : code ? <CodePage path={codePath} />
+    : todo || legacy ? <TodoPage focus={todo?.[1] ?? legacy} />
     : hash === '#/docs' ? <Docs />
+    : hash === '#/structure' ? <Structure />
     : hash === '#/decisions' ? <Decisions />
-    : hash === '#/proposals' ? <Proposals />
-    : hash === '#/requests' ? <Requests />
     : <Home />;
-  const current = doc ? '#/docs' : code ? '#/code' : hash;
+  // 홈의 '#/home/recent'처럼 홈 안의 절로 가는 주소
+  useEffect(() => {
+    const m = /^#\/home\/(\w+)$/.exec(hash);
+    if (m) document.getElementById(m[1]!)?.scrollIntoView({ block: 'start' });
+  }, [hash]);
+  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/todo' : hash.startsWith('#/home') ? '#/' : hash;
   return (
     <>
       <nav>
         <span class="brand">DevWiki</span>
         {NAV.map(n => <a key={n.hash} href={n.hash} class={current === n.hash ? 'current' : ''}>{t(n.key)}</a>)}
+        <SearchBox />
       </nav>
-      <main>{page}</main>
+      <main class={doc ? 'wide' : ''}>{page}</main>
     </>
   );
 }

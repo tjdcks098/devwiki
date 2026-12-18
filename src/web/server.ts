@@ -10,17 +10,22 @@ import { fileURLToPath } from 'node:url';
 import {
   acceptIntentDoc,
   closeUserRequest,
+  confirmAiResolutions,
   getCodeView,
   getDecisionLog,
   getDocTimeline,
   getIntentDoc,
   getOverview,
+  getTodo,
+  getWikiGraph,
   listDecisions,
   listIntentDocs,
   listRequests,
   recordUsage,
   rejectIntentDoc,
+  reopenAiResolution,
   reopenUserRequest,
+  searchIntentDocs,
   resolveStaleLinks,
   watchWiki,
   type Wiki,
@@ -132,6 +137,21 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       return closeUserRequest(wiki, id, { status, by: 'human', ...(note ? { note } : {}) });
     }
     if (resource === 'requests' && id && action === 'reopen') return reopenUserRequest(wiki, id);
+    if (resource === 'reviews' && (id === 'confirm' || id === 'reopen') && !action) {
+      // 한 건은 {docId, target}, 여러 건(한번에 확인)은 {items: [{docId, target}, ...]}
+      const raw = id === 'confirm' && Array.isArray(body['items']) ? (body['items'] as unknown[]) : [body];
+      const keys = raw.map(item => {
+        const rec = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
+        const docId = str(rec['docId']);
+        const target = str(rec['target']);
+        if (!docId || !target) throw new HttpError(400, 'docId and target are required');
+        return { docId, target };
+      });
+      if (!keys.length) throw new HttpError(400, 'items is empty');
+      if (id === 'confirm') return { confirmed: confirmAiResolutions(wiki, keys) };
+      reopenAiResolution(wiki, keys[0]!.docId, keys[0]!.target);
+      return { ok: true };
+    }
     throw new HttpError(404, 'not found');
   };
 
@@ -141,6 +161,20 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'overview') {
       recordUsage(wiki, { type: 'gui.view', page: 'home' });
       return getOverview(wiki);
+    }
+    if (resource === 'todo' && !id) {
+      recordUsage(wiki, { type: 'gui.view', page: 'todo' });
+      const todo = await getTodo(wiki);
+      return { ...todo, warnings: todo.warnings.map(w => ({ path: w.path, message: wiki.t(w.key, w.params) })) };
+    }
+    if (resource === 'graph' && !id) {
+      recordUsage(wiki, { type: 'gui.view', page: 'graph' });
+      return getWikiGraph(wiki);
+    }
+    if (resource === 'search' && !id) {
+      const q = params.get('q') ?? '';
+      recordUsage(wiki, { type: 'gui.view', page: 'search' });
+      return searchIntentDocs(wiki, q, 20);
     }
     if (resource === 'docs' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'docs' });

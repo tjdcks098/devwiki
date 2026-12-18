@@ -56,8 +56,16 @@ function readCache(db: Db): DocsCache | undefined {
  * - 지문이 같으면 Markdown을 다시 읽지 않고 캐시한 문서로 연결만 다시 계산한다.
  * 캐시에는 읽지 못한 문서 수도 들어 있어, 깨진 문서가 있을 때 검토 기록을 정리하지 않는 규칙(DEC-012)이 그대로 지켜진다.
  */
+/**
+ * 문서에서 인덱스를 만드는 규칙(문서 링크·본문 코드 링크 추출 등)이 바뀌면 올린다.
+ * 지문에 섞여 있어, 파일이 그대로여도 새 규칙으로 다시 만든다 (코드 쪽 EXTRACTOR_VERSION과 같은 역할, DEC-011).
+ */
+const INTENT_RULES_VERSION = 2;
+
+const fingerprintOf = (paths: WikiPaths) => `r${INTENT_RULES_VERSION}:${docsFingerprint(paths)}`;
+
 export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions = {}): SyncResult {
-  const fingerprint = docsFingerprint(ctx.paths);
+  const fingerprint = fingerprintOf(ctx.paths);
   const cache = readCache(ctx.db);
   const docsSame = cache?.fingerprint === fingerprint;
   if (docsSame && options.codeChanged === false) return resultFromIndex(ctx.db, cache);
@@ -67,7 +75,7 @@ export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions =
   const { rows, reviewsChanged } = computeLinks(ctx.db, loaded.docs, reviews, localDate(now), loaded.unreadable === 0);
   if (reviewsChanged) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
   // 검토 기록을 방금 썼으면 지문이 바뀌므로, 저장한 뒤의 지문을 캐시에 남긴다.
-  const stored: DocsCache = { ...loaded, fingerprint: reviewsChanged ? docsFingerprint(ctx.paths) : fingerprint };
+  const stored: DocsCache = { ...loaded, fingerprint: reviewsChanged ? fingerprintOf(ctx.paths) : fingerprint };
   ctx.db.transaction(() => {
     if (!docsSame) writeDocsIndex(ctx.db, loaded.docs);
     writeLinks(ctx.db, rows);
@@ -118,6 +126,70 @@ export function resolveStale(ctx: IntentContext, docId: string, now: Date, input
   if (reviewsChanged || resolved > 0) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
   syncIntent(ctx, now);
   return resolved;
+}
+
+export interface AiResolution {
+  docId: string;
+  target: string;
+  reviewedAt: string;
+  note: string | null;
+  /** 지금 연결 상태 (해소 뒤 다시 바뀌었으면 stale) */
+  state: string | null;
+}
+
+/** AI가 해소했고 사람이 아직 확인하지 않은 검토 기록. 최근 것부터 */
+export function aiResolutions(ctx: IntentContext): AiResolution[] {
+  const reviews = loadReviews(ctx.paths.reviews);
+  const out: AiResolution[] = [];
+  for (const [docId, targets] of Object.entries(reviews)) {
+    for (const [target, e] of Object.entries(targets)) {
+      if (e.reviewed_by !== 'ai' || e.confirmed_at) continue;
+      const state = ctx.db.get<{ state: string }>('SELECT state FROM links WHERE doc_id = ? AND target = ?', docId, target)?.state ?? null;
+      out.push({ docId, target, reviewedAt: String(e.reviewed_at), note: e.note ?? null, state });
+    }
+  }
+  return out.sort((a, b) => b.reviewedAt.localeCompare(a.reviewedAt) || a.docId.localeCompare(b.docId) || a.target.localeCompare(b.target));
+}
+
+function aiEntry(ctx: IntentContext, docId: string, target: string) {
+  const reviews = loadReviews(ctx.paths.reviews);
+  const entry = reviews[docId]?.[target];
+  if (!entry || entry.reviewed_by !== 'ai') throw new DevWikiError('reviews.notAiResolved', { id: docId, target });
+  return { reviews, entry };
+}
+
+export interface ReviewKey {
+  docId: string;
+  target: string;
+}
+
+/**
+ * 사람이 AI의 해소를 확인했다고 기록한다. AI 메모는 그대로 둔다.
+ * 여러 건이면 모두 AI 해소인지 먼저 확인하고, 하나라도 아니면 아무것도 기록하지 않는다.
+ * @returns 새로 확인한 수 (이미 확인한 것은 세지 않는다)
+ */
+export function confirmResolutions(ctx: IntentContext, keys: readonly ReviewKey[], now: Date): number {
+  const reviews = loadReviews(ctx.paths.reviews);
+  const entries = keys.map(({ docId, target }) => {
+    const entry = reviews[docId]?.[target];
+    if (!entry || entry.reviewed_by !== 'ai') throw new DevWikiError('reviews.notAiResolved', { id: docId, target });
+    return entry;
+  });
+  const fresh = entries.filter(e => !e.confirmed_at);
+  for (const e of fresh) e.confirmed_at = localDate(now);
+  if (fresh.length) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+  return fresh.length;
+}
+
+/**
+ * AI의 해소가 맞지 않다고 보고 다시 stale로 돌린다. 기준 해시를 비워 지금 코드와 다르게 만든다.
+ * 다음에 누군가 해소하면 그때의 해시가 기준이 된다.
+ */
+export function reopenResolution(ctx: IntentContext, docId: string, target: string, now: Date): void {
+  const { reviews } = aiEntry(ctx, docId, target);
+  reviews[docId]![target] = { hash: '', reviewed_at: localDate(now) };
+  saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+  syncIntent(ctx, now);
 }
 
 function writeDocsIndex(db: Db, docs: readonly IntentDoc[]): void {

@@ -8,7 +8,8 @@ import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
 import { createTranslator, resolveLang, type Lang, type Translate } from './i18n/index.ts';
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
-import { intentStatus, resolveStale, syncIntent, type IntentStatus, type ResolveInput, type SyncResult } from './intent/sync.ts';
+import { aiResolutions, confirmResolutions, intentStatus, reopenResolution, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
+import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
 import { onAfterEdit, onBeforeEdit, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
 import { editsSince, pruneSessions } from './push/session.ts';
@@ -22,7 +23,7 @@ import { searchDocs, type DocHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
 import { watchWiki as watchWikiFiles } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
-import { decisionLog, docTimeline, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
+import { activityFeed, decisionLog, docTimeline, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
 import { bodyHash, codeView, decisionList, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
@@ -232,6 +233,31 @@ export interface Overview {
   topics: TreeNode[];
   /** 최근 바뀐 주제·자료 페이지. AI가 승인 없이 고친 서술을 사람이 확인하는 입구다 */
   recent: RecentPage[];
+  /** 주제 페이지 수 (목차 트리의 모든 단계) */
+  topicCount: number;
+  /** AI가 해소했고 사람이 아직 확인하지 않은 검토 수 */
+  aiUnconfirmed: number;
+  /** 대시보드 지표 */
+  health: {
+    links: { ok: number; stale: number; broken: number };
+    /** 승인·미결 결정 중 코드 연결이 하나라도 있는 것 */
+    decisions: { total: number; linked: number };
+    lastScan: string | null;
+  };
+  /** 최근 문서 상태 변화와 검토 (git 제외) */
+  activity: TimelineEvent[];
+}
+
+/** 홈 "할 일" 탭: 사람이 처리할 것을 한곳에 */
+export interface Todo {
+  proposals: DocSummary[];
+  ai: (AiResolution & { title: string })[];
+  stale: { docId: string; target: string }[];
+  broken: { docId: string; target: string }[];
+  open: DocSummary[];
+  requests: RequestItem[];
+  /** 문서 경고. 메시지 키 그대로이고, 보여주는 쪽(GUI 서버)이 번역한다 (DEC-010) */
+  warnings: IntentStatus['warnings'];
 }
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
@@ -252,7 +278,63 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     warnings: status.warnings.length,
     topics: topicTreeOf(wiki.db),
     recent: recentPages(wiki.root, wiki.db),
+    topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
+    aiUnconfirmed: aiResolutions(intentCtx(wiki)).length,
+    health: healthOf(wiki),
+    activity: activityFeed(wiki.paths, wiki.db),
   };
+}
+
+function healthOf(wiki: Wiki): Overview['health'] {
+  const count = (state: string) => wiki.db.get<{ n: number }>('SELECT count(*) AS n FROM links WHERE state = ?', state)?.n ?? 0;
+  const decisions = wiki.db.get<{ total: number; linked: number }>(
+    `SELECT count(*) AS total, sum(EXISTS (SELECT 1 FROM links l WHERE l.doc_id = d.id)) AS linked
+     FROM intent_docs d WHERE d.type = 'decision' AND d.status IN ('accepted', 'open')`,
+  );
+  return {
+    links: { ok: count('ok'), stale: count('stale'), broken: count('broken') },
+    decisions: { total: decisions?.total ?? 0, linked: decisions?.linked ?? 0 },
+    lastScan: indexStatus(wiki.db).lastFullScan,
+  };
+}
+
+export async function getTodo(wiki: Wiki): Promise<Todo> {
+  await refreshWiki(wiki);
+  const docs = docSummaries(wiki);
+  const titles = new Map(docs.map(d => [d.id, d.title]));
+  const status = getIntentStatus(wiki);
+  return {
+    proposals: docs.filter(d => d.status === 'proposed'),
+    ai: aiResolutions(intentCtx(wiki)).map(r => ({ ...r, title: titles.get(r.docId) ?? r.docId })),
+    stale: status.stale,
+    broken: status.broken,
+    open: docs.filter(d => d.status === 'open'),
+    requests: listRequests(wiki),
+    warnings: status.warnings,
+  };
+}
+
+/**
+ * 사람이 AI의 stale 해소를 확인했다고 기록한다. GUI의 "한번에 확인"은 화면에 보인 항목만 넘긴다
+ * (그사이 새로 생긴 해소가 보지도 않고 확인되지 않게).
+ * @returns 새로 확인한 수
+ */
+export function confirmAiResolutions(wiki: Wiki, keys: readonly ReviewKey[], now = new Date()): number {
+  const count = confirmResolutions(intentCtx(wiki), keys, now);
+  logUsage(wiki.paths.usageLog, { type: 'resolve.confirm', count }, now);
+  return count;
+}
+
+/** AI의 stale 해소가 맞지 않다고 보고 다시 stale로 돌린다 */
+export function reopenAiResolution(wiki: Wiki, docId: string, target: string, now = new Date()): void {
+  reopenResolution(intentCtx(wiki), docId, target, now);
+  logUsage(wiki.paths.usageLog, { type: 'resolve.reopen', doc: docId, target }, now);
+}
+
+/** 구조 탭의 관계 그래프 */
+export async function getWikiGraph(wiki: Wiki): Promise<WikiGraph> {
+  await refreshWiki(wiki);
+  return wikiGraph(wiki.db);
 }
 
 /**

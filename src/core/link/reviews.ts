@@ -11,6 +11,8 @@ export interface ReviewEntry {
   reviewed_by?: Reviewer;
   /** AI가 해소할 때는 필수다. 무엇을 확인했는지 사람이 사후에 볼 수 있게 남긴다 */
   note?: string;
+  /** AI가 해소한 것을 사람이 GUI에서 확인한 날 (DEC-016의 "사람이 나중에 확인"). 확인하면 할 일 목록에서 빠진다 */
+  confirmed_at?: string;
 }
 
 /** 문서 ID → covers 키 → 마지막으로 검토한 시점의 대상 해시 */

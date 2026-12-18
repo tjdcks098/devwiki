@@ -16,6 +16,21 @@ function load(): Record<string, Seen> {
   }
 }
 
+const SINCE_KEY = `devwiki.since:${location.host}`;
+
+/** 이 브라우저에서 GUI를 처음 연 시각 (ms). 그보다 전에 바뀐 페이지는 "안 본 페이지"로 치지 않는다 */
+export function seenSince(): number {
+  const saved = Number(localStorage.getItem(SINCE_KEY));
+  if (saved > 0) return saved;
+  const now = Date.now();
+  try {
+    localStorage.setItem(SINCE_KEY, String(now));
+  } catch {
+    // 기억하지 못하면 이번 화면에서만 지금을 기준으로 쓴다
+  }
+  return now;
+}
+
 export function getSeen(id: string): Seen | undefined {
   return load()[id];
 }

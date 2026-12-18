@@ -222,6 +222,8 @@ export interface CodeEntry {
   /** 이 항목을 다루는 문서 수 (결정·주제 등) */
   docs: number;
   stale: number;
+  /** 주제·자료 페이지가 설명하는 파일 수 (코드 탭의 막대: 사람이 읽을 설명이 있는 비율) */
+  described: number;
 }
 
 export interface CodeDirView {
@@ -278,8 +280,9 @@ export function codeView(db: Db, path: string): CodeDirView | CodeFileView | und
     const name = slash < 0 ? rest : rest.slice(0, slash);
     const kind = slash < 0 ? 'file' : 'dir';
     const key = `${kind}:${name}`;
-    const e = entries.get(key) ?? { kind, path: prefix + name, name, files: 0, docs: 0, stale: 0, docIds: new Set<string>(), staleKeys: new Set<string>() };
+    const e = entries.get(key) ?? { kind, path: prefix + name, name, files: 0, docs: 0, stale: 0, described: 0, docIds: new Set<string>(), staleKeys: new Set<string>() };
     e.files++;
+    if ((byFile.get(p) ?? []).some(l => l.type === 'topic' || l.type === 'reference')) e.described++;
     for (const l of byFile.get(p) ?? []) {
       e.docIds.add(l.id);
       if (l.state === 'stale') e.staleKeys.add(`${l.id}|${l.target}`);

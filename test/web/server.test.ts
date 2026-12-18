@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acceptIntentDoc, addUserRequest, refreshWiki, writeIntentDoc } from '../../src/core/api.ts';
+import { acceptIntentDoc, addUserRequest, refreshWiki, resolveStaleLinks, writeIntentDoc } from '../../src/core/api.ts';
 import { startServer } from '../../src/web/server.ts';
 import { setupFixtureWiki } from '../helpers.ts';
 
@@ -94,6 +94,39 @@ test('쓰기 API는 토큰이 있어야 하고, 승인·거절·stale 해소·�
 
   assert.equal((await write('/api/docs/DEC-001/resolve', {})).json()['resolved'], 0);
   assert.equal((await write('/api/nothing/here')).status, 404);
+});
+
+test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 한다', async () => {
+  const { port, wiki, root, write, accepted } = await serve();
+  appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const extra = 1;\n');
+  await refreshWiki(wiki);
+  resolveStaleLinks(wiki, accepted, { reviewer: 'ai', note: 'still checks tokens' });
+
+  const todo = (await call(port, 'GET', '/api/todo')).json() as { ai: { docId: string; target: string; note: string }[] };
+  assert.deepEqual(todo.ai.map(r => [r.docId, r.target, r.note]), [[accepted, 'src/auth/**', 'still checks tokens']]);
+  writeFileSync(join(root, '.devwiki', 'docs', 'broken.md'), '---\nid: DEC-900\ntype: nonsense\n---\n');
+  const warned = (await call(port, 'GET', '/api/todo')).json() as { warnings: { path: string; message: string }[] };
+  assert.ok(warned.warnings.some(w => w.path.endsWith('broken.md')));
+  assert.ok(warned.warnings.every(w => w.message && !/^\w+(\.\w+)+$/.test(w.message)), 'GUI에는 번역한 문구를 준다');
+  const graph = (await call(port, 'GET', '/api/graph')).json() as { nodes: { id: string }[] };
+  assert.ok(graph.nodes.some(n => n.id === accepted));
+  const hits = (await call(port, 'GET', '/api/search?q=tokens')).json() as unknown as { id: string }[];
+  assert.deepEqual(hits.map(h => h.id), [accepted]);
+
+  assert.equal((await call(port, 'POST', '/api/reviews/confirm')).status, 403, '토큰 없음');
+  assert.equal((await write('/api/reviews/confirm', { docId: accepted })).status, 400, 'target 없음');
+  assert.equal((await write('/api/reviews/confirm', { docId: accepted, target: 'src/nope/**' })).json()['key'], 'reviews.notAiResolved');
+  assert.equal((await write('/api/reviews/confirm', { items: [] })).status, 400, '빈 목록');
+  assert.equal((await write('/api/reviews/confirm', { items: [{ docId: accepted }] })).status, 400, '항목에 target 없음');
+  assert.equal((await write('/api/reviews/confirm', { items: [{ docId: accepted, target: 'src/auth/**' }] })).json()['confirmed'], 1);
+  assert.deepEqual(((await call(port, 'GET', '/api/todo')).json() as { ai: unknown[] }).ai, []);
+
+  appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const more = 2;\n');
+  await refreshWiki(wiki);
+  resolveStaleLinks(wiki, accepted, { reviewer: 'ai', note: 'again' });
+  assert.equal((await write('/api/reviews/reopen', { docId: accepted, target: 'src/auth/**' })).status, 200);
+  const reopened = (await call(port, 'GET', '/api/todo')).json() as { stale: { target: string }[] };
+  assert.deepEqual(reopened.stale.map(s => s.target), ['src/auth/**']);
 });
 
 test('다른 사이트에서 온 요청과 다른 Host로 온 요청은 거부한다', async () => {

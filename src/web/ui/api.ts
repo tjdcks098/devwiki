@@ -114,6 +114,7 @@ export interface CodeEntry {
   files: number;
   docs: number;
   stale: number;
+  described: number;
 }
 
 export interface CodeLinkInfo extends DocBrief {
@@ -161,6 +162,54 @@ export interface Overview {
   warnings: number;
   topics: TreeNode[];
   recent: RecentPage[];
+  topicCount: number;
+  aiUnconfirmed: number;
+  health: {
+    links: { ok: number; stale: number; broken: number };
+    decisions: { total: number; linked: number };
+    lastScan: string | null;
+  };
+  activity: TimelineEvent[];
+}
+
+export interface AiResolution {
+  docId: string;
+  title: string;
+  target: string;
+  reviewedAt: string;
+  note: string | null;
+  state: string | null;
+}
+
+export interface Todo {
+  proposals: DocSummary[];
+  ai: AiResolution[];
+  stale: LinkIssue[];
+  broken: LinkIssue[];
+  open: DocSummary[];
+  requests: RequestItem[];
+  warnings: { path: string; message: string }[];
+}
+
+export interface GraphNode {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+  stale: number;
+}
+
+export interface WikiGraph {
+  nodes: GraphNode[];
+  edges: { from: string; to: string; kind: 'parent' | 'ref' | 'code' }[];
+}
+
+export interface DocHit {
+  id: string;
+  type: string;
+  status: string;
+  title: string;
+  snippet: string;
 }
 
 /** 타임라인 한 줄. day는 현지 날짜, 커밋만 시각(at)을 안다 (core/wiki/timeline.ts) */

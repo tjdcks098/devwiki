@@ -38,7 +38,8 @@ export function refDocPart(target: string): string {
 
 /** 본문의 [[..]] 대상들 (문서 부분만, 처음 나온 순서, 중복 없이). 코드 블록과 인라인 코드 안은 건너뛴다. */
 export function extractDocRefs(body: string): string[] {
-  const text = stripFences(body).replace(INLINE_CODE, '');
+  // 맨 앞 '# 제목' 줄은 문서 제목이라 링크로 보지 않는다 (제목에 [[ID#절|글자]] 같은 표기가 들어가도 깨진 링크가 되지 않게).
+  const text = stripFences(body).replace(/^\s*#[ \t][^\n]*/, '').replace(INLINE_CODE, '');
   const seen = new Set<string>();
   for (const m of text.matchAll(WIKI_LINK)) {
     const target = refDocPart(m[1]!);

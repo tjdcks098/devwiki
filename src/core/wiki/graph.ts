@@ -1,0 +1,64 @@
+// 주제·결정 관계 그래프 (GUI 구조 탭). 노드는 의도 문서, 선은 목차(parent)·본문 링크·같은 코드다.
+// 코드 파일은 노드로 넣지 않는다: 수백 개라 그림이 뭉개진다. 대신 "같은 파일을 다루는 주제와 결정"을 선으로 잇는다.
+import type { Db } from '../db/adapter.ts';
+
+export const GRAPH_TYPES = ['vision', 'goal', 'non-goal', 'topic', 'decision'] as const;
+
+export interface GraphNode {
+  id: string;
+  title: string;
+  type: string;
+  status: string;
+  /** 이 문서의 stale 연결 수 */
+  stale: number;
+}
+
+export interface GraphEdge {
+  from: string;
+  to: string;
+  kind: 'parent' | 'ref' | 'code';
+}
+
+export interface WikiGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export function wikiGraph(db: Db): WikiGraph {
+  const nodes = db.all<GraphNode & { parent: string | null }>(
+    `SELECT d.id, d.title, d.type, d.status, d.parent,
+            (SELECT count(*) FROM links l WHERE l.doc_id = d.id AND l.state = 'stale') AS stale
+     FROM intent_docs d
+     WHERE d.type IN (${GRAPH_TYPES.map(t => `'${t}'`).join(', ')}) AND d.status IN ('accepted', 'open', 'proposed')
+     ORDER BY d.id`,
+  );
+  const ids = new Set(nodes.map(n => n.id));
+  const edges: GraphEdge[] = [];
+  const seen = new Set<string>();
+  const add = (from: string, to: string, kind: GraphEdge['kind']) => {
+    if (from === to || !ids.has(from) || !ids.has(to)) return;
+    const key = [from, to].sort().join('|');
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push({ from, to, kind });
+  };
+  for (const n of nodes) if (n.parent) add(n.parent, n.id, 'parent');
+  for (const r of db.all<{ from_id: string; resolved_id: string }>('SELECT from_id, resolved_id FROM doc_refs WHERE resolved_id IS NOT NULL')) {
+    add(r.from_id, r.resolved_id, 'ref');
+  }
+  // glob 연결(src/** 등)은 넓어서 거의 모든 것과 이어지므로 파일·심볼 연결만 본다.
+  const byFile = new Map<string, Set<string>>();
+  for (const l of db.all<{ doc_id: string; target: string }>("SELECT doc_id, target FROM links WHERE target_kind IN ('file', 'symbol')")) {
+    const file = l.target.split('#')[0]!;
+    if (!byFile.has(file)) byFile.set(file, new Set());
+    byFile.get(file)!.add(l.doc_id);
+  }
+  const typeOf = new Map(nodes.map(n => [n.id, n.type]));
+  for (const docs of byFile.values()) {
+    const list = [...docs].filter(id => ids.has(id));
+    const topics = list.filter(id => typeOf.get(id) === 'topic');
+    const decisions = list.filter(id => typeOf.get(id) === 'decision');
+    for (const t of topics) for (const d of decisions) add(t, d, 'code');
+  }
+  return { nodes: nodes.map(({ parent: _parent, ...n }) => n), edges };
+}
