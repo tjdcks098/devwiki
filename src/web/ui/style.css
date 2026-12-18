@@ -162,7 +162,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 
 /* 위키 구조 (PLAN.md §13). 색은 테마 변수만 써서 밝은·어두운 화면 모두에서 읽히게 한다 */
 .tree { list-style: none; padding-left: 0; margin: 0; }
-.tree .tree { padding-left: 1.1rem; border-left: 1px solid var(--border); margin: 0.15rem 0 0.15rem 0.3rem; }
+/* 하위 목록의 세로 안내선은 접기 화살표 한가운데에서 내려온다 */
+.tree .tree { padding-left: 1rem; border-left: 1px solid var(--border); margin: 0.15rem 0 0.15rem 0.8rem; }
 .tree li { margin: 0.2rem 0; }
 .crumbs { font-size: 0.9rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .crumbs a:not(.ghost-link):not(.doc-chip) { color: var(--muted); }
@@ -457,12 +458,25 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 .request-files .chips { margin-top: 6px; }
 /* 구조 탭 목차: 주제 이름 옆에 결정 수, 아래에 한 줄 요약 */
 .tree-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.tree-toggle { width: 1.4rem; height: 1.4rem; padding: 0; border: none; background: none; border-radius: 4px; color: var(--muted); font-size: 0.8rem; line-height: 1; flex-shrink: 0; }
+/* 목차 제목은 칩 테두리를 빼고 굵은 글자로: 46줄이 모두 버튼처럼 보이면 무엇이 제목인지 안 읽힌다. 종류 색 점은 남긴다 */
+.tree-row .doc-chip { border-color: transparent; background: none; font-weight: 600; padding-left: 4px; }
+.tree-row .doc-chip:hover { background: var(--code-bg); }
+.tree-meta { margin-left: auto; display: inline-flex; gap: 4px; flex-shrink: 0; }
+.tree-meta .chip { margin-left: 0; }
+.tree-toggle { width: 1.6rem; height: 1.6rem; padding: 0; border: none; background: none; border-radius: 4px; color: var(--muted); font-size: 0.95rem; line-height: 1; flex-shrink: 0; }
 .tree-toggle:hover { background: var(--code-bg); color: var(--text); }
-.tree-toggle-space { width: 1.4rem; flex-shrink: 0; }
+.tree-toggle-space { width: 1.6rem; flex-shrink: 0; }
 .tree-hidden { padding: 0 6px; border: 1px solid transparent; background: none; border-radius: 4px; }
 .tree-hidden:hover { border-color: var(--border); color: var(--text); }
-.tree-summary { margin: 2px 0 6px 2.6rem; max-width: 60rem; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.tree-summary { margin: 0 0 6px calc(1.6rem + 10px); max-width: 48rem; opacity: 0.8; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.no-summary .tree-summary { display: none; }
+.tree-view { margin: 0 0 8px; }
+/* 맨 위 갈래: 구분선과 큰 제목으로 깊이를 가른다 */
+.tree-top > li { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.tree-top > li > .tree-row .doc-chip { font-size: 1.05rem; }
+.tree-root { margin-bottom: 4px; }
+.tree-root .doc-chip { font-size: 1.15rem; }
+.tree-root .tree-summary { margin-left: 4px; }
 /* 좁은 화면에서는 옆 칸이 본문 아래로 밀린다. 목차는 빼고, 연결 요약·역링크는 제목 밑(doc-summary-inline)에 보인다 */
 /* 문서 요약: 개수만 보이고 누르면 아래 섹션으로 간다. 옆 칸에서는 세로로, 제목 밑에서는 가로로 줄바꿈한다 */
 .doc-summary { display: flex; flex-direction: column; gap: 2px; }

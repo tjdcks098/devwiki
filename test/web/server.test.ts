@@ -67,8 +67,12 @@ test('읽기 API는 홈 요약, 문서 목록·상세, 요청, 메시지를 준�
   const messages = (await call(port, 'GET', '/api/messages')).json() as { lang: string; messages: Record<string, string> };
   assert.equal(messages.lang, 'en');
   assert.equal(messages.messages['gui.action.accept'], 'Accept');
-  assert.ok(Object.keys(messages.messages).every(k => k.startsWith('gui.') || k.startsWith('link.reason.')), 'GUI 문구와 끊긴 연결 이유만 내려준다');
+  assert.ok(
+    Object.keys(messages.messages).every(k => k.startsWith('gui.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')),
+    'GUI 문구와 끊긴 연결 이유·재확인 사유만 내려준다',
+  );
   assert.ok('link.reason.unsupported' in messages.messages, '끊긴 연결 이유 문구도 내려준다');
+  assert.ok('reconfirm.trigger.new_area' in messages.messages, '재확인 사유 문구도 내려준다(검토 탭 배지)');
 
   const views = readFileSync(join(wiki.paths.dir, 'usage.log'), 'utf8').split('\n').filter(l => l.includes('"gui.view"'));
   assert.ok(views.length >= 3, 'GUI 열람을 기록한다');

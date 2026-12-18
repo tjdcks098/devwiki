@@ -570,25 +570,60 @@ const plainText = (md: string) => md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g
 /** 이 깊이보다 얕은 주제만 처음부터 펼친다: 맨 위 주제와 그 바로 아래까지 보인다 (깊은 트리가 화면을 다 차지하지 않게) */
 const TREE_OPEN_DEPTH = 1;
 
-/** 주제 목차. 하위 주제가 있는 항목은 접고 펼 수 있고, 사람이 바꾼 것만 기억한다(뒤로 와도 그대로) */
+/**
+ * 주제 목차. 하위 주제가 있는 항목은 접고 펼 수 있고, 사람이 바꾼 것만 기억한다(뒤로 와도 그대로).
+ * 맨 위 주제가 하나뿐이면(전체 구조 페이지 아래에 모두 매달린 경우) 그 주제를 머리말로 올리고 자식을 맨 위 갈래로 보인다.
+ * 이때도 접힘 기준 깊이는 원래 깊이를 쓴다(처음 화면에 보이는 양이 같게).
+ */
 function TopicTree({ nodes, chips }: { nodes: TreeNode[]; chips?: Chips }) {
   const [toggled, setToggled] = useViewState<Record<string, boolean>>('structure.treeOpen', {});
+  const [summaries, setSummaries] = useViewState<boolean>('structure.treeSummary', true);
   const isOpen = (id: string, depth: number) => toggled[id] ?? depth < TREE_OPEN_DEPTH;
   const toggle = (id: string, depth: number) => setToggled(prev => ({ ...prev, [id]: !(prev[id] ?? depth < TREE_OPEN_DEPTH) }));
-  return <Tree nodes={nodes} chips={chips} depth={0} isOpen={isOpen} toggle={toggle} />;
+  const root = nodes.length === 1 && nodes[0]!.children.length > 0 ? nodes[0]! : null;
+  return (
+    <div class={summaries ? 'topic-tree' : 'topic-tree no-summary'}>
+      <p class="toggle tree-view">
+        <button class={summaries ? '' : 'primary'} onClick={() => setSummaries(false)}>{t('gui.structure.titlesOnly')}</button>{' '}
+        <button class={summaries ? 'primary' : ''} onClick={() => setSummaries(true)}>{t('gui.structure.withSummary')}</button>
+      </p>
+      {root && (
+        <div class="tree-root">
+          <div class="tree-row">
+            <DocChip id={root.id} href={`#/docs/${enc(root.id)}`} label={root.title} showId={false} title={root.id} />
+            <TreeMeta c={chips?.get(root.id)} />
+          </div>
+          {root.summary && <p class="tree-summary muted small" title={plainText(root.summary)}>{plainText(root.summary)}</p>}
+        </div>
+      )}
+      <Tree nodes={root ? root.children : nodes} chips={chips} depth={root ? 1 : 0} top isOpen={isOpen} toggle={toggle} />
+    </div>
+  );
 }
 
-function Tree({ nodes, chips, depth, isOpen, toggle }: {
+/** 주제 이름 오른쪽 끝의 표시: 링크한 결정 수, 검토 필요(stale) 수 */
+function TreeMeta({ c }: { c: { decisions: number; stale: number } | undefined }) {
+  if (!c || (c.decisions === 0 && c.stale === 0)) return null;
+  return (
+    <span class="tree-meta">
+      {c.stale > 0 && <span class="chip chip-warn" title={t('gui.graph.stale', { n: c.stale })}><Dot tone="warn" /> {t('gui.structure.stale', { n: c.stale })}</span>}
+      {c.decisions > 0 && <span class="chip">{t('gui.structure.decisions', { n: c.decisions })}</span>}
+    </span>
+  );
+}
+
+function Tree({ nodes, chips, depth, top = false, isOpen, toggle }: {
   nodes: TreeNode[];
   chips?: Chips;
   depth: number;
+  /** 맨 위 갈래: 갈래마다 구분선과 큰 제목 */
+  top?: boolean;
   isOpen: (id: string, depth: number) => boolean;
   toggle: (id: string, depth: number) => void;
 }) {
   return (
-    <ul class="tree">
+    <ul class={top ? 'tree tree-top' : 'tree'}>
       {nodes.map(n => {
-        const c = chips?.get(n.id);
         const open = n.children.length > 0 && isOpen(n.id, depth);
         return (
         <li key={n.id}>
@@ -607,13 +642,12 @@ function Tree({ nodes, chips, depth, isOpen, toggle }: {
               <span class="tree-toggle-space" />
             )}
             <DocChip id={n.id} href={`#/docs/${enc(n.id)}`} label={n.title} showId={false} title={n.id} />
-            {c && c.decisions > 0 && <span class="chip">{t('gui.structure.decisions', { n: c.decisions })}</span>}
-            {c && c.stale > 0 && <span class="chip chip-warn" title={t('gui.graph.stale', { n: c.stale })}><Dot tone="warn" /> {c.stale}</span>}
             {n.children.length > 0 && !open && (
               <button type="button" class="tree-hidden muted small" onClick={() => toggle(n.id, depth)}>
                 {t('gui.structure.hiddenChildren', { n: n.children.length })}
               </button>
             )}
+            <TreeMeta c={chips?.get(n.id)} />
           </div>
           {n.summary && <p class="tree-summary muted small" title={plainText(n.summary)}>{plainText(n.summary)}</p>}
           {open && <Tree nodes={n.children} chips={chips} depth={depth + 1} isOpen={isOpen} toggle={toggle} />}

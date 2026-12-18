@@ -76,12 +76,11 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 030f5219ccc94b667f9ff2c454ffe1c43e90233c
+    hash: 8c87afe0ec13833e213faa5c0f8329a02905b616
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 문구는 모두 ko·en 카탈로그 키(reconfirm.*, gui.reconfirm.*, context.reconfirmAge
-      등)이고 core는 키만 쓴다. 짝 검사 903키 정상.
-    confirmed_at: 2026-12-19
+    note: 새 문구 gui.structure.titlesOnly·withSummary·stale은 ko·en 카탈로그 키로 넣었다. 짝 검사
+      정상.
 DEC-011:
   src/core/code/extract.ts:
     hash: 707b980665984293f14856dfec110af9bde824d7
@@ -234,11 +233,10 @@ DEC-021:
     note: 재확인 로직은 core(lifecycle/reconfirm.ts, api.ts)에만 있고 MCP·웹 서버는 api 함수만 부른다.
     confirmed_at: 2026-12-19
   src/web/**:
-    hash: 3f7c82202cfa6e4ad82be96c3f26fd7a7413f99a
+    hash: 07e92947b63fe3d901b249333367972e6863ca4a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 재확인 로직은 core(lifecycle/reconfirm.ts, api.ts)에만 있고 MCP·웹 서버는 api 함수만 부른다.
-    confirmed_at: 2026-12-19
+    note: 목차 변경은 화면(main.tsx·style.css)만 바꿨고 도메인 로직은 건드리지 않았다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: fa97b2c906da1a1fde0cc84ec4f9af45d0ee3dda
@@ -322,11 +320,10 @@ DEC-032:
     note: 주제 페이지 구조와 결정 원본 분리는 그대로다. brief·파일 문맥·화면에 재확인 표시만 더했다.
     confirmed_at: 2026-12-19
   src/web/ui/**:
-    hash: 9acd21aa6aae1f892ca1775646a7748c4cc0c665
+    hash: 91aa03e2536d27da91acd29c5d9b6f2135f2a6f7
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주제 페이지 구조와 결정 원본 분리는 그대로다. brief·파일 문맥·화면에 재확인 표시만 더했다.
-    confirmed_at: 2026-12-19
+    note: 주제 페이지가 뼈대인 목차 트리 그대로이고 보이는 모양만 다듬었다(루트 하나면 머리말로 올림).
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
@@ -816,11 +813,10 @@ DEC-072:
     reviewed_at: 2026-12-19
 DEC-074:
   src/web/ui/style.css:
-    hash: cfe2dd2fd16baff72dc19a697e9c1d22da3854e9
+    hash: 2df5adae3f4a014452b5d7843956ed92302f4b9b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: button.danger는 글자색과 호버 테두리만 바꾸고 cursor를 건드리지 않는다. 호버 효과 규칙 그대로다.
-    confirmed_at: 2026-12-19
+    note: 목차 제목 칩은 호버 때 배경만 바뀌고 cursor는 건드리지 않았다. 접기 버튼도 호버 효과 그대로다.
 DEC-075:
   src/core/usage/**:
     hash: aacad182dc19dc45dd61cfed7b16aec878edcf00
@@ -850,11 +846,10 @@ DEC-077:
     reviewed_at: 2026-12-19
 DEC-078:
   src/web/ui/style.css:
-    hash: cfe2dd2fd16baff72dc19a697e9c1d22da3854e9
+    hash: 2df5adae3f4a014452b5d7843956ed92302f4b9b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 재확인 항목의 동작 버튼은 기존 .buttons 묶음을 써서 오른쪽에 놓인다(화면 확인).
-    confirmed_at: 2026-12-19
+    note: 제목만/요약까지는 보기 전환이라 왼쪽에 두었다(기존 .toggle 묶음). 결정·검토 수 표시는 버튼이 아니라 오른쪽 끝 표시다.
 DEC-079:
   src/core/code/source.ts#isBinaryContent:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
@@ -941,12 +936,10 @@ DEC-083:
     hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: c335d9ed2bba715a5c9311d3613781eb985c0272
+    hash: 2a2cff45f31cc1571e866647cb9600ce0d5c543e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 여덟 탭 구성은 그대로이고 검토 탭에 재확인 섹션, 홈 큐에 재확인 줄만 더했다. RETIRED 집합에 retired를 넣어 결정 표
-      필터가 폐기도 비활성으로 본다.
-    confirmed_at: 2026-12-19
+    note: 구조 탭 목차 모양만 바꿨고 여덟 탭 구성은 그대로다.
   src/web/ui/main.tsx#HOME_SHOWN:
     hash: c40a3a362f0d4d8dda0257b98f20e4222823c1be
     reviewed_at: 2026-12-19
@@ -1023,19 +1016,15 @@ TOPIC-001:
       src/core/lifecycle/는 TOPIC-003 수명 관리 절에 적었다.
     confirmed_at: 2026-12-19
   src/core/i18n/en.ts:
-    hash: 2d7058e0e90d9ad5bb7e0e1ce660acdce52246f3
+    hash: d4881369d81f36effb09cc1f31afc784aabf2dc9
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(core api 중심, i18n 카탈로그, MCP·웹 어댑터)은 그대로 맞다. 새 모듈
-      src/core/lifecycle/는 TOPIC-003 수명 관리 절에 적었다.
-    confirmed_at: 2026-12-19
+    note: 전체 구조 서술에는 영향이 없다. 목차 모양은 TOPIC-014에 적었다.
   src/core/i18n/ko.ts:
-    hash: 26b35885a7d237652b3320471c84968ae773268d
+    hash: b462bbbb0bbdbda5720e28a9697b27c2cb9dd50d
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(core api 중심, i18n 카탈로그, MCP·웹 어댑터)은 그대로 맞다. 새 모듈
-      src/core/lifecycle/는 TOPIC-003 수명 관리 절에 적었다.
-    confirmed_at: 2026-12-19
+    note: 전체 구조 서술에는 영향이 없다. 목차 모양은 TOPIC-014에 적었다.
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -1076,12 +1065,10 @@ TOPIC-001:
       src/core/lifecycle/는 TOPIC-003 수명 관리 절에 적었다.
     confirmed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: c335d9ed2bba715a5c9311d3613781eb985c0272
+    hash: 2a2cff45f31cc1571e866647cb9600ce0d5c543e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(core api 중심, i18n 카탈로그, MCP·웹 어댑터)은 그대로 맞다. 새 모듈
-      src/core/lifecycle/는 TOPIC-003 수명 관리 절에 적었다.
-    confirmed_at: 2026-12-19
+    note: 전체 구조 서술에는 영향이 없다. 목차 모양은 TOPIC-014에 적었다.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1337,11 +1324,10 @@ TOPIC-008:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: c335d9ed2bba715a5c9311d3613781eb985c0272
+    hash: 2a2cff45f31cc1571e866647cb9600ce0d5c543e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: GUI 서버 서술은 그대로 맞다. 재확인 경로는 TOPIC-013에 적었다.
-    confirmed_at: 2026-12-19
+    note: 링크는 여전히 DocChip이고(목차 안에서만 테두리를 뺌) 보기 전환 버튼은 왼쪽이라 TOPIC-008 서술과 맞다.
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -1426,6 +1412,9 @@ TOPIC-013:
     hash: 3e18fe5238231ce59a9d339fadcb9a12a5d7443d
     reviewed_at: 2026-12-18
 TOPIC-014:
+  src/web/ui/main.tsx#TopicTree:
+    hash: f034f99331ace63852988cb50ac264b978195a89
+    reviewed_at: 2026-12-19
   src/web/ui/outline.tsx:
     hash: c0749c45f8743f930cd72a4863d53fb13063809c
     reviewed_at: 2026-12-19
@@ -1492,8 +1481,7 @@ TOPIC-016:
     note: 고정본 현재 창 허용과 hubCli 서술을 고쳤다.
     confirmed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: c335d9ed2bba715a5c9311d3613781eb985c0272
+    hash: 2a2cff45f31cc1571e866647cb9600ce0d5c543e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 앱·허브 서술은 그대로다. ui api.ts·main.tsx 변경은 검토 탭 재확인(TOPIC-013)이다.
-    confirmed_at: 2026-12-19
+    note: 앱·허브 서술과 무관한 구조 탭 목차 변경이다.
