@@ -81,6 +81,7 @@ DEC-010:
     reviewed_by: ai
     note: 새 문구 gui.structure.titlesOnly·withSummary·stale은 ko·en 카탈로그 키로 넣었다. 짝 검사
       정상.
+    confirmed_at: 2026-12-19
 DEC-011:
   src/core/code/extract.ts:
     hash: 707b980665984293f14856dfec110af9bde824d7
@@ -237,6 +238,7 @@ DEC-021:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 목차 변경은 화면(main.tsx·style.css)만 바꿨고 도메인 로직은 건드리지 않았다.
+    confirmed_at: 2026-12-19
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: fa97b2c906da1a1fde0cc84ec4f9af45d0ee3dda
@@ -324,6 +326,7 @@ DEC-032:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 주제 페이지가 뼈대인 목차 트리 그대로이고 보이는 모양만 다듬었다(루트 하나면 머리말로 올림).
+    confirmed_at: 2026-12-19
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
@@ -817,6 +820,7 @@ DEC-074:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 목차 제목 칩은 호버 때 배경만 바뀌고 cursor는 건드리지 않았다. 접기 버튼도 호버 효과 그대로다.
+    confirmed_at: 2026-12-19
 DEC-075:
   src/core/usage/**:
     hash: aacad182dc19dc45dd61cfed7b16aec878edcf00
@@ -850,6 +854,7 @@ DEC-078:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 제목만/요약까지는 보기 전환이라 왼쪽에 두었다(기존 .toggle 묶음). 결정·검토 수 표시는 버튼이 아니라 오른쪽 끝 표시다.
+    confirmed_at: 2026-12-19
 DEC-079:
   src/core/code/source.ts#isBinaryContent:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
@@ -940,6 +945,7 @@ DEC-083:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 탭 목차 모양만 바꿨고 여덟 탭 구성은 그대로다.
+    confirmed_at: 2026-12-19
   src/web/ui/main.tsx#HOME_SHOWN:
     hash: c40a3a362f0d4d8dda0257b98f20e4222823c1be
     reviewed_at: 2026-12-19
@@ -1020,11 +1026,13 @@ TOPIC-001:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 전체 구조 서술에는 영향이 없다. 목차 모양은 TOPIC-014에 적었다.
+    confirmed_at: 2026-12-19
   src/core/i18n/ko.ts:
     hash: b462bbbb0bbdbda5720e28a9697b27c2cb9dd50d
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 전체 구조 서술에는 영향이 없다. 목차 모양은 TOPIC-014에 적었다.
+    confirmed_at: 2026-12-19
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -1069,6 +1077,7 @@ TOPIC-001:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 전체 구조 서술에는 영향이 없다. 목차 모양은 TOPIC-014에 적었다.
+    confirmed_at: 2026-12-19
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1328,6 +1337,7 @@ TOPIC-008:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 링크는 여전히 DocChip이고(목차 안에서만 테두리를 뺌) 보기 전환 버튼은 왼쪽이라 TOPIC-008 서술과 맞다.
+    confirmed_at: 2026-12-19
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -1485,3 +1495,4 @@ TOPIC-016:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 앱·허브 서술과 무관한 구조 탭 목차 변경이다.
+    confirmed_at: 2026-12-19
