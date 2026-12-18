@@ -200,7 +200,7 @@ export function GraphView({ graph, labels }: { graph: WikiGraph; labels: GraphLa
             <div class="doc-id">{picked.id}</div>
             <strong>{picked.title}</strong>
             {picked.stale > 0 && <div class="small warn-text">{labels.stale(picked.stale)}</div>}
-            <div><a href={`#/docs/${encodeURIComponent(picked.id)}`}>{labels.open} →</a></div>
+            <div><a class="ghost-link" href={`#/docs/${encodeURIComponent(picked.id)}`}>{labels.open} →</a></div>
           </aside>
         )}
       </div>

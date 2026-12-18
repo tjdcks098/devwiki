@@ -1,6 +1,7 @@
 // 의도 문서용 작은 Markdown 렌더러: 제목, 문단, 목록, 인용, 코드 블록, 인라인 코드·굵게·링크, 위키 링크([[..]]).
 // HTML 문자열을 만들지 않고 Preact 요소를 직접 만든다. 그래서 문서에 어떤 글자가 들어 있어도 스크립트로 실행되지 않는다.
 import type { ComponentChildren, VNode } from 'preact';
+import { DocChip } from './chip.tsx';
 
 const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^[\]\n]+\]\])|(!\[[^\]]*\]\([^)\s]+\))|(\[[^\]]+\]\([^)\s]+\))/g;
 /** 서버가 내주는 이미지 종류 (src/web/server.ts IMAGE_TYPES와 같게). SVG는 스크립트를 품을 수 있어 뺀다 */
@@ -58,7 +59,7 @@ function inline(text: string, ctx: LinkContext): ComponentChildren[] {
     if (m[1]) {
       const code = token.slice(1, -1);
       const file = code.split('#')[0]!.replace(/^\.\//, '');
-      out.push(ctx.codeFiles?.has(file) ? <a href={`#/code/${encPath(file)}`}><code>{code}</code></a> : <code>{code}</code>);
+      out.push(ctx.codeFiles?.has(file) ? <a class="code-link" href={`#/code/${encPath(file)}`}><code>{code}</code></a> : <code>{code}</code>);
     } else if (m[2]) {
       out.push(<strong>{token.slice(2, -2)}</strong>);
     } else if (m[3]) {
@@ -70,9 +71,9 @@ function inline(text: string, ctx: LinkContext): ComponentChildren[] {
       // 절은 앵커 표기(공백 → '-')로 적혀 오므로 보일 때는 공백으로 되돌린다
       const sectionText = section?.replace(/-/g, ' ');
       const text = label || (doc ? (section ? `${doc.title} § ${sectionText}` : doc.title) : target);
+      // [[ID|글자]]처럼 글자를 직접 적었으면 그 글자만, 아니면 ID와 제목을 칩에 넣는다
       out.push(
-        doc ? <a class="wikilink" href={docHref(doc.id, section)} title={section ? `${doc.id} § ${section}` : doc.id}>{text}</a>
-          : <span class="wikilink missing" title={target}>{text}</span>,
+        <DocChip id={doc?.id ?? docPart} href={doc ? docHref(doc.id, section) : null} label={text} showId={!label && !!doc} missing={!doc} title={doc ? (section ? `${doc.id} § ${section}` : doc.id) : target} />,
       );
     } else if (m[4]) {
       const [, alt, href] = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token) ?? [];
@@ -85,7 +86,7 @@ function inline(text: string, ctx: LinkContext): ComponentChildren[] {
       // http(s) 링크와, 이 문서가 연결한 코드 파일(코드 페이지)만 건다. 나머지(javascript: 등)는 이름만 보여주고 주소는 툴팁에 둔다.
       const path = href ? repoPath(href, ctx.docPath) : null;
       out.push(href && /^https?:\/\//.test(href) ? <a href={href} target="_blank" rel="noreferrer">{label}</a>
-        : path && ctx.codeFiles?.has(path) ? <a href={`#/code/${encPath(path)}`}>{label}</a>
+        : path && ctx.codeFiles?.has(path) ? <a class="code-link" href={`#/code/${encPath(path)}`}><code>{label}</code></a>
         : path && IMAGE_EXT.test(path) ? <a href={`/files/${encPath(path)}`} target="_blank" rel="noreferrer">{label}</a>
         : <span title={href}>{label}</span>);
     }

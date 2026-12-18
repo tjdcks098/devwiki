@@ -28,6 +28,7 @@ import {
 } from './api.ts';
 import { GraphView } from './graph.tsx';
 import { DataTable, type Column } from './table.tsx';
+import { DocChip } from './chip.tsx';
 import { Markdown, slug } from './markdown.tsx';
 import { foldDiff, getSeen, lineDiff, markSeen, seenSince } from './seen.ts';
 import './style.css';
@@ -74,12 +75,11 @@ function Badge({ kind, value }: { kind: 'type' | 'status' | 'link' | 'impl' | 's
   return <span class={`badge ${kind}-${value}`}>{t(`gui.${kind}.${value}`)}</span>;
 }
 
+/** ID만 보이는 문서 칩 (stale·끊긴 연결처럼 옆에 대상 코드를 함께 적는 줄) */
+const IdChip = ({ id }: { id: string }) => <DocChip id={id} href={`#/docs/${enc(id)}`} />;
+
 function DocLink({ doc }: { doc: { id: string; title: string } }) {
-  return (
-    <a href={`#/docs/${enc(doc.id)}`}>
-      <span class="doc-id">{doc.id}</span> {doc.title}
-    </a>
-  );
+  return <DocChip id={doc.id} href={`#/docs/${enc(doc.id)}`} label={doc.title} title={`${doc.id} ${doc.title}`} />;
 }
 
 const codeHref = (path: string) => `#/code/${path.split('/').map(enc).join('/')}`;
@@ -179,7 +179,7 @@ function StaleList({ items, done }: { items: LinkIssue[]; done: () => void }) {
     <ul class="plain">
       {items.map(s => (
         <li key={`${s.docId}|${s.target}`}>
-          <a href={`#/docs/${enc(s.docId)}`} class="doc-id">{s.docId}</a> → <code>{s.target}</code>{' '}
+          <IdChip id={s.docId} /> → <code>{s.target}</code>{' '}
           <TextAction
             label={t('gui.action.resolve')}
             prompt={t('gui.prompt.resolveNote')}
@@ -233,7 +233,7 @@ function Tree({ nodes, chips }: { nodes: TreeNode[]; chips?: Chips }) {
         const c = chips?.get(n.id);
         return (
         <li key={n.id}>
-          <a href={`#/docs/${enc(n.id)}`}>{n.title}</a>
+          <DocChip id={n.id} href={`#/docs/${enc(n.id)}`} label={n.title} showId={false} title={n.id} />
           {c && c.decisions > 0 && <span class="chip" title={t('gui.structure.decisions', { n: c.decisions })}>◆ {c.decisions}</span>}
           {c && c.stale > 0 && <span class="chip chip-warn" title={t('gui.graph.stale', { n: c.stale })}><Dot tone="warn" /> {c.stale}</span>}
           {n.children.length > 0 && <Tree nodes={n.children} chips={chips} />}
@@ -337,28 +337,34 @@ function StatCard({ label, value, tone, href }: { label: string; value: number; 
 const CHANGE_TONE: Record<string, Tone> = { accepted: 'ok', created: 'ok', proposed: 'warn', deferred: 'info', rejected: 'danger', superseded: 'muted' };
 
 /** 홈의 최근 활동 한 줄: 문서 상태 변화와 검토 */
-function ActivityItem({ e, hideTime = false }: { e: TimelineEvent; hideTime?: boolean }) {
-  if (e.kind === 'doc') {
-    return (
-      <li class="feed-item">
-        <Dot tone={CHANGE_TONE[e.change] ?? 'muted'} />
-        <div>
-          <span class="small">{t(`gui.timeline.change.${e.change}`, { by: e.by ?? '' })}</span> <DocLink doc={e.doc} />
-          {!hideTime && <div class="muted small"><Ago value={e.day} /></div>}
+/** 활동 카드 한 장: 머리(종류·시각), 문서 ID·제목, 대상 코드, 메모. 카드 전체가 그 문서로 가는 링크다 */
+function FeedCard({ tone, kind, time, doc, children }: { tone: Tone; kind: string; time?: ComponentChildren; doc: { id: string; title: string }; children?: ComponentChildren }) {
+  return (
+    <li>
+      <a class="card" href={`#/docs/${enc(doc.id)}`} title={`${doc.id} ${doc.title}`}>
+        <div class="card-head">
+          <Dot tone={tone} />
+          <span>{kind}</span>
+          {time && <span class="card-time">{time}</span>}
         </div>
-      </li>
-    );
+        <div class="card-title"><span class="doc-id">{doc.id}</span> {doc.title}</div>
+        {children}
+      </a>
+    </li>
+  );
+}
+
+function ActivityItem({ e, hideTime = false }: { e: TimelineEvent; hideTime?: boolean }) {
+  const time = hideTime ? undefined : <Ago value={e.day} />;
+  if (e.kind === 'doc') {
+    return <FeedCard tone={CHANGE_TONE[e.change] ?? 'muted'} kind={t(`gui.timeline.change.${e.change}`, { by: e.by ?? '' })} time={time} doc={e.doc} />;
   }
   if (e.kind === 'review') {
     return (
-      <li class="feed-item">
-        <Dot tone={e.by === 'ai' ? 'info' : 'ok'} />
-        <div>
-          <span class="small">{t('gui.timeline.review', { by: t(`gui.timeline.by.${e.by ?? 'ai'}`) })}</span> <DocLink doc={e.doc} /> <code class="small">{e.target}</code>
-          {e.note && <div class="muted small clamp">{e.note}</div>}
-          {!hideTime && <div class="muted small"><Ago value={e.day} /></div>}
-        </div>
-      </li>
+      <FeedCard tone={e.by === 'ai' ? 'info' : 'ok'} kind={t('gui.timeline.review', { by: t(`gui.timeline.by.${e.by ?? 'ai'}`) })} time={time} doc={e.doc}>
+        <code class="card-code">{e.target}</code>
+        {e.note && <div class="card-note clamp">{e.note}</div>}
+      </FeedCard>
     );
   }
   return null;
@@ -374,12 +380,12 @@ interface QueueItem {
 
 /** 홈의 할 일 큐: 급한 것(끊김·승인 대기)부터 몇 개만 보여주고 나머지는 할 일 탭으로 */
 function queueOf(data: Overview): QueueItem[] {
-  const link = (l: LinkIssue) => <><a href={`#/docs/${enc(l.docId)}`} class="doc-id">{l.docId}</a> → <code>{l.target}</code></>;
+  const link = (l: LinkIssue) => <><IdChip id={l.docId} /> → <code>{l.target}</code></>;
   return [
     ...data.broken.map(l => ({ key: `b:${l.docId}|${l.target}`, tone: 'danger' as Tone, kind: 'broken', href: '#/todo/broken', content: link(l) })),
     ...data.proposals.map(d => ({ key: `p:${d.id}`, tone: 'warn' as Tone, kind: 'proposals', href: '#/todo/proposals', content: <DocLink doc={d} /> })),
     ...(data.aiUnconfirmed > 0
-      ? [{ key: 'ai', tone: 'info' as Tone, kind: 'ai', href: '#/todo/ai', content: <a href="#/todo/ai">{t('gui.home.aiQueue', { count: data.aiUnconfirmed })}</a> }]
+      ? [{ key: 'ai', tone: 'info' as Tone, kind: 'ai', href: '#/todo/ai', content: <a class="queue-link" href="#/todo/ai">{t('gui.home.aiQueue', { count: data.aiUnconfirmed })}</a> }]
       : []),
     ...data.stale.map(l => ({ key: `s:${l.docId}|${l.target}`, tone: 'warn' as Tone, kind: 'stale', href: '#/todo/stale', content: link(l) })),
     ...data.requests.map(r => ({ key: `r:${r.id}`, tone: 'info' as Tone, kind: 'requests', href: '#/todo/requests', content: <span>{r.text}</span> })),
@@ -457,7 +463,7 @@ function Home() {
         </div>
         <div>
           <Section title={t('gui.home.activity')}>
-            {data.activity.length ? <ul class="plain feed">{data.activity.slice(0, HOME_SHOWN).map((e, k) => <ActivityItem key={k} e={e} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
+            {data.activity.length ? <ul class="cards">{data.activity.slice(0, HOME_SHOWN).map((e, k) => <ActivityItem key={k} e={e} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
             <p class="more"><a href="#/recent">{t('gui.home.more')}</a></p>
           </Section>
         </div>
@@ -572,7 +578,7 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
     <div class="doc-layout">
     <article>
       <p class="crumbs">
-        <a href="#/docs">← {t('gui.back')}</a>
+        <a class="ghost-link" href="#/docs">← {t('gui.back')}</a>
         {parent && <> · {t('gui.page.parent')} <DocLink doc={parent} /></>}
       </p>
       <header class="doc-header">
@@ -630,7 +636,7 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
             {data.links.map(l => (
               <li key={l.target}>
                 <Badge kind="link" value={l.state} /> {l.source === 'body' && <Badge kind="source" value="body" />}{' '}
-                {codeFiles.has(l.target.split('#')[0]!) ? <a href={codeHref(l.target.split('#')[0]!)}><code>{l.target}</code></a> : <code>{l.target}</code>}
+                {codeFiles.has(l.target.split('#')[0]!) ? <a class="code-link" href={codeHref(l.target.split('#')[0]!)}><code>{l.target}</code></a> : <code>{l.target}</code>}
               </li>
             ))}
           </ul>
@@ -677,7 +683,7 @@ function FileList({ files, unreviewed }: { files: string[]; unreviewed: string[]
     <div class="tl-files">
       {files.map(f => (
         <span key={f}>
-          <a href={codeHref(f)}><code>{f}</code></a>
+          <a class="code-link" href={codeHref(f)}><code>{f}</code></a>
           {unreviewed.includes(f) && <> <span class="badge link-stale">{t('gui.timeline.staleFile')}</span></>}{' '}
         </span>
       ))}
@@ -862,7 +868,7 @@ function Decisions() {
       key: 'topics',
       label: t('gui.decisions.filterTopic'),
       class: 'col-topics',
-      cell: d => d.topics.map((tp, k) => <span key={tp.id}>{k > 0 && ', '}<a href={docHrefOf(tp.id)}>{tp.title}</a></span>),
+      cell: d => <span class="chips">{d.topics.map(tp => <DocChip key={tp.id} id={tp.id} href={docHrefOf(tp.id)} label={tp.title} showId={false} title={tp.id} />)}</span>,
       sort: d => d.topics[0]?.title ?? null,
     },
     { key: 'links', label: t('gui.table.links'), class: 'col-num', cell: d => <LinkCell {...d} />, sort: d => d.stale * 1000 + d.broken * 1000 + d.links },
@@ -904,7 +910,7 @@ function Docs() {
     { key: 'type', label: t('gui.table.type'), cell: d => <TypeTag value={d.type} />, sort: d => TYPE_ORDER.indexOf(d.type) },
     { key: 'title', label: t('gui.table.title'), class: 'col-title', cell: d => <a href={docHrefOf(d.id)}>{d.title}</a>, sort: d => d.title },
     { key: 'status', label: t('gui.table.status'), cell: d => <StatusTag value={d.status} />, sort: d => d.status },
-    { key: 'parent', label: t('gui.table.parent'), class: 'col-topics', cell: d => (d.parent ? <a href={docHrefOf(d.parent.id)}>{d.parent.title}</a> : null), sort: d => d.parent?.title ?? null },
+    { key: 'parent', label: t('gui.table.parent'), class: 'col-topics', cell: d => (d.parent ? <DocChip id={d.parent.id} href={docHrefOf(d.parent.id)} label={d.parent.title} showId={false} title={d.parent.id} /> : null), sort: d => d.parent?.title ?? null },
     { key: 'links', label: t('gui.table.links'), class: 'col-num', cell: d => <LinkCell {...d} />, sort: d => d.stale * 1000 + d.broken * 1000 + d.links },
     {
       key: 'changed',
@@ -946,16 +952,11 @@ const RECENT_PAGE = 50;
 function RecentItem({ e }: { e: RecentEvent }) {
   if (e.kind !== 'page') return <ActivityItem e={e} hideTime />;
   const p = e.page;
+  const time = p.uncommitted ? t('gui.recent.uncommitted', { at: clock(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: clock(p.changedAt) }) : clock(p.changedAt);
   return (
-    <li class="feed-item">
-      <Dot tone={p.uncommitted ? 'warn' : 'info'} />
-      <div>
-        <span class="small">{t('gui.recent.pageChanged')}</span> <DocLink doc={p} /> <SeenBadge id={p.id} hash={p.bodyHash} changedAt={p.changedAt} />
-        <div class="muted small">
-          {p.uncommitted ? t('gui.recent.uncommitted', { at: clock(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: clock(p.changedAt) }) : clock(p.changedAt)}
-        </div>
-      </div>
-    </li>
+    <FeedCard tone={p.uncommitted ? 'warn' : 'info'} kind={t('gui.recent.pageChanged')} time={time} doc={p}>
+      <SeenBadge id={p.id} hash={p.bodyHash} changedAt={p.changedAt} />
+    </FeedCard>
   );
 }
 
@@ -980,7 +981,7 @@ function RecentTab({ kind }: { kind: string }) {
           {days.map(day => (
             <section key={day} class="tl-day">
               <h3>{day} <span class="muted small">· {ago(day)}</span></h3>
-              <ul class="plain feed">{visible.filter(e => e.day === day).map((e, i) => <RecentItem key={i} e={e} />)}</ul>
+              <ul class="cards">{visible.filter(e => e.day === day).map((e, i) => <RecentItem key={i} e={e} />)}</ul>
             </section>
           ))}
         </div>
@@ -1006,14 +1007,16 @@ function CodePage({ path }: { path: string }) {
     return (
       <>
         {crumbs}
-        <table class="code-table">
+        <div class="db-wrap">
+        <table class="db-table code-table">
           <thead>
             <tr><th>{t('gui.code.name')}</th><th /><th>{t('gui.code.coverage')}</th><th /><th /></tr>
           </thead>
           <tbody>
             {data.entries.map(e => (
-              <tr key={e.path}>
-                <td><a href={codeHref(e.path)}>{e.kind === 'dir' ? `${e.name}/` : e.name}</a></td>
+              // 결정·문서 표처럼 행 어디를 눌러도 그 디렉터리·파일로 간다
+              <tr key={e.path} onClick={ev => { if (!(ev.target as HTMLElement).closest('a, button')) location.hash = codeHref(e.path); }}>
+                <td class={`entry entry-${e.kind}`}><a href={codeHref(e.path)}>{e.kind === 'dir' ? <>{e.name}<span class="muted">/</span></> : e.name}</a></td>
                 <td class="muted small">{e.kind === 'dir' ? t('gui.code.files', { count: e.files }) : ''}</td>
                 <td>
                   <span class="bar" title={t('gui.code.described', { n: e.described, total: e.files })}>
@@ -1026,6 +1029,7 @@ function CodePage({ path }: { path: string }) {
             ))}
           </tbody>
         </table>
+        </div>
       </>
     );
   }
@@ -1185,7 +1189,7 @@ function TodoPage({ focus }: { focus: string | null }) {
       )}
       {counts.broken > 0 && (
         <Section id="todo-broken" title={t('gui.home.broken')} count={counts.broken}>
-          <ul class="plain">{data.broken.map(b => <li key={`${b.docId}|${b.target}`}><Dot tone="danger" /> <a href={`#/docs/${enc(b.docId)}`} class="doc-id">{b.docId}</a> → <code>{b.target}</code></li>)}</ul>
+          <ul class="plain">{data.broken.map(b => <li key={`${b.docId}|${b.target}`}><Dot tone="danger" /> <IdChip id={b.docId} /> → <code>{b.target}</code></li>)}</ul>
         </Section>
       )}
       <Section id="todo-requests" title={t('gui.todo.requests')} count={counts.requests}>

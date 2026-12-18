@@ -164,13 +164,11 @@ DEC-020:
       탐. 화면은 JSX로만 그리고 HTML 문자열 없음.
     confirmed_at: 2026-12-18
   src/web/ui/markdown.tsx:
-    hash: b671246d0fba833303d05f34b18165fa406449b1
+    hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W6: /files/ 이미지 경로도 같은 Host 검사 안에 있고 GET만, 저장소 안
-      png·jpg·gif·webp만, realpath로 저장소 밖 차단, SVG 제외. 이미지는 Preact img 요소로 그려 HTML
-      문자열 없음. 경로 조작·SVG·코드 파일 404를 테스트로 확인."
-    confirmed_at: 2026-12-18
+    note: 최근 활동을 카드(FeedCard)로, 문서 안 코드 링크를 밑줄 없는 코드 칩(a.code-link)으로 바꾼 화면 변경만. 본문은
+      여전히 Preact 요소로 그리고 HTML 문자열 없음. 링크 대상 판정(연결한 코드 파일만)은 그대로.
 DEC-021:
   src/cli/**:
     hash: 4e7e0ad11d92a13ec98e40671a4f4000fb5dd180
@@ -206,10 +204,10 @@ DEC-021:
       MCP 서버는 도구 등록과 인자 전달만 한다."
     confirmed_at: 2026-12-18
   src/web/**:
-    hash: 00f1d9671d11f46ef3de091d839af0193aba0d2b
+    hash: db55d57012db4225b6eb2a0d3d3ad3a192d3bd32
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 홈을 두 열(왼쪽 할 일·최근 바뀐 페이지, 오른쪽 최근 활동)로 묶는 마크업·CSS만 바꿈. 도메인 로직 변화 없음.
+    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 도메인 로직 변화 없음.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: f1e61c73e8cde7288b5bcfcd75bf655e21dde025
@@ -324,10 +322,10 @@ DEC-032:
       원본은 결정 문서, 주제 페이지는 ID로 끌어온다는 구조 그대로."
     confirmed_at: 2026-12-18
   src/web/ui/**:
-    hash: b5537be83d80a284fa8879c85bb434db0f32ee21
+    hash: 495d89571c7f8d21807f79174ef5d61aab6c455b
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 홈을 두 열(왼쪽 할 일·최근 바뀐 페이지, 오른쪽 최근 활동)로 묶는 마크업·CSS만 바꿈. 주제·결정 구조와 무관.
+    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 주제·결정 구조와 무관.
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
@@ -429,8 +427,11 @@ DEC-043:
     note: startServer에 이미지 처리 변경 없음. 같은 파일에 API 경로만 추가.
     confirmed_at: 2026-12-18
   src/web/ui/markdown.tsx:
-    hash: b671246d0fba833303d05f34b18165fa406449b1
+    hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 최근 활동을 카드(FeedCard)로, 문서 안 코드 링크를 밑줄 없는 코드 칩(a.code-link)으로 바꾼 화면 변경만. 루트
+      기준 경로 해석·이미지 처리는 그대로이고 코드 파일 링크 모양만 바뀜.
 DEC-045:
   src/core/intent/sync.ts#syncIntent:
     hash: 53be7d5851f42095cbd12a4293d616b7b54ed816
@@ -459,14 +460,17 @@ DEC-047:
     hash: c656233d87e792175f303775daa716057da44488
     reviewed_at: 2026-12-18
   src/web/ui/graph.tsx:
-    hash: 5c63320f88dfd11fa53fbc9a0d2c4e9870bdf5b1
-    reviewed_at: 2026-12-18
-  src/web/ui/main.tsx:
-    hash: 37f70a1467d46b5566e207fd2f6c28f498a1f534
+    hash: 22368198737151989026f883d0ee1fbcd79febc0
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 홈을 두 열(왼쪽 할 일·최근 바뀐 페이지, 오른쪽 최근 활동)로 묶는 마크업·CSS만 바꿈. 각 3개씩·전용 탭 링크는 그대로라
-      결정과 맞음.
+    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 탭 구성·홈 3개씩·결정·문서 표는 그대로이고, 코드 탭
+      목록도 같은 표 모양을 씀.
+  src/web/ui/main.tsx:
+    hash: 74a6a6862ebd2014a522821dbcf62d299f8c3e0f
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 탭 구성·홈 3개씩·결정·문서 표는 그대로이고, 코드 탭
+      목록도 같은 표 모양을 씀.
   src/web/ui/table.tsx:
     hash: f22b22b3236f442527199c97414346686883b265
     reviewed_at: 2026-12-18
@@ -491,11 +495,10 @@ NOGO-001:
     reviewed_at: 2026-12-17
 NOGO-004:
   src/**:
-    hash: a2d3f2cca2fdbd5c4f21a321433d89cdc6ca6deb
+    hash: 91cb190c5bcc1ee9466b07b13a8dbcbdd9c7e2f4
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 홈을 두 열(왼쪽 할 일·최근 바뀐 페이지, 오른쪽 최근 활동)로 묶는 마크업·CSS만 바꿈. 사람 쪽 GUI 개선이고 push
-      판정과 무관.
+    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 사람 쪽 GUI 개선이고 push 판정과 무관.
 NOTE-001:
   src/core/push/push.ts:
     hash: 673ff4fe4af87643954ea559c7c11a2383d56ec7
@@ -556,10 +559,10 @@ TOPIC-001:
     note: 전체 구조 서술(core/api 중심, 어댑터 분리, i18n 카탈로그)은 그대로 맞음. GUI 세부는 TOPIC-008에서 갱신.
     confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 37f70a1467d46b5566e207fd2f6c28f498a1f534
+    hash: 74a6a6862ebd2014a522821dbcf62d299f8c3e0f
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 홈을 두 열(왼쪽 할 일·최근 바뀐 페이지, 오른쪽 최근 활동)로 묶는 마크업·CSS만 바꿈. 전체 구조 서술은 그대로 맞음.
+    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 전체 구조 서술은 그대로 맞음.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -683,21 +686,24 @@ TOPIC-008:
     reviewed_by: ai
     note: 화면 표를 일곱 탭(최근 추가, 홈 3개씩, 결정·문서 DB 표)으로 고치고 DataTable 설명을 더함.
     confirmed_at: 2026-12-18
+  src/web/ui/chip.tsx:
+    hash: 59533177b4a0a6695a437b500fcae021b4672781
+    reviewed_at: 2026-12-18
   src/web/ui/graph.tsx:
-    hash: 5c63320f88dfd11fa53fbc9a0d2c4e9870bdf5b1
+    hash: 22368198737151989026f883d0ee1fbcd79febc0
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 화면 절에 링크 모양 규칙(밑줄 없음, ghost-link, 코드 탭 표)을 더함.
   src/web/ui/main.tsx:
-    hash: 37f70a1467d46b5566e207fd2f6c28f498a1f534
+    hash: 74a6a6862ebd2014a522821dbcf62d299f8c3e0f
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 화면 표의 홈 줄을 두 열 배치로 고침.
+    note: 화면 절에 링크 모양 규칙(밑줄 없음, ghost-link, 코드 탭 표)을 더함.
   src/web/ui/markdown.tsx:
-    hash: b671246d0fba833303d05f34b18165fa406449b1
+    hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W6: 서술에 본문 이미지(/files/, 저장소 안 png·jpg·gif·webp만, SVG 제외)를
-      덧붙였다. 나머지 설명 그대로."
-    confirmed_at: 2026-12-18
+    note: 화면 절에 코드 칩과 활동 카드(FeedCard) 설명을 더함.
   src/web/ui/table.tsx:
     hash: f22b22b3236f442527199c97414346686883b265
     reviewed_at: 2026-12-18
