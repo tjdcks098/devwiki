@@ -65,9 +65,22 @@ export function onSessionStart(ctx: PushContext, brief: { text: string; docIds: 
  * 사용자가 메시지를 보낼 때: 바로 다 처리하지 못할 요청은 먼저 요청 목록에 기록하게 한다 (PLAN.md §12.1).
  * 기록 기준을 좁혀(여러 요청이거나 이번 응답에서 못 끝낼 요청) 사소한 요청으로 목록이 불어나는 것을 막는다.
  */
-export function onPrompt(ctx: PushContext): PushAction {
-  return decide(ctx, 'prompt', { kind: 'inject', text: ctx.t('push.requestCapture') });
+export function onPrompt(ctx: PushContext, prompt = ''): PushAction {
+  if (!REPORT_REQUEST.test(prompt)) return decide(ctx, 'prompt', { kind: 'inject', text: ctx.t('push.requestCapture') });
+  // 보고서를 요청한 메시지: 이때부터가 보고서의 구간이다. 같은 세션에서 다시 요청하면 새 보고서를 받는다.
+  withSession(ctx, state => {
+    state.reportRequestedAt = ctx.now.toISOString();
+    delete state.reportId;
+    delete state.reportNagged;
+  });
+  return decide(ctx, 'prompt', { kind: 'inject', text: `${ctx.t('push.requestCapture')}\n\n${ctx.t('push.reportRequested')}` }, { report: true });
 }
+
+/**
+ * 보고서 요청으로 볼 말 (DEC-048). 넓게 잡으므로 "보고서 탭 버그" 같은 말도 걸린다.
+ * 그래서 Stop은 요청당 한 번만 막고, AI가 요청이 아니었다고 보면 그대로 끝낼 수 있게 한다.
+ */
+const REPORT_REQUEST = /보고서|리포트|\breports?\b/i;
 
 /** 파일을 읽었을 때: 걸린 결정을 붙인다. 같은 내용은 세션당 한 번만. */
 export function onRead(ctx: PushContext, file: string): PushAction {
@@ -154,11 +167,15 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
     const since = state.startedAt;
     const requests = since ? loadRequests(ctx.paths).filter(r => r.status === 'open' && r.at >= since) : [];
     const changed = state.changed;
-    if (requests.length === 0 && changed.length === 0) return decide(ctx, 'stop', NONE);
+    const reportDue = !!state.reportRequestedAt && !state.reportId && !state.reportNagged;
+    if (requests.length === 0 && changed.length === 0 && !reportDue) return decide(ctx, 'stop', NONE);
     state.changed = [];
+    if (reportDue) state.reportNagged = true;
 
     const lines: string[] = [];
+    if (reportDue) lines.push(ctx.t('push.stopReport'));
     if (requests.length) {
+      if (lines.length) lines.push('');
       lines.push(ctx.t('push.stopRequests', { count: requests.length }), ...requests.map(r => `- ${r.id} ${r.text}`), ctx.t('push.stopRequestsAsk'));
     }
     const linked = docsCovering(ctx.db, changed);
@@ -179,6 +196,7 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
       stale: stale.length,
       ...(topicStale.length ? { topicStale: topicStale.length } : {}),
       requests: requests.map(r => r.id),
+      ...(reportDue ? { report: true } : {}),
     });
   });
 }

@@ -19,6 +19,8 @@ import {
   type Overview,
   type RecentEvent,
   type RecentPage,
+  type ReportSummary,
+  type ReportView,
   type RequestItem,
   type TreeNode,
   type Timeline,
@@ -29,7 +31,7 @@ import {
 import { GraphView } from './graph.tsx';
 import { DataTable, type Column } from './table.tsx';
 import { DocChip } from './chip.tsx';
-import { Markdown, slug } from './markdown.tsx';
+import { docHref, Markdown, slug } from './markdown.tsx';
 import { foldDiff, getSeen, lineDiff, markSeen, seenSince } from './seen.ts';
 import './style.css';
 
@@ -338,10 +340,10 @@ const CHANGE_TONE: Record<string, Tone> = { accepted: 'ok', created: 'ok', propo
 
 /** 홈의 최근 활동 한 줄: 문서 상태 변화와 검토 */
 /** 활동 카드 한 장: 머리(종류·시각), 문서 ID·제목, 대상 코드, 메모. 카드 전체가 그 문서로 가는 링크다 */
-function FeedCard({ tone, kind, time, doc, children }: { tone: Tone; kind: string; time?: ComponentChildren; doc: { id: string; title: string }; children?: ComponentChildren }) {
+function FeedCard({ tone, kind, time, doc, href, children }: { tone: Tone; kind: string; time?: ComponentChildren; doc: { id: string; title: string }; href?: string; children?: ComponentChildren }) {
   return (
     <li>
-      <a class="card" href={`#/docs/${enc(doc.id)}`} title={`${doc.id} ${doc.title}`}>
+      <a class="card" href={href ?? `#/docs/${enc(doc.id)}`} title={`${doc.id} ${doc.title}`}>
         <div class="card-head">
           <Dot tone={tone} />
           <span>{kind}</span>
@@ -393,6 +395,42 @@ function queueOf(data: Overview): QueueItem[] {
   ];
 }
 
+/** 보고서 카드 한 장 (홈 배너·최근 탭) */
+function ReportCard({ r, time }: { r: ReportSummary; time?: ComponentChildren }) {
+  const { ran, notRun } = r.verification;
+  const failed = ran.filter(v => !v.ok).length;
+  const tone: Tone = failed ? 'danger' : ran.length + notRun.length === 0 || notRun.length ? 'warn' : 'ok';
+  return (
+    <FeedCard tone={tone} kind={t('gui.recent.report')} time={time} doc={r} href={`#/reports/${enc(r.id)}`}>
+      <div class="card-note small">{verificationLine(r)}</div>
+    </FeedCard>
+  );
+}
+
+/** 검증 칸 한 줄 요약. 비어 있으면 그 사실을 그대로 드러낸다 */
+function verificationLine(r: ReportSummary): string {
+  const { ran, notRun } = r.verification;
+  if (ran.length + notRun.length === 0) return t('gui.report.noVerification');
+  const ok = ran.filter(v => v.ok).length;
+  return [
+    ran.length ? `${t('gui.report.ran')} ${ok}/${ran.length} ${t('gui.report.pass')}` : '',
+    notRun.length ? `${t('gui.report.notRun')} ${notRun.length}` : '',
+  ].filter(Boolean).join(' · ');
+}
+
+const reportSeenKey = (id: string) => `report:${id}`;
+
+/** 홈 맨 위: 이 브라우저에서 아직 열지 않은 보고서. 열면 사라진다 */
+function NewReports({ reports }: { reports: ReportSummary[] }) {
+  const fresh = reports.filter(r => !getSeen(reportSeenKey(r.id)));
+  if (!fresh.length) return null;
+  return (
+    <Section title={t('gui.home.newReport')} count={fresh.length}>
+      <ul class="cards">{fresh.map(r => <ReportCard key={r.id} r={r} time={<Ago value={r.createdAt} />} />)}</ul>
+    </Section>
+  );
+}
+
 /** 홈은 할 일·최근 바뀐 페이지·최근 활동을 이만큼씩만 보여주고 나머지는 할 일·최근 탭으로 보낸다 */
 const HOME_SHOWN = 3;
 
@@ -415,6 +453,7 @@ function Home() {
   const share = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   return (
     <>
+      <NewReports reports={data.reports} />
       <p class="vision-line">
         {data.vision ? <><span class="muted small">{t('gui.home.vision')}</span> <DocLink doc={data.vision} /></> : <span class="muted">{t('gui.home.noVision')}</span>}
       </p>
@@ -946,10 +985,11 @@ function Docs() {
 
 // ── 최근 탭: 페이지 변경·문서 상태 변화·검토를 한 줄로 ───────────────
 
-const RECENT_KINDS = ['all', 'page', 'doc', 'review'] as const;
+const RECENT_KINDS = ['all', 'report', 'page', 'doc', 'review'] as const;
 const RECENT_PAGE = 50;
 
 function RecentItem({ e }: { e: RecentEvent }) {
+  if (e.kind === 'report') return <ReportCard r={e.report} time={clock(e.at)} />;
   if (e.kind !== 'page') return <ActivityItem e={e} hideTime />;
   const p = e.page;
   const time = p.uncommitted ? t('gui.recent.uncommitted', { at: clock(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: clock(p.changedAt) }) : clock(p.changedAt);
@@ -988,6 +1028,166 @@ function RecentTab({ kind }: { kind: string }) {
       )}
       {list.length > shown && <button onClick={() => setShown(n => n + RECENT_PAGE)}>{t('gui.timeline.more', { count: list.length - shown })}</button>}
     </>
+  );
+}
+
+// ── 보고서 (DEC-048): 머리(사실·검증) → AI가 쓴 본문(격리) → 꼬리(검토할 것) ─────
+
+/** 본문 iframe이 알릴 수 있는 문서 ID. 본문은 AI가 쓴 것이라 받은 값을 그대로 주소에 넣지 않는다 */
+const FRAME_DOC_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+/**
+ * AI가 쓴 본문. 가두는 것은 서버가 그 주소에 붙이는 CSP sandbox(출처 없음·바깥 요청 차단)다.
+ * iframe의 sandbox 속성은 일부 내장 브라우저(Electron 계열)가 프레임 자체를 막아 쓰지 않는다. 헤더는 어떻게 열든 적용된다.
+ * 본문은 높이와 문서 링크만 postMessage로 알리고, 이 창은 그 iframe에서 온 메시지만 받는다.
+ */
+function ReportFrame({ id }: { id: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(320);
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const data = e.data as { devwiki?: string; h?: unknown; id?: unknown; section?: unknown } | null;
+      if (data?.devwiki === 'height' && typeof data.h === 'number' && Number.isFinite(data.h)) {
+        setHeight(Math.min(Math.max(Math.ceil(data.h), 120), 40_000));
+      } else if (data?.devwiki === 'doc' && typeof data.id === 'string' && FRAME_DOC_ID.test(data.id)) {
+        location.hash = docHref(data.id, typeof data.section === 'string' && data.section ? data.section : null);
+      }
+    };
+    addEventListener('message', onMessage);
+    return () => removeEventListener('message', onMessage);
+  }, []);
+  return <iframe ref={frame} class="report-frame" title={t('gui.report.frameTitle')} referrerpolicy="no-referrer" src={`/reports/${enc(id)}`} style={{ height: `${height}px` }} />;
+}
+
+function VerificationBlock({ v }: { v: ReportSummary['verification'] }) {
+  if (v.ran.length + v.notRun.length === 0) return <p class="notice warn">{t('gui.report.noVerification')}</p>;
+  return (
+    <>
+      {v.ran.length > 0 && (
+        <ul class="plain verify-list">
+          {v.ran.map((r, i) => (
+            <li key={i}>
+              <Tag tone={r.ok ? 'ok' : 'danger'}>{t(r.ok ? 'gui.report.pass' : 'gui.report.fail')}</Tag> <code>{r.command}</code>
+              {r.result && <div class="muted small">{r.result}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {v.notRun.length > 0 && (
+        <>
+          <h3 class="small muted">{t('gui.report.notRun')}</h3>
+          <ul class="plain verify-list">
+            {v.notRun.map((r, i) => (
+              <li key={i}>
+                <Tag tone="warn">{r.what}</Tag> <span class="small">{r.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </>
+  );
+}
+
+const REQUEST_TONE: Record<string, string> = { open: 'info', done: 'ok', deferred: 'warn' };
+
+function ReportPage({ id }: { id: string }) {
+  const { data, error, reload } = useLoad(() => get<ReportView>(`reports/${enc(id)}`), [id]);
+  useEffect(() => {
+    if (data) markSeen(reportSeenKey(data.id), data.createdAt, '');
+  }, [data?.id]);
+  if (!data) return <Loading error={error} retry={reload} />;
+  const f = data.facts;
+  const toReview = f ? f.pending.length + f.open.length + f.ai.length + f.stale.length : 0;
+  return (
+    <article class="report">
+      <p class="crumbs"><a class="ghost-link" href="#/recent/report">← {t('gui.recent.kind.report')}</a></p>
+      <h1>{data.title}</h1>
+      <p class="muted small">
+        <span class="doc-id">{data.id}</span> · {f ? t('gui.report.window', { from: new Date(f.from).toLocaleString(), to: new Date(f.to).toLocaleString() }) : new Date(data.createdAt).toLocaleString()}
+      </p>
+
+      <Section title={t('gui.report.verification')}>
+        <VerificationBlock v={data.verification} />
+      </Section>
+
+      {f ? (
+        <div class="report-facts">
+          <Section title={t('gui.report.requests')} count={f.requests.length}>
+            {f.requests.length ? (
+              <ul class="plain">
+                {f.requests.map(r => (
+                  <li key={r.id}>
+                    <Tag tone={REQUEST_TONE[r.status] ?? 'muted'}>{t(r.status === 'open' ? 'gui.report.requestOpen' : `gui.status.${r.status}`)}</Tag> <span class="doc-id">{r.id}</span> {r.text}
+                    {r.note && <div class="muted small">{r.note}</div>}
+                  </li>
+                ))}
+              </ul>
+            ) : <p class="muted">{t('gui.none')}</p>}
+          </Section>
+          <Section title={t('gui.report.files')} count={f.files.length}>
+            {f.files.length ? (
+              <ul class="plain chips">
+                {f.files.map(x => <li key={x.path}>{x.indexed ? <a class="code-link" href={`#/code/${x.path.split('/').map(enc).join('/')}`}>{x.path}</a> : <code>{x.path}</code>}</li>)}
+              </ul>
+            ) : <p class="muted">{t('gui.none')}</p>}
+          </Section>
+          <Section title={t('gui.report.commits')} count={f.commits.length}>
+            {f.commits.length ? (
+              <ul class="plain">
+                {f.commits.map(c => <li key={c.hash}><code>{c.hash.slice(0, 7)}</code> {c.subject} <span class="muted small">{c.author}</span></li>)}
+              </ul>
+            ) : <p class="muted">{t('gui.none')}</p>}
+          </Section>
+        </div>
+      ) : <p class="notice">{t('gui.report.noFacts')}</p>}
+
+      <Section title={t('gui.report.body')}>
+        <ReportFrame id={data.id} />
+      </Section>
+
+      {f && (
+        <Section title={t('gui.report.review')} count={toReview}>
+          {toReview === 0 && <p class="all-clear">{t('gui.report.nothingToReview')}</p>}
+          {f.pending.length > 0 && (
+            <>
+              <h3>{t('gui.report.pending')}</h3>
+              {f.pending.map(d => (
+                <div key={d.id} class="card decided">
+                  <DocLink doc={d} />
+                  <ProposalActions id={d.id} done={reload} />
+                </div>
+              ))}
+            </>
+          )}
+          {f.open.length > 0 && (
+            <>
+              <h3>{t('gui.todo.open')}</h3>
+              <DocList docs={f.open} />
+            </>
+          )}
+          {f.ai.length > 0 && (
+            <>
+              <h3>{t('gui.report.ai')}</h3>
+              <ul class="plain">{f.ai.map(r => <AiRow key={`${r.docId}|${r.target}`} r={r} done={reload} />)}</ul>
+            </>
+          )}
+          {f.stale.length > 0 && (
+            <>
+              <h3>{t('gui.report.stale')}</h3>
+              <StaleList items={f.stale} done={reload} />
+            </>
+          )}
+          {f.docEvents.length > 0 && (
+            <>
+              <h3>{t('gui.report.docEvents')}</h3>
+              <ul class="cards">{f.docEvents.map((e, i) => <ActivityItem key={i} e={e} />)}</ul>
+            </>
+          )}
+        </Section>
+      )}
+    </article>
   );
 }
 
@@ -1351,6 +1551,7 @@ function App() {
   const code = /^#\/code(?:\/(.*))?$/.exec(hash);
   const todo = /^#\/todo(?:\/(\w+))?$/.exec(hash);
   const recent = /^#\/recent(?:\/(\w+))?$/.exec(hash);
+  const report = /^#\/reports\/([^/#]+)$/.exec(hash);
   const codePath = code ? (code[1] ?? '').split('/').map(decodeURIComponent).join('/') : '';
   // 예전 주소(제안함·요청)는 할 일 탭의 그 목록으로 보낸다
   const legacy = hash === '#/proposals' ? 'proposals' : hash === '#/requests' ? 'requests' : null;
@@ -1358,6 +1559,7 @@ function App() {
     : code ? <CodePage path={codePath} />
     : todo || legacy ? <TodoPage focus={todo?.[1] ?? legacy} />
     : recent ? <RecentTab kind={recent[1] ?? 'all'} />
+    : report ? <ReportPage id={decodeURIComponent(report[1]!)} />
     : hash === '#/docs' ? <Docs />
     : hash === '#/structure' ? <Structure />
     : hash === '#/decisions' ? <Decisions />
@@ -1366,7 +1568,7 @@ function App() {
   useEffect(() => {
     if (hash === '#/home/recent') location.replace('#/recent/page');
   }, [hash]);
-  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/todo' : recent ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash;
+  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/todo' : recent || report ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash;
   return (
     <>
       <nav>

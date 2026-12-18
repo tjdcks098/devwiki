@@ -7,6 +7,8 @@ export interface HookInput {
   tool_name?: string;
   tool_input?: { file_path?: string };
   stop_hook_active?: boolean;
+  /** UserPromptSubmit: 사용자가 보낸 메시지 */
+  prompt?: string;
 }
 
 export const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);

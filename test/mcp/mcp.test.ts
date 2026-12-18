@@ -18,7 +18,7 @@ async function connect(root: string) {
   return client;
 }
 
-test('MCP 서버는 도구 8개를 제공하고 core와 같은 결과를 준다', async () => {
+test('MCP 서버는 도구 9개를 제공하고 core와 같은 결과를 준다', async () => {
   const { root, wiki } = setupFixtureWiki();
   await refreshWiki(wiki);
   const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Auth is required', body: '## Decision\n\nEvery handler checks the token.', covers: ['src/auth/**'], strength: 'must' });
@@ -27,7 +27,7 @@ test('MCP 서버는 도구 8개를 제공하고 core와 같은 결과를 준다'
   const client = await connect(root);
   try {
     const tools = (await client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_page', 'wiki_propose', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search']);
+    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_page', 'wiki_propose', 'wiki_report', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search']);
 
     assert.match(text(await client.callTool({ name: 'wiki_brief', arguments: {} })), /Auth is required/);
     assert.match(text(await client.callTool({ name: 'wiki_context_for', arguments: { paths: ['src/auth/service.ts'] } })), /Every handler checks the token\./);
@@ -59,6 +59,11 @@ test('MCP 서버는 도구 8개를 제공하고 core와 같은 결과를 준다'
       /Recorded open decision DEC-003/,
     );
     assert.match(text(await client.callTool({ name: 'wiki_context_for', arguments: { paths: ['src/util/helpers.ts'] } })), /not decided yet/);
+
+    // 보고서: 요청한 세션이 없으면 사실 없이 쓰고 그렇다고 알린다
+    const report = text(await client.callTool({ name: 'wiki_report', arguments: { title: 'Work', html: '<p>done</p>', verification: { ran: [{ command: 'npm test', ok: true, result: 'ok' }] } } }));
+    assert.match(report, /Wrote report RPT-001/);
+    assert.match(report, /Could not find the session/);
   } finally {
     await client.close();
   }
@@ -76,6 +81,7 @@ test('MCP 도구는 읽기 전용 여부를 표시한다', async () => {
       wiki_search: true,
       wiki_propose: false,
       wiki_resolve_stale: false,
+    wiki_report: false,
       wiki_request_add: false,
       wiki_request_update: false,
     });

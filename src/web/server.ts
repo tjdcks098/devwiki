@@ -20,6 +20,9 @@ import {
   getRecentFeed,
   getTodo,
   getWikiGraph,
+  getWikiReport,
+  getWikiReportBody,
+  listWikiReports,
   listDecisions,
   listIntentDocs,
   listRequests,
@@ -34,6 +37,7 @@ import {
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
+import { REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts';
 
 // src/web/와 dist/web/ 모두 두 단계 위가 패키지 루트다.
 const STATIC_DIR = fileURLToPath(new URL('../../web-dist/', import.meta.url));
@@ -181,6 +185,14 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       recordUsage(wiki, { type: 'gui.view', page: 'doc-table' });
       return getDocTable(wiki);
     }
+    if (resource === 'reports' && !id) {
+      recordUsage(wiki, { type: 'gui.view', page: 'reports' });
+      return listWikiReports(wiki);
+    }
+    if (resource === 'reports' && id && !sub) {
+      recordUsage(wiki, { type: 'gui.view', page: 'report', id });
+      return getWikiReport(wiki, id);
+    }
     if (resource === 'search' && !id) {
       const q = params.get('q') ?? '';
       recordUsage(wiki, { type: 'gui.view', page: 'search' });
@@ -295,6 +307,27 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     send(res, 200, readFileSync(real), type!);
   };
 
+  /**
+   * 보고서 본문 (/reports/<ID>): AI가 쓴 HTML을 격리된 페이지로 준다 (DEC-048). 앱 페이지와 달리
+   * CSP sandbox로 출처를 없애고 모든 바깥 요청을 막는다. 앱은 이 주소를 iframe으로만 연다.
+   */
+  const serveReportFrame = (path: string, res: ServerResponse) => {
+    let id: string;
+    try {
+      id = decodeURIComponent(path.slice('/reports/'.length));
+    } catch {
+      throw new HttpError(400, 'bad path');
+    }
+    const body = getWikiReportBody(wiki, id);
+    res.writeHead(200, {
+      'content-type': TYPES['.html'],
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': REPORT_FRAME_CSP,
+    });
+    res.end(reportFramePage(body.title, body.html, wiki.lang));
+  };
+
   const server = createServer(async (req, res) => {
     try {
       // DNS rebinding 방지: 이 서버의 주소로 들어온 요청만 받는다.
@@ -303,6 +336,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
         if (url.pathname.startsWith('/files/')) serveRepoImage(url.pathname, res);
+        else if (url.pathname.startsWith('/reports/')) serveReportFrame(url.pathname, res);
         else serveStatic(url.pathname, res);
         return;
       }
@@ -322,7 +356,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       send(res, 200, await mutate(req.method ?? '', parts, req));
     } catch (e) {
       if (e instanceof HttpError) send(res, e.status, { error: e.message });
-      else if (e instanceof DevWikiError) send(res, e.key === 'intent.notFound' || e.key === 'requests.notFound' || e.key === 'code.notFound' ? 404 : 400, { error: e.format(wiki.t), key: e.key });
+      else if (e instanceof DevWikiError) send(res, e.key === 'intent.notFound' || e.key === 'requests.notFound' || e.key === 'code.notFound' || e.key === 'workReport.notFound' ? 404 : 400, { error: e.format(wiki.t), key: e.key });
       else send(res, 500, { error: (e as Error).message });
     }
   });

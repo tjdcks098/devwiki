@@ -343,3 +343,12 @@ ul.decision-list > li { padding: 4px 0; }
   nav .search input { width: 100%; }
   .search-results { width: 100%; }
 }
+
+/* 보고서 (DEC-048) */
+.notice { border: 1px solid var(--border); background: var(--surface); padding: 0.6rem 0.8rem; border-radius: 6px; margin: 0.8rem 0; }
+.notice.warn { border-color: var(--warn); background: var(--warn-bg); }
+.report-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 24px; }
+/* 높이는 본문이 알린 내용 높이 그대로다. 테두리가 그 높이를 깎지 않게 content-box로 둔다 */
+.report-frame { display: block; box-sizing: content-box; width: calc(100% - 2px); border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.verify-list li { margin: 4px 0; }
+.chips li { display: inline-block; margin: 0 6px 6px 0; }

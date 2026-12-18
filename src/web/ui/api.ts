@@ -120,8 +120,37 @@ export interface DocRow extends DocBrief {
   uncommitted: boolean;
 }
 
-/** 최근 탭의 한 줄: 페이지 변경(시각까지 앎) 또는 문서 상태 변화·검토 */
-export type RecentEvent = TimelineEvent | { kind: 'page'; day: string; at: string; page: RecentPage };
+/** 최근 탭의 한 줄: 보고서·페이지 변경(시각까지 앎) 또는 문서 상태 변화·검토 */
+export type RecentEvent =
+  | TimelineEvent
+  | { kind: 'page'; day: string; at: string; page: RecentPage }
+  | { kind: 'report'; day: string; at: string; report: ReportSummary };
+
+export interface ReportSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  verification: { ran: { command: string; ok: boolean; result: string }[]; notRun: { what: string; reason: string }[] };
+  session?: { id: string; from: string; files: string[] };
+}
+
+/** 보고서 머리·꼬리에 붙는 사실 (DEC-048) */
+export interface ReportFacts {
+  from: string;
+  to: string;
+  requests: RequestItem[];
+  files: { path: string; indexed: boolean }[];
+  commits: { hash: string; author: string; at: string; subject: string }[];
+  docEvents: TimelineEvent[];
+  pending: DocSummary[];
+  open: DocSummary[];
+  ai: AiResolution[];
+  stale: { docId: string; title: string; target: string }[];
+}
+
+export interface ReportView extends ReportSummary {
+  facts: ReportFacts | null;
+}
 
 export interface CodeEntry {
   kind: 'dir' | 'file';
@@ -186,6 +215,7 @@ export interface Overview {
     lastScan: string | null;
   };
   activity: TimelineEvent[];
+  reports: ReportSummary[];
 }
 
 export interface AiResolution {

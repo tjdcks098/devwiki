@@ -23,6 +23,12 @@ export interface SessionState {
   startedAt?: string;
   /** 편집 기록. 요청을 완료할 때 "받은 뒤 바뀐 파일"을 근거로 붙이는 데 쓴다 */
   edits: { file: string; at: string }[];
+  /** 사용자가 보고서를 요청한 시각 (DEC-048). 보고서의 구간은 이때부터다 */
+  reportRequestedAt?: string;
+  /** 그 요청에 대해 쓴 보고서. 있으면 Stop이 보고서를 요구하지 않는다 */
+  reportId?: string;
+  /** 보고서를 쓰라고 이미 한 번 막았다. 잘못 알아본 요청이 매번 막지 않도록 요청당 한 번만 막는다 */
+  reportNagged?: boolean;
 }
 
 const EMPTY: SessionState = { shown: {}, changed: [], notified: {}, edits: [] };
@@ -49,17 +55,23 @@ export function saveSession(paths: WikiPaths, sessionId: string, state: SessionS
   writeFileSync(fileOf(paths, sessionId), JSON.stringify(state), 'utf8');
 }
 
+/** 모든 세션의 [세션 ID(파일 이름), 상태]. MCP 서버처럼 세션 ID를 모르는 쪽이 세션을 찾을 때 쓴다 */
+export function allSessions(paths: WikiPaths): [string, SessionState][] {
+  if (!existsSync(paths.sessions)) return [];
+  return readdirSync(paths.sessions)
+    .filter(name => name.endsWith('.json'))
+    .map(name => {
+      const id = name.slice(0, -'.json'.length);
+      return [id, loadSession(paths, id)] as [string, SessionState];
+    });
+}
+
 /**
  * 모든 세션에서 since 이후에 편집된 파일. MCP로 요청을 완료할 때는 어느 세션인지 모르므로 전체를 본다.
  */
 export function editsSince(paths: WikiPaths, since: string): string[] {
-  if (!existsSync(paths.sessions)) return [];
   const files = new Set<string>();
-  for (const name of readdirSync(paths.sessions)) {
-    if (!name.endsWith('.json')) continue;
-    const state = loadSession(paths, name.slice(0, -'.json'.length));
-    for (const e of state.edits) if (e.at >= since) files.add(e.file);
-  }
+  for (const [, state] of allSessions(paths)) for (const e of state.edits) if (e.at >= since) files.add(e.file);
   return [...files].sort();
 }
 

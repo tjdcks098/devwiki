@@ -4,11 +4,19 @@
 
 DEC-001:
   src/core/push/**:
-    hash: 9b5ba100716f668c5ed40c9cbb3b577e04d72879
+    hash: 98535d5635b5c80cc351f9d7a3093122d5462b2d
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 보고서 요청 감지(onPrompt)와 보고서 요구(onStop)를 hook 주입·Stop 차단으로 넣었다. AI가 부르기를 기다리지
+      않고 hook으로 밀어 넣는 방식 그대로다.
+    confirmed_at: 2026-12-18
   src/hooks/**:
-    hash: b5c644937f35a5240efb9bc7f89f5c8db139cf74
+    hash: 861965bba837865e4f7410dba3564749eac847c4
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 보고서 요청 감지(onPrompt)와 보고서 요구(onStop)를 hook 주입·Stop 차단으로 넣었다. AI가 부르기를 기다리지
+      않고 hook으로 밀어 넣는 방식 그대로다.
+    confirmed_at: 2026-12-18
 DEC-004:
   src/core/db/schema.ts:
     hash: 2d576e40afce72c8725e046d1e3c2e89d330c1e8
@@ -63,11 +71,11 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 6f77f3c7f929340d33d90c0430b2b41191f0366c
+    hash: c4627713b46be9b4787c770857e15f295d94fd78
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: ko·en 카탈로그에 gui.nav.recent·gui.recent.*·gui.table.* 키를 같은 이름으로 추가. core는
-      키를 건드리지 않음.
+    note: 새 문구(workReport.*, push.reportRequested/stopReport, mcp.tool.report·arg,
+      gui.report.*)를 ko·en 카탈로그에 모두 넣었고 core는 키만 쓴다.
     confirmed_at: 2026-12-18
 DEC-011:
   src/core/code/extract.ts:
@@ -104,25 +112,26 @@ DEC-016:
     hash: 4ad210fd6f9a04997e266127b07269b034660526
     reviewed_at: 2026-12-17
   src/mcp/server.ts:
-    hash: a1e0434bbe200e3e4633ac8001b1a01fb008e506
+    hash: 23cda1956882fa4b9dc3dc019ba2dd1c1f7d8bb1
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W4: MCP에 wiki_page(읽기 전용)와 wiki_propose의 parent 인자만 추가.
-      wiki_resolve_stale의 note 필수·해소 주체 기록은 그대로이고, 주제 페이지 stale도 같은 도구로 해소하라고
-      안내한다."
+    note: wiki_report 도구만 추가했다. wiki_resolve_stale의 note 필수와 해소 주체 기록은 바뀌지 않았다.
     confirmed_at: 2026-12-18
 DEC-018:
   src/core/push/push.ts:
-    hash: 673ff4fe4af87643954ea559c7c11a2383d56ec7
+    hash: c9a4fdb6252ebfbdbbe9c494dd5da66e56bda68b
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: '2026-12-18 W4: 결정의 Read 부착·처음 편집 1회 차단·결정 단위 "본 것"은 그대로. 주제 요약은 Read 때 같은
-      방식(내용 해시)으로 한 번 붙고, 차단 판단에는 쓰지 않는다(결정 docs가 없으면 통과). 테스트
-      test/core/push/topic.test.ts.'
+    note: 세션 상태에 reportRequestedAt·reportId·reportNagged와 allSessions()를 더했을 뿐, 읽기
+      첨부와 첫 편집 1회 차단 로직은 그대로다.
     confirmed_at: 2026-12-18
   src/core/push/session.ts:
-    hash: 64044d94e028f496fd376bfbe575317113360451
-    reviewed_at: 2026-12-17
+    hash: ea4165ec473f5eb2fb2180f007ba354a5951b9bc
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 세션 상태에 reportRequestedAt·reportId·reportNagged와 allSessions()를 더했을 뿐, 읽기
+      첨부와 첫 편집 1회 차단 로직은 그대로다.
+    confirmed_at: 2026-12-18
   src/core/render/context.ts#renderFileContext:
     hash: 471b1c14e9a3b0fb3ebed58e0c298522ab078911
     reviewed_at: 2026-12-18
@@ -136,32 +145,42 @@ DEC-019:
     hash: cde9052a6b9f869b4ee7d5f1b084449072b818b9
     reviewed_at: 2026-12-17
   src/core/push/push.ts#onPrompt:
-    hash: 61a80bb55f1b689713d9d6d4de8195e71861c7f6
-    reviewed_at: 2026-12-17
-  src/core/push/push.ts#onStop:
-    hash: 1ac79367fb03f7f54c95696eacbb4858f9b8a5f8
+    hash: 0957552a22047d8d902e36e685a33cf05a9bae65
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W4: onStop의 차단 조건(바꾼 파일·이번 세션 열린 요청)과 1회 차단은 그대로. 회고 글에 주제 페이지
-      stale 한 줄만 더함."
+    note: 열린 요청과 회고 차단은 그대로 1회이고, 보고서 요구를 같은 메시지에 합쳤다(요청당 1회). requests.ts는
+      loadArchived를 내보내기만 했다.
+    confirmed_at: 2026-12-18
+  src/core/push/push.ts#onStop:
+    hash: a427f8f6932d5f817030c168bd4baac03aa1d9aa
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 열린 요청과 회고 차단은 그대로 1회이고, 보고서 요구를 같은 메시지에 합쳤다(요청당 1회). requests.ts는
+      loadArchived를 내보내기만 했다.
     confirmed_at: 2026-12-18
   src/core/requests/requests.ts:
-    hash: 94b47b0ca823bccda570e016e2853878cedf8e64
-    reviewed_at: 2026-12-17
+    hash: 7eb803d43f54be594ac55ce50fd93bbec9913cca
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 열린 요청과 회고 차단은 그대로 1회이고, 보고서 요구를 같은 메시지에 합쳤다(요청당 1회). requests.ts는
+      loadArchived를 내보내기만 했다.
+    confirmed_at: 2026-12-18
 DEC-020:
   src/web/server.ts:
-    hash: 715aaf760bb13b7054fe11a01f39b3639f1869cd
+    hash: eb6d3b1ccbe96733d9387dc63a34422b28869068
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: GET /api/recent·/api/doc-table 두 읽기 경로만 추가. 127.0.0.1·Host 검사는 공통 처리를 그대로
-      탐. 화면은 JSX로만 그리고 HTML 문자열 없음.
+    note: 앱 서버의 127.0.0.1·Host·Origin·토큰 검사는 그대로다. 보고서 본문만 /reports/<ID>에서 CSP
+      sandbox allow-scripts·default-src none으로 가둔 별도 응답으로 준다(DEC-048 예외, 구현 차이는
+      DEC-049 제안). 앱 화면은 여전히 HTML 문자열 없이 그린다.
     confirmed_at: 2026-12-18
   src/web/ui/api.ts:
-    hash: b935ba8d3c92e4902e963ddda4e063d07123bc7b
+    hash: 09bb6573ddb277f75e8c657b59941f2ab4b74d14
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: GET /api/recent·/api/doc-table 두 읽기 경로만 추가. 127.0.0.1·Host 검사는 공통 처리를 그대로
-      탐. 화면은 JSX로만 그리고 HTML 문자열 없음.
+    note: 앱 서버의 127.0.0.1·Host·Origin·토큰 검사는 그대로다. 보고서 본문만 /reports/<ID>에서 CSP
+      sandbox allow-scripts·default-src none으로 가둔 별도 응답으로 준다(DEC-048 예외, 구현 차이는
+      DEC-049 제안). 앱 화면은 여전히 HTML 문자열 없이 그린다.
     confirmed_at: 2026-12-18
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
@@ -169,6 +188,7 @@ DEC-020:
     reviewed_by: ai
     note: 최근 활동을 카드(FeedCard)로, 문서 안 코드 링크를 밑줄 없는 코드 칩(a.code-link)으로 바꾼 화면 변경만. 본문은
       여전히 Preact 요소로 그리고 HTML 문자열 없음. 링크 대상 판정(연결한 코드 파일만)은 그대로.
+    confirmed_at: 2026-12-18
 DEC-021:
   src/cli/**:
     hash: 4e7e0ad11d92a13ec98e40671a4f4000fb5dd180
@@ -179,35 +199,36 @@ DEC-021:
       그리기만 추가."
     confirmed_at: 2026-12-18
   src/core/api.ts:
-    hash: be27f1f86ed19b84a76ceba8d2232eb842c1440c
+    hash: 904d1c500338ad6afa2a2a26b9b3cb71056aaf39
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 최근 피드·문서 표 로직은 core(api.ts getRecentFeed·getDocTable, wiki/page.ts
-      docTable)에 두고 서버·화면은 부르기만 함.
+    note: 보고서 로직(저장·세션 연결·사실 조립)은 core(report.ts, api.ts)에 있고 MCP·hook·서버·GUI는 api만
+      부른다.
     confirmed_at: 2026-12-18
   src/git/**:
     hash: 894530af63963d1f4a7b9d46780dce7cd1288b98
     reviewed_at: 2026-12-17
   src/hooks/**:
-    hash: b5c644937f35a5240efb9bc7f89f5c8db139cf74
-    reviewed_at: 2026-12-17
+    hash: 861965bba837865e4f7410dba3564749eac847c4
+    reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 셸 감지 판단(pushAfterShell, gitChangedFiles, onFilesChanged)은 core에 두고, hooks는
-      SHELL_TOOLS 매칭과 core 호출만, install은 매처만 추가, CLI는 보고서 한 줄 표시만 추가. 어댑터끼리 호출
-      없음.
+    note: 보고서 로직(저장·세션 연결·사실 조립)은 core(report.ts, api.ts)에 있고 MCP·hook·서버·GUI는 api만
+      부른다.
     confirmed_at: 2026-12-18
   src/mcp/**:
-    hash: 5a79297dcda13df31a7692412e9495e1806b2036
+    hash: c4ce3be1069b7598a0bbddf1611ce987f651a7c8
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W4: 페이지 글 합성은 core/render/page.ts, 노출은 core/api getWikiPage.
-      MCP 서버는 도구 등록과 인자 전달만 한다."
+    note: 보고서 로직(저장·세션 연결·사실 조립)은 core(report.ts, api.ts)에 있고 MCP·hook·서버·GUI는 api만
+      부른다.
     confirmed_at: 2026-12-18
   src/web/**:
-    hash: db55d57012db4225b6eb2a0d3d3ad3a192d3bd32
+    hash: 3533626abb32b7b88e7ee16dad7ad0ce5c186342
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 도메인 로직 변화 없음.
+    note: 보고서 로직(저장·세션 연결·사실 조립)은 core(report.ts, api.ts)에 있고 MCP·hook·서버·GUI는 api만
+      부른다.
+    confirmed_at: 2026-12-18
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: f1e61c73e8cde7288b5bcfcd75bf655e21dde025
@@ -227,8 +248,12 @@ DEC-022:
     reviewed_at: 2026-12-17
 DEC-023:
   src/hooks/main.ts:
-    hash: 6fa5a10a4046c87747b04893184c03c2c7f43ec4
-    reviewed_at: 2026-12-17
+    hash: f0766f19603184a8f213b910e209263771808cf0
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: hook 진입점은 input.prompt를 pushPrompt에 넘기는 한 줄만 바뀌었고, core 동적 import와 실패 처리는
+      그대로다.
+    confirmed_at: 2026-12-18
 DEC-024:
   src/core/api.ts#refreshWiki:
     hash: 8aa51765ba1524bde541f781222a630bb09dd806
@@ -293,10 +318,10 @@ DEC-031:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 715aaf760bb13b7054fe11a01f39b3639f1869cd
+    hash: eb6d3b1ccbe96733d9387dc63a34422b28869068
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 고정본 연결 규칙과 무관한 GUI 읽기 경로 추가. 검증 대상 고정본은 바꾸지 않음.
+    note: 개발 소스만 바꿨다. 검증 대상의 고정본은 건드리지 않았다.
     confirmed_at: 2026-12-18
 DEC-032:
   src/core/intent/model.ts:
@@ -322,25 +347,26 @@ DEC-032:
       원본은 결정 문서, 주제 페이지는 ID로 끌어온다는 구조 그대로."
     confirmed_at: 2026-12-18
   src/web/ui/**:
-    hash: 495d89571c7f8d21807f79174ef5d61aab6c455b
+    hash: 87e3d9b545d40ddb9726ab4d53eb78a2de86d45a
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 주제·결정 구조와 무관.
+    note: 보고서 페이지를 더했을 뿐 주제 페이지가 뼈대인 구조와 결정 섹션은 그대로다.
+    confirmed_at: 2026-12-18
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 715aaf760bb13b7054fe11a01f39b3639f1869cd
+    hash: eb6d3b1ccbe96733d9387dc63a34422b28869068
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 새 경로도 같은 화면에서 SSE 갱신으로 다시 불러짐(useLoad). 서버 푸시 구조는 그대로.
+    note: SSE 경로와 watch는 그대로다. 보고서 API만 더했다.
     confirmed_at: 2026-12-18
   src/web/ui/api.ts:
-    hash: b935ba8d3c92e4902e963ddda4e063d07123bc7b
+    hash: 09bb6573ddb277f75e8c657b59941f2ab4b74d14
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 새 경로도 같은 화면에서 SSE 갱신으로 다시 불러짐(useLoad). 서버 푸시 구조는 그대로.
+    note: SSE 경로와 watch는 그대로다. 보고서 API만 더했다.
     confirmed_at: 2026-12-18
 DEC-037:
   src/core/db/schema.ts:
@@ -388,8 +414,11 @@ DEC-041:
     hash: 8d09164952de3a4efb778772414fdd3d9e0f0512
     reviewed_at: 2026-12-18
   src/core/push/push.ts:
-    hash: 673ff4fe4af87643954ea559c7c11a2383d56ec7
+    hash: c9a4fdb6252ebfbdbbe9c494dd5da66e56bda68b
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 주제 페이지 알림 방식과 brief 순서는 바뀌지 않았다.
+    confirmed_at: 2026-12-18
   src/core/render/brief.ts:
     hash: c413465ece146855ea06a551f3cc67c38dcf5f92
     reviewed_at: 2026-12-18
@@ -421,10 +450,10 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: 902d8d095cdb95f13294476ea700ba56d2b09ae4
+    hash: 4487473ac6e866ad0366f781efccb7adda5a5f87
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: startServer에 이미지 처리 변경 없음. 같은 파일에 API 경로만 추가.
+    note: /files/ 이미지 경로는 그대로이고, /reports/ 경로를 같은 GET 전용 분기에 더했다.
     confirmed_at: 2026-12-18
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
@@ -432,6 +461,7 @@ DEC-043:
     reviewed_by: ai
     note: 최근 활동을 카드(FeedCard)로, 문서 안 코드 링크를 밑줄 없는 코드 칩(a.code-link)으로 바꾼 화면 변경만. 루트
       기준 경로 해석·이미지 처리는 그대로이고 코드 파일 링크 모양만 바뀜.
+    confirmed_at: 2026-12-18
 DEC-045:
   src/core/intent/sync.ts#syncIntent:
     hash: 53be7d5851f42095cbd12a4293d616b7b54ed816
@@ -445,8 +475,11 @@ DEC-046:
     reviewed_at: 2026-12-18
 DEC-047:
   src/core/api.ts#getRecentFeed:
-    hash: db525b82a86f50dd5127efd94f6b46b6986dda23
+    hash: fd2486182015fee1288d250644e137c24ff8e767
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 일곱 탭은 그대로다. 보고서는 탭을 늘리지 않고 최근 탭의 종류와 홈 맨 위 배너로만 보인다. 홈 세 목록은 3개씩 그대로다.
+    confirmed_at: 2026-12-18
   src/core/intent/sync.ts#aiResolutions:
     hash: bcd44245f86b79c2111a25dd1c632385e11a625f
     reviewed_at: 2026-12-18
@@ -465,14 +498,28 @@ DEC-047:
     reviewed_by: ai
     note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 탭 구성·홈 3개씩·결정·문서 표는 그대로이고, 코드 탭
       목록도 같은 표 모양을 씀.
+    confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 74a6a6862ebd2014a522821dbcf62d299f8c3e0f
+    hash: b7c14ec843fcc5bc325faf5e124977a8ecea7813
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 탭 구성·홈 3개씩·결정·문서 표는 그대로이고, 코드 탭
-      목록도 같은 표 모양을 씀.
+    note: 일곱 탭은 그대로다. 보고서는 탭을 늘리지 않고 최근 탭의 종류와 홈 맨 위 배너로만 보인다. 홈 세 목록은 3개씩 그대로다.
+    confirmed_at: 2026-12-18
   src/web/ui/table.tsx:
     hash: f22b22b3236f442527199c97414346686883b265
+    reviewed_at: 2026-12-18
+DEC-049:
+  src/core/api.ts#getWikiReport:
+    hash: cc1f0f7c8d21fa20abf80bd5a3bf76174c61c876
+    reviewed_at: 2026-12-18
+  src/core/push/push.ts#onPrompt:
+    hash: 0957552a22047d8d902e36e685a33cf05a9bae65
+    reviewed_at: 2026-12-18
+  src/core/report/**:
+    hash: 01874578f7cc55b2016014b0574e07c730000e55
+    reviewed_at: 2026-12-18
+  src/web/report-frame.ts:
+    hash: 3e18fe5238231ce59a9d339fadcb9a12a5d7443d
     reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
@@ -484,10 +531,11 @@ GOAL-003:
     confirmed_at: 2026-12-18
 GOAL-004:
   src/core/api.ts:
-    hash: be27f1f86ed19b84a76ceba8d2232eb842c1440c
+    hash: 904d1c500338ad6afa2a2a26b9b3cb71056aaf39
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 최근 탭과 문서 표도 core api 함수를 거쳐 AI 쪽과 같은 인덱스를 읽음.
+    note: MCP wiki_report와 GUI 보고서 페이지가 같은 core 데이터(.devwiki/reports,
+      getWikiReport)를 본다.
     confirmed_at: 2026-12-18
 NOGO-001:
   src/core/search.ts:
@@ -495,16 +543,17 @@ NOGO-001:
     reviewed_at: 2026-12-17
 NOGO-004:
   src/**:
-    hash: 91cb190c5bcc1ee9466b07b13a8dbcbdd9c7e2f4
+    hash: 1e887d46d6639330d6d1080c689f82d89ce1a741
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 사람 쪽 GUI 개선이고 push 판정과 무관.
+    note: 보고서는 사람 쪽 기능이고 push 판정 효과에 기대지 않는다. 검증 대상 고정본에는 반영하지 않았다.
+    confirmed_at: 2026-12-18
 NOTE-001:
   src/core/push/push.ts:
-    hash: 673ff4fe4af87643954ea559c7c11a2383d56ec7
+    hash: c9a4fdb6252ebfbdbbe9c494dd5da66e56bda68b
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: "2026-12-18 W4: 묶음 편집의 1회 차단 동작은 바뀌지 않음. 주제 페이지는 차단하지 않으므로 이 문제를 늘리지 않는다."
+    note: 편집 전 1회 차단 로직은 바뀌지 않아 메모 내용이 그대로 맞다.
     confirmed_at: 2026-12-18
 NOTE-002:
   package.json:
@@ -526,43 +575,57 @@ TOPIC-001:
       전체 구조 설명(core/api 중심, 어댑터)은 그대로 맞다."
     confirmed_at: 2026-12-18
   src/core/api.ts:
-    hash: be27f1f86ed19b84a76ceba8d2232eb842c1440c
+    hash: 904d1c500338ad6afa2a2a26b9b3cb71056aaf39
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 전체 구조 서술(core/api 중심, 어댑터 분리, i18n 카탈로그)은 그대로 맞음. GUI 세부는 TOPIC-008에서 갱신.
+    note: 전체 구조 서술(core/api 단일 진입점, 인터페이스 계층)은 그대로 맞다. 보고서 세부는 TOPIC-005·008·009에
+      적었다.
     confirmed_at: 2026-12-18
   src/core/i18n/en.ts:
-    hash: 7ff08fd48e87d2adf1fa9fe2d55271e312677a3c
+    hash: a7dd1e44802998ce75f841e198e4d80efd996efb
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 전체 구조 서술(core/api 중심, 어댑터 분리, i18n 카탈로그)은 그대로 맞음. GUI 세부는 TOPIC-008에서 갱신.
+    note: 전체 구조 서술(core/api 단일 진입점, 인터페이스 계층)은 그대로 맞다. 보고서 세부는 TOPIC-005·008·009에
+      적었다.
     confirmed_at: 2026-12-18
   src/core/i18n/ko.ts:
-    hash: 6a7c760761f62386fffcd47f594de4aae0181a3d
+    hash: 01cee88cf752ebfbb5174704fa6c7f842ab56cef
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 전체 구조 서술(core/api 중심, 어댑터 분리, i18n 카탈로그)은 그대로 맞음. GUI 세부는 TOPIC-008에서 갱신.
+    note: 전체 구조 서술(core/api 단일 진입점, 인터페이스 계층)은 그대로 맞다. 보고서 세부는 TOPIC-005·008·009에
+      적었다.
     confirmed_at: 2026-12-18
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
     reviewed_at: 2026-12-18
   src/hooks/main.ts:
-    hash: 6fa5a10a4046c87747b04893184c03c2c7f43ec4
-    reviewed_at: 2026-12-18
-  src/mcp/server.ts:
-    hash: a1e0434bbe200e3e4633ac8001b1a01fb008e506
-    reviewed_at: 2026-12-18
-  src/web/server.ts:
-    hash: 715aaf760bb13b7054fe11a01f39b3639f1869cd
+    hash: f0766f19603184a8f213b910e209263771808cf0
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 전체 구조 서술(core/api 중심, 어댑터 분리, i18n 카탈로그)은 그대로 맞음. GUI 세부는 TOPIC-008에서 갱신.
+    note: 전체 구조 서술(core/api 단일 진입점, 인터페이스 계층)은 그대로 맞다. 보고서 세부는 TOPIC-005·008·009에
+      적었다.
+    confirmed_at: 2026-12-18
+  src/mcp/server.ts:
+    hash: 23cda1956882fa4b9dc3dc019ba2dd1c1f7d8bb1
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 전체 구조 서술(core/api 단일 진입점, 인터페이스 계층)은 그대로 맞다. 보고서 세부는 TOPIC-005·008·009에
+      적었다.
+    confirmed_at: 2026-12-18
+  src/web/server.ts:
+    hash: eb6d3b1ccbe96733d9387dc63a34422b28869068
+    reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 전체 구조 서술(core/api 단일 진입점, 인터페이스 계층)은 그대로 맞다. 보고서 세부는 TOPIC-005·008·009에
+      적었다.
     confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 74a6a6862ebd2014a522821dbcf62d299f8c3e0f
+    hash: b7c14ec843fcc5bc325faf5e124977a8ecea7813
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 링크 밑줄 제거와 더보기·뒤로·빵부스러기·코드 표 모양만 바꾼 화면 변경. 전체 구조 서술은 그대로 맞음.
+    note: 전체 구조 서술(core/api 단일 진입점, 인터페이스 계층)은 그대로 맞다. 보고서 세부는 TOPIC-005·008·009에
+      적었다.
+    confirmed_at: 2026-12-18
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -620,12 +683,21 @@ TOPIC-004:
     hash: 864381b81c38cb7a9c5ec5cc3648b727f482cee0
     reviewed_at: 2026-12-18
 TOPIC-005:
+  src/core/api.ts#getWikiReport:
+    hash: cc1f0f7c8d21fa20abf80bd5a3bf76174c61c876
+    reviewed_at: 2026-12-18
   src/core/push/push.ts:
-    hash: 673ff4fe4af87643954ea559c7c11a2383d56ec7
+    hash: c9a4fdb6252ebfbdbbe9c494dd5da66e56bda68b
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 언제 무엇을 표에 보고서 요청 감지·Stop 요구를 넣고 보고서 절을 더했다.
+    confirmed_at: 2026-12-18
   src/core/push/session.ts:
-    hash: 64044d94e028f496fd376bfbe575317113360451
+    hash: ea4165ec473f5eb2fb2180f007ba354a5951b9bc
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 언제 무엇을 표에 보고서 요청 감지·Stop 요구를 넣고 보고서 절을 더했다.
+    confirmed_at: 2026-12-18
   src/core/render/brief.ts:
     hash: c413465ece146855ea06a551f3cc67c38dcf5f92
     reviewed_at: 2026-12-18
@@ -636,16 +708,28 @@ TOPIC-005:
   src/core/render/context.ts#renderFileContext:
     hash: 471b1c14e9a3b0fb3ebed58e0c298522ab078911
     reviewed_at: 2026-12-18
+  src/core/report/report.ts:
+    hash: 387687a082efdc3dfb7cc04bb400282693b081c8
+    reviewed_at: 2026-12-18
   src/hooks/claude.ts:
-    hash: 711f3176a003ccb239420d5d8ad18f2893ce6eda
+    hash: 79e2e465e8b739396e9aab13e0560f79c1e019c6
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 언제 무엇을 표에 보고서 요청 감지·Stop 요구를 넣고 보고서 절을 더했다.
+    confirmed_at: 2026-12-18
   src/hooks/main.ts:
-    hash: 6fa5a10a4046c87747b04893184c03c2c7f43ec4
+    hash: f0766f19603184a8f213b910e209263771808cf0
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: 언제 무엇을 표에 보고서 요청 감지·Stop 요구를 넣고 보고서 절을 더했다.
+    confirmed_at: 2026-12-18
 TOPIC-006:
   src/core/requests/requests.ts:
-    hash: 94b47b0ca823bccda570e016e2853878cedf8e64
+    hash: 7eb803d43f54be594ac55ce50fd93bbec9913cca
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: requests.ts는 loadArchived를 내보내기만 했다. 요청 목록 서술은 그대로 맞다.
+    confirmed_at: 2026-12-18
 TOPIC-007:
   src/core/render/page.ts:
     hash: 6a79487a7dcabd60685c71da3d8d8dba29deec02
@@ -680,11 +764,14 @@ TOPIC-008:
   src/core/wiki/graph.ts:
     hash: 7718c462c59b5a0a90a85c957a0751aabeabbba0
     reviewed_at: 2026-12-18
+  src/web/report-frame.ts:
+    hash: 3e18fe5238231ce59a9d339fadcb9a12a5d7443d
+    reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 715aaf760bb13b7054fe11a01f39b3639f1869cd
+    hash: eb6d3b1ccbe96733d9387dc63a34422b28869068
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 화면 표를 일곱 탭(최근 추가, 홈 3개씩, 결정·문서 DB 표)으로 고치고 DataTable 설명을 더함.
+    note: 화면 표·보고서 절·보안 절에 보고서 페이지와 본문 격리를 적었다.
     confirmed_at: 2026-12-18
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
@@ -694,16 +781,19 @@ TOPIC-008:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 화면 절에 링크 모양 규칙(밑줄 없음, ghost-link, 코드 탭 표)을 더함.
+    confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 74a6a6862ebd2014a522821dbcf62d299f8c3e0f
+    hash: b7c14ec843fcc5bc325faf5e124977a8ecea7813
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 화면 절에 링크 모양 규칙(밑줄 없음, ghost-link, 코드 탭 표)을 더함.
+    note: 화면 표·보고서 절·보안 절에 보고서 페이지와 본문 격리를 적었다.
+    confirmed_at: 2026-12-18
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 화면 절에 코드 칩과 활동 카드(FeedCard) 설명을 더함.
+    confirmed_at: 2026-12-18
   src/web/ui/table.tsx:
     hash: f22b22b3236f442527199c97414346686883b265
     reviewed_at: 2026-12-18
@@ -718,10 +808,10 @@ TOPIC-009:
     note: "2026-12-18 W6: CLI 목록에 migrate를 덧붙였다. MCP 도구 목록은 그대로(이전은 CLI만)."
     confirmed_at: 2026-12-18
   src/core/api.ts:
-    hash: be27f1f86ed19b84a76ceba8d2232eb842c1440c
+    hash: 904d1c500338ad6afa2a2a26b9b3cb71056aaf39
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: MCP·CLI 입구는 바뀌지 않음. api.ts에 GUI용 함수만 추가.
+    note: MCP 도구 표에 wiki_report를 더했다. api.ts 변경은 보고서 함수 추가뿐이다.
     confirmed_at: 2026-12-18
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
@@ -730,8 +820,11 @@ TOPIC-009:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
   src/mcp/server.ts:
-    hash: a1e0434bbe200e3e4633ac8001b1a01fb008e506
+    hash: 23cda1956882fa4b9dc3dc019ba2dd1c1f7d8bb1
     reviewed_at: 2026-12-18
+    reviewed_by: ai
+    note: MCP 도구 표에 wiki_report를 더했다. api.ts 변경은 보고서 함수 추가뿐이다.
+    confirmed_at: 2026-12-18
 TOPIC-010:
   scripts/freeze.ts:
     hash: 976c67a5c55b881330645231c10cac588e140a96

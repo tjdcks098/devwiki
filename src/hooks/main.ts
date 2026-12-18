@@ -19,7 +19,7 @@ async function dispatch(api: Api, wiki: Wiki, input: HookInput): Promise<Record<
     case 'SessionStart':
       return toClaudeOutput(event, await api.pushSessionStart(wiki, session));
     case 'UserPromptSubmit':
-      return toClaudeOutput(event, api.pushPrompt(wiki, session));
+      return toClaudeOutput(event, api.pushPrompt(wiki, session, input.prompt ?? ''));
     case 'PreToolUse':
       return file && EDIT_TOOLS.has(tool) ? toClaudeOutput(event, api.pushBeforeEdit(wiki, session, file)) : {};
     case 'PostToolUse':

@@ -48,6 +48,12 @@ test('hook 진입점은 Claude Code 입력을 받아 형식에 맞는 출력을 
   assert.equal(deny.hookSpecificOutput.permissionDecision, 'deny');
   assert.deepEqual(runHook(root, { session_id: 'h1', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: file } }), {});
   assert.deepEqual(runHook(root, { session_id: 'h1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {} }), {}, '편집 도구가 아니면 무시');
+
+  // 사용자 메시지(prompt)를 core까지 넘겨 보고서 요청을 알아본다
+  const plain = runHook(root, { session_id: 'h1', hook_event_name: 'UserPromptSubmit', prompt: 'rename it' }) as { hookSpecificOutput: { additionalContext: string } };
+  assert.ok(!plain.hookSpecificOutput.additionalContext.includes('wiki_report'));
+  const asked = runHook(root, { session_id: 'h1', hook_event_name: 'UserPromptSubmit', prompt: 'do it and write a report' }) as { hookSpecificOutput: { additionalContext: string } };
+  assert.match(asked.hookSpecificOutput.additionalContext, /wiki_report/);
 });
 
 test('hook은 어떤 오류에도 빈 출력으로 끝나 AI 작업을 막지 않는다', () => {

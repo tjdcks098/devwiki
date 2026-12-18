@@ -14,9 +14,10 @@ import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
 import { onAfterEdit, onBeforeEdit, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
 import { editsSince, pruneSessions } from './push/session.ts';
-import { addRequest, closeRequest, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
+import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
+import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
 import { gitChangedFiles, isExcluded } from './code/files.ts';
-import { targetHash } from './link/links.ts';
+import { coversPath, targetHash } from './link/links.ts';
 import { NARRATIVE_TYPES_SQL, type CoverTarget } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
@@ -25,7 +26,7 @@ import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './
 import { watchWiki as watchWikiFiles } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
 import { activityFeed, decisionLog, docTimeline, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
-import { bodyHash, codeView, decisionList, docTable, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import { bodyHash, codeView, decisionList, docTable, git, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
@@ -47,7 +48,7 @@ export interface Wiki {
 }
 
 /** 대상 프로젝트의 .gitignore와 무관하게 재생성 가능한 산출물이 커밋되지 않도록 .devwiki/ 안에 둔다. */
-const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'sessions/', ''].join('\n');
+const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'sessions/', 'reports/', ''].join('\n');
 
 export interface SkeletonResult {
   created: string[];
@@ -247,6 +248,8 @@ export interface Overview {
   };
   /** 최근 문서 상태 변화와 검토 (git 제외) */
   activity: TimelineEvent[];
+  /** 최근 보고서 (새 보고서 알림용, DEC-048) */
+  reports: ReportSummary[];
 }
 
 /** 홈 "할 일" 탭: 사람이 처리할 것을 한곳에 */
@@ -283,6 +286,7 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     aiUnconfirmed: aiResolutions(intentCtx(wiki)).length,
     health: healthOf(wiki),
     activity: activityFeed(wiki.paths, wiki.db, HOME_SHOWN),
+    reports: listReports(wiki.paths).slice(0, HOME_SHOWN),
   };
 }
 
@@ -290,7 +294,10 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
 const HOME_SHOWN = 3;
 
 /** 최근 탭의 한 줄: 페이지 변경(시각까지 앎) 또는 문서 상태 변화·검토(날짜만 앎) */
-export type RecentEvent = TimelineEvent | { kind: 'page'; day: string; at: string; page: RecentPage };
+export type RecentEvent =
+  | TimelineEvent
+  | { kind: 'page'; day: string; at: string; page: RecentPage }
+  | { kind: 'report'; day: string; at: string; report: ReportSummary };
 
 /**
  * 최근 탭: 페이지 변경과 문서 상태 변화·검토를 한 줄로. 최신이 위이고,
@@ -299,11 +306,17 @@ export type RecentEvent = TimelineEvent | { kind: 'page'; day: string; at: strin
 export async function getRecentFeed(wiki: Wiki, limit = 300): Promise<RecentEvent[]> {
   await refreshWiki(wiki);
   const pages: RecentEvent[] = recentPages(wiki.root, wiki.db, limit).map(p => ({ kind: 'page', day: p.changedAt ? localDate(new Date(p.changedAt)) : '', at: p.changedAt, page: p }));
-  const events: RecentEvent[] = [...pages, ...activityFeed(wiki.paths, wiki.db, limit)];
-  const rank = (e: RecentEvent) => (e.kind === 'page' ? 0 : 1);
+  const reports: RecentEvent[] = listReports(wiki.paths).map(r => ({ kind: 'report', day: localDate(new Date(r.createdAt)), at: r.createdAt, report: r }));
+  const events: RecentEvent[] = [...reports, ...pages, ...activityFeed(wiki.paths, wiki.db, limit)];
+  // 같은 날 안에서는 시각을 아는 것(보고서·페이지 수정)을 먼저, 그 안에서는 최신 순
+  const timed = (e: RecentEvent) => (e.kind === 'page' || e.kind === 'report' ? e.at : null);
   return events
     .map((e, i) => ({ e, i }))
-    .sort((a, b) => b.e.day.localeCompare(a.e.day) || rank(a.e) - rank(b.e) || (a.e.kind === 'page' && b.e.kind === 'page' ? b.e.at.localeCompare(a.e.at) : a.i - b.i))
+    .sort((a, b) => {
+      const ta = timed(a.e);
+      const tb = timed(b.e);
+      return b.e.day.localeCompare(a.e.day) || (ta && tb ? tb.localeCompare(ta) : ta ? -1 : tb ? 1 : a.i - b.i);
+    })
     .map(x => x.e)
     .slice(0, limit);
 }
@@ -540,9 +553,9 @@ export async function pushSessionStart(wiki: Wiki, sessionId: string, now = new 
   return onSessionStart(pushCtx(wiki, sessionId, now), renderBriefFor(wiki));
 }
 
-/** 사용자가 메시지를 보낼 때 요청 기록 지시를 주입한다. */
-export function pushPrompt(wiki: Wiki, sessionId: string, now = new Date()): PushAction {
-  return onPrompt(pushCtx(wiki, sessionId, now));
+/** 사용자가 메시지를 보낼 때 요청 기록 지시를 주입한다. 보고서를 요청하는 말이면 그 세션에 표시해 둔다 (DEC-048). */
+export function pushPrompt(wiki: Wiki, sessionId: string, prompt = '', now = new Date()): PushAction {
+  return onPrompt(pushCtx(wiki, sessionId, now), prompt);
 }
 
 export async function pushRead(wiki: Wiki, sessionId: string, path: string, now = new Date()): Promise<PushAction> {
@@ -583,6 +596,94 @@ export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Da
 
 export function pushStop(wiki: Wiki, sessionId: string, stopActive: boolean, now = new Date()): PushAction {
   return onStop(pushCtx(wiki, sessionId, now), stopActive);
+}
+
+// ── 보고서 (DEC-048) ───────────────────────────────────────
+
+export type { ReportInput, ReportSummary, WikiReport };
+
+/** AI가 쓴 보고서를 저장한다. 보고서를 요청한 세션이 있으면 그 구간에 붙인다 */
+export function writeWikiReport(wiki: Wiki, input: ReportInput, now = new Date()): WikiReport {
+  return writeReport(wiki.paths, input, now);
+}
+
+export function listWikiReports(wiki: Wiki): ReportSummary[] {
+  return listReports(wiki.paths);
+}
+
+/** 보고서 머리·꼬리에 DevWiki가 붙이는 사실. 구간(보고서를 요청한 때 ~ 쓴 때)으로 모은다 */
+export interface ReportFacts {
+  from: string;
+  to: string;
+  /** 구간 안에 받았거나 닫힌 요청 (보류 사유 포함) */
+  requests: RequestItem[];
+  /** 구간 안에 이 세션이 바꾼 파일. indexed면 코드 페이지가 있다 */
+  files: { path: string; indexed: boolean }[];
+  commits: { hash: string; author: string; at: string; subject: string }[];
+  /** 구간에 걸친 날의 문서 상태 변화·검토. 날짜까지만 알아 구간보다 넓을 수 있다 */
+  docEvents: TimelineEvent[];
+  /** 구간에 제안된 것 중 아직 승인 대기인 문서 */
+  pending: DocSummary[];
+  /** 구간에 미결로 남긴 결정 (사용자가 답해야 한다) */
+  open: DocSummary[];
+  /** 구간에 AI가 해소했고 사람이 아직 확인하지 않은 검토 */
+  ai: (AiResolution & { title: string })[];
+  /** 바뀐 파일에 걸린 stale 연결 (지금 상태) */
+  stale: { docId: string; title: string; target: string }[];
+}
+
+export interface ReportView extends Omit<WikiReport, 'html'> {
+  /** 요청한 세션을 못 찾은 보고서는 null */
+  facts: ReportFacts | null;
+}
+
+/** 보고서와 그 구간의 사실. 본문(html)은 GUI가 격리된 페이지로 따로 불러오므로 넣지 않는다 */
+export async function getWikiReport(wiki: Wiki, id: string): Promise<ReportView> {
+  const { html: _html, ...report } = loadReport(wiki.paths, id);
+  if (!report.session) return { ...report, facts: null };
+  await refreshWiki(wiki);
+  const from = report.session.from;
+  const to = report.createdAt;
+  const inRange = (at: string | undefined) => !!at && at >= from && at <= to;
+  const requests = [...loadRequests(wiki.paths), ...loadArchived(wiki.paths)]
+    .filter(r => inRange(r.at) || inRange(r.closedAt))
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const indexed = new Set(wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path));
+  const commits = (git(wiki.root, ['log', `--since=@${Math.floor(Date.parse(from) / 1000)}`, `--until=@${Math.ceil(Date.parse(to) / 1000)}`, '--format=%H%x09%an%x09%aI%x09%s']) ?? '')
+    .split('\n')
+    .filter(Boolean)
+    .map(line => {
+      const [hash = '', author = '', at = '', ...subject] = line.split('\t');
+      return { hash, author, at, subject: subject.join('\t') };
+    });
+  const fromDay = localDate(new Date(from));
+  const toDay = localDate(new Date(to));
+  const docEvents = activityFeed(wiki.paths, wiki.db, 500).filter(e => e.day >= fromDay && e.day <= toDay);
+  const docs = new Map(docSummaries(wiki).map(d => [d.id, d]));
+  const proposed = new Set(docEvents.flatMap(e => (e.kind === 'doc' && (e.change === 'proposed' || e.change === 'deferred') ? [e.doc.id] : [])));
+  const created = [...proposed].map(id => docs.get(id)).filter((d): d is DocSummary => !!d);
+  const pending = created.filter(d => d.status === 'proposed');
+  const open = created.filter(d => d.status === 'open');
+  const ai = aiResolutions(intentCtx(wiki))
+    .filter(r => r.reviewedAt >= fromDay && r.reviewedAt.slice(0, 10) <= toDay)
+    .map(r => ({ ...r, title: docs.get(r.docId)?.title ?? r.docId }));
+  const files = report.session.files;
+  const stale = wiki.db
+    .all<{ doc_id: string; title: string; target_kind: 'file' | 'glob' | 'symbol'; target: string }>(
+      "SELECT l.doc_id, d.title, l.target_kind, l.target FROM links l JOIN intent_docs d ON d.id = l.doc_id WHERE l.state = 'stale' ORDER BY l.doc_id, l.target",
+    )
+    .filter(l => files.some(f => coversPath(l.target_kind, l.target, f)))
+    .map(l => ({ docId: l.doc_id, title: l.title, target: l.target }));
+  return {
+    ...report,
+    facts: { from, to, requests, files: files.map(path => ({ path, indexed: indexed.has(path) })), commits, docEvents, pending, open, ai, stale },
+  };
+}
+
+/** 격리된 페이지로 그릴 보고서 본문 */
+export function getWikiReportBody(wiki: Wiki, id: string): { id: string; title: string; html: string } {
+  const { title, html } = loadReport(wiki.paths, id);
+  return { id, title, html };
 }
 
 // ── 요청 목록 (PLAN.md §12.1) ───────────────────────────────

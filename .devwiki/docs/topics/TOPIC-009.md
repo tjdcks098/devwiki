@@ -22,6 +22,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 | `wiki_propose` | 문서 제안·기록(주제 페이지는 `parent`로 목차 지정) |
 | `wiki_resolve_stale` | stale 해소(메모 필수) |
 | `wiki_request_add` / `wiki_request_update` | 요청 목록 |
+| `wiki_report` | 긴 작업의 보고서 쓰기(제목, 본문 HTML, 검증 칸). 사용자가 보고서를 요청한 세션에서만 쓴다 |
 
 읽기 전용 도구는 그렇게 표시한다. 실행 중인 MCP 서버는 시작할 때의 코드를 쓰므로, 고친 뒤에는 다시 띄워야 반영된다.
 

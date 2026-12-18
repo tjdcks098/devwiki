@@ -4,7 +4,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acceptIntentDoc, addUserRequest, refreshWiki, resolveStaleLinks, writeIntentDoc } from '../../src/core/api.ts';
+import { acceptIntentDoc, addUserRequest, refreshWiki, resolveStaleLinks, writeIntentDoc, writeWikiReport } from '../../src/core/api.ts';
 import { startServer } from '../../src/web/server.ts';
 import { setupFixtureWiki } from '../helpers.ts';
 
@@ -234,4 +234,35 @@ test('/files/는 저장소 안의 이미지만 읽기 전용으로 준다 (SVG·
     assert.equal((await call(port, 'GET', path)).status, 404, path);
   }
   assert.equal((await write('/files/docs/shot.png')).status, 405);
+});
+
+test('보고서: 목록·상세 API와, 앱과 분리된 CSP로 가둔 본문 페이지', async () => {
+  const { port, wiki } = await serve();
+  writeWikiReport(wiki, { title: 'Work', html: '<p>see [[DEC-001]]</p><script>1</script>', verification: { ran: [], notRun: [] } });
+
+  const list = (await call(port, 'GET', '/api/reports')).json() as unknown as { id: string; html?: string }[];
+  assert.deepEqual(list.map(r => r.id), ['RPT-001']);
+  assert.equal(list[0]!.html, undefined, '목록에는 본문을 싣지 않는다');
+  const detail = (await call(port, 'GET', '/api/reports/RPT-001')).json() as { title: string; facts: unknown; html?: string };
+  assert.equal(detail.title, 'Work');
+  assert.equal(detail.facts, null);
+  assert.equal(detail.html, undefined);
+  assert.equal((await call(port, 'GET', '/api/reports/RPT-404')).status, 404);
+
+  const frame = await new Promise<{ status: number; csp: string; body: string }>((resolve, reject) => {
+    request({ host: '127.0.0.1', port, path: '/reports/RPT-001', headers: { host: `127.0.0.1:${port}` } }, res => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', c => (body += c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, csp: String(res.headers['content-security-policy']), body }));
+    }).on('error', reject).end();
+  });
+  assert.equal(frame.status, 200);
+  assert.match(frame.csp, /^sandbox allow-scripts;/, '출처를 없애 앱의 토큰·API에 닿지 못한다');
+  assert.match(frame.csp, /default-src 'none'/, '바깥 요청을 막는다');
+  assert.ok(!frame.csp.includes('allow-same-origin'));
+  assert.match(frame.body, /data-doc="DEC-001"/);
+  assert.ok(!frame.body.includes('devwiki-token'), '토큰을 심지 않는다');
+  assert.equal((await call(port, 'GET', '/reports/..%2Fconfig.yaml')).status, 404);
+  assert.equal((await call(port, 'POST', '/reports/RPT-001')).status, 405);
 });

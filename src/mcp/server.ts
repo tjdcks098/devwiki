@@ -13,6 +13,7 @@ import {
   resolveStaleLinks,
   searchIntentDocs,
   writeIntentDoc,
+  writeWikiReport,
   type Wiki,
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
@@ -162,6 +163,29 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       run('wiki_resolve_stale', () =>
         t('mcp.resolved', { id, count: resolveStaleLinks(wiki, id, { reviewer: 'ai', note, ...(target !== undefined && { coverKey: target }) }) }),
       )(),
+  );
+
+  server.registerTool(
+    'wiki_report',
+    {
+      description: t('mcp.tool.report'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        title: z.string().min(1).describe(t('mcp.arg.reportTitle')),
+        html: z.string().min(1).describe(t('mcp.arg.reportHtml')),
+        verification: z
+          .object({
+            ran: z.array(z.object({ command: z.string(), ok: z.boolean(), result: z.string() })).default([]).describe(t('mcp.arg.reportRan')),
+            notRun: z.array(z.object({ what: z.string(), reason: z.string() })).default([]).describe(t('mcp.arg.reportNotRun')),
+          })
+          .describe(t('mcp.arg.reportVerification')),
+      }),
+    },
+    ({ title, html, verification }) =>
+      run('wiki_report', () => {
+        const report = writeWikiReport(wiki, { title, html, verification });
+        return [t('mcp.reportWritten', { id: report.id }), ...(report.session ? [] : [t('mcp.reportNoSession')])].join('\n');
+      })(),
   );
 
   return server;

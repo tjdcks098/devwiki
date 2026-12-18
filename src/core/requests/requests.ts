@@ -102,7 +102,7 @@ export function loadRequests(paths: WikiPaths): RequestItem[] {
   return existsSync(file) ? parseRequests(readFileSync(file, 'utf8')) : [];
 }
 
-function loadArchived(paths: WikiPaths): RequestItem[] {
+export function loadArchived(paths: WikiPaths): RequestItem[] {
   const file = archiveFile(paths);
   return existsSync(file) ? parseRequests(readFileSync(file, 'utf8')) : [];
 }
