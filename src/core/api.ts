@@ -32,11 +32,13 @@ export {
   GUI_PORT_MAX,
   GUI_PORT_MIN,
   HUB_PORT,
+  hubCli,
   isWikiRoot,
   listProjects,
   projectGuiPort,
   registerProject,
   rootKey,
+  setHubCli,
   unregisterProject,
   type RegisteredProject,
 } from './registry.ts';

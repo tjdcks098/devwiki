@@ -93,16 +93,10 @@ function Hub() {
               <div class="hub-root muted">{p.root}</div>
             </div>
             <div class="hub-actions">
-              {/* 고정본 화면에는 허브로 돌아오는 링크가 없어 현재 창으로는 열지 않는다 */}
-              <button
-                class={p.pinned ? undefined : 'primary'}
-                disabled={!p.exists || busy !== null || p.pinned}
-                title={p.pinned ? t('hub.openHereDisabled') : undefined}
-                onClick={() => open(p, false)}
-              >
+              <button class="primary" disabled={!p.exists || busy !== null} onClick={() => open(p, false)}>
                 {busy === p.root ? t('hub.opening') : t('hub.open')}
               </button>
-              <button class={p.pinned ? 'primary' : undefined} disabled={!p.exists || busy !== null} onClick={() => open(p, true)}>
+              <button disabled={!p.exists || busy !== null} onClick={() => open(p, true)}>
                 {t('hub.openNewWindow')}
               </button>
               <button disabled={busy !== null} onClick={() => remove(p)}>

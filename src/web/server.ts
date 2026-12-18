@@ -48,6 +48,7 @@ import {
   listDecisions,
   listIntentDocs,
   findProject,
+  hubCli,
   listRequests,
   recordUsage,
   rejectIntentDoc,
@@ -183,14 +184,14 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     const [resource, id, action] = parts;
     if (resource === 'hub' && !id) {
       if (options.selfCli === undefined) throw new HttpError(404, 'not found');
-      return { url: (await ensureHub(options.selfCli)).url };
+      return { url: (await ensureHub(hubCli() ?? options.selfCli)).url };
     }
     // 프로젝트 메뉴: 허브를 거치지 않고 등록된 다른 프로젝트로 간다. 허브와 같은 함수를 쓴다
     if (resource === 'switch' && !id) {
       if (options.selfCli === undefined) throw new HttpError(404, 'not found');
       const project = findProject(str(body['root']) ?? '');
       if (!project) throw new HttpError(404, 'not registered');
-      return openProject(project, options.selfCli, body['newWindow'] === true, options.openWindow);
+      return openProject(project, hubCli() ?? options.selfCli, body['newWindow'] === true, options.openWindow);
     }
     if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui');
     if (resource === 'docs' && id && action === 'reject') {

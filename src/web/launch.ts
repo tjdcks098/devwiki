@@ -159,10 +159,7 @@ export async function describeProjects(): Promise<ProjectEntry[]> {
   );
 }
 
-/**
- * 등록된 프로젝트를 연다: GUI 서버를 보장하고, 새 창을 고르면 앱 창을 연다.
- * 고정본(다른 판)의 화면에는 허브로 돌아오는 링크가 없어 늘 새 창으로 연다.
- */
+/** 등록된 프로젝트를 연다: GUI 서버를 보장하고, 새 창을 고르면 앱 창을 연다 */
 export async function openProject(
   project: RegisteredProject,
   selfCli: string,
@@ -170,9 +167,8 @@ export async function openProject(
   openWindow: (url: string) => void = openAppWindow,
 ): Promise<{ url: string; newWindow: boolean }> {
   const { url } = await ensureProjectServer(project, selfCli);
-  const inNewWindow = newWindow || project.cli !== undefined;
-  if (inNewWindow) openWindow(url);
-  return { url, newWindow: inNewWindow };
+  if (newWindow) openWindow(url);
+  return { url, newWindow };
 }
 
 /** 허브 서버를 보장한다 (고정 포트 HUB_PORT) */

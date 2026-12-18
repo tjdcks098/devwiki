@@ -4,7 +4,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
-import { createWikiSkeleton, findProject, GUI_PORT_MAX, GUI_PORT_MIN, listProjects, projectGuiPort, registerProject, unregisterProject } from '../../src/core/api.ts';
+import { createWikiSkeleton, findProject, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
 import { startHub } from '../../src/web/hub.ts';
 import { ensureProjectServer, probe } from '../../src/web/launch.ts';
 import { startServer } from '../../src/web/server.ts';
@@ -56,6 +56,20 @@ test('프로젝트 목록: 넣기·찾기·빼기, 같은 경로는 한 번만, 
   assert.equal(findProject(a), undefined);
 });
 
+test('앱 CLI 기록: 목록과 함께 남고, 파일이 없어지면 없는 것으로 본다', () => {
+  const cli = join(tempDir(), 'main.js');
+  writeFileSync(cli, '');
+  setHubCli(cli);
+  assert.equal(hubCli(), cli);
+  // 프로젝트를 넣고 빼도 기록은 남는다
+  const root = wikiDir();
+  registerProject(root);
+  unregisterProject(root);
+  assert.equal(hubCli(), cli);
+  setHubCli(join(tempDir(), 'gone', 'main.js'));
+  assert.equal(hubCli(), undefined);
+});
+
 test('GUI 포트: auto면 경로로 정한 범위 안의 같은 포트, 설정하면 그 포트', () => {
   const a = wikiDir();
   const first = projectGuiPort(a);
@@ -90,7 +104,7 @@ test('GUI 서버: hello로 자기 프로젝트를 밝히고, 보는 화면이 �
   assert.equal(idled, 1);
 });
 
-test('프로젝트 메뉴: 프로젝트 서버가 목록을 주고, 등록된 다른 프로젝트로 넘기며, 고정본은 새 창으로 연다', async () => {
+test('프로젝트 메뉴: 프로젝트 서버가 목록을 주고, 등록된 다른 프로젝트로 넘기며, 다른 서버는 앱을 띄운 CLI로 띄운다', async () => {
   const { root, wiki } = setupFixtureWiki();
   registerProject(root);
   const other = wikiDir();
@@ -99,7 +113,9 @@ test('프로젝트 메뉴: 프로젝트 서버가 목록을 주고, 등록된 �
   registerProject(other);
   const cli = decodeURIComponent(new URL('../../src/cli/main.ts', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
   const windows: string[] = [];
-  const handle = await startServer(wiki, { port: 0, selfCli: cli, openWindow: url => windows.push(url) });
+  // 고정본 서버처럼 자기 CLI가 앱의 CLI와 다르다: 다른 서버는 기록된 앱 CLI로 띄운다 (자기 CLI는 없는 파일이라 쓰면 실패한다)
+  setHubCli(cli);
+  const handle = await startServer(wiki, { port: 0, selfCli: join(tempDir(), 'old-build', 'main.js'), openWindow: url => windows.push(url) });
   after(() => handle.close());
   const port = Number(new URL(handle.url).port);
 
@@ -117,9 +133,11 @@ test('프로젝트 메뉴: 프로젝트 서버가 목록을 주고, 등록된 �
   try {
     assert.equal(hello['root'], other);
     assert.deepEqual(windows, []);
-    // 자기 CLI를 적은(고정본) 프로젝트는 현재 창을 골라도 새 창으로 연다
+    // 고정본 프로젝트도 현재 창으로 간다 (고정본 화면에도 프로젝트 메뉴가 있다). 새 창은 고를 때만
     registerProject(other, { cli });
-    assert.deepEqual((await write({ root: other, newWindow: false })).json(), { url, newWindow: true });
+    assert.deepEqual((await write({ root: other, newWindow: false })).json(), { url, newWindow: false });
+    assert.deepEqual(windows, []);
+    assert.deepEqual((await write({ root: other, newWindow: true })).json(), { url, newWindow: true });
     assert.deepEqual(windows, [url]);
   } finally {
     process.kill(hello['pid'] as number);
@@ -179,10 +197,10 @@ test('허브: 등록된 프로젝트만 보이고 열며, 쓰기는 토큰이 �
     assert.equal(hello['root'], root);
     // 이미 떠 있으면 다시 띄우지 않는다
     assert.deepEqual(await ensureProjectServer(findProject(root)!, decodeURIComponent(cli)), { url: `http://127.0.0.1:${port}/`, started: false });
-    // 자기 CLI를 적은(고정본) 프로젝트는 허브 창을 두고 따로 연다
+    // 고정본 프로젝트도 고르지 않으면 현재 창으로 연다
     registerProject(root, { cli: decodeURIComponent(cli) });
-    assert.deepEqual((await write('open', { root })).json(), { url: `http://127.0.0.1:${port}/`, newWindow: true });
-    assert.deepEqual(windows, [`http://127.0.0.1:${port}/`]);
+    assert.deepEqual((await write('open', { root })).json(), { url: `http://127.0.0.1:${port}/`, newWindow: false });
+    assert.deepEqual(windows, []);
   } finally {
     // 띄운 서버는 유휴 종료(5분)를 기다리지 않고 끈다. 임시 폴더를 지우기 전에 끈다
     process.kill(hello['pid'] as number);

@@ -41,20 +41,49 @@ export function rootKey(root: string): string {
   return process.platform === 'win32' ? abs.toLowerCase() : abs;
 }
 
-export function listProjects(): RegisteredProject[] {
-  const file = registryFile();
-  if (!existsSync(file)) return [];
-  const data = JSON.parse(readFileSync(file, 'utf8')) as { projects?: RegisteredProject[] };
-  return Array.isArray(data.projects) ? data.projects : [];
+interface RegistryData {
+  projects: RegisteredProject[];
+  hubCli?: string;
 }
 
-function saveProjects(projects: RegisteredProject[]): void {
+function readRegistry(): RegistryData {
+  const file = registryFile();
+  if (!existsSync(file)) return { projects: [] };
+  const data = JSON.parse(readFileSync(file, 'utf8')) as { projects?: RegisteredProject[]; hubCli?: string };
+  return { projects: Array.isArray(data.projects) ? data.projects : [], ...(typeof data.hubCli === 'string' ? { hubCli: data.hubCli } : {}) };
+}
+
+function writeRegistry(data: RegistryData): void {
   const file = registryFile();
   mkdirSync(devwikiHome(), { recursive: true });
   // 다른 프로세스가 동시에 읽어도 반쯤 쓴 파일을 보지 않게 임시 파일을 옮겨 바꾼다
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ projects }, null, 2) + '\n', 'utf8');
+  writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
   renameSync(tmp, file);
+}
+
+export function listProjects(): RegisteredProject[] {
+  return readRegistry().projects;
+}
+
+function saveProjects(projects: RegisteredProject[]): void {
+  writeRegistry({ ...readRegistry(), projects });
+}
+
+/**
+ * 사람이 앱(`devwiki app`)을 띄운 CLI. 프로젝트 서버가 허브나 다른 프로젝트 서버를 띄울 때 자기 CLI 대신 이것을 쓴다.
+ * 고정본 화면에서 띄워도 허브·다른 프로젝트가 그 고정본 판으로 뜨지 않게 하려는 것이다. 파일이 없어졌으면 없는 것으로 본다.
+ */
+export function hubCli(): string | undefined {
+  const cli = readRegistry().hubCli;
+  return cli && existsSync(cli) ? cli : undefined;
+}
+
+/** 앱을 띄운 CLI를 기록한다. 같으면 쓰지 않는다 */
+export function setHubCli(cli: string): void {
+  const data = readRegistry();
+  if (data.hubCli === resolve(cli)) return;
+  writeRegistry({ ...data, hubCli: resolve(cli) });
 }
 
 export function findProject(root: string): RegisteredProject | undefined {

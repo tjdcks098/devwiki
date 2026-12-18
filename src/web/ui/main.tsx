@@ -78,7 +78,6 @@ interface MenuProject {
 /**
  * 상단의 프로젝트 이름 메뉴: 허브를 거치지 않고 다른 프로젝트로 가고, 맨 아래에서 허브(프로젝트 목록)로 간다.
  * 목록은 이 프로젝트 서버가 준다(허브는 주소가 달라 브라우저가 막고, 여는 요청에 허브 토큰이 필요하다).
- * 고정본은 허브로 돌아오는 링크가 없어 현재 창으로는 열지 않고 "새 창"으로만 연다.
  */
 function ProjectMenu() {
   const [open, setOpen] = useState(false);
@@ -133,8 +132,8 @@ function ProjectMenu() {
                 <button
                   role="menuitem"
                   class="project-menu-main"
-                  disabled={busy || current || !p.exists || p.pinned}
-                  title={p.pinned ? t('gui.projectMenu.pinnedOnlyNew') : p.root}
+                  disabled={busy || current || !p.exists}
+                  title={p.root}
                   onClick={() => go(p, false)}
                 >
                   <span class="project-menu-name">{p.name}</span>

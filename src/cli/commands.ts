@@ -7,6 +7,7 @@ import {
   listProjects,
   projectGuiPort,
   registerProject,
+  setHubCli,
   unregisterProject,
   acceptIntentDoc,
   applyDocMigration,
@@ -343,6 +344,12 @@ const appCommand: Command = {
     }
     // 프로젝트 안에서 실행하면 그 프로젝트도 목록에 넣는다 (프로젝트 밖에서는 목록만 연다)
     if (isWikiRoot(ctx.root)) tryRegister(ctx, ctx.root);
+    // 프로젝트 화면(고정본 포함)이 허브·다른 프로젝트를 띄울 때 이 CLI를 쓰게 남긴다. 실패해도 앱은 연다
+    try {
+      setHubCli(SELF_CLI);
+    } catch {
+      // 목록 폴더를 못 쓰면 각 서버가 자기 CLI로 띄운다
+    }
     const hub = await ensureHub(SELF_CLI);
     const how = openAppWindow(hub.url);
     ctx.out(ctx.t(how === 'app' ? 'app.opened' : 'app.openedInBrowser', { url: hub.url }));
