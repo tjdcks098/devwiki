@@ -11,6 +11,7 @@ import {
   CROWDED_SYMBOL_DOCS,
   acceptIntentDoc,
   closeUserRequest,
+  confirmWikiMilestone,
   confirmAiResolutions,
   getCodeView,
   getSourceFile,
@@ -41,6 +42,7 @@ import {
   getOverview,
   getRecentFeed,
   getTodo,
+  getWork,
   getWikiGraph,
   getWikiReport,
   getWikiReportBody,
@@ -219,6 +221,11 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       return closeUserRequest(wiki, id, { status, by: 'human', ...(note ? { note } : {}) });
     }
     if (resource === 'requests' && id && action === 'reopen') return reopenUserRequest(wiki, id);
+    if (resource === 'milestones' && id && action === 'confirm') {
+      if (typeof body['accept'] !== 'boolean') throw new HttpError(400, 'accept must be a boolean');
+      const reason = str(body['reason']);
+      return { progress: confirmWikiMilestone(wiki, id, body['accept'], reason) };
+    }
     if (resource === 'reviews' && (id === 'confirm' || id === 'reopen') && !action) {
       // 한 건은 {docId, target}, 여러 건(한번에 확인·묶음 되돌리기)은 {items: [{docId, target}, ...]}
       const raw = Array.isArray(body['items']) ? (body['items'] as unknown[]) : [body];
@@ -247,6 +254,10 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'overview') {
       recordUsage(wiki, { type: 'gui.view', page: 'home' });
       return getOverview(wiki);
+    }
+    if (resource === 'work' && !id) {
+      recordUsage(wiki, { type: 'gui.view', page: 'work' });
+      return getWork(wiki);
     }
     if (resource === 'todo' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'todo' });

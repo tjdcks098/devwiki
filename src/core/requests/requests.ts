@@ -21,6 +21,8 @@ export interface RequestItem {
   /** 받은 뒤 바뀐 파일 (완료 근거, DevWiki가 자동으로 붙인다) */
   files?: string[];
   by?: Closer;
+  /** 이 요청이 속한 마일스톤 ID (선택) */
+  milestone?: string;
 }
 
 interface Meta {
@@ -29,6 +31,7 @@ interface Meta {
   note?: string;
   files?: string[];
   by?: Closer;
+  milestone?: string;
 }
 
 const ARCHIVE_DAYS = 7;
@@ -72,6 +75,7 @@ export function parseRequests(text: string): RequestItem[] {
       ...(meta.note !== undefined && { note: meta.note }),
       ...(meta.files !== undefined && { files: meta.files }),
       ...(meta.by !== undefined && { by: meta.by }),
+      ...(meta.milestone !== undefined && { milestone: meta.milestone }),
     });
   }
   return items;
@@ -83,6 +87,7 @@ function renderLine(item: RequestItem, t: Translate): string {
   if (item.note) meta.note = item.note;
   if (item.files?.length) meta.files = item.files;
   if (item.by) meta.by = item.by;
+  if (item.milestone) meta.milestone = item.milestone;
   let tail = '';
   if (item.status !== 'open' && item.note) {
     const label = t(item.status === 'done' ? 'requests.done' : 'requests.deferred');
@@ -136,13 +141,14 @@ export function saveRequests(paths: WikiPaths, items: RequestItem[], t: Translat
 }
 
 /** 요청을 기록한다. 같은 내용의 열린 요청이 이미 있으면 새로 만들지 않고 그것을 돌려준다. */
-export function addRequest(paths: WikiPaths, text: string, t: Translate, now: Date): RequestItem {
+/** milestone은 부르는 쪽(api)이 마일스톤인지 확인한 ID다 */
+export function addRequest(paths: WikiPaths, text: string, t: Translate, now: Date, milestone?: string): RequestItem {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) throw new DevWikiError('requests.textRequired');
   const items = loadRequests(paths);
   const existing = items.find(i => i.status === 'open' && i.text === clean);
   if (existing) return existing;
-  const item: RequestItem = { id: '', text: clean, status: 'open', at: now.toISOString() };
+  const item: RequestItem = { id: '', text: clean, status: 'open', at: now.toISOString(), ...(milestone ? { milestone } : {}) };
   items.push(item);
   saveRequests(paths, items, t, now);
   return item;

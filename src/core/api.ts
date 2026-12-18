@@ -20,7 +20,7 @@ import { aiResolutions, confirmResolutions, docWarnings, intentStatus, reopenRes
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
-import { brokenKeys, onAfterEdit, onBeforeEdit, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
+import { brokenKeys, onAfterEdit, onCommits, onBeforeEdit, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
 import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
@@ -55,6 +55,9 @@ import { bodyHash, codeGaps, codeView, decisionList, docTable, git, pageExtras, 
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
+import { clipText, summaryOf } from './render/text.ts';
+import { confirmMilestone, currentMilestoneId, milestoneRows, updateMilestone, type MilestoneRow, type MilestoneUpdate } from './intent/milestones.ts';
+import type { MilestoneProgress } from './intent/model.ts';
 import type { DocWarning } from './intent/parse.ts';
 import { computeReport, modeAt, parsePeriodBound, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
@@ -293,6 +296,7 @@ export interface Overview {
   topicCount: number;
   /** AI가 해소했고 사람이 아직 확인하지 않은 검토 수 */
   aiUnconfirmed: number;
+  milestonesReview: number;
   /** 대시보드 지표 */
   health: {
     links: { ok: number; stale: number; broken: number };
@@ -314,7 +318,8 @@ export interface Todo {
   /** 왜 끊겼는지와 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (CoverIssue) */
   broken: ({ docId: string; title: string; target: string } & Pick<CoverIssue, 'reason' | 'lang' | 'candidates'>)[];
   open: DocSummary[];
-  requests: RequestItem[];
+  /** AI가 완료를 제안해 사람의 확정을 기다리는 마일스톤 */
+  milestones: WorkMilestone[];
   /** 문서 경고. 메시지 키 그대로이고, 보여주는 쪽(GUI 서버)이 번역한다 (DEC-010) */
   warnings: IntentStatus['warnings'];
   /** 기능이 몰린 심볼. 서로 다른 문서 여럿이 직접 건 함수·타입 */
@@ -341,6 +346,7 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     recent: recentPages(wiki.root, wiki.db),
     topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
     aiUnconfirmed: aiResolutions(intentCtx(wiki)).length,
+    milestonesReview: milestoneRows(wiki.db).filter(m => m.status === 'accepted' && m.progress === 'review').length,
     health: healthOf(wiki),
     activity: activityFeed(wiki.paths, wiki.db, HOME_SHOWN),
     reports: listReports(wiki.paths).slice(0, HOME_SHOWN),
@@ -413,7 +419,7 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
       return { ...l, title: titles.get(l.docId) ?? l.docId, reason: issue.reason, lang: issue.lang, candidates: issue.candidates };
     }),
     open: docs.filter(d => d.status === 'open'),
-    requests: listRequests(wiki),
+    milestones: workMilestones(wiki).filter(m => m.status === 'accepted' && m.progress === 'review'),
     warnings: status.warnings,
     crowded: status.crowded,
   };
@@ -749,7 +755,27 @@ function projectFile(wiki: Wiki, path: string): string | undefined {
 export async function pushSessionStart(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
   pruneSessions(wiki.paths, now);
   await refreshWiki(wiki, { now });
-  return onSessionStart(pushCtx(wiki, sessionId, now), renderBriefFor(wiki));
+  const ctx = pushCtx(wiki, sessionId, now);
+  // 커밋 알림의 기준점: 세션을 시작할 때의 HEAD (첫 셸 명령의 커밋도 잡게)
+  onCommits(ctx, gitHead(wiki), () => []);
+  return onSessionStart(ctx, renderBriefFor(wiki));
+}
+
+function gitHead(wiki: Wiki): string | undefined {
+  return git(wiki.root, ['rev-parse', 'HEAD'])?.trim() || undefined;
+}
+
+/** from 이후(그 커밋 제외), since 시각 이후에 만든 커밋. 브랜치만 옮긴 경우는 예전 커밋이라 빠진다 */
+function commitsSince(wiki: Wiki, from: string, since: string): string[] {
+  const out = git(wiki.root, ['log', '--format=%h %s', `--since=@${Math.floor(Date.parse(since) / 1000)}`, '-n', '10', `${from}..HEAD`]);
+  return (out ?? '').split('\n').map(l => l.trim()).filter(Boolean);
+}
+
+/** 두 알림을 하나로 (셸 명령 뒤의 연결 알림과 커밋 알림) */
+function combineNotices(a: PushAction, b: PushAction): PushAction {
+  if (b.kind === 'none') return a;
+  if (a.kind === 'none') return b;
+  return { kind: 'notice', ...(a.text || b.text ? { text: [a.text, b.text].filter(Boolean).join('\n\n') } : {}) };
 }
 
 /** 사용자가 메시지를 보낼 때 요청 기록 지시를 주입한다. 보고서를 요청하는 말이면 그 세션에 표시해 둔다 (DEC-048). */
@@ -795,7 +821,9 @@ export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Da
   const candidates = gitChangedFiles(wiki.root);
   const brokenBefore = brokenKeys(wiki.db);
   const { code } = await refreshWiki(wiki, candidates ? { paths: candidates, now } : { now });
-  return onFilesChanged(pushCtx(wiki, sessionId, now), [...code.changedPaths, ...code.removedPaths], 'shell', brokenBefore);
+  const ctx = pushCtx(wiki, sessionId, now);
+  const changed = onFilesChanged(ctx, [...code.changedPaths, ...code.removedPaths], 'shell', brokenBefore);
+  return combineNotices(changed, onCommits(ctx, gitHead(wiki), (from, since) => commitsSince(wiki, from, since)));
 }
 
 export function pushStop(wiki: Wiki, sessionId: string, stopActive: boolean, now = new Date()): PushAction {
@@ -890,6 +918,55 @@ export function getWikiReportBody(wiki: Wiki, id: string): { id: string; title: 
   return { id, title, html };
 }
 
+// ── 작업: 마일스톤과 요청 (DEC-082) ─────────────────────────
+
+export interface WorkMilestone extends Omit<MilestoneRow, 'body'> {
+  summary: string;
+  /** 이 마일스톤에 붙은 요청 (대체된 옛 마일스톤에 붙은 것 포함) */
+  requests: RequestItem[];
+}
+
+export interface WorkView {
+  milestones: WorkMilestone[];
+  /** 마일스톤에 붙지 않은 요청 (닫힌 것 포함) */
+  unlinked: RequestItem[];
+}
+
+function workMilestones(wiki: Wiki, requests: readonly RequestItem[] = []): WorkMilestone[] {
+  const byMilestone = new Map<string, RequestItem[]>();
+  for (const r of requests) {
+    if (!r.milestone) continue;
+    const id = currentMilestoneId(wiki.db, r.milestone);
+    byMilestone.set(id, [...(byMilestone.get(id) ?? []), r]);
+  }
+  return milestoneRows(wiki.db).map(({ body, ...m }) => ({ ...m, summary: clipText(summaryOf(body), 200), requests: byMilestone.get(m.id) ?? [] }));
+}
+
+/** 작업 탭: 마일스톤(진행 순)과 그에 붙은 요청, 마일스톤 없는 요청 */
+export async function getWork(wiki: Wiki): Promise<WorkView> {
+  await refreshWiki(wiki);
+  const requests = listRequests(wiki);
+  const milestones = workMilestones(wiki, requests);
+  const shown = new Set(milestones.flatMap(m => m.requests.map(r => r.id)));
+  return { milestones, unlinked: requests.filter(r => !shown.has(r.id)) };
+}
+
+/** AI가 마일스톤 진행을 기록한다. done이면 완료를 제안한다(사람이 확정) */
+export function recordMilestoneProgress(wiki: Wiki, id: string, input: MilestoneUpdate, now = new Date()): MilestoneProgress {
+  const progress = updateMilestone(wiki.paths, id, input, wiki.t, now);
+  syncIntentDocs(wiki, now);
+  logUsage(wiki.paths.usageLog, { type: 'milestone', action: input.done ? 'proposeDone' : 'progress', id }, now);
+  return progress;
+}
+
+/** 사람이 완료 제안을 확정(accept)하거나 되돌린다 */
+export function confirmWikiMilestone(wiki: Wiki, id: string, accept: boolean, reason?: string, now = new Date()): MilestoneProgress {
+  const progress = confirmMilestone(wiki.paths, id, accept, wiki.t, now, reason);
+  syncIntentDocs(wiki, now);
+  logUsage(wiki.paths.usageLog, { type: 'milestone', action: accept ? 'confirm' : 'reopen', id }, now);
+  return progress;
+}
+
 // ── 요청 목록 (PLAN.md §12.1) ───────────────────────────────
 
 export type { RequestItem };
@@ -898,8 +975,10 @@ export function listRequests(wiki: Wiki): RequestItem[] {
   return loadRequests(wiki.paths);
 }
 
-export function addUserRequest(wiki: Wiki, text: string, now = new Date()): RequestItem {
-  const item = addRequest(wiki.paths, text, wiki.t, now);
+/** milestone: 이 요청이 속한 마일스톤(승인·제안된 것). 장기 계획의 진행률을 보이는 데 쓴다 */
+export function addUserRequest(wiki: Wiki, text: string, now = new Date(), milestone?: string): RequestItem {
+  if (milestone !== undefined && !milestoneRows(wiki.db).some(m => m.id === milestone)) throw new DevWikiError('requests.badMilestone', { id: milestone });
+  const item = addRequest(wiki.paths, text, wiki.t, now, milestone);
   logUsage(wiki.paths.usageLog, { type: 'request', action: 'add', id: item.id }, now);
   return item;
 }

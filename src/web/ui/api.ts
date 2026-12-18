@@ -215,6 +215,26 @@ export interface RequestItem {
   note?: string;
   files?: string[];
   by?: 'ai' | 'human';
+  milestone?: string;
+}
+
+export interface WorkMilestone {
+  id: string;
+  title: string;
+  type?: string;
+  status: string;
+  path: string;
+  progress: 'planned' | 'active' | 'review' | 'done';
+  order: number | null;
+  due: string | null;
+  doneAt: string | null;
+  summary: string;
+  requests: RequestItem[];
+}
+
+export interface WorkView {
+  milestones: WorkMilestone[];
+  unlinked: RequestItem[];
 }
 
 export interface LinkIssue {
@@ -238,6 +258,8 @@ export interface Overview {
   recent: RecentPage[];
   topicCount: number;
   aiUnconfirmed: number;
+  /** AI가 완료를 제안해 확정을 기다리는 마일스톤 수 */
+  milestonesReview: number;
   health: {
     links: { ok: number; stale: number; broken: number };
     decisions: { total: number; linked: number };
@@ -263,7 +285,7 @@ export interface Todo {
   /** candidates: 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (covers 표기) */
   broken: (LinkIssue & { reason: string; lang: string | null; candidates: string[] })[];
   open: DocSummary[];
-  requests: RequestItem[];
+  milestones: WorkMilestone[];
   warnings: { path: string; message: string }[];
   crowded: { target: string; docs: string[] }[];
   crowdedMin: number;

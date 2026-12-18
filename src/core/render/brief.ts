@@ -1,5 +1,6 @@
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
+import { currentMilestones } from '../intent/milestones.ts';
 import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { topicTree, type TreeNode } from '../wiki/tree.ts';
 import { clipText, estimateTokens, section, summaryOf } from './text.ts';
@@ -24,6 +25,8 @@ export interface BriefOptions {
 
 /** brief에 나열할 열린 요청 수. 나머지는 개수만 알린다 */
 const REQUESTS_TOP = 5;
+/** 지금 마일스톤은 방향을 잡는 길잡이라 짧게만 넣는다 (DEC-082) */
+const MILESTONES_TOP = 2;
 
 export interface Brief {
   text: string;
@@ -34,7 +37,7 @@ export interface Brief {
   docIds: string[];
 }
 
-type PartKey = 'vision' | 'nonGoals' | 'goals' | 'topics' | 'open' | 'requests' | 'decisions' | 'stale';
+type PartKey = 'vision' | 'nonGoals' | 'goals' | 'milestones' | 'topics' | 'open' | 'requests' | 'decisions' | 'stale';
 
 interface Part {
   heading: string;
@@ -57,6 +60,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   const decisions = byStatus('accepted', "'decision'", "strength = 'must' DESC, decided_at DESC, id DESC");
   const open = byStatus('open', "'decision'", 'id');
   const requests = options.openRequests ?? [];
+  const milestones = currentMilestones(db);
   const stale = db.all<{ doc_id: string; target: string }>(
     `SELECT l.doc_id, l.target FROM links l JOIN intent_docs d ON d.id = l.doc_id
      WHERE l.state = 'stale' AND d.type NOT IN (${NARRATIVE_TYPES_SQL}) ORDER BY l.doc_id, l.target`,
@@ -69,7 +73,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   const topicBodies = new Map(db.all<{ id: string; body: string }>("SELECT id, body FROM intent_docs WHERE type = 'topic'").map(r => [r.id, r.body]));
 
   const head = [`# ${t('brief.title')}`, '', t('brief.rule')];
-  if (!vision && nonGoals.length + goals.length + decisions.length + open.length + requests.length + topics.length === 0) {
+  if (!vision && nonGoals.length + goals.length + decisions.length + open.length + requests.length + topics.length + milestones.rows.length === 0) {
     const text = [...head, '', t('brief.empty')].join('\n');
     return { text, tokens: estimateTokens(text), omittedDecisions: 0, docIds: [] };
   }
@@ -90,6 +94,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
     vision: { heading: `## ${t('brief.vision')}`, lines: [] },
     nonGoals: { heading: `## ${t('brief.nonGoals')}`, lines: [] },
     goals: { heading: `## ${t('brief.goals')}`, lines: [] },
+    milestones: { heading: `## ${t(milestones.next ? 'brief.milestoneNext' : 'brief.milestones')}`, lines: [] },
     topics: { heading: `## ${t('brief.topics')}`, lines: [] },
     open: { heading: `## ${t('brief.open')}`, lines: [] },
     requests: { heading: `## ${t('brief.requests')}`, lines: [] },
@@ -117,6 +122,13 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   }
   for (const d of nonGoals) add('nonGoals', docLine(d), d.id);
   for (const d of open) add('open', openLine(d), d.id);
+  // 예산 우선순위는 미결 결정 다음, 요청 앞이다. 보이는 자리는 목표 아래다 (DEC-082)
+  for (const m of milestones.rows.slice(0, MILESTONES_TOP)) {
+    const meta = [t(`brief.progress.${m.progress}`), m.due ? t('brief.due', { date: m.due }) : null].filter(Boolean).join(' · ');
+    const summary = clipText(summaryOf(m.body), 70);
+    add('milestones', `- ${m.id} [${meta}] ${m.title}${summary && summary !== m.title ? ` — ${summary}` : ''}`, m.id);
+  }
+  if (milestones.rows.length > MILESTONES_TOP) add('milestones', `- ${t('cli.andMore', { count: milestones.rows.length - MILESTONES_TOP })}`);
   for (const r of requests.slice(0, REQUESTS_TOP)) add('requests', `- ${r.id} ${clipText(r.text, 100)}`);
   if (requests.length > REQUESTS_TOP) add('requests', `- ${t('cli.andMore', { count: requests.length - REQUESTS_TOP })}`);
   for (const d of goals) add('goals', docLine(d), d.id);
@@ -134,7 +146,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   let shown = 0;
   for (const d of decisions) if (add('decisions', decisionLine(d), d.id)) shown++;
 
-  const body = (['vision', 'nonGoals', 'goals', 'topics', 'open', 'requests', 'decisions', 'stale'] as const)
+  const body = (['vision', 'nonGoals', 'goals', 'milestones', 'topics', 'open', 'requests', 'decisions', 'stale'] as const)
     .filter(k => parts[k].lines.length)
     .flatMap(k => ['', parts[k].heading, ...parts[k].lines]);
   const text = [...head, ...body, footer(decisions.length - shown)].join('\n');

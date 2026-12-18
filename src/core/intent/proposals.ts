@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import { toRepoRelative, type WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
-import { coverToYaml, DOC_TYPES, parseCover, TYPE_INFO, type DocType, type Strength } from './model.ts';
+import { coverToYaml, DOC_TYPES, MILESTONE_PROGRESS, parseCover, TYPE_INFO, type DocType, type MilestoneProgress, type Strength } from './model.ts';
 import { renderNewDoc, updateFrontmatter } from './parse.ts';
 import { acceptedPath, loadDocs, nextId, proposalPath } from './store.ts';
 
@@ -22,6 +22,10 @@ export interface DocInput {
   open?: boolean;
   /** 목차 트리의 상위 주제 ID (주제 페이지만) */
   parent?: string;
+  /** 마일스톤만: 로드맵 순서, 목표 날짜(YYYY-MM-DD), 처음 진행 (기본 planned, 완료는 사람이 확정하므로 done·review는 받지 않는다) */
+  order?: number;
+  due?: string;
+  progress?: MilestoneProgress;
 }
 
 export interface WrittenDoc {
@@ -38,6 +42,12 @@ export interface WrittenDoc {
 export function createDoc(paths: WikiPaths, input: DocInput, now: Date): WrittenDoc {
   if (!DOC_TYPES.includes(input.type)) throw new DevWikiError('intent.badType', { type: String(input.type), types: DOC_TYPES.join(', ') });
   if (input.open && input.type !== 'decision') throw new DevWikiError('intent.openDecisionOnly');
+  const isMilestone = input.type === 'milestone';
+  if (!isMilestone && (input.order !== undefined || input.due !== undefined || input.progress !== undefined)) throw new DevWikiError('intent.milestoneOnly');
+  if (input.due !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(input.due)) throw new DevWikiError('intent.badDue', { value: input.due });
+  if (input.progress !== undefined && (!MILESTONE_PROGRESS.includes(input.progress) || input.progress === 'done' || input.progress === 'review')) {
+    throw new DevWikiError('intent.badProgress', { value: String(input.progress) });
+  }
   const title = input.title?.trim();
   if (!title) throw new DevWikiError('intent.titleRequired');
   const covers = (input.covers ?? []).map(raw => {
@@ -71,6 +81,9 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
       status,
       title,
       parent: input.type === 'topic' ? input.parent : undefined,
+      order: isMilestone ? input.order : undefined,
+      due: isMilestone ? input.due : undefined,
+      progress: isMilestone ? (input.progress ?? 'planned') : undefined,
       covers: covers.length ? covers.map(coverToYaml) : undefined,
       supersedes: input.supersedes,
       strength: info.lifecycle && status !== 'open' ? (input.strength ?? 'should') : undefined,

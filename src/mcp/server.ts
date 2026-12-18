@@ -9,6 +9,7 @@ import {
   getBrief,
   getFileContext,
   getWikiPage,
+  recordMilestoneProgress,
   recordUsage,
   resolveStaleLinks,
   searchIntentDocs,
@@ -100,6 +101,9 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         strength: z.enum(['must', 'should']).optional(),
         open: z.boolean().optional().describe(t('mcp.arg.open')),
         parent: z.string().optional().describe(t('mcp.arg.parent')),
+        order: z.number().optional().describe(t('mcp.arg.order')),
+        due: z.string().optional().describe(t('mcp.arg.due')),
+        progress: z.enum(['planned', 'active']).optional().describe(t('mcp.arg.progress')),
       }),
     },
     input =>
@@ -113,6 +117,9 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           ...(input.strength !== undefined && { strength: input.strength }),
           ...(input.open !== undefined && { open: input.open }),
           ...(input.parent !== undefined && { parent: input.parent }),
+          ...(input.order !== undefined && { order: input.order }),
+          ...(input.due !== undefined && { due: input.due }),
+          ...(input.progress !== undefined && { progress: input.progress }),
         }, new Date(), 'mcp');
         const key = w.status === 'proposed' ? 'mcp.proposed' : w.status === 'open' ? 'mcp.openRecorded' : 'mcp.recorded';
         const head = t(key, { id: w.id, path: w.path });
@@ -129,10 +136,10 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.requestAdd'),
       annotations: WRITES,
-      inputSchema: z.object({ text: z.string().min(1).describe(t('mcp.arg.requestText')) }),
+      inputSchema: z.object({ text: z.string().min(1).describe(t('mcp.arg.requestText')), milestone: z.string().optional().describe(t('mcp.arg.requestMilestone')) }),
     },
-    ({ text }) => run('wiki_request_add', () => {
-      const item = addUserRequest(wiki, text);
+    ({ text, milestone }) => run('wiki_request_add', () => {
+      const item = addUserRequest(wiki, text, new Date(), milestone);
       return t('mcp.requestAdded', { id: item.id });
     })(),
   );
@@ -152,6 +159,24 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       const item = closeUserRequest(wiki, id, { status, note, by: 'ai' });
       return t(status === 'done' ? 'mcp.requestDone' : 'mcp.requestDeferred', { id, files: item.files?.length ?? 0 });
     })(),
+  );
+
+  server.registerTool(
+    'wiki_milestone',
+    {
+      description: t('mcp.tool.milestone'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        id: z.string(),
+        note: z.string().min(1).describe(t('mcp.arg.milestoneNote')),
+        done: z.boolean().optional().describe(t('mcp.arg.milestoneDone')),
+      }),
+    },
+    ({ id, note, done }) =>
+      run('wiki_milestone', () => {
+        const progress = recordMilestoneProgress(wiki, id, { note, ...(done !== undefined && { done }) });
+        return t(progress === 'review' ? 'mcp.milestoneDoneProposed' : 'mcp.milestoneRecorded', { id });
+      })(),
   );
 
   server.registerTool(

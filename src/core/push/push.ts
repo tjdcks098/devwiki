@@ -10,6 +10,7 @@ import { estimateTokens } from '../render/text.ts';
 import { loadRequests } from '../requests/requests.ts';
 import { logUsage } from '../usage/log.ts';
 import { loadSession, saveSession, type SessionState } from './session.ts';
+import { currentMilestones } from '../intent/milestones.ts';
 
 export interface PushContext {
   paths: WikiPaths;
@@ -184,6 +185,32 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
       ...(freshDrift.length ? { drift: freshDrift.map(s => s.docId) } : {}),
     });
   });
+}
+
+/** 커밋 줄 목록 ("abc1234 제목"). from 이후, since 시각 이후에 만든 커밋만. 못 구하면 빈 목록 */
+export type CommitLister = (from: string, since: string) => string[];
+
+/**
+ * 셸 명령 뒤 HEAD가 바뀌었으면(새 커밋) 지금 마일스톤의 진행을 갱신하라고 알린다. 막지 않는다 (DEC-082).
+ * 처음 보는 HEAD는 기록만 한다(세션 시작 때도 부른다). 브랜치를 옮겨 HEAD만 바뀐 경우는 그 뒤에 만든 커밋이 없어 알리지 않는다.
+ * 승인된 마일스톤이 없으면 알릴 것이 없다.
+ */
+export function onCommits(ctx: PushContext, head: string | undefined, listCommits: CommitLister): PushAction {
+  if (!head) return NONE;
+  const prev = withSession(ctx, state => {
+    const before = state.head ? { head: state.head, at: state.headAt ?? ctx.now.toISOString() } : null;
+    state.head = head;
+    state.headAt = ctx.now.toISOString();
+    return before;
+  });
+  if (!prev || prev.head === head) return NONE;
+  const commits = listCommits(prev.head, prev.at);
+  if (!commits.length) return NONE;
+  const { rows, next } = currentMilestones(ctx.db);
+  if (!rows.length) return decide(ctx, 'commit', NONE, { commits: commits.length, milestones: 0 });
+  const items = rows.map(m => `- ${m.id} [${ctx.t(`brief.progress.${m.progress}`)}] ${m.title}`).join('\n');
+  const text = ctx.t(next ? 'push.commitMilestoneNext' : 'push.commitMilestone', { commits: commits.map(c => `- ${c}`).join('\n'), items });
+  return decide(ctx, 'commit', { kind: 'notice', text }, { commits: commits.length, milestones: rows.map(m => m.id) });
 }
 
 /**

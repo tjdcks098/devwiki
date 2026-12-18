@@ -118,7 +118,13 @@ ul.plain > li:last-child { border-bottom: none; }
 .status-proposed, .status-open, .link-stale, .link-drift { background: var(--warn-bg); color: var(--warn); }
 .link-broken, .link-missing, .status-rejected { color: var(--danger); }
 .link-item { display: inline-block; margin: 2px 10px 2px 0; }
-.link-ok, .status-done { color: var(--ok); }
+.link-ok, .status-done, .progress-done { color: var(--ok); }
+/* 마일스톤 진행: 진행 중은 강조색, 완료 확인 대기는 주의색 (DEC-082) */
+.progress-active { background: var(--accent); color: var(--bg); }
+.progress-review { background: var(--warn-bg); color: var(--warn); }
+.milestone-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.milestone > ul.plain { margin: 6px 0 0 16px; }
+.milestone-done .milestone-head { opacity: 0.75; }
 
 button {
   font: inherit; font-size: 0.875rem; cursor: default;

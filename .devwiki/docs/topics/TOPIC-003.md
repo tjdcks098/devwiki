@@ -20,8 +20,11 @@ created_at: 2026-12-18
 | decision | DEC | 필요 | 지켜야 할 결정(배경·결정·이유·기각된 대안) |
 | spec / glossary / note | SPEC / TERM / NOTE | 바로 기록 | 명세, 용어, 메모 |
 | topic / reference | TOPIC / REF | 바로 기록 | 주제 페이지(서술), 자료 → [[위키 페이지]] |
+| milestone | MS | 필요 | 장기 계획(로드맵·마일스톤): 목표·완료 기준, 순서·목표 날짜·진행 |
 
 결정에는 강도(must/should), 결정일·확인일, 구현 상태(`implementation: design | done`)가 붙는다. 주제 페이지는 `parent`로 목차 트리를 만든다.
+
+마일스톤은 `order`(순서), `due`(목표 날짜), `progress`(planned·active·review·done), `done_at`이 붙는다. 다른 종류에 이 필드를 적으면 경고한다. 만들기와 순서·완료 기준 변경은 승인, 진행은 AI가 `wiki_milestone`로 바로 기록, 완료는 AI가 제안(review)하고 사람이 확정한다(`src/core/intent/milestones.ts`, [[DEC-082]] 제안). 진행 기록은 본문 맨 끝 "진행 기록" 절에 한 줄씩 쌓인다.
 
 비전·목표·비목표·결정은 `covers`(적용되는 코드)를 적는다. 키가 아예 없으면 "코드를 걸지 판단하지 않았다"는 뜻으로 보고 경고한다(`src/core/intent/parse.ts`). 원칙·계획처럼 코드와 무관한 문서는 `covers: []`로 적어 경고를 끈다. 대체·거절된 문서는 효력이 없어 경고하지 않는다.
 

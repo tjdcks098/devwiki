@@ -1,4 +1,4 @@
-export const DOC_TYPES = ['vision', 'goal', 'non-goal', 'decision', 'spec', 'glossary', 'note', 'topic', 'reference'] as const;
+export const DOC_TYPES = ['vision', 'goal', 'non-goal', 'decision', 'spec', 'glossary', 'note', 'topic', 'reference', 'milestone'] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
 /**
@@ -12,6 +12,23 @@ export const NARRATIVE_TYPES_SQL = NARRATIVE_TYPES.map(t => `'${t}'`).join(', ')
 /** 결정의 구현 상태 (PLAN.md §13.4). "적용됐어?"에 답한다 */
 export const IMPLEMENTATIONS = ['design', 'done'] as const;
 export type Implementation = (typeof IMPLEMENTATIONS)[number];
+
+/**
+ * 마일스톤의 진행 (장기 계획, DEC-082). 문서 상태(status: 승인)와 따로 간다.
+ * review는 AI가 완료를 제안한 상태다. 사람이 확정하면 done, 아니면 active로 돌아간다.
+ */
+export const MILESTONE_PROGRESS = ['planned', 'active', 'review', 'done'] as const;
+export type MilestoneProgress = (typeof MILESTONE_PROGRESS)[number];
+
+export interface MilestoneInfo {
+  /** 로드맵 순서 (작을수록 먼저). 없으면 맨 뒤 */
+  order: number | null;
+  /** 목표 날짜 YYYY-MM-DD */
+  due: string | null;
+  progress: MilestoneProgress;
+  /** 사람이 완료를 확정한 날 */
+  doneAt: string | null;
+}
 
 /**
  * open은 "나중에 정하자"고 미룬 결정이다 (PLAN.md §12.2). 승인 없이 기록하고, 관련 코드를 다룰 때
@@ -48,6 +65,8 @@ export const TYPE_INFO: Record<DocType, TypeInfo> = {
   note: { prefix: 'NOTE', folder: 'notes', needsApproval: false, lifecycle: false, expectsCovers: false },
   topic: { prefix: 'TOPIC', folder: 'topics', needsApproval: false, lifecycle: false, expectsCovers: false },
   reference: { prefix: 'REF', folder: 'references', needsApproval: false, lifecycle: false, expectsCovers: false },
+  // 만들기·순서 변경은 방향을 정하는 일이라 승인을 받는다. 진행 기록은 wiki_milestone로 AI가 바로 남긴다 (DEC-082)
+  milestone: { prefix: 'MS', folder: 'milestones', needsApproval: true, lifecycle: false, expectsCovers: false },
 };
 
 export type CoverKind = 'file' | 'glob' | 'symbol';
@@ -74,6 +93,8 @@ export interface IntentDoc {
   parent: string | null;
   /** 결정의 구현 상태 (결정만) */
   implementation: Implementation | null;
+  /** 마일스톤의 순서·목표 날짜·진행 (마일스톤만) */
+  milestone: MilestoneInfo | null;
   /** 루트 기준 '/' 표기 */
   path: string;
   fileHash: string;

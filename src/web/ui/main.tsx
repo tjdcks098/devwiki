@@ -1,5 +1,5 @@
 // DevWiki GUI: 사람이 위키를 훑어보고 제안·요청·stale을 처리하는 화면.
-// 홈(대시보드), 구조(목차·관계 그래프), 결정, 코드, 문서, 할 일(제안·AI 해소 확인·stale·요청·경고) (PLAN.md §13).
+// 홈(대시보드), 구조(목차·관계 그래프), 결정, 코드, 문서, 검토(제안·AI 해소 확인·stale·경고·완료 확인), 작업(마일스톤·요청) (PLAN.md §13, DEC-082).
 import { Fragment, render, type ComponentChildren } from 'preact';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -40,6 +40,8 @@ import {
   type LastCodeChanges,
   type SymbolChanges,
   type Todo,
+  type WorkMilestone,
+  type WorkView,
   type WikiGraph,
 } from './api.ts';
 import { GraphView } from './graph.tsx';
@@ -193,7 +195,7 @@ function Loading({ error, retry }: { error?: string; retry?: () => void }) {
   );
 }
 
-function Badge({ kind, value }: { kind: 'type' | 'status' | 'link' | 'impl' | 'source' | 'seen'; value: string }) {
+function Badge({ kind, value }: { kind: 'type' | 'status' | 'link' | 'impl' | 'source' | 'seen' | 'progress'; value: string }) {
   return <span class={`badge ${kind}-${value}`}>{t(`gui.${kind}.${value}`)}</span>;
 }
 
@@ -496,6 +498,67 @@ function RequestRow({ r, done }: { r: RequestItem; done: () => void }) {
   );
 }
 
+// ── 작업: 마일스톤과 요청 (DEC-082) ─────────────────────────
+
+function MilestoneItem({ m, done }: { m: WorkMilestone; done: () => void }) {
+  const open = m.requests.filter(r => r.status === 'open');
+  const closed = m.requests.filter(r => r.status !== 'open');
+  return (
+    <li class={`milestone milestone-${m.progress}`}>
+      <div class="milestone-head">
+        <Badge kind="progress" value={m.progress} />
+        {m.status === 'proposed' && <Badge kind="status" value="proposed" />}
+        <DocLink doc={m} />
+        {m.due && <span class="muted small">{t('gui.work.due', { date: m.due })}</span>}
+        {m.doneAt && <span class="muted small">{t('gui.work.doneAt', { date: m.doneAt })}</span>}
+        {m.requests.length > 0 && <span class="muted small">{t('gui.work.requestProgress', { closed: closed.length, total: m.requests.length })}</span>}
+      </div>
+      {m.summary && <div class="muted small">{m.summary}</div>}
+      {open.length > 0 && <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={done} />)}</ul>}
+      {closed.length > 0 && (
+        <details>
+          <summary>{t('gui.requests.closed')} ({closed.length})</summary>
+          <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={done} />)}</ul>
+        </details>
+      )}
+    </li>
+  );
+}
+
+/** 작업 탭: 장기 계획(마일스톤, 진행 순)과 그에 붙은 요청, 마일스톤 없는 요청 */
+function WorkPage() {
+  const { data, error, reload } = useLoad(() => get<WorkView>('work'), []);
+  if (!data) return <Loading error={error} retry={reload} />;
+  const live = data.milestones.filter(m => m.progress !== 'done');
+  const finished = data.milestones.filter(m => m.progress === 'done');
+  const open = data.unlinked.filter(r => r.status === 'open');
+  const closed = data.unlinked.filter(r => r.status !== 'open');
+  return (
+    <>
+      <Section id="work-milestones" title={t('gui.work.milestones')} count={live.length}>
+        {data.milestones.length === 0 ? <p class="muted">{t('gui.work.noMilestones')}</p> : (
+          <ul class="plain milestones">{live.map(m => <MilestoneItem key={m.id} m={m} done={reload} />)}</ul>
+        )}
+        {finished.length > 0 && (
+          <details>
+            <summary>{t('gui.work.finished')} ({finished.length})</summary>
+            <ul class="plain milestones">{finished.map(m => <MilestoneItem key={m.id} m={m} done={reload} />)}</ul>
+          </details>
+        )}
+      </Section>
+      <Section id="work-requests" title={t(data.milestones.length ? 'gui.work.unlinked' : 'gui.todo.requests')} count={open.length}>
+        {open.length ? <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
+        {closed.length > 0 && (
+          <details>
+            <summary>{t('gui.requests.closed')} ({closed.length})</summary>
+            <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul>
+          </details>
+        )}
+      </Section>
+    </>
+  );
+}
+
 // ── 위키 구조 공통 ───────────────────────────────────────────
 
 type Chips = Map<string, { decisions: number; stale: number }>;
@@ -695,18 +758,20 @@ interface QueueItem {
   content: ComponentChildren;
 }
 
-/** 홈의 할 일 큐: 급한 것(끊김·승인 대기)부터 몇 개만 보여주고 나머지는 할 일 탭으로 */
+/** 홈의 검토 큐: 급한 것(끊김·승인 대기)부터 몇 개만 보여주고 나머지는 검토 탭으로. 요청은 작업 탭의 일이라 넣지 않는다 */
 function queueOf(data: Overview): QueueItem[] {
   const link = (l: LinkIssue) => <><IdChip id={l.docId} /> → <code>{l.target}</code></>;
   return [
-    ...data.broken.map(l => ({ key: `b:${l.docId}|${l.target}`, tone: 'danger' as Tone, kind: 'broken', href: '#/todo/broken', content: link(l) })),
-    ...data.proposals.map(d => ({ key: `p:${d.id}`, tone: 'warn' as Tone, kind: 'proposals', href: '#/todo/proposals', content: <DocLink doc={d} /> })),
+    ...data.broken.map(l => ({ key: `b:${l.docId}|${l.target}`, tone: 'danger' as Tone, kind: 'broken', href: '#/review/broken', content: link(l) })),
+    ...data.proposals.map(d => ({ key: `p:${d.id}`, tone: 'warn' as Tone, kind: 'proposals', href: '#/review/proposals', content: <DocLink doc={d} /> })),
     ...(data.aiUnconfirmed > 0
-      ? [{ key: 'ai', tone: 'info' as Tone, kind: 'ai', href: '#/todo/ai', content: <a class="queue-link" href="#/todo/ai">{t('gui.home.aiQueue', { count: data.aiUnconfirmed })}</a> }]
+      ? [{ key: 'ai', tone: 'info' as Tone, kind: 'ai', href: '#/review/ai', content: <a class="queue-link" href="#/review/ai">{t('gui.home.aiQueue', { count: data.aiUnconfirmed })}</a> }]
       : []),
-    ...data.stale.map(l => ({ key: `s:${l.docId}|${l.target}`, tone: 'warn' as Tone, kind: 'stale', href: '#/todo/stale', content: link(l) })),
-    ...data.requests.map(r => ({ key: `r:${r.id}`, tone: 'info' as Tone, kind: 'requests', href: '#/todo/requests', content: <span>{r.text}</span> })),
-    ...data.open.map(d => ({ key: `o:${d.id}`, tone: 'info' as Tone, kind: 'open', href: '#/todo/open', content: <DocLink doc={d} /> })),
+    ...(data.milestonesReview > 0
+      ? [{ key: 'ms', tone: 'warn' as Tone, kind: 'milestones', href: '#/review/milestones', content: <a class="queue-link" href="#/review/milestones">{t('gui.home.milestoneQueue', { count: data.milestonesReview })}</a> }]
+      : []),
+    ...data.stale.map(l => ({ key: `s:${l.docId}|${l.target}`, tone: 'warn' as Tone, kind: 'stale', href: '#/review/stale', content: link(l) })),
+    ...data.open.map(d => ({ key: `o:${d.id}`, tone: 'info' as Tone, kind: 'open', href: '#/review/open', content: <DocLink doc={d} /> })),
   ];
 }
 
@@ -777,7 +842,7 @@ function Home() {
         {data.vision ? <><span class="muted small">{t('gui.home.vision')}</span> <DocLink doc={data.vision} /></> : <span class="muted">{t('gui.home.noVision')}</span>}
       </p>
       <div class="stats">
-        {cards.map(c => <StatCard key={c.key} label={t(`gui.todo.${c.key}`)} value={c.value} tone={c.tone} href={`#/todo/${c.key}`} />)}
+        {cards.map(c => <StatCard key={c.key} label={t(`gui.todo.${c.key}`)} value={c.value} tone={c.tone} href={c.key === 'requests' ? '#/work' : `#/review/${c.key}`} />)}
         <StatCard label={t('gui.home.unseen')} value={unseen.length} tone="info" href="#/recent/page" />
         {changes?.available && <StatCard label={t('gui.home.unreviewedChanges', { total: changes.files.length })} value={unreviewed} tone="info" href="#/recent/changes" />}
       </div>
@@ -813,7 +878,7 @@ function Home() {
                 ))}
               </ul>
             )}
-            {queue.length > 0 && <p class="more"><a href="#/todo">{t('gui.home.all', { count: queue.length })}</a></p>}
+            {queue.length > 0 && <p class="more"><a href="#/review">{t('gui.home.all', { count: queue.length })}</a></p>}
           </Section>
           <Section title={t('gui.home.recent')}>
             {data.recent.length ? <RecentList pages={data.recent.slice(0, HOME_SHOWN)} /> : <p class="muted">{t('gui.none')}</p>}
@@ -2779,14 +2844,12 @@ function TodoPage({ focus }: { focus: string | null }) {
   // 홈의 숫자 카드에서 들어오면 그 목록으로 내려간다. 제안 카드가 다 그려지면 한 번 더 맞춘다
   useScrollOnce(focus && `${focus}|${proposalsLoaded || !data?.proposals.length}`, !!data, () => document.getElementById(`todo-${focus}`), 'start');
   if (!data) return <Loading error={error} retry={reload} />;
-  const open = data.requests.filter(r => r.status === 'open');
-  const closed = data.requests.filter(r => r.status !== 'open');
   const counts = {
     proposals: data.proposals.length,
     ai: data.ai.length,
+    milestones: data.milestones.length,
     stale: data.stale.length,
     broken: data.broken.length,
-    requests: open.length,
     open: data.open.length,
     warnings: data.warnings.length,
     crowded: data.crowded.length,
@@ -2796,7 +2859,7 @@ function TodoPage({ focus }: { focus: string | null }) {
     <>
       <div class="todo-jump">
         {Object.entries(counts).map(([key, n]) => (
-          <a key={key} href={`#/todo/${key}`} class={n > 0 ? '' : 'faded'}>{t(`gui.todo.${key}`)} <span class="count">{n}</span></a>
+          <a key={key} href={`#/review/${key}`} class={n > 0 ? '' : 'faded'}>{t(`gui.todo.${key}`)} <span class="count">{n}</span></a>
         ))}
       </div>
       {nothing && <p class="all-clear">{t('gui.home.allClear')}</p>}
@@ -2835,15 +2898,24 @@ function TodoPage({ focus }: { focus: string | null }) {
           </ul>
         </Section>
       )}
-      <Section id="todo-requests" title={t('gui.todo.requests')} count={counts.requests}>
-        {open.length ? <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
-        {closed.length > 0 && (
-          <details>
-            <summary>{t('gui.requests.closed')} ({closed.length})</summary>
-            <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul>
-          </details>
-        )}
-      </Section>
+      {counts.milestones > 0 && (
+        <Section id="todo-milestones" title={t('gui.todo.milestones')} count={counts.milestones}>
+          <p class="muted small">{t('gui.todo.milestonesHint')}</p>
+          <ul class="plain">
+            {data.milestones.map(m => (
+              <li key={m.id} class="milestone-confirm">
+                <DocLink doc={m} />
+                {m.summary && <div class="muted small">{m.summary}</div>}
+                <div class="buttons">
+                  <ActionButton label={t('gui.action.confirmDone')} kind="primary" run={() => post(`milestones/${enc(m.id)}/confirm`, { accept: true })} done={reload} />
+                  <TextAction label={t('gui.action.notDone')} prompt={t('gui.prompt.notDoneReason')} required={false}
+                    run={reason => post(`milestones/${enc(m.id)}/confirm`, { accept: false, ...(reason ? { reason } : {}) })} done={reload} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       {counts.open > 0 && (
         <Section id="todo-open" title={t('gui.home.open')} count={counts.open}>
           <ul class="plain">{data.open.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul>
@@ -3010,7 +3082,8 @@ const NAV = [
   { hash: '#/decisions', key: 'gui.nav.decisions', go: 'd' },
   { hash: '#/code', key: 'gui.nav.code', go: 'c' },
   { hash: '#/docs', key: 'gui.nav.docs', go: 'w' },
-  { hash: '#/todo', key: 'gui.nav.todo', go: 't' },
+  { hash: '#/review', key: 'gui.nav.todo', go: 't' },
+  { hash: '#/work', key: 'gui.nav.work', go: 'p' },
 ];
 
 /** 글자를 받는 입력칸에 초점이 있나. 체크박스·라디오·버튼은 글자를 받지 않으므로 단축키를 막지 않는다 */
@@ -3314,18 +3387,19 @@ function App() {
   // 문서 주소 뒤의 '#절'은 [[ID#절]] 링크가 붙인다 (docHref)
   const doc = /^#\/docs\/([^#]+)(?:#(.*))?$/.exec(hash);
   const code = /^#\/code(?:\/([^#]*))?(?:#(.*))?$/.exec(hash);
-  const todo = /^#\/todo(?:\/(\w+))?$/.exec(hash);
+  const todo = /^#\/review(?:\/(\w+))?$/.exec(hash);
   const recent = /^#\/recent(?:\/(\w+))?$/.exec(hash);
   const grep = /^#\/grep(?:\/([^#]*))?$/.exec(hash);
   const report = /^#\/reports\/([^/#]+)$/.exec(hash);
   const codePath = code ? (code[1] ?? '').split('/').map(decode).join('/') : '';
-  // 예전 주소(제안함·요청)는 할 일 탭의 그 목록으로 보낸다
-  const legacy = hash === '#/proposals' ? 'proposals' : hash === '#/requests' ? 'requests' : null;
+  // 예전 주소(제안함)는 검토 탭의 그 목록으로 보낸다. 할 일 탭(#/todo)과 요청은 아래 효과에서 새 주소로 바꾼다
+  const legacy = hash === '#/proposals' ? 'proposals' : null;
   // key: 다른 문서로 옮기면 펼침 상태(더 보기·대체 접기)를 새로 시작한다
   const page = doc ? <DocPage key={decode(doc[1]!)} id={decode(doc[1]!)} section={doc[2] ? decode(doc[2]) : null} />
     // 파일마다 새로 만든다: 소스를 펼친 상태와 강조한 줄이 다른 파일로 넘어가지 않게
     : code ? <CodePage key={codePath} path={codePath} symbol={code[2] ? decode(code[2]) : null} />
     : todo || legacy ? <TodoPage focus={todo?.[1] ?? legacy} />
+    : hash === '#/work' ? <WorkPage />
     : recent ? <RecentTab kind={recent[1] ?? 'all'} />
     : grep ? <GrepPage key={grep[1] ?? ''} query={decode((grep[1] ?? '').split('?')[0]!)} options={new URLSearchParams((grep[1] ?? '').split('?')[1] ?? '')} />
     : report ? <ReportPage id={decode(report[1]!)} />
@@ -3337,6 +3411,9 @@ function App() {
   useEffect(() => {
     if (hash === '#/home/recent') replaceHash('#/recent/page');
     else if (hash === '#/reports') replaceHash('#/recent/report');
+    // 할 일 탭은 검토(판정할 것)와 작업(요청·마일스톤)으로 나뉘었다 (DEC-082)
+    else if (hash === '#/requests' || hash === '#/todo/requests') replaceHash('#/work');
+    else if (/^#\/todo(\/\w+)?$/.test(hash)) replaceHash(hash.replace('#/todo', '#/review'));
   }, [hash]);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -3348,7 +3425,7 @@ function App() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/todo' : recent || report ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash;
+  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/review' : recent || report ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash;
   return (
     <>
       <nav ref={nav}>

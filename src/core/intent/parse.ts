@@ -5,11 +5,14 @@ import {
   DOC_STATUSES,
   DOC_TYPES,
   IMPLEMENTATIONS,
+  MILESTONE_PROGRESS,
   TYPE_INFO,
   parseCover,
   type DocStatus,
   type DocType,
   type Implementation,
+  type MilestoneInfo,
+  type MilestoneProgress,
   type IntentDoc,
   type Strength,
 } from './model.ts';
@@ -118,6 +121,22 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
     return v;
   };
 
+  let milestone: MilestoneInfo | null = null;
+  if (docType === 'milestone') {
+    const orderRaw = fm['order'];
+    let order: number | null = null;
+    if (typeof orderRaw === 'number' && Number.isFinite(orderRaw)) order = orderRaw;
+    else if (orderRaw !== undefined && orderRaw !== null) warn('intent.warn.badValue', { field: 'order', value: String(orderRaw), allowed: '1, 2, 3…' });
+    let progress = (str('progress') ?? 'planned') as MilestoneProgress;
+    if (!MILESTONE_PROGRESS.includes(progress)) {
+      warn('intent.warn.badValue', { field: 'progress', value: progress, allowed: MILESTONE_PROGRESS.join(', ') });
+      progress = 'planned';
+    }
+    milestone = { order, due: date('due'), progress, doneAt: date('done_at') };
+  } else {
+    for (const key of ['order', 'due', 'progress']) if (fm[key] !== undefined) warn('intent.warn.notForType', { field: key, type: 'milestone' });
+  }
+
   return {
     doc: {
       id,
@@ -133,6 +152,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
       rejectedReason: str('rejected_reason'),
       parent,
       implementation,
+      milestone,
       path,
       fileHash: sha1(text),
     },

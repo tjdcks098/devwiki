@@ -177,6 +177,11 @@ export const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE files ADD COLUMN text INTEGER;
   `,
+  // v8 (2026-12-19): 마일스톤의 순서·목표 날짜·진행 (JSON, MilestoneInfo). 작업 탭과 brief가 Markdown을 다시 읽지 않게 둔다.
+  `
+  ALTER TABLE intent_docs ADD COLUMN plan TEXT;
+  DELETE FROM meta WHERE key = 'intent_cache';
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

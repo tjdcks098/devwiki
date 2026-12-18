@@ -29,6 +29,9 @@ export interface SessionState {
   reportId?: string;
   /** 보고서를 쓰라고 이미 한 번 막았다. 잘못 알아본 요청이 매번 막지 않도록 요청당 한 번만 막는다 */
   reportNagged?: boolean;
+  /** 마지막으로 본 git HEAD와 그때 시각. 셸 명령 뒤 HEAD가 바뀌었으면 커밋으로 보고 마일스톤 진행을 묻는다 (DEC-082) */
+  head?: string;
+  headAt?: string;
 }
 
 const EMPTY: SessionState = { shown: {}, changed: [], notified: {}, edits: [] };
