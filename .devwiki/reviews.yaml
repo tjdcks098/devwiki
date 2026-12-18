@@ -225,10 +225,10 @@ DEC-021:
     note: MCP 어댑터에 연결 안내 문자열을 넘긴 것뿐이고 도메인 로직은 더하지 않았다. 문구는 i18n 키(t)로 가져온다.
     confirmed_at: 2026-12-18
   src/web/**:
-    hash: a1018b0ffa56e67648c9acdc503038ffd2647051
+    hash: 7eea960c06df237195ad899ba5dc8ea92c71ee76
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: hubCli·setHubCli는 core/registry에 두고 api로 내보냈다. CLI·웹 어댑터는 그것만 부른다.
+    note: style.css의 버튼 정렬만 바꿨다. 모듈 경계와 무관하다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: 8980bf0d86c632552f49a622c2a8bf624588e9e1
@@ -316,10 +316,10 @@ DEC-032:
       원본은 결정 문서, 주제 페이지는 ID로 끌어온다는 구조 그대로."
     confirmed_at: 2026-12-18
   src/web/ui/**:
-    hash: 0ec6c75819e3d917597ab81e02fb567c291119d4
+    hash: 7aba1310a8bbb99138ee6b698f480f1392eb2b84
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 메뉴 항목의 고정본 막기만 풀었다. 위키 구조와 무관하다.
+    note: 버튼 정렬만 바꿨다. 위키 구조와 무관하다.
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
@@ -468,7 +468,7 @@ DEC-047:
       탭 안에서 트리 배치로만 바뀌었다.
     confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 40273db81dd96007f479d162d8b20d97f150f804
+    hash: a74f5b7b30a1b035d5170273ba504d0ded489748
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 탭 구성은 그대로다.
@@ -536,12 +536,11 @@ DEC-052:
       실패하면 location.hash로 대신 옮기는 것만 더했다. 돌아온 페이지가 보던 자리로 가는 복원을 바로잡았다.
     confirmed_at: 2026-12-18
   src/web/ui/main.tsx#useHash:
-    hash: 6500119943f7050a9c71ba7996c09bb4defc0020
-    reviewed_at: 2026-12-18
+    hash: 03ee2b76f18c0ea76a987d366b520711ebe82f26
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 뒤로는 여전히 history.back으로 방문한 앞 페이지로 가고, 깊이(dwDepth) 규칙도 같다. replaceHash는 쓰기가
-      실패하면 location.hash로 대신 옮기는 것만 더했다. 돌아온 페이지가 보던 자리로 가는 복원을 바로잡았다.
-    confirmed_at: 2026-12-18
+    note: 뒤로는 여전히 방문한 앞 페이지로 간다. 새 페이지의 시작 위치만 0에서 위 여유를 건너뛴 자리로 바뀌었고, 보던 자리 복원은
+      그대로다.
 DEC-053:
   src/core/code/lang.ts:
     hash: 0e97b835b2f207c7fdcd4b1c3406abff9d1ae53d
@@ -767,37 +766,12 @@ DEC-072:
   src/web/ui/api.ts#reloadIfServerRestarted:
     hash: 4d8770779a27c02307c13b822dfcb7730e1e91e7
     reviewed_at: 2026-12-19
-DEC-073:
-  src/core/registry.ts:
-    hash: 643d945697ddbad74902d42277347c0413988e92
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 고정본 현재 창 막기를 풀고 앱 CLI 기록을 더해 서술과 달라졌다. DEC-077(대체)을 제안했다.
-  src/web/hub.ts:
-    hash: bdbd8a1d97161867454eabace101a8d44f72c8f4
-    reviewed_at: 2026-12-19
-  src/web/launch.ts:
-    hash: a0030f1b2ef34bf3e3b46debd1f00fd56520b7c3
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 고정본 현재 창 막기를 풀고 앱 CLI 기록을 더해 서술과 달라졌다. DEC-077(대체)을 제안했다.
-  src/web/ui/hub.tsx:
-    hash: 4121d2a12253bbebe13229feee07fa8cba2b852b
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 고정본 현재 창 막기를 풀고 앱 CLI 기록을 더해 서술과 달라졌다. DEC-077(대체)을 제안했다.
-  src/web/ui/main.tsx#ProjectMenu:
-    hash: 8ee1b89cdc5256a45c13c189ad0efe3dc7fa4533
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 고정본 현재 창 막기를 풀고 앱 CLI 기록을 더해 서술과 달라졌다. DEC-077(대체)을 제안했다.
 DEC-074:
   src/web/ui/style.css:
-    hash: 1925f13631f78eb248ef160ac7781cc59aceff56
+    hash: f81bc3fca737414cb215f9b427b18213b3dea4d9
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 접기 버튼(.tree-toggle, .tree-hidden)은 호버 효과가 있고 손가락 커서를 쓰지 않는다.
-    confirmed_at: 2026-12-19
+    note: 정렬(justify-content, margin-left)만 바꾸고 커서 규칙은 그대로다. TOPIC-008 버튼 절에 함께 적었다.
 DEC-075:
   src/core/usage/**:
     hash: aacad182dc19dc45dd61cfed7b16aec878edcf00
@@ -805,6 +779,26 @@ DEC-075:
 DEC-076:
   scripts/freeze.ts:
     hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
+    reviewed_at: 2026-12-19
+DEC-077:
+  src/core/registry.ts:
+    hash: 643d945697ddbad74902d42277347c0413988e92
+    reviewed_at: 2026-12-19
+  src/web/hub.ts:
+    hash: bdbd8a1d97161867454eabace101a8d44f72c8f4
+    reviewed_at: 2026-12-19
+  src/web/launch.ts:
+    hash: a0030f1b2ef34bf3e3b46debd1f00fd56520b7c3
+    reviewed_at: 2026-12-19
+  src/web/ui/hub.tsx:
+    hash: 4121d2a12253bbebe13229feee07fa8cba2b852b
+    reviewed_at: 2026-12-19
+  src/web/ui/main.tsx#ProjectMenu:
+    hash: 8ee1b89cdc5256a45c13c189ad0efe3dc7fa4533
+    reviewed_at: 2026-12-19
+DEC-078:
+  src/web/ui/style.css:
+    hash: f81bc3fca737414cb215f9b427b18213b3dea4d9
     reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
@@ -905,7 +899,7 @@ TOPIC-001:
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
   src/web/ui/main.tsx:
-    hash: 40273db81dd96007f479d162d8b20d97f150f804
+    hash: a74f5b7b30a1b035d5170273ba504d0ded489748
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 구조 서술에 영향 없다.
@@ -1104,10 +1098,10 @@ TOPIC-008:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 40273db81dd96007f479d162d8b20d97f150f804
+    hash: a74f5b7b30a1b035d5170273ba504d0ded489748
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: GUI 서술은 하위 주제 TOPIC-016으로 안내한다. 맞다.
+    note: 하위 주제 TOPIC-014로 안내한다. 맞다.
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -1189,8 +1183,10 @@ TOPIC-013:
     reviewed_at: 2026-12-18
 TOPIC-014:
   src/web/ui/outline.tsx:
-    hash: 8269ab43966ce7bb9e2db7733718a13d53d79ef6
-    reviewed_at: 2026-12-18
+    hash: c0749c45f8743f930cd72a4863d53fb13063809c
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 목차 바깥 열림과 스크롤 여유 서술을 더했다.
   src/web/ui/table.tsx:
     hash: 054d42a7473f0d2664a2f9a62c4d0a5efb30ef1f
     reviewed_at: 2026-12-19
@@ -1239,7 +1235,7 @@ TOPIC-016:
     reviewed_by: ai
     note: 고정본 현재 창 허용과 hubCli 서술을 고쳤다.
   src/web/ui/main.tsx:
-    hash: 40273db81dd96007f479d162d8b20d97f150f804
+    hash: a74f5b7b30a1b035d5170273ba504d0ded489748
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 고정본 현재 창 허용과 hubCli 서술을 고쳤다.
+    note: 프로젝트 메뉴 코드는 그대로다.

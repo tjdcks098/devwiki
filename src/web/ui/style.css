@@ -72,6 +72,10 @@ nav a.current { color: var(--text); background: var(--code-bg); font-weight: 600
 
 /* 공백 없는 긴 토큰(경로, a_b·c_d 나열)이 좁은 화면에서 줄 끝을 넘으면 그 자리에서 끊는다 */
 main { max-width: 1080px; margin: 0 auto; padding: 24px; overflow-wrap: break-word; }
+/* 프로젝트 화면의 스크롤 여유: 본문이 끝나도 화면의 40%만큼 더 올리고, 위로도 20%만큼 더 내릴 수 있다.
+   새 페이지와 "맨 위로"는 위 여유를 건너뛴 자리에서 시작한다(outline.tsx의 PAGE_TOP_GAP). 내용이 짧아도
+   그 자리까지 스크롤되도록 높이를 화면 이상으로 잡는다 */
+main.page { padding-top: calc(24px + 20vh); padding-bottom: calc(24px + 40vh); min-height: 100vh; }
 /* --nav-h: 붙박이 nav의 실제 높이(App이 잰다). 폭에 따라 nav가 1~3줄이 되므로 고정값으로는 절 머리가 nav에 가린다 */
 section { margin: 24px 0; scroll-margin-top: calc(var(--nav-h, 3.5rem) + 8px); }
 h1 { font-size: 1.6rem; margin: 8px 0; line-height: 1.3; }
@@ -123,7 +127,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; margin-top: 8px; }
+/* 동작 버튼(승인·거절, 완료·보류, 확인·취소 등)은 오른쪽에 모은다. 이동·보기 전환 버튼(탭, 뒤로, 목록으로)은 읽는 흐름대로 왼쪽에 둔다 */
+.buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; margin-top: 8px; }
 .text-action { margin-top: 8px; width: 100%; }
 .text-action label { display: block; font-size: 0.875rem; color: var(--muted); }
 .text-action textarea { display: block; width: 100%; margin-top: 4px; font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
@@ -314,6 +319,9 @@ ul.decision-list > li { padding: 4px 0; }
 .page-outline:hover .outline-line:not(.active) { background: var(--muted); }
 .outline-panel { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); width: 260px; max-height: 70vh; overflow-y: auto; display: none; flex-direction: column; gap: 1px; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
 .page-outline:hover .outline-panel, .page-outline:focus-within .outline-panel, .page-outline.open .outline-panel { display: flex; }
+/* 목차 선 왼쪽(본문 바깥)에 글자 목차(260px)가 들어갈 여유가 있으면 본문을 가리지 않게 바깥으로 연다.
+   선의 왼쪽 끝은 50% - 552px이므로 그 값이 268px 이상, 곧 창이 1640px 이상일 때다(스크롤 막대 몫 20px을 더 잡는다) */
+@media (min-width: 1660px) { .outline-panel { left: auto; right: 100%; } }
 .outline-title { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 2px 8px 6px; }
 .outline-item { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 5px; padding: 4px 8px; color: var(--muted); font: inherit; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .outline-item.l3 { padding-left: 20px; font-size: 0.8rem; }
@@ -576,7 +584,7 @@ ul.plain.linked-symbols > li { padding: 2px 0; border: none; white-space: nowrap
 
 /* 제안 묶음 처리 */
 .batch-bar { position: sticky; top: calc(var(--nav-h, 3.5rem) + 4px); z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
-.batch-bar .buttons { margin-top: 0; }
+.batch-bar .buttons { margin-top: 0; margin-left: auto; }
 .batch-bar .text-action { flex-basis: 100%; }
 .card input.pick { margin-right: 8px; vertical-align: middle; }
 .card.picked { border-color: var(--accent); }

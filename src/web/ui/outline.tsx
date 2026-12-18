@@ -39,6 +39,16 @@ function activeIndex(headings: Heading[]): number {
   return active;
 }
 
+/**
+ * 페이지 본문 위에는 화면 높이의 20%만큼 여유가 있다(style.css의 main.page). 사람이 더 올려 볼 수 있게 둔 것이라,
+ * 새 페이지와 "맨 위로"는 그 여유를 건너뛴 자리, 곧 여유가 없을 때와 같은 자리에서 시작한다.
+ */
+export const PAGE_TOP_GAP = 0.2;
+
+export function scrollToPageTop() {
+  window.scrollTo({ top: Math.round(innerHeight * PAGE_TOP_GAP) });
+}
+
 export function PageOutline({ root, label, topLabel }: { root: () => HTMLElement | null; label: string; topLabel: string }) {
   const [headings, setHeadings] = useState<Heading[]>([]);
   const [active, setActive] = useState(0);
@@ -96,7 +106,7 @@ export function PageOutline({ root, label, topLabel }: { root: () => HTMLElement
   };
   // 페이지 제목·요약은 h1·머리 칸이라 목차 항목이 아니므로, 맨 위로 가는 길을 따로 둔다
   const goTop = () => {
-    window.scrollTo({ top: 0 });
+    scrollToPageTop();
     setActive(0);
     setOpen(false);
   };

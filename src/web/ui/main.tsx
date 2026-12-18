@@ -46,7 +46,7 @@ import { GraphView } from './graph.tsx';
 import { DataTable, useViewState, writeHistoryState, type Column, type PagerText } from './table.tsx';
 import { DocChip } from './chip.tsx';
 import { docHref, Markdown, slug } from './markdown.tsx';
-import { PageOutline } from './outline.tsx';
+import { PageOutline, scrollToPageTop } from './outline.tsx';
 import { SourceView, type SourceFocus, type SourceMark } from './source.tsx';
 import { DirGraphView } from './dirgraph.tsx';
 import { foldDiff, getSeen, lineDiff, markSeen, seenSince, loadChangesSeen, saveChangesSeen } from './seen.ts';
@@ -2944,9 +2944,12 @@ function cancelRestore() {
 }
 
 // 새로 고침하거나 다른 문서에서 돌아와 이 앱이 다시 시작돼도, 그 항목에 적어 둔 자리로 간다
+/** 적어 둔 자리가 없으면 맨 위 자리에서 시작한다. 아직 화면을 그리기 전이라 높이가 모자라 첫 그림 뒤에 간다 */
+let startAtTop = false;
 {
   const y = savedScrollOf(history.state);
   if (y !== null) { scrollSaved = true; restoreScroll(y); }
+  else startAtTop = true;
 }
 
 /**
@@ -2980,13 +2983,13 @@ function useHash(): string {
         navDepth += 1;
         writeHistoryState({ ...(history.state ?? {}), dwDepth: navDepth });
         scrollSaved = false;
-        scrollTo(0, 0);
+        scrollToPageTop();
       } else {
         navDepth = known;
         const y = savedScrollOf(history.state);
         scrollSaved = y !== null;
         // 보던 자리를 적기 전에 떠난 항목은 맨 위에서 다시 시작한다 (앞 페이지 위치가 남지 않게)
-        if (y === null) scrollTo(0, 0);
+        if (y === null) scrollToPageTop();
         else restoreScroll(y);
       }
       setHash(location.hash || '#/');
@@ -3361,7 +3364,7 @@ function App() {
         <Shortcuts />
         <SearchBox />
       </nav>
-      <main class={doc ? 'wide' : ''}>{page}</main>
+      <main class={doc ? 'page wide' : 'page'}>{page}</main>
       <PageOutline root={mainEl} label={t('gui.page.toc')} topLabel={t('gui.page.top')} />
     </>
   );
@@ -3381,6 +3384,7 @@ get<{ lang: string; messages: Record<string, string>; hub?: boolean }>('messages
     hubAvailable = hub === true;
     document.documentElement.lang = lang;
     render(<App />, root);
+    if (startAtTop) scrollToPageTop();
   },
   (e: Error) => {
     root.textContent = e.message;
