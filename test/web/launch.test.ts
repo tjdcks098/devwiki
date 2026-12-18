@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import test, { after } from 'node:test';
+import { createWikiSkeleton, findProject, GUI_PORT_MAX, GUI_PORT_MIN, listProjects, projectGuiPort, registerProject, unregisterProject } from '../../src/core/api.ts';
+import { startHub } from '../../src/web/hub.ts';
+import { ensureProjectServer, probe } from '../../src/web/launch.ts';
+import { startServer } from '../../src/web/server.ts';
+import { runCli, setupFixtureWiki, tempDir } from '../helpers.ts';
+
+function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: unknown): Promise<{ status: number; json: () => Record<string, unknown> }> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, method, path, agent: false, headers: { host: `127.0.0.1:${port}`, ...headers } }, res => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', c => (data += c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, json: () => JSON.parse(data) as Record<string, unknown> }));
+    });
+    req.on('error', reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+/** 지금 비어 있는 포트 하나 */
+function freePort(): Promise<number> {
+  return new Promise(resolve => {
+    const s = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as AddressInfo;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+function wikiDir(): string {
+  const root = tempDir();
+  createWikiSkeleton(root);
+  return root;
+}
+
+test('프로젝트 목록: 넣기·찾기·빼기, 같은 경로는 한 번만, cli는 줄 때만 바꾼다', () => {
+  const a = wikiDir();
+  assert.equal(registerProject(a), true);
+  assert.equal(registerProject(a), false);
+  if (process.platform === 'win32') assert.equal(registerProject(a.toUpperCase()), false, 'Windows 경로는 대소문자를 가리지 않는다');
+  assert.equal(findProject(a)?.cli, undefined);
+  assert.equal(registerProject(a, { cli: join(a, 'frozen.js') }), true);
+  assert.equal(findProject(a)?.cli, join(a, 'frozen.js'));
+  assert.equal(registerProject(a), false, 'cli를 주지 않으면 그대로 둔다');
+  assert.equal(registerProject(a, { cli: null }), true);
+  assert.equal(findProject(a)?.cli, undefined);
+  assert.ok(listProjects().some(p => p.root === a));
+  assert.equal(unregisterProject(a), true);
+  assert.equal(unregisterProject(a), false);
+  assert.equal(findProject(a), undefined);
+});
+
+test('GUI 포트: auto면 경로로 정한 범위 안의 같은 포트, 설정하면 그 포트', () => {
+  const a = wikiDir();
+  const first = projectGuiPort(a);
+  assert.equal(first.fixed, false);
+  assert.ok(first.port >= GUI_PORT_MIN && first.port <= GUI_PORT_MAX);
+  assert.deepEqual(projectGuiPort(a), first);
+  writeFileSync(join(a, '.devwiki', 'config.yaml'), 'gui:\n  port: 7950\n');
+  assert.deepEqual(projectGuiPort(a), { port: 7950, fixed: true });
+});
+
+test('GUI 서버: hello로 자기 프로젝트를 밝히고, 보는 화면이 없으면 유휴 종료를 부른다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  let idled = 0;
+  const handle = await startServer(wiki, { port: 0, idleExitMs: 150, onIdle: () => idled++ });
+  after(() => handle.close());
+  const port = Number(new URL(handle.url).port);
+  const hello = (await call(port, 'GET', '/api/hello')).json();
+  assert.equal(hello['app'], 'devwiki');
+  assert.equal(hello['root'], root);
+  assert.equal((await call(port, 'GET', '/api/messages')).json()['hub'], false, 'selfCli가 없으면 허브 링크를 숨긴다');
+  assert.deepEqual(await probe(port), { kind: 'project', root });
+
+  // 화면(SSE)이 붙어 있는 동안은 끝나지 않는다
+  const events = request({ host: '127.0.0.1', port, path: '/api/events', headers: { host: `127.0.0.1:${port}` } });
+  events.end();
+  const res = await new Promise<import('node:http').IncomingMessage>(r => events.on('response', r));
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(idled, 0);
+  res.destroy();
+  await new Promise(r => setTimeout(r, 400));
+  assert.equal(idled, 1);
+});
+
+test('probe: 빈 포트, 다른 프로그램, hello가 없는 옛 판(첫 페이지의 data-root)을 가린다', async () => {
+  assert.deepEqual(await probe(await freePort()), { kind: 'free' });
+  const other = createServer((_req, res) => res.end('hello')).listen(0, '127.0.0.1');
+  await new Promise(r => other.once('listening', r));
+  const old = createServer((req, res) => {
+    if (req.url === '/') res.end('<head><meta name="devwiki-project" content="x" data-root="D:\\old &amp; root" /></head>');
+    else res.writeHead(404).end('{}');
+  }).listen(0, '127.0.0.1');
+  await new Promise(r => old.once('listening', r));
+  after(() => {
+    other.close();
+    old.close();
+  });
+  assert.deepEqual(await probe((other.address() as AddressInfo).port), { kind: 'other' });
+  assert.deepEqual(await probe((old.address() as AddressInfo).port), { kind: 'project', root: 'D:\\old & root' });
+});
+
+test('허브: 등록된 프로젝트만 보이고 열며, 쓰기는 토큰이 있어야 한다. 열면 그 프로젝트의 GUI 서버를 띄운다', async () => {
+  const root = wikiDir();
+  const port = await freePort();
+  writeFileSync(join(root, '.devwiki', 'config.yaml'), `gui:\n  port: ${port}\n`);
+  registerProject(root);
+  const missing = tempDir();
+  mkdirSync(join(missing, 'gone'));
+  registerProject(join(missing, 'gone'));
+  const cli = new URL('../../src/cli/main.ts', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  const hub = await startHub({ port: 0, selfCli: decodeURIComponent(cli) });
+  after(() => hub.close());
+  const hubPort = Number(new URL(hub.url).port);
+  assert.deepEqual(await probe(hubPort), { kind: 'hub' });
+
+  const list = (await call(hubPort, 'GET', '/api/projects')).json()['projects'] as { root: string; exists: boolean; running: boolean; port: number }[];
+  const mine = list.find(p => p.root === root)!;
+  assert.deepEqual({ exists: mine.exists, running: mine.running, port: mine.port }, { exists: true, running: false, port });
+  assert.equal(list.find(p => p.root === join(missing, 'gone'))?.exists, false);
+
+  const write = (path: string, body: unknown, token = hub.token) => call(hubPort, 'POST', `/api/${path}`, { 'x-devwiki-token': token, 'content-type': 'application/json' }, body);
+  assert.equal((await write('open', { root }, 'wrong')).status, 403);
+  assert.equal((await write('open', { root: tempDir() })).status, 404, '등록되지 않은 경로는 띄우지 않는다');
+
+  const opened = await write('open', { root });
+  assert.equal(opened.status, 200);
+  assert.equal(opened.json()['url'], `http://127.0.0.1:${port}/`);
+  const hello = (await call(port, 'GET', '/api/hello')).json();
+  try {
+    assert.equal(hello['root'], root);
+    // 이미 떠 있으면 다시 띄우지 않는다
+    assert.deepEqual(await ensureProjectServer(findProject(root)!, decodeURIComponent(cli)), { url: `http://127.0.0.1:${port}/`, started: false });
+  } finally {
+    // 띄운 서버는 유휴 종료(5분)를 기다리지 않고 끈다. 임시 폴더를 지우기 전에 끈다
+    process.kill(hello['pid'] as number);
+  }
+
+  assert.equal((await write('remove', { root })).json()['removed'], true);
+  assert.equal(findProject(root), undefined);
+});
+
+test('CLI: projects add·list·remove, init은 목록에 넣고, 잘못된 --idle-exit는 거부한다', () => {
+  const root = wikiDir();
+  const added = runCli(['projects', 'add', root]);
+  assert.equal(added.code, 0);
+  assert.match(added.stdout, /Added to the project list/);
+  assert.match(runCli(['projects']).stdout, new RegExp(root.replace(/[\\.]/g, m => `\\${m}`)));
+  assert.equal(runCli(['projects', 'add', tempDir()]).code, 1, '.devwiki가 없으면 넣지 않는다');
+  // 설정 파일 없는 .devwiki(예: 홈의 사용자 전체 폴더)는 프로젝트가 아니다
+  const bare = tempDir();
+  mkdirSync(join(bare, '.devwiki'));
+  assert.equal(runCli(['projects', 'add', bare]).code, 1, '설정 파일 없는 .devwiki는 넣지 않는다');
+  assert.match(runCli(['projects', 'remove', root]).stdout, /Removed from the list/);
+  assert.equal(runCli(['projects', 'frob']).code, 2);
+
+  const fresh = tempDir();
+  assert.equal(runCli(['init', '--root', fresh]).code, 0);
+  assert.ok(findProject(fresh), 'init은 목록에 넣는다');
+  assert.equal(runCli(['serve', '--idle-exit', 'soon', '--root', fresh]).code, 2);
+  const help = runCli(['--help']).stdout;
+  for (const name of ['app', 'hub', 'projects']) assert.match(help, new RegExp(`\\b${name}\\b`));
+});

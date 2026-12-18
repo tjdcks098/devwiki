@@ -55,6 +55,17 @@ import './style.css';
 // ── 메시지 (서버가 현재 언어의 gui.* 문구를 내려준다) ────────────────
 
 let messages: Record<string, string> = {};
+/** 이 GUI 서버가 허브(프로젝트 목록)를 띄울 수 있는지. 고정본처럼 허브를 모르는 판에서는 링크를 숨긴다 */
+let hubAvailable = false;
+
+/** 허브를 (필요하면 띄워) 같은 창에서 연다 */
+function openHub(e: Event) {
+  e.preventDefault();
+  post<{ url: string }>('hub').then(
+    r => location.assign(r.url),
+    (err: Error) => alert(t('gui.nav.projectsFailed', { error: err.message })),
+  );
+}
 
 function t(key: string, params: Record<string, string | number> = {}): string {
   return (messages[key] ?? key).replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
@@ -3210,7 +3221,13 @@ function App() {
   return (
     <>
       <nav ref={nav}>
-        <span class="brand">DevWiki</span>
+        {hubAvailable ? (
+          <a class="brand" href="" title={t('gui.nav.projects')} onClick={openHub}>
+            DevWiki
+          </a>
+        ) : (
+          <span class="brand">DevWiki</span>
+        )}
         {PROJECT.name && (
           <span class="project" title={t('gui.project', { root: PROJECT.root })}>
             {PROJECT.name}
@@ -3234,9 +3251,10 @@ const PROJECT = { name: projectMeta?.getAttribute('content') ?? '', root: projec
 const mainEl = () => document.querySelector('main');
 
 const root = document.getElementById('app')!;
-get<{ lang: string; messages: Record<string, string> }>('messages').then(
-  ({ lang, messages: loaded }) => {
+get<{ lang: string; messages: Record<string, string>; hub?: boolean }>('messages').then(
+  ({ lang, messages: loaded, hub }) => {
     messages = loaded;
+    hubAvailable = hub === true;
     document.documentElement.lang = lang;
     render(<App />, root);
   },

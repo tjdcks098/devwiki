@@ -31,6 +31,7 @@ DEC-004:
     reviewed_by: ai
     note: 문서 크기 경고는 Markdown 원본을 읽어 만들고(checkPageSize), 기능 몰린 심볼은 index.db의 links에서
       조회만 한다. 원본은 Markdown, index.db는 다시 만드는 캐시라는 구조 그대로다.
+    confirmed_at: 2026-12-19
 DEC-005:
   src/core/link/links.ts:
     hash: f9bd607304bfad4e3be83ac442fe5a074a10b06a
@@ -38,6 +39,7 @@ DEC-005:
     reviewed_by: ai
     note: links.ts에 links 표를 읽기만 하는 crowdedSymbols를 더했다. 검토 기록(reviews.yaml)을 읽거나 쓰는
       코드는 바꾸지 않았다.
+    confirmed_at: 2026-12-19
   src/core/link/reviews.ts:
     hash: 0846b84fa263d3320f03f0b436a937981b7aef79
     reviewed_at: 2026-12-18
@@ -73,10 +75,11 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 346b8885871158e3aaa8e5d9c36d07cf256aa061
-    reviewed_at: 2026-12-18
+    hash: 3247264a5ec81c34fa275f1f01bb91bca4f2665f
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: mcp.instructions 문구에 두 줄을 ko·en 짝으로 더했다(키 수 변화 없음). core는 키만 쓴다.
+    note: 목록 경로 문구(cmd.projects.summary)만 ko·en 함께 바꿨다. 키 구조는 그대로다.
+    confirmed_at: 2026-12-19
 DEC-011:
   src/core/code/extract.ts:
     hash: 7715a7e0e1332a366a50c186f3c72ab87d6082b1
@@ -92,6 +95,7 @@ DEC-012:
     reviewed_by: ai
     note: loadDocs는 읽은 문서마다 checkPageSize 경고를 더할 뿐이다. 읽지 못한 문서 수(unreadable) 계산과 검토
       기록 정리 조건은 그대로다.
+    confirmed_at: 2026-12-19
   src/core/link/links.ts#computeLinks:
     hash: 768cf7246f51ccfd901db6efa8896407754c2ae7
     reviewed_at: 2026-12-18
@@ -173,17 +177,20 @@ DEC-019:
     confirmed_at: 2026-12-18
 DEC-020:
   src/web/server.ts:
-    hash: 692d5b1695131e988da1a1a8247aed90a71a3422
+    hash: dd0958cda9ca7a140d710161c419f894abee4497
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: server.ts는 GET /api/todo 응답에 crowdedMin(상수)만 더했다. 127.0.0.1·Host·Origin·토큰
-      검사와 HTML 문자열 없는 그리기는 그대로다. ui/api.ts는 타입만 더했다.
+    note: GUI 서버는 127.0.0.1·Host·Origin·토큰 검사 그대로다. 새 GET /api/hello는 루트·pid만 준다(루트는
+      이미 첫 페이지 meta에 있음). 새 POST /api/hub는 쓰기 요청이라 Origin·토큰을 거친다. 허브 서버도 같은 규칙을
+      따르고, 등록된 경로만 띄운다. send·정적 경로 확인을 공용 함수로 꺼내 두 서버가 같은 헤더·경로 검사를 쓴다.
+    confirmed_at: 2026-12-19
   src/web/ui/api.ts:
     hash: bc96b8dfad70b2c2fc7920eee33cc058101a46c2
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: server.ts는 GET /api/todo 응답에 crowdedMin(상수)만 더했다. 127.0.0.1·Host·Origin·토큰
       검사와 HTML 문자열 없는 그리기는 그대로다. ui/api.ts는 타입만 더했다.
+    confirmed_at: 2026-12-19
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -193,20 +200,23 @@ DEC-020:
     confirmed_at: 2026-12-18
 DEC-021:
   src/cli/**:
-    hash: 1d7eae0a64761d00b64334bb9fc4882e58803394
-    reviewed_at: 2026-12-18
+    hash: a946095013f568a71b23c66266a8dc533427934c
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 판단 로직(checkPageSize, crowdedSymbols)은 core에 두고, CLI는 core/api의
-      재내보내기(CROWDED_SYMBOL_DOCS)를 쓰며, 웹 화면은 JSON API로 받은 값만 그린다.
+    note: isWikiRoot는 core(registry)에 두고 api로 내보냈다. CLI·허브·런처는 api만 부른다.
+    confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 5fb181cdff85481b1d47f9c306b06385b37cf1f7
-    reviewed_at: 2026-12-18
+    hash: 09d2fc8a69233be61a956cc536220bd178a7729a
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 판단 로직(checkPageSize, crowdedSymbols)은 core에 두고, CLI는 core/api의
-      재내보내기(CROWDED_SYMBOL_DOCS)를 쓰며, 웹 화면은 JSON API로 받은 값만 그린다.
+    note: isWikiRoot는 core(registry)에 두고 api로 내보냈다. CLI·허브·런처는 api만 부른다.
+    confirmed_at: 2026-12-19
   src/git/**:
-    hash: 894530af63963d1f4a7b9d46780dce7cd1288b98
-    reviewed_at: 2026-12-17
+    hash: 0b8ac6da70b1fa976d64b9077dec21d851277c6c
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: git·브라우저 등 자식 프로세스 호출에 창 숨김 옵션만 더했다. 모듈 경계는 그대로다.
+    confirmed_at: 2026-12-19
   src/hooks/**:
     hash: 861965bba837865e4f7410dba3564749eac847c4
     reviewed_at: 2026-12-18
@@ -221,11 +231,11 @@ DEC-021:
     note: MCP 어댑터에 연결 안내 문자열을 넘긴 것뿐이고 도메인 로직은 더하지 않았다. 문구는 i18n 키(t)로 가져온다.
     confirmed_at: 2026-12-18
   src/web/**:
-    hash: 69d472398be3a6919ecd49966d6b221fd5bc6531
-    reviewed_at: 2026-12-18
+    hash: 4a1595449fcb2ab5b5273ffe1be04931ac619062
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 판단 로직(checkPageSize, crowdedSymbols)은 core에 두고, CLI는 core/api의
-      재내보내기(CROWDED_SYMBOL_DOCS)를 쓰며, 웹 화면은 JSON API로 받은 값만 그린다.
+    note: isWikiRoot는 core(registry)에 두고 api로 내보냈다. CLI·허브·런처는 api만 부른다.
+    confirmed_at: 2026-12-19
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: 8980bf0d86c632552f49a622c2a8bf624588e9e1
@@ -234,8 +244,11 @@ DEC-022:
     note: 셸 명령 뒤 처리 흐름과 사각지대 기록은 그대로다. 갱신 전 끊긴 연결을 잡아 넘기는 것만 더했다.
     confirmed_at: 2026-12-18
   src/core/code/files.ts#gitChangedFiles:
-    hash: 45814cbf009eaab37fbe4e0de2ac544fefcc0c3f
-    reviewed_at: 2026-12-17
+    hash: 80b25d24dfa67188c7cf879378f2d42207fcb7f5
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: gitChangedFiles의 git status 호출에 windowsHide만 더했다. 셸 변경 감지 동작은 그대로다.
+    confirmed_at: 2026-12-19
   src/core/push/push.ts#onFilesChanged:
     hash: 005c736090845c34e2d3973eb9281ac259fb6872
     reviewed_at: 2026-12-18
@@ -288,16 +301,22 @@ DEC-029:
     confirmed_at: 2026-12-18
 DEC-031:
   src/git/install.ts:
-    hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
-    reviewed_at: 2026-12-18
+    hash: 60b0135f43c74974b27f368eaebae984ad697fe3
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: git/install.ts의 rev-parse 호출에 windowsHide만 더했다. 개발 소스 변경이라 CivilSim 고정본에는
+      영향이 없다(고정본은 이 처리가 없어 허브로 띄우면 깜빡인다는 점을 TOPIC-008에 적었다).
+    confirmed_at: 2026-12-19
   src/hooks/install.ts:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 692d5b1695131e988da1a1a8247aed90a71a3422
+    hash: dd0958cda9ca7a140d710161c419f894abee4497
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: server.ts 변경은 개발 소스뿐이다. CivilSim은 여전히 고정본 e111126에만 연결돼 있고 이번 변경은 반영하지 않았다.
+    note: server.ts 변경은 개발 소스뿐이다. CivilSim은 고정본 9fe0b99 그대로이고, 허브 목록에는 고정본 CLI로 등록해
+      허브가 열 때도 고정본 서버를 띄운다. 검증 중이라 CivilSim GUI는 열지 않았다.
+    confirmed_at: 2026-12-19
 DEC-032:
   src/core/intent/model.ts:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
@@ -322,24 +341,27 @@ DEC-032:
       원본은 결정 문서, 주제 페이지는 ID로 끌어온다는 구조 그대로."
     confirmed_at: 2026-12-18
   src/web/ui/**:
-    hash: 0aab78feb905f66a203fd58983f3dea6aa2b11a2
+    hash: 7d9a5c86bb2d4a608b976327bcbe455e2d1da921
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 할 일 탭에 기능이 몰린 코드 절, 코드 화면 심볼 행에 태그를 더했다. 주제 페이지 뼈대와 결정 끌어오기 구조는 바뀌지 않았다.
+    note: 허브 링크(상단 "← DevWiki")만 더했다. 주제 페이지 뼈대와 결정 끌어오기는 그대로다.
+    confirmed_at: 2026-12-19
 DEC-035:
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
     reviewed_at: 2026-12-18
   src/web/server.ts:
-    hash: 692d5b1695131e988da1a1a8247aed90a71a3422
+    hash: dd0958cda9ca7a140d710161c419f894abee4497
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: SSE(/api/events)와 화면 다시 불러오기는 바꾸지 않았다. 새 값도 같은 API 응답에 실려 같은 방식으로 갱신된다.
+    note: SSE 동작은 그대로이고, 연결 수가 0이 된 채 유휴 시간이 지나면 onIdle을 부르는 것만 더했다(런처가 준 경우만).
+    confirmed_at: 2026-12-19
   src/web/ui/api.ts:
     hash: bc96b8dfad70b2c2fc7920eee33cc058101a46c2
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: SSE(/api/events)와 화면 다시 불러오기는 바꾸지 않았다. 새 값도 같은 API 응답에 실려 같은 방식으로 갱신된다.
+    confirmed_at: 2026-12-19
 DEC-037:
   src/core/db/schema.ts:
     hash: 6aaec3dc144d6558e5b1a7a13a492348d7a519f5
@@ -351,11 +373,11 @@ DEC-037:
     hash: 5f5d19dcf37fb2162214ab0eb4d30b17a8e5b189
     reviewed_at: 2026-12-18
   src/core/wiki/**:
-    hash: 6ab278ab3b8ad31df6a26ffe8861230fe5334dc7
-    reviewed_at: 2026-12-18
+    hash: 03f25f979cd4d737ebaadaa2cc64cdc8ffcdfa14
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 위키 기능(size.ts)을 src/core/wiki/에 두었다. 문서 간 링크·본문 코드 링크 저장 방식은 그대로이고,
-      crowdedSymbols는 links의 source 열(covers/body)로 직접 연관과 참조를 가른다.
+    note: page.ts의 git 호출에 windowsHide만 더했다. 위키 링크 저장 방식과 무관하다.
+    confirmed_at: 2026-12-19
 DEC-038:
   src/core/wiki/page.ts#recentPages:
     hash: a52007345078479b6ab1cd88dfdf5066dcd526b9
@@ -418,10 +440,12 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: 8346497f4602ea3c5e3be18fedcd18ec5c156391
+    hash: eb0546fd91ad396d6ba8938254bdc52bf4dc018c
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: startServer의 바뀐 곳은 할 일 응답에 crowdedMin을 더한 것뿐이다. 문서 이전과 이미지 읽기 전용 제공은 그대로다.
+    note: startServer의 문서 이전·이미지 읽기 전용 제공은 그대로다. 정적 경로 확인을 staticFile로 꺼냈을 뿐 검사 규칙은
+      같다.
+    confirmed_at: 2026-12-19
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -473,10 +497,11 @@ DEC-047:
       탭 안에서 트리 배치로만 바뀌었다.
     confirmed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 95a3b558f7a38f3ae4584358577bf640f91c10c2
+    hash: 04a80ca2690c3043dccec6a4b2773ea003758a4b
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 일곱 탭과 홈 3개씩 보기는 그대로다. 할 일 탭에 기능이 몰린 코드 절과 바로가기 하나를 더했다.
+    note: 일곱 탭은 그대로다. 상단 로고를 허브로 가는 링크로 바꿨다(허브를 아는 판에서만).
+    confirmed_at: 2026-12-19
   src/web/ui/table.tsx:
     hash: bfebef455641bcbc4ce7ea8e19bf064a9079d049
     reviewed_at: 2026-12-18
@@ -515,6 +540,7 @@ DEC-050:
     reviewed_by: ai
     note: sync.ts는 상태에 crowded를 더하고 INTENT_RULES_VERSION을 4로 올렸다(경고 규칙이 바뀌어 캐시를 다시
       만들게). covers 표시·추적 규칙은 바꾸지 않았다.
+    confirmed_at: 2026-12-19
 DEC-051:
   src/core/search.ts#searchDocs:
     hash: e3e01f23f3b0f1f22e3f4427ba645adaf20c9e50
@@ -695,12 +721,11 @@ DEC-062:
       남기도록 조건만 더했고(DEC-063 제안), 비교 코드를 versionAt·compare로 나눠 해소 근거와 같이 쓴다.
     confirmed_at: 2026-12-18
   src/core/link/snapshots.ts:
-    hash: 4af827d85555823de985bc038ff11f2b4c8bc04b
-    reviewed_at: 2026-12-18
+    hash: 6c3164e0e1c14823e2f6fd8fb027e9dbd3f976f9
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 비교 기준은 담아 둔 내용, 없으면 git에서 내용 해시가 맞는 판이다. autocrlf 작업 트리에서도 찾게 CRLF로 맞춰
-      비교하고(바이트 단위), git 경로를 글자 그대로 넘긴다.
-    confirmed_at: 2026-12-18
+    note: snapshots.ts의 git log·cat-file 호출에 windowsHide만 더했다. 비교 기준 선택 규칙은 그대로다.
+    confirmed_at: 2026-12-19
 DEC-063:
   src/core/db/schema.ts:
     hash: 6aaec3dc144d6558e5b1a7a13a492348d7a519f5
@@ -709,11 +734,11 @@ DEC-063:
     hash: 154db32639fa5b8723d17e9356c34fcfb2d07af7
     reviewed_at: 2026-12-18
   src/core/link/snapshots.ts:
-    hash: 4af827d85555823de985bc038ff11f2b4c8bc04b
-    reviewed_at: 2026-12-18
+    hash: 6c3164e0e1c14823e2f6fd8fb027e9dbd3f976f9
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: review_prev 처리는 그대로다. 파일 읽기만 realInside 확인을 거친다.
-    confirmed_at: 2026-12-18
+    note: snapshots.ts는 창 숨김 옵션만 바뀌었다. review_prev 보존 규칙과 무관하다.
+    confirmed_at: 2026-12-19
 DEC-064:
   src/core/api.ts#pushAfterEdit:
     hash: 08c3bd42b93ec228e62a3d10ef95993f9746a59d
@@ -741,20 +766,52 @@ DEC-066:
   src/core/wiki/size.ts:
     hash: 19cf48ab5b907048287a242aa01cbe325f6352ae
     reviewed_at: 2026-12-18
+DEC-069:
+  src/core/code/files.ts:
+    hash: 2240816f3dc3564bfda6b35ff6cf587fddbbaf10
+    reviewed_at: 2026-12-19
+  src/core/code/history.ts:
+    hash: ef39be0d7261c68c9d10e32703e26a55693f8819
+    reviewed_at: 2026-12-19
+  src/core/link/snapshots.ts:
+    hash: 6c3164e0e1c14823e2f6fd8fb027e9dbd3f976f9
+    reviewed_at: 2026-12-19
+  src/core/wiki/page.ts:
+    hash: 6e4fe11523442a48151fdcc911881c7de9321464
+    reviewed_at: 2026-12-19
+  src/git/install.ts:
+    hash: 60b0135f43c74974b27f368eaebae984ad697fe3
+    reviewed_at: 2026-12-19
+  src/web/launch.ts:
+    hash: a64e44386e383433a5ae343d56b23811ac0daafd
+    reviewed_at: 2026-12-19
+DEC-070:
+  src/core/registry.ts:
+    hash: 17b8e88a0e0cfe113f4d5827b85d0f55a452f3c7
+    reviewed_at: 2026-12-19
+  src/web/hub.ts:
+    hash: 3be903693ba736a8c78df532a5169856d37fef76
+    reviewed_at: 2026-12-19
+  src/web/launch.ts:
+    hash: a64e44386e383433a5ae343d56b23811ac0daafd
+    reviewed_at: 2026-12-19
+  src/web/ui/hub.tsx:
+    hash: 22daf4ba9ad0e49a6f073008ca231f2475a65241
+    reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
-    hash: 8678ac7545ab29890b1f6187a78f9b46ed94530a
-    reviewed_at: 2026-12-18
+    hash: f9fae9b37ec84b811f03d3ffd989282a7c98025f
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 자동 갱신·볼 때 계산 그대로이며 AI 토큰을 쓰지 않는다. 심볼 이력은 log --raw와 cat-file 한 번으로 빨라졌다.
-    confirmed_at: 2026-12-18
+    note: git 호출에 창 숨김만 더했다. 자동 갱신 동작은 그대로다.
+    confirmed_at: 2026-12-19
 GOAL-004:
   src/core/api.ts:
-    hash: 5fb181cdff85481b1d47f9c306b06385b37cf1f7
-    reviewed_at: 2026-12-18
+    hash: 09d2fc8a69233be61a956cc536220bd178a7729a
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 기능 몰린 심볼은 crowdedSymbols 하나를 status(CLI)·할 일·코드 화면이 함께 쓰고, 문서 크기 경고도 같은 경고
-      목록으로 CLI·GUI에 나간다.
+    note: api에 isWikiRoot 재내보내기만 더했다.
+    confirmed_at: 2026-12-19
 NOGO-001:
   src/core/search.ts:
     hash: 3789578b0b0c39106b3e67202e033d3c8802ae09
@@ -764,11 +821,11 @@ NOGO-001:
     confirmed_at: 2026-12-18
 NOGO-005:
   src/**:
-    hash: b66044d5de7326f81a78e5a920307c871acfeb01
-    reviewed_at: 2026-12-18
+    hash: 9c0e906fdf56a73879257d884f007b5572406ff9
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 연결 안내 문구만 더했고 push 판정은 바꾸지 않았다. 재시작한 관찰 기간(12-19 00:00) 시작 전에 사용자 결정으로
-      고정본에 넣는다.
+    note: 사람 쪽 허브 수정이다. CivilSim 고정본과 진입점은 그대로다(허브 목록의 CivilSim 항목은 새 폴더로 옮겼다).
+    confirmed_at: 2026-12-19
 NOTE-001:
   src/core/push/push.ts:
     hash: 3dc000d7ec1e36cdcdf238d7840a2eec55e9db9c
@@ -792,28 +849,35 @@ NOTE-002:
     confirmed_at: 2026-12-18
 TOPIC-001:
   src/cli/commands.ts:
-    hash: ed0a567de8bce558ada9688ddf911b5fad25cc18
-    reviewed_at: 2026-12-18
+    hash: 5bee4d13344d96662471395623748c5cba16a8d3
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 세 층 구조와 코드 배치 서술은 그대로 맞다. 새 기능 서술은 TOPIC-004·007·011·013에 더했다.
+    note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 5fb181cdff85481b1d47f9c306b06385b37cf1f7
-    reviewed_at: 2026-12-18
+    hash: 09d2fc8a69233be61a956cc536220bd178a7729a
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 세 층 구조와 코드 배치 서술은 그대로 맞다. 새 기능 서술은 TOPIC-004·007·011·013에 더했다.
+    note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/core/i18n/en.ts:
-    hash: b4fefe59d3b7ad6fbd27dcc87302d5ac96074478
-    reviewed_at: 2026-12-18
+    hash: 44270d9dfb0952643f08fd68a388407574c5789f
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: i18n 문구 추가뿐이라 구조 서술은 그대로 맞다. 안내 내용은 TOPIC-009에 적었다.
+    note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/core/i18n/ko.ts:
-    hash: 9835e4e93c16334dedd0fa37c0eb72226f869477
-    reviewed_at: 2026-12-18
+    hash: ef768a6076590f87e9ff0cfb03097a584b7c6085
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: i18n 문구 추가뿐이라 구조 서술은 그대로 맞다. 안내 내용은 TOPIC-009에 적었다.
+    note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/git/install.ts:
-    hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
-    reviewed_at: 2026-12-18
+    hash: 60b0135f43c74974b27f368eaebae984ad697fe3
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/hooks/main.ts:
     hash: f0766f19603184a8f213b910e209263771808cf0
     reviewed_at: 2026-12-18
@@ -828,16 +892,30 @@ TOPIC-001:
     note: TOPIC-001의 구조 서술(core/api 중심, 어댑터, i18n 카탈로그)은 그대로 맞다. 연결 안내 서술은
       TOPIC-009에 더했다.
     confirmed_at: 2026-12-18
+  src/web/hub.ts:
+    hash: 3be903693ba736a8c78df532a5169856d37fef76
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
+  src/web/launch.ts:
+    hash: a64e44386e383433a5ae343d56b23811ac0daafd
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 구조 서술에 영향 없다.
+    confirmed_at: 2026-12-19
   src/web/server.ts:
-    hash: 692d5b1695131e988da1a1a8247aed90a71a3422
+    hash: dd0958cda9ca7a140d710161c419f894abee4497
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 세 층 구조와 코드 배치 서술은 그대로 맞다. 새 기능 서술은 TOPIC-004·007·011·013에 더했다.
+    note: 코드 배치 목록에 허브·런처 모듈을 더했다. 나머지 구조 서술은 맞다.
+    confirmed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: 95a3b558f7a38f3ae4584358577bf640f91c10c2
+    hash: 04a80ca2690c3043dccec6a4b2773ea003758a4b
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 세 층 구조와 코드 배치 서술은 그대로 맞다. 새 기능 서술은 TOPIC-004·007·011·013에 더했다.
+    note: 코드 배치 목록에 허브·런처 모듈을 더했다. 나머지 구조 서술은 맞다.
+    confirmed_at: 2026-12-19
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -852,8 +930,11 @@ TOPIC-002:
     note: 언어 모듈(languages/), 목록, lang·parser·copy-grammars가 목록을 읽는다는 것을 적었다.
     confirmed_at: 2026-12-18
   src/core/code/files.ts:
-    hash: b86ce8ce295300f86704bad4fc6460f210f723d1
-    reviewed_at: 2026-12-18
+    hash: 2240816f3dc3564bfda6b35ff6cf587fddbbaf10
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: files.ts의 git 호출에 창 숨김만 더했다. 인덱스 서술은 그대로 맞다.
+    confirmed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
     hash: 9bcbd8032e58740f161f954e33f92e1d01b73954
     reviewed_at: 2026-12-18
@@ -904,10 +985,14 @@ TOPIC-003:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 동기화 서술에 규칙 판에 문서 경고가 포함된다는 점을 더했다(INTENT_RULES_VERSION 4).
+    confirmed_at: 2026-12-19
 TOPIC-004:
   src/core/api.ts:
-    hash: 5fb181cdff85481b1d47f9c306b06385b37cf1f7
-    reviewed_at: 2026-12-18
+    hash: 09d2fc8a69233be61a956cc536220bd178a7729a
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: api 재내보내기만 더했다. 연결·stale 서술과 무관하다.
+    confirmed_at: 2026-12-19
   src/core/link/links.ts#computeLinks:
     hash: 768cf7246f51ccfd901db6efa8896407754c2ae7
     reviewed_at: 2026-12-18
@@ -927,11 +1012,11 @@ TOPIC-004:
     note: 검토 기록과 해소 절에 confirmed_at 확인과 다시 stale로(hash 비우기) 서술을 더함.
     confirmed_at: 2026-12-18
   src/core/link/snapshots.ts:
-    hash: 4af827d85555823de985bc038ff11f2b4c8bc04b
-    reviewed_at: 2026-12-18
+    hash: 6c3164e0e1c14823e2f6fd8fb027e9dbd3f976f9
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: git에서 판을 찾을 때 CRLF로 맞춰 견준다는 줄을 더했다.
-    confirmed_at: 2026-12-18
+    note: snapshots.ts의 git 호출에 창 숨김만 더했다. 연결·stale 서술은 그대로 맞다.
+    confirmed_at: 2026-12-19
   src/core/wiki/refs.ts#bodyCovers:
     hash: 864381b81c38cb7a9c5ec5cc3648b727f482cee0
     reviewed_at: 2026-12-18
@@ -1015,22 +1100,48 @@ TOPIC-007:
     note: 목차 요약(topicTreeOf)을 서술에 더했다.
     confirmed_at: 2026-12-18
 TOPIC-008:
+  scripts/freeze.ts:
+    hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 프로젝트 목록 항목의 경로와 판별 기준을 고쳤다.
+    confirmed_at: 2026-12-19
+  src/core/registry.ts:
+    hash: 17b8e88a0e0cfe113f4d5827b85d0f55a452f3c7
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 프로젝트 목록 항목의 경로와 판별 기준을 고쳤다.
+    confirmed_at: 2026-12-19
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
     reviewed_at: 2026-12-18
+  src/web/hub.ts:
+    hash: 3be903693ba736a8c78df532a5169856d37fef76
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 프로젝트 목록 항목의 경로와 판별 기준을 고쳤다.
+    confirmed_at: 2026-12-19
+  src/web/launch.ts:
+    hash: a64e44386e383433a5ae343d56b23811ac0daafd
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 프로젝트 목록 항목의 경로와 판별 기준을 고쳤다.
+    confirmed_at: 2026-12-19
   src/web/server.ts:
-    hash: 692d5b1695131e988da1a1a8247aed90a71a3422
+    hash: dd0958cda9ca7a140d710161c419f894abee4497
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 화면 표의 할 일 행에 기능이 몰린 코드를 더했다. 나머지 서술은 그대로 맞다.
+    note: 앱과 허브 절을 새로 썼다(목록·포트·허브·런처·서버 확인·유휴 종료·고정본·보안).
+    confirmed_at: 2026-12-19
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 95a3b558f7a38f3ae4584358577bf640f91c10c2
+    hash: 04a80ca2690c3043dccec6a4b2773ea003758a4b
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 화면 표의 할 일 행에 기능이 몰린 코드를 더했다. 나머지 서술은 그대로 맞다.
+    note: 앱과 허브 절을 새로 썼다(목록·포트·허브·런처·서버 확인·유휴 종료·고정본·보안).
+    confirmed_at: 2026-12-19
   src/web/ui/markdown.tsx:
     hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
     reviewed_at: 2026-12-18
@@ -1042,18 +1153,23 @@ TOPIC-009:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: ed0a567de8bce558ada9688ddf911b5fad25cc18
-    reviewed_at: 2026-12-18
+    hash: 5bee4d13344d96662471395623748c5cba16a8d3
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: CLI 명령 목록은 그대로다. status 출력에 기능 몰린 심볼 줄이 늘었는데, 이 페이지는 출력 형식을 서술하지 않는다.
+    note: projects add와 app의 판별이 config.yaml 기준이 됐다. CLI 목록 서술은 그대로 맞다.
+    confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 5fb181cdff85481b1d47f9c306b06385b37cf1f7
-    reviewed_at: 2026-12-18
+    hash: 09d2fc8a69233be61a956cc536220bd178a7729a
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: CLI 명령 목록은 그대로다. status 출력에 기능 몰린 심볼 줄이 늘었는데, 이 페이지는 출력 형식을 서술하지 않는다.
+    note: projects add와 app의 판별이 config.yaml 기준이 됐다. CLI 목록 서술은 그대로 맞다.
+    confirmed_at: 2026-12-19
   src/git/install.ts:
-    hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
-    reviewed_at: 2026-12-18
+    hash: 60b0135f43c74974b27f368eaebae984ad697fe3
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: git/install.ts에 창 숨김만 더했다. 설치 서술은 그대로 맞다.
+    confirmed_at: 2026-12-19
   src/hooks/install.ts:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
@@ -1066,8 +1182,11 @@ TOPIC-009:
     confirmed_at: 2026-12-18
 TOPIC-010:
   scripts/freeze.ts:
-    hash: 976c67a5c55b881330645231c10cac588e140a96
-    reviewed_at: 2026-12-18
+    hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: freeze 서술의 허브 목록 경로를 ~/.devwiki-hub로 고쳤다.
+    confirmed_at: 2026-12-19
   scripts/review-transcripts.ts:
     hash: 9d158d051bc0db6b64dbf4c44f3637fada12114f
     reviewed_at: 2026-12-18
@@ -1082,8 +1201,11 @@ TOPIC-011:
     hash: 2cafdeea7fcfc497d52061a3101d08b779995615
     reviewed_at: 2026-12-18
   src/core/code/history.ts:
-    hash: 32ab8cffd8c37021c987e18e75c90f6481cf80b6
-    reviewed_at: 2026-12-18
+    hash: ef39be0d7261c68c9d10e32703e26a55693f8819
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: history.ts의 git cat-file 호출에 창 숨김만 더했다. 코드 화면 서술은 그대로 맞다.
+    confirmed_at: 2026-12-19
   src/web/ui/highlight-languages.ts:
     hash: 113b3fb80c3cad1cea09a81b09cff2a0f2985f9a
     reviewed_at: 2026-12-18
@@ -1092,8 +1214,11 @@ TOPIC-011:
     reviewed_at: 2026-12-18
 TOPIC-012:
   src/core/code/history.ts:
-    hash: 32ab8cffd8c37021c987e18e75c90f6481cf80b6
-    reviewed_at: 2026-12-18
+    hash: ef39be0d7261c68c9d10e32703e26a55693f8819
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: history.ts는 창 숨김만 바뀌었다. 커밋 전 변경 검토 서술은 그대로 맞다.
+    confirmed_at: 2026-12-19
 TOPIC-013:
   src/web/report-frame.ts:
     hash: 3e18fe5238231ce59a9d339fadcb9a12a5d7443d

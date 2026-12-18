@@ -19,6 +19,10 @@ export interface Config {
     /** inject: 주입·차단을 한다. observe: 판단만 하고 "했어야 할 일"을 기록한다 (검증 기간 관찰 주간용) */
     mode: PushMode;
   };
+  gui: {
+    /** GUI 서버 포트. auto면 프로젝트 경로로 정한 고정 포트를 쓴다 (바로가기·북마크 주소가 바뀌지 않게) */
+    port: 'auto' | number;
+  };
 }
 
 export const PUSH_MODES = ['inject', 'observe'] as const;
@@ -32,6 +36,7 @@ export const DEFAULT_CONFIG: Config = {
   brief: { tokens: 2000, staleTop: 5, reconfirmTop: 2 },
   lifecycle: { reconfirmDays: 30, changeRatio: 0.3 },
   push: { mode: 'inject' },
+  gui: { port: 'auto' },
 };
 
 export interface LoadedConfig {
@@ -73,6 +78,7 @@ export function loadConfig(file: string): LoadedConfig {
     'push.mode': (v, k) => {
       if (!PUSH_MODES.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: PUSH_MODES.join(', ') } });
     },
+    'gui.port': (v, k) => { if (v !== 'auto' && !(isInt(v) && v > 0 && v <= 65535)) fail(k, { key: 'config.expected.port' }); },
   };
 
   if (!isObject(raw)) fail('(root)', { key: 'config.expected.object' });
@@ -125,6 +131,10 @@ export function renderConfigTemplate(t: Translate): string {
     `# ${t('config.template.push')}`,
     'push:',
     `  mode: ${d.push.mode}    # ${t('config.template.pushMode')}`,
+    '',
+    `# ${t('config.template.gui')}`,
+    'gui:',
+    `  port: ${d.gui.port}    # ${t('config.template.guiPort')}`,
     '',
   ].join('\n');
 }

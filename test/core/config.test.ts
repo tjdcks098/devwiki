@@ -62,3 +62,8 @@ test('init이 쓰는 템플릿은 기본값과 같은 설정으로 읽힌다', (
     assert.deepEqual(parse(renderConfigTemplate(createTranslator(lang))), DEFAULT_CONFIG, lang);
   }
 });
+
+test('gui.port는 auto나 1~65535 정수만 받는다', () => {
+  for (const ok of ['auto', 7811, 65535]) assert.deepEqual(loadConfig(write(`gui:\n  port: ${ok}\n`)).config.gui.port, ok);
+  for (const bad of ['"x"', 0, 70000, 7811.5]) assert.throws(() => loadConfig(write(`gui:\n  port: ${bad}\n`)), /gui\.port/);
+});

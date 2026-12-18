@@ -451,7 +451,7 @@ function gitText(root: string, spec: string): string {
 function gitBlobs(root: string, ids: readonly string[]): Map<string, string> {
   const texts = new Map<string, string>();
   if (ids.length === 0) return texts;
-  const out = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { input: ids.join('\n') + '\n', maxBuffer: 256 * 1024 * 1024 });
+  const out = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { input: ids.join('\n') + '\n', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
   if (out.status !== 0) return texts;
   const buf = out.stdout as Buffer;
   let at = 0;

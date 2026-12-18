@@ -60,12 +60,13 @@ import {
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
+import { ensureHub } from './launch.ts';
 import { REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts';
 
 // src/web/와 dist/web/ 모두 두 단계 위가 패키지 루트다.
-const STATIC_DIR = fileURLToPath(new URL('../../web-dist/', import.meta.url));
+export const STATIC_DIR = fileURLToPath(new URL('../../web-dist/', import.meta.url));
 const MAX_BODY = 64 * 1024;
-const TYPES: Record<string, string> = {
+export const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -84,6 +85,40 @@ const IMAGE_TYPES: Record<string, string> = {
 export interface ServeOptions {
   port: number;
   host?: string;
+  /** 보는 화면(SSE 연결)이 하나도 없는 채로 이만큼 지나면 onIdle을 부른다. 런처가 띄운 서버만 쓴다 */
+  idleExitMs?: number;
+  onIdle?: () => void;
+  /** 화면의 "프로젝트 목록"이 허브를 띄울 때 쓸 DevWiki CLI. 없으면 그 링크를 숨긴다 */
+  selfCli?: string;
+}
+
+/** 응답 공통 헤더. 허브 서버도 같이 쓴다 */
+export function send(res: ServerResponse, status: number, body: unknown, type = 'application/json; charset=utf-8'): void {
+  res.writeHead(status, {
+    'content-type': type,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    // 페이지가 외부 리소스를 불러오거나 다른 곳으로 요청을 보내지 못하게 한다.
+    'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+  });
+  // 문자열과 파일 바이트는 그대로, 나머지(API 결과)만 JSON으로 보낸다.
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+/** 요청 경로를 빌드 폴더 안의 파일로 바꾼다. 폴더 밖이거나 없으면 undefined (경로 조작 방지) */
+export function staticFile(path: string, indexName = 'index.html'): { file: string; rel: string } | undefined {
+  const rel = path === '/' ? indexName : normalize(decodeURIComponent(path)).replace(/^[\\/]+/, '');
+  const file = join(STATIC_DIR, rel);
+  if (!file.startsWith(STATIC_DIR.endsWith(sep) ? STATIC_DIR : STATIC_DIR + sep) || !existsSync(file)) return undefined;
+  return { file, rel };
+}
+
+/** 이 포트의 서버가 어느 프로젝트의 DevWiki인지 런처가 확인하는 응답 (GET /api/hello) */
+export interface HelloInfo {
+  app: 'devwiki';
+  root: string;
+  /** 진단용: 런처가 띄운 서버를 찾아 끌 때 쓴다 */
+  pid: number;
 }
 
 export interface ServeHandle {
@@ -92,7 +127,7 @@ export interface ServeHandle {
   close(): Promise<void>;
 }
 
-class HttpError extends Error {
+export class HttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
     super(message);
@@ -107,7 +142,7 @@ function guiMessages(wiki: Wiki): Record<string, string> {
   );
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+export async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
@@ -127,7 +162,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
 /** HTML 본문·속성에 넣을 글자 */
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
@@ -136,23 +171,15 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   const token = randomBytes(24).toString('hex');
   let allowedHosts: Set<string> = new Set();
 
-  const send = (res: ServerResponse, status: number, body: unknown, type = 'application/json; charset=utf-8') => {
-    res.writeHead(status, {
-      'content-type': type,
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      // 페이지가 외부 리소스를 불러오거나 다른 곳으로 요청을 보내지 못하게 한다.
-      'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
-    });
-    // 문자열과 파일 바이트는 그대로, 나머지(API 결과)만 JSON으로 보낸다.
-    res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
-  };
-
   /** 쓰기 API. 성공하면 결과 객체를 돌려준다. */
   const mutate = async (method: string, parts: string[], req: IncomingMessage): Promise<unknown> => {
     if (method !== 'POST') throw new HttpError(405, 'method not allowed');
     const body = await readJson(req);
     const [resource, id, action] = parts;
+    if (resource === 'hub' && !id) {
+      if (options.selfCli === undefined) throw new HttpError(404, 'not found');
+      return { url: (await ensureHub(options.selfCli)).url };
+    }
     if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui');
     if (resource === 'docs' && id && action === 'reject') {
       rejectIntentDoc(wiki, id, str(body['reason']) ?? '', new Date(), 'gui');
@@ -198,7 +225,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
 
   const query = async (parts: string[], params: URLSearchParams): Promise<unknown> => {
     const [resource, id, sub] = parts;
-    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki) };
+    if (resource === 'hello' && !id) return { app: 'devwiki', root: wiki.paths.root, pid: process.pid } satisfies HelloInfo;
+    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined };
     if (resource === 'overview') {
       recordUsage(wiki, { type: 'gui.view', page: 'home' });
       return getOverview(wiki);
@@ -337,6 +365,13 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   const broadcast = (chunk: string) => {
     for (const res of listeners) res.write(chunk);
   };
+  // 화면이 하나도 없으면 유휴 타이머를 돌린다. 새로 고침은 끊겼다 바로 다시 이어지므로 타이머가 곧 취소된다.
+  let idle: NodeJS.Timeout | undefined;
+  const armIdle = () => {
+    if (options.idleExitMs === undefined || !options.onIdle) return;
+    clearTimeout(idle);
+    idle = setTimeout(options.onIdle, options.idleExitMs);
+  };
   const stopEvents = () => {
     stopWatching?.();
     clearInterval(ping);
@@ -351,6 +386,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     });
     res.write('retry: 2000\n\n');
     listeners.add(res);
+    clearTimeout(idle);
     if (!stopWatching) {
       stopWatching = watchWiki(wiki, () => broadcast('event: change\ndata: {}\n\n'));
       // 연결이 오래 조용하면 중간에서 끊길 수 있어 주석 줄을 흘려 보낸다.
@@ -358,7 +394,10 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     req.on('close', () => {
       listeners.delete(res);
-      if (listeners.size === 0) stopEvents();
+      if (listeners.size === 0) {
+        stopEvents();
+        armIdle();
+      }
     });
   };
 
@@ -370,13 +409,12 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       send(res, 503, `<!doctype html><meta charset="utf-8"><p>${wiki.t('gui.notBuilt')}</p>`, TYPES['.html']);
       return;
     }
-    const rel = path === '/' ? 'index.html' : normalize(decodeURIComponent(path)).replace(/^[\\/]+/, '');
-    const file = join(STATIC_DIR, rel);
-    // 정적 폴더 밖의 파일은 주지 않는다 (경로 조작 방지).
-    if (!file.startsWith(STATIC_DIR.endsWith(sep) ? STATIC_DIR : STATIC_DIR + sep) || !existsSync(file)) {
+    const found = staticFile(path);
+    if (!found) {
       send(res, 404, 'not found', 'text/plain; charset=utf-8');
       return;
     }
+    const { file, rel } = found;
     if (rel === 'index.html') {
       // 쓰기 요청용 토큰을 페이지에 심는다. 다른 출처의 페이지는 이 값을 읽을 수 없다.
       // 폴더 이름은 HTML 특수 문자를 가질 수 있어 escape한다 (DEC-020)
@@ -470,6 +508,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     server.listen(options.port, host, () => {
       const { port } = server.address() as AddressInfo;
       allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+      // 띄운 뒤 창이 한 번도 붙지 않아도 끝나게, 시작할 때부터 잰다
+      armIdle();
       resolve({
         url: `http://127.0.0.1:${port}/`,
         token,
@@ -479,6 +519,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
             for (const res of listeners) res.end();
             listeners.clear();
             stopEvents();
+            clearTimeout(idle);
             server.close(() => done());
           }),
       });

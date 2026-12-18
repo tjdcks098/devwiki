@@ -1,5 +1,13 @@
+import { existsSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ParseArgsConfig } from 'node:util';
 import {
+  HUB_PORT,
+  listProjects,
+  projectGuiPort,
+  registerProject,
+  unregisterProject,
   acceptIntentDoc,
   applyDocMigration,
   CROWDED_SYMBOL_DOCS,
@@ -10,6 +18,7 @@ import {
   getIntentStatus,
   INIT_MODES,
   initWiki,
+  isWikiRoot,
   listRequests,
   openWiki,
   refreshWiki,
@@ -28,7 +37,37 @@ import type { MessageKey, Translate } from '../core/i18n/index.ts';
 import { installPostCommit, uninstallPostCommit } from '../git/install.ts';
 import { installClaudeHooks, uninstallClaudeHooks } from '../hooks/install.ts';
 import { serveStdio } from '../mcp/server.ts';
+import { startHub } from '../web/hub.ts';
+import { ensureHub, installShortcut, openAppWindow, uninstallShortcut } from '../web/launch.ts';
 import { startServer } from '../web/server.ts';
+
+/** 이 CLI의 진입 파일. 런처가 백그라운드 서버를 띄울 때 같은 판(src의 .ts나 dist의 .js)을 쓰게 한다 */
+const SELF_CLI = fileURLToPath(new URL(`./main${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
+
+/** 사용자 전체 프로젝트 목록에 넣는다. 목록은 부가 기능이라 실패해도 경고만 하고 본 동작은 계속한다 */
+function tryRegister(ctx: CommandContext, root: string): void {
+  try {
+    if (registerProject(root)) ctx.out(ctx.t('projects.registered', { root }));
+  } catch (e) {
+    ctx.err(ctx.t('projects.registerFailed', { root, detail: (e as Error).message }));
+  }
+}
+
+/** --idle-exit <초>를 읽는다. 없으면 undefined, 잘못되면 null */
+function idleSeconds(value: unknown): number | undefined | null {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** 신호(Ctrl+C)나 유휴 종료까지 기다린다 */
+function untilStopped(setIdle: (fn: () => void) => void): Promise<void> {
+  return new Promise<void>(done => {
+    process.once('SIGINT', () => done());
+    process.once('SIGTERM', () => done());
+    setIdle(done);
+  });
+}
 
 export interface CommandContext {
   root: string;
@@ -92,6 +131,7 @@ const initCommand: Command = {
     for (const file of result.created) ctx.out(ctx.t('init.created', { path: file }));
     for (const file of result.kept) ctx.out(ctx.t('init.kept', { path: file }));
     reportRefresh(ctx, result);
+    tryRegister(ctx, ctx.root);
     ctx.out(ctx.t('init.done', { root: ctx.root }));
     if (mode !== 'code-only') ctx.out(ctx.t('init.modeLater', { mode }));
     return EXIT.ok;
@@ -212,23 +252,28 @@ const hooksCommand: Command = {
     }),
 };
 
-const DEFAULT_PORT = 7811;
-
 const serveCommand: Command = {
   name: 'serve',
   summary: 'cmd.serve.summary',
-  options: { port: { type: 'string', default: String(DEFAULT_PORT) } },
-  optionHelp: ['cmd.serve.optPort'],
+  options: { port: { type: 'string' }, 'idle-exit': { type: 'string' } },
+  optionHelp: ['cmd.serve.optPort', 'cmd.serve.optIdle'],
   run: async (ctx, values) => {
-    const port = Number(values['port']);
+    const port = values['port'] === undefined ? projectGuiPort(ctx.root).port : Number(values['port']);
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
       ctx.err(ctx.t('serve.badPort', { port: String(values['port']) }));
       return EXIT.usage;
     }
+    const idle = idleSeconds(values['idle-exit']);
+    if (idle === null) {
+      ctx.err(ctx.t('serve.badIdle', { value: String(values['idle-exit']) }));
+      return EXIT.usage;
+    }
     const wiki = openWiki(ctx.root);
+    tryRegister(ctx, ctx.root);
     let handle;
+    let onIdle = () => {};
     try {
-      handle = await startServer(wiki, { port });
+      handle = await startServer(wiki, { port, selfCli: SELF_CLI, ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}) });
     } catch (e) {
       wiki.close();
       if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
@@ -238,14 +283,107 @@ const serveCommand: Command = {
       throw e;
     }
     ctx.out(ctx.t('serve.listening', { url: handle.url }));
-    // Ctrl+C까지 띄워 둔다. 닫을 때 DB도 닫는다.
-    await new Promise<void>(resolve => {
-      process.once('SIGINT', resolve);
-      process.once('SIGTERM', resolve);
-    });
+    // Ctrl+C(또는 런처가 준 유휴 종료)까지 띄워 둔다. 닫을 때 DB도 닫는다.
+    await untilStopped(fn => (onIdle = fn));
     await handle.close();
     wiki.close();
     return EXIT.ok;
+  },
+};
+
+const hubCommand: Command = {
+  name: 'hub',
+  summary: 'cmd.hub.summary',
+  options: { port: { type: 'string' }, 'idle-exit': { type: 'string' } },
+  optionHelp: ['cmd.hub.optPort', 'cmd.serve.optIdle'],
+  run: async (ctx, values) => {
+    const port = values['port'] === undefined ? HUB_PORT : Number(values['port']);
+    if (!Number.isInteger(port) || port < 0 || port > 65535) {
+      ctx.err(ctx.t('serve.badPort', { port: String(values['port']) }));
+      return EXIT.usage;
+    }
+    const idle = idleSeconds(values['idle-exit']);
+    if (idle === null) {
+      ctx.err(ctx.t('serve.badIdle', { value: String(values['idle-exit']) }));
+      return EXIT.usage;
+    }
+    let handle;
+    let onIdle = () => {};
+    try {
+      handle = await startHub({ port, selfCli: SELF_CLI, ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}) });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+        ctx.err(ctx.t('serve.portInUse', { port }));
+        return EXIT.error;
+      }
+      throw e;
+    }
+    ctx.out(ctx.t('hub.listening', { url: handle.url }));
+    await untilStopped(fn => (onIdle = fn));
+    await handle.close();
+    return EXIT.ok;
+  },
+};
+
+const appCommand: Command = {
+  name: 'app',
+  summary: 'cmd.app.summary',
+  options: { install: { type: 'boolean' }, uninstall: { type: 'boolean' } },
+  optionHelp: ['cmd.app.opts'],
+  run: async (ctx, values) => {
+    if (values['install']) {
+      for (const file of installShortcut(SELF_CLI)) ctx.out(ctx.t('app.installed', { file }));
+      return EXIT.ok;
+    }
+    if (values['uninstall']) {
+      const removed = uninstallShortcut();
+      for (const file of removed) ctx.out(ctx.t('app.uninstalled', { file }));
+      if (removed.length === 0) ctx.out(ctx.t('app.nothingToUninstall'));
+      return EXIT.ok;
+    }
+    // 프로젝트 안에서 실행하면 그 프로젝트도 목록에 넣는다 (프로젝트 밖에서는 목록만 연다)
+    if (isWikiRoot(ctx.root)) tryRegister(ctx, ctx.root);
+    const hub = await ensureHub(SELF_CLI);
+    const how = openAppWindow(hub.url);
+    ctx.out(ctx.t(how === 'app' ? 'app.opened' : 'app.openedInBrowser', { url: hub.url }));
+    return EXIT.ok;
+  },
+};
+
+const projectsCommand: Command = {
+  name: 'projects',
+  summary: 'cmd.projects.summary',
+  positionals: true,
+  options: { cli: { type: 'string' } },
+  optionHelp: ['cmd.projects.args'],
+  run: (ctx, values, positionals) => {
+    const [action = 'list', target] = positionals;
+    if (action === 'list' && target === undefined) {
+      const projects = listProjects();
+      if (projects.length === 0) ctx.out(ctx.t('projects.empty'));
+      for (const p of projects) ctx.out(`${p.name}  ${p.root}${p.cli ? `  (${ctx.t('projects.pinned', { cli: p.cli })})` : ''}`);
+      return EXIT.ok;
+    }
+    if ((action === 'add' || action === 'remove') && target !== undefined) {
+      const root = resolve(target);
+      if (action === 'remove') {
+        ctx.out(ctx.t(unregisterProject(root) ? 'projects.removed' : 'projects.notRegistered', { root }));
+        return EXIT.ok;
+      }
+      if (!isWikiRoot(root)) {
+        ctx.err(ctx.t('projects.notWiki', { root }));
+        return EXIT.error;
+      }
+      const cli = values['cli'] as string | undefined;
+      if (cli !== undefined && !existsSync(cli)) {
+        ctx.err(ctx.t('app.cliMissing', { cli }));
+        return EXIT.error;
+      }
+      ctx.out(ctx.t(registerProject(root, cli === undefined ? {} : { cli }) ? 'projects.registered' : 'projects.already', { root }));
+      return EXIT.ok;
+    }
+    ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.projects.args') }));
+    return EXIT.usage;
   },
 };
 
@@ -460,6 +598,9 @@ export const COMMANDS: readonly Command[] = [
   mcpCommand,
   hooksCommand,
   serveCommand,
+  appCommand,
+  hubCommand,
+  projectsCommand,
   logCommand,
   reportCommand,
   migrateCommand,

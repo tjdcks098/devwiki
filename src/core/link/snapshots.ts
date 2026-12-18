@@ -123,11 +123,11 @@ function toCrlf(body: Buffer): Buffer {
 }
 
 function gitVersion(root: string, path: string, contentHash: string): Buffer | null {
-  const log = spawnSync('git', ['-C', root, 'log', `-n${GIT_SEARCH}`, '--format=', '--raw', '--no-abbrev', '--', lit(path)], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  const log = spawnSync('git', ['-C', root, 'log', `-n${GIT_SEARCH}`, '--format=', '--raw', '--no-abbrev', '--', lit(path)], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   if (log.status !== 0) return null;
   const blobs = [...new Set(log.stdout.split('\n').map(l => l.split(/\s+/)[3]).filter((b): b is string => !!b && /^[0-9a-f]{40}$/.test(b) && !/^0+$/.test(b)))];
   if (blobs.length === 0) return null;
-  const out = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { input: blobs.join('\n') + '\n', maxBuffer: 256 * 1024 * 1024 });
+  const out = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { input: blobs.join('\n') + '\n', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
   if (out.status !== 0) return null;
   const buf = out.stdout as Buffer;
   let at = 0;

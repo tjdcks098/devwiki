@@ -8,6 +8,10 @@ import { createWikiSkeleton, openWiki, type Wiki } from '../src/core/api.ts';
 
 // 테스트 결과가 실행하는 PC의 언어에 따라 달라지지 않게, 프로세스 안에서 여는 위키도 영어로 고정한다.
 process.env['DEVWIKI_LANG'] = 'en';
+// 사용자 전체 프로젝트 목록(~/.devwiki-hub)을 건드리지 않게 임시 폴더로 돌린다. CLI 자식 프로세스도 물려받는다.
+const HOME = mkdtempSync(join(tmpdir(), 'devwiki-home-'));
+process.env['DEVWIKI_HOME'] = HOME;
+process.on('exit', () => rmSync(HOME, { recursive: true, force: true }));
 
 const CLI = fileURLToPath(new URL('../src/cli/main.ts', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/sample-ts/', import.meta.url));

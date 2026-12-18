@@ -177,7 +177,7 @@ export const lit = (path: string): string => `:(literal)${path}`;
 
 export function git(root: string, args: string[]): string | undefined {
   // quotePath를 끄지 않으면 한글 등 비 ASCII 경로가 "\355..." 꼴로 나와 경로 비교가 모두 어긋난다
-  const r = spawnSync('git', ['-c', 'core.quotePath=false', '-C', root, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  const r = spawnSync('git', ['-c', 'core.quotePath=false', '-C', root, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return r.status === 0 ? r.stdout : undefined;
 }
 

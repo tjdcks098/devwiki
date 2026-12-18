@@ -30,7 +30,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 
 ## CLI (`src/cli/commands.ts`)
 
-`init`, `update`, `status`, `brief`, `context`, `mcp`, `hooks`, `serve`, `accept`, `reject`, `resolve`, `log`, `report`, `migrate`(기존 문서 옮기기 → [[위키 페이지#기존 문서 옮기기]]). `devwiki init`이 `.devwiki/`를 만들고, `devwiki hooks install`이 Claude Code hook과 git post-commit을 넣는다.
+`init`, `update`, `status`, `brief`, `context`, `mcp`, `hooks`, `serve`, `app`·`hub`·`projects`(GUI 런처와 프로젝트 목록 → [[GUI#앱과 허브]]), `accept`, `reject`, `resolve`, `log`, `report`, `migrate`(기존 문서 옮기기 → [[위키 페이지#기존 문서 옮기기]]). `devwiki init`이 `.devwiki/`를 만들고, `devwiki hooks install`이 Claude Code hook과 git post-commit을 넣는다.
 
 ## 설치되는 것
 

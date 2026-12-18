@@ -26,6 +26,20 @@ import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, ty
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
 import { gitChangedFiles, isExcluded } from './code/files.ts';
 import { coverIssue, coversPath, targetHash, type CoverIssue } from './link/links.ts';
+export {
+  devwikiHome,
+  findProject,
+  GUI_PORT_MAX,
+  GUI_PORT_MIN,
+  HUB_PORT,
+  isWikiRoot,
+  listProjects,
+  projectGuiPort,
+  registerProject,
+  rootKey,
+  unregisterProject,
+  type RegisteredProject,
+} from './registry.ts';
 export { CROWDED_SYMBOL_DOCS, describeCoverIssue, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
 import { NARRATIVE_TYPES_SQL, parseCover, type CoverTarget } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';

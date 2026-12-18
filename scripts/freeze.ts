@@ -1,5 +1,5 @@
 // 검증용 (배포물에 넣지 않음): 커밋 하나를 고정본으로 만들어 설치하고, 검증 대상 프로젝트의 네 진입점을 그것으로 바꾼다 (DEC-031).
-// 네 진입점: Claude Code hook, git post-commit, MCP 서버(.mcp.json), GUI 서버(이 PC의 .claude/launch.json과 사람이 띄우는 명령).
+// 네 진입점: Claude Code hook, git post-commit, MCP 서버(.mcp.json), GUI 서버(이 PC의 .claude/launch.json, 허브 목록(~/.devwiki-hub)의 고정본 CLI, 사람이 띄우는 명령).
 // 고정본은 관찰·push 기간 경계에서만 바꾼다. 실행 중인 MCP 서버와 GUI 서버는 다시 띄워야 새 고정본을 쓴다.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { registerProject } from '../src/core/api.ts';
 
 const REPO = resolve(import.meta.dirname, '..');
 function run(cmd: string, args: string[], cwd: string): string {
@@ -100,6 +101,9 @@ async function main(): Promise<void> {
   console.log(`   MCP(.mcp.json): ${retargetMcp(join(root, '.mcp.json'), cli) ? '바꿈' : '설정 없음'}`);
   const launch = retargetLaunch(join(REPO, '.claude', 'launch.json'), root, cli);
   console.log(`   GUI 실행 설정(이 PC): ${launch.length ? launch.join(', ') : '해당 없음'}`);
+  // 허브가 이 프로젝트를 열 때 개발본이 아니라 고정본으로 띄우게 한다
+  registerProject(root, { cli });
+  console.log('   허브 목록(~/.devwiki-hub): 고정본 CLI로 등록');
 
   console.log('4/4 확인');
   console.log(`   상태: ${run(process.execPath, [cli, 'status', '--root', root], root).split('\n')[0]}`);

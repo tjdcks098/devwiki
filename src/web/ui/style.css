@@ -43,6 +43,15 @@ nav {
 }
 /* 로고는 작게 두고 지금 보는 프로젝트 이름을 앞세운다. 여러 프로젝트의 GUI를 함께 띄울 때 먼저 읽혀야 하는 것은 프로젝트다 */
 nav .brand { font-size: 0.72rem; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; margin-right: 6px; }
+nav a.brand { padding: 2px 6px; }
+nav a.brand::before { content: '\2190  '; }
+.hub { max-width: 52rem; margin: 0 auto; padding: 24px 20px; }
+.hub-list { list-style: none; padding: 0; display: grid; gap: 10px; }
+.hub-item { display: flex; align-items: center; gap: 12px; }
+.hub-item .hub-name { font-weight: 700; font-size: 1.05rem; }
+.hub-item .hub-root { font-size: 0.8rem; overflow-wrap: anywhere; }
+.hub-item .hub-main { flex: 1; min-width: 0; }
+.hub-item .hub-actions { display: flex; gap: 6px; flex-shrink: 0; }
 nav .project { margin-right: 16px; font-size: 1.15rem; font-weight: 700; color: var(--text); max-width: 18em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); background: var(--code-bg); }

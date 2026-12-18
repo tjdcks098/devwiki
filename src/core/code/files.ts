@@ -48,9 +48,11 @@ export function listFiles(root: string, exclude: readonly string[]): string[] {
 }
 
 function listWithGit(root: string): string[] | undefined {
+  // 콘솔 없이 뜬 GUI 서버(런처·허브가 띄움)에서 부르면 git마다 콘솔 창이 깜빡인다. 창을 만들지 않게 한다
   const r = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,
+    windowsHide: true,
   });
   if (r.error || r.status !== 0) return undefined;
   return r.stdout.split('\0').filter(Boolean);
@@ -83,6 +85,7 @@ export function gitChangedFiles(root: string): string[] | undefined {
   const r = spawnSync('git', ['-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true,
   });
   if (r.error || r.status !== 0) return undefined;
   const tokens = r.stdout.split('\0');
@@ -106,6 +109,7 @@ export function gitIgnored(root: string, relPaths: readonly string[]): Set<strin
   const r = spawnSync('git', ['-C', root, 'check-ignore', '-z', '--stdin'], {
     input: relPaths.join('\0') + '\0',
     encoding: 'utf8',
+    windowsHide: true,
   });
   // check-ignore는 무시된 경로가 없으면 종료 코드 1을 낸다. 128은 저장소가 아닌 경우다.
   if (r.error || (r.status !== 0 && r.status !== 1)) return new Set();

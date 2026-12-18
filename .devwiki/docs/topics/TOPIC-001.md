@@ -22,7 +22,7 @@ DevWiki는 바이브코딩에서 AI가 프로젝트의 방향을 잃지 않게 �
 
 - Claude Code hook: `src/hooks/main.ts` → [[AI에게 밀어 넣기 (push)]]
 - MCP 서버, CLI, 설치: `src/mcp/server.ts`, `src/cli/commands.ts` → [[MCP·CLI·설치]]
-- 사람용 GUI: `src/web/server.ts`, `src/web/ui/main.tsx` → [[GUI]]
+- 사람용 GUI: `src/web/server.ts`, `src/web/ui/main.tsx`, 프로젝트를 고르는 허브와 런처 `src/web/hub.ts`·`src/web/launch.ts` → [[GUI]]
 - git post-commit: `src/git/install.ts`
 
 AI와 사람은 같은 인덱스를 본다. GUI의 주제 페이지와 AI의 `wiki_page`가 같은 합성 결과를 쓰는 식이다.

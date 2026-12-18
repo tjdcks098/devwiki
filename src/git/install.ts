@@ -14,7 +14,7 @@ const CLI = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? '../cli/main
 
 /** git이 쓰는 hooks 폴더 (core.hooksPath 설정을 따른다). git 저장소가 아니면 undefined다. */
 export function gitHooksDir(root: string): string | undefined {
-  const r = spawnSync('git', ['-C', root, 'rev-parse', '--git-path', 'hooks'], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', root, 'rev-parse', '--git-path', 'hooks'], { encoding: 'utf8', windowsHide: true });
   if (r.error || r.status !== 0) return undefined;
   const dir = r.stdout.trim();
   return isAbsolute(dir) ? dir : join(root, dir);
