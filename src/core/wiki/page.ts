@@ -139,39 +139,85 @@ export function git(root: string, args: string[]): string | undefined {
  * 서술 문서(주제·자료) 중 최근에 바뀐 것. AI가 승인 없이 고친 서술을 사람이 확인하는 입구다 (DEC-033).
  * git 호출은 두 번(log, status)으로 끝낸다.
  */
+interface FileChange {
+  changedAt: string;
+  author: string | null;
+  uncommitted: boolean;
+}
+
+/**
+ * 문서 파일마다 마지막으로 바뀐 때: 커밋 전 변경이면 파일 수정 시각, 아니면 마지막 커밋 시각과 작성자.
+ * git을 두 번(log, status)만 부른다. git이 없으면 파일 수정 시각만 쓴다.
+ */
+function fileChanges(root: string, paths: readonly string[]): Map<string, FileChange> {
+  const dirs = ['.devwiki/docs', '.devwiki/proposals'];
+  const lastCommit = new Map<string, { author: string; at: string }>();
+  const log = git(root, ['log', '-n', '500', '--format=%x00%an%x09%aI', '--name-only', '--', ...dirs]);
+  if (log) {
+    for (const entry of log.split('\0').slice(1)) {
+      const [head, ...files] = entry.split('\n');
+      const [author, at] = (head ?? '').split('\t');
+      for (const f of files.map(x => x.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: at ?? '' });
+    }
+  }
+  const dirty = new Set(
+    (git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...dirs]) ?? '')
+      .split('\0')
+      .filter(Boolean)
+      .map(line => line.slice(3)),
+  );
+  const out = new Map<string, FileChange>();
+  for (const path of paths) {
+    const file = join(root, path);
+    const mtime = existsSync(file) ? statSync(file).mtime.toISOString() : '';
+    const commit = lastCommit.get(path);
+    const uncommitted = dirty.has(path) || (!commit && log !== undefined);
+    out.set(path, { changedAt: uncommitted || !commit ? mtime : commit.at, author: uncommitted ? null : (commit?.author ?? null), uncommitted });
+  }
+  return out;
+}
+
 export function recentPages(root: string, db: Db, limit = 10): RecentPage[] {
   const docs = db.all<DocBrief & { path: string; body: string }>(
     `SELECT id, title, type, status, path, body FROM intent_docs WHERE type IN (${NARRATIVE_TYPES.map(t => `'${t}'`).join(', ')}) AND status = 'accepted'`,
   );
   if (!docs.length) return [];
-  const lastCommit = new Map<string, { author: string; at: string }>();
-  const log = git(root, ['log', '-n', '500', '--format=%x00%an%x09%aI', '--name-only', '--', '.devwiki/docs']);
-  if (log) {
-    for (const entry of log.split('\0').slice(1)) {
-      const [head, ...files] = entry.split('\n');
-      const [author, at] = (head ?? '').split('\t');
-      for (const f of files.map(s => s.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: at ?? '' });
-    }
-  }
-  const dirty = new Set(
-    (git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.devwiki/docs']) ?? '')
-      .split('\0')
-      .filter(Boolean)
-      .map(line => line.slice(3)),
+  const changes = fileChanges(root, docs.map(d => d.path));
+  const pages = docs.map(d => ({ id: d.id, title: d.title, type: d.type, status: d.status, bodyHash: bodyHash(d.body), ...changes.get(d.path)! }));
+  return pages.sort((a, b) => b.changedAt.localeCompare(a.changedAt)).slice(0, limit);
+}
+
+// ── 문서 표 ─────────────────────────────────────────────────
+
+/** 문서 탭의 표 한 줄: 모든 의도 문서를 상위 주제·코드 연결·마지막 수정과 함께 */
+export interface DocRow extends DocBrief, FileChange {
+  parent: DocBrief | null;
+  links: number;
+  stale: number;
+  broken: number;
+}
+
+function linkCounts(db: Db): Map<string, { links: number; stale: number; broken: number }> {
+  const rows = db.all<{ doc_id: string; links: number; stale: number; broken: number }>(
+    "SELECT doc_id, count(*) AS links, sum(state = 'stale') AS stale, sum(state = 'broken') AS broken FROM links GROUP BY doc_id",
   );
-  const pages = docs.map(d => {
-    const file = join(root, d.path);
-    const mtime = existsSync(file) ? statSync(file).mtime.toISOString() : '';
-    const commit = lastCommit.get(d.path);
-    const uncommitted = dirty.has(d.path) || (!commit && log !== undefined);
+  return new Map(rows.map(r => [r.doc_id, { links: r.links, stale: r.stale, broken: r.broken }]));
+}
+
+export function docTable(root: string, db: Db): DocRow[] {
+  const docs = db.all<DocBrief & { path: string; parent: string | null }>('SELECT id, title, type, status, path, parent FROM intent_docs');
+  const byId = new Map(docs.map(d => [d.id, d]));
+  const changes = fileChanges(root, docs.map(d => d.path));
+  const counts = linkCounts(db);
+  return docs.map(d => {
+    const p = d.parent ? byId.get(d.parent) : undefined;
     return {
-      id: d.id, title: d.title, type: d.type, status: d.status, bodyHash: bodyHash(d.body),
-      changedAt: uncommitted || !commit ? mtime : commit.at,
-      author: uncommitted ? null : (commit?.author ?? null),
-      uncommitted,
+      id: d.id, title: d.title, type: d.type, status: d.status,
+      parent: p ? { id: p.id, title: p.title, type: p.type, status: p.status } : null,
+      ...(counts.get(d.id) ?? { links: 0, stale: 0, broken: 0 }),
+      ...changes.get(d.path)!,
     };
   });
-  return pages.sort((a, b) => b.changedAt.localeCompare(a.changedAt)).slice(0, limit);
 }
 
 // ── 결정 섹션 ───────────────────────────────────────────────
@@ -185,6 +231,10 @@ export interface DecisionRow extends DocBrief {
   /** 이 결정을 링크한 주제 페이지 (결정이 어느 주제에 속하는지는 이 역링크로 안다, §13.2) */
   topics: DocBrief[];
   summary: string;
+  /** 코드 연결 수와 그중 stale·끊긴 수 */
+  links: number;
+  stale: number;
+  broken: number;
 }
 
 export function decisionList(db: Db): DecisionRow[] {
@@ -192,6 +242,7 @@ export function decisionList(db: Db): DecisionRow[] {
     "SELECT id, title, type, status, strength, decided_at, implementation, supersedes, body FROM intent_docs WHERE type = 'decision'",
   );
   const supersededBy = new Map(rows.filter(r => r.supersedes).map(r => [r.supersedes!, r.id]));
+  const counts = linkCounts(db);
   const topics = db.all<{ resolved_id: string } & DocBrief>(
     "SELECT r.resolved_id, d.id, d.title, d.type, d.status FROM doc_refs r JOIN intent_docs d ON d.id = r.from_id WHERE d.type = 'topic' ORDER BY d.title",
   );
@@ -201,6 +252,7 @@ export function decisionList(db: Db): DecisionRow[] {
       implementation: r.implementation, supersedes: r.supersedes, supersededBy: supersededBy.get(r.id) ?? null,
       topics: topics.filter(t => t.resolved_id === r.id).map(t => ({ id: t.id, title: t.title, type: t.type, status: t.status })),
       summary: clipText(summaryOf(r.body), 240),
+      ...(counts.get(r.id) ?? { links: 0, stale: 0, broken: 0 }),
     }))
     .sort((a, b) => (b.decidedAt ?? '').localeCompare(a.decidedAt ?? '') || b.id.localeCompare(a.id, undefined, { numeric: true }));
 }

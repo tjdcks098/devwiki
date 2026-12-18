@@ -13,9 +13,11 @@ import {
   type DocBrief,
   type DocDetail,
   type DocHit,
+  type DocRow,
   type DocSummary,
   type LinkIssue,
   type Overview,
+  type RecentEvent,
   type RecentPage,
   type RequestItem,
   type TreeNode,
@@ -25,6 +27,7 @@ import {
   type WikiGraph,
 } from './api.ts';
 import { GraphView } from './graph.tsx';
+import { DataTable, type Column } from './table.tsx';
 import { Markdown, slug } from './markdown.tsx';
 import { foldDiff, getSeen, lineDiff, markSeen, seenSince } from './seen.ts';
 import './style.css';
@@ -334,14 +337,14 @@ function StatCard({ label, value, tone, href }: { label: string; value: number; 
 const CHANGE_TONE: Record<string, Tone> = { accepted: 'ok', created: 'ok', proposed: 'warn', deferred: 'info', rejected: 'danger', superseded: 'muted' };
 
 /** 홈의 최근 활동 한 줄: 문서 상태 변화와 검토 */
-function ActivityItem({ e }: { e: TimelineEvent }) {
+function ActivityItem({ e, hideTime = false }: { e: TimelineEvent; hideTime?: boolean }) {
   if (e.kind === 'doc') {
     return (
       <li class="feed-item">
         <Dot tone={CHANGE_TONE[e.change] ?? 'muted'} />
         <div>
           <span class="small">{t(`gui.timeline.change.${e.change}`, { by: e.by ?? '' })}</span> <DocLink doc={e.doc} />
-          <div class="muted small"><Ago value={e.day} /></div>
+          {!hideTime && <div class="muted small"><Ago value={e.day} /></div>}
         </div>
       </li>
     );
@@ -353,7 +356,7 @@ function ActivityItem({ e }: { e: TimelineEvent }) {
         <div>
           <span class="small">{t('gui.timeline.review', { by: t(`gui.timeline.by.${e.by ?? 'ai'}`) })}</span> <DocLink doc={e.doc} /> <code class="small">{e.target}</code>
           {e.note && <div class="muted small clamp">{e.note}</div>}
-          <div class="muted small"><Ago value={e.day} /></div>
+          {!hideTime && <div class="muted small"><Ago value={e.day} /></div>}
         </div>
       </li>
     );
@@ -384,7 +387,8 @@ function queueOf(data: Overview): QueueItem[] {
   ];
 }
 
-const QUEUE_SHOWN = 8;
+/** 홈은 할 일·최근 바뀐 페이지·최근 활동을 이만큼씩만 보여주고 나머지는 할 일·최근 탭으로 보낸다 */
+const HOME_SHOWN = 3;
 
 function Home() {
   const { data, error, reload } = useLoad(() => get<Overview>('overview'), []);
@@ -410,7 +414,7 @@ function Home() {
       </p>
       <div class="stats">
         {cards.map(c => <StatCard key={c.key} label={t(`gui.todo.${c.key}`)} value={c.value} tone={c.tone} href={`#/todo/${c.key}`} />)}
-        <StatCard label={t('gui.home.unseen')} value={unseen.length} tone="info" href="#/home/recent" />
+        <StatCard label={t('gui.home.unseen')} value={unseen.length} tone="info" href="#/recent/page" />
       </div>
       <div class="health card">
         <div class="health-item health-links">
@@ -431,29 +435,32 @@ function Home() {
           <strong>{lastScan ? <Ago value={lastScan} /> : t('gui.home.never')}</strong>
         </div>
       </div>
-      <div class="columns">
+      {/* 최근 활동이 보통 길어서, 할 일과 최근 바뀐 페이지를 한 열에 쌓고 활동을 옆 열에 둔다 */}
+      <div class="home-grid">
         <div>
           <Section title={t('gui.home.queue')} count={queue.length}>
             {queue.length === 0 ? <p class="all-clear">{t('gui.home.allClear')}</p> : (
-              <>
-                <ul class="plain queue">
-                  {queue.slice(0, QUEUE_SHOWN).map(q => (
-                    <li key={q.key}>
-                      <Dot tone={q.tone} /><a class="queue-kind small" href={q.href}>{t(`gui.todo.${q.kind}`)}</a><span>{q.content}</span>
-                    </li>
-                  ))}
-                </ul>
-                <p><a href="#/todo">{t('gui.home.all', { count: queue.length })}</a></p>
-              </>
+              <ul class="plain queue">
+                {queue.slice(0, HOME_SHOWN).map(q => (
+                  <li key={q.key}>
+                    <Dot tone={q.tone} /><a class="queue-kind small" href={q.href}>{t(`gui.todo.${q.kind}`)}</a><span>{q.content}</span>
+                  </li>
+                ))}
+              </ul>
             )}
+            {queue.length > 0 && <p class="more"><a href="#/todo">{t('gui.home.all', { count: queue.length })}</a></p>}
           </Section>
-          <Section title={t('gui.home.recent')} id="recent">
-            {data.recent.length ? <RecentList pages={data.recent} /> : <p class="muted">{t('gui.none')}</p>}
+          <Section title={t('gui.home.recent')}>
+            {data.recent.length ? <RecentList pages={data.recent.slice(0, HOME_SHOWN)} /> : <p class="muted">{t('gui.none')}</p>}
+            <p class="more"><a href="#/recent/page">{t('gui.home.more')}</a></p>
           </Section>
         </div>
-        <Section title={t('gui.home.activity')}>
-          {data.activity.length ? <ul class="plain feed">{data.activity.map((e, k) => <ActivityItem key={k} e={e} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
-        </Section>
+        <div>
+          <Section title={t('gui.home.activity')}>
+            {data.activity.length ? <ul class="plain feed">{data.activity.slice(0, HOME_SHOWN).map((e, k) => <ActivityItem key={k} e={e} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
+            <p class="more"><a href="#/recent">{t('gui.home.more')}</a></p>
+          </Section>
+        </div>
       </div>
     </>
   );
@@ -507,36 +514,6 @@ function Structure() {
             hint: t('gui.graph.hint'),
           }}
         />
-      )}
-    </>
-  );
-}
-
-const TYPE_ORDER = ['vision', 'goal', 'non-goal', 'decision', 'topic', 'spec', 'glossary', 'note', 'reference'];
-
-function Docs() {
-  const { data, error, reload } = useLoad(() => get<DocSummary[]>('docs'), []);
-  const [filter, setFilter] = useState('all');
-  if (!data) return <Loading error={error} retry={reload} />;
-  const types = TYPE_ORDER.filter(type => data.some(d => d.type === type));
-  const shown = data.filter(d => filter === 'all' || d.type === filter);
-  return (
-    <>
-      <div class="tabs">
-        {['all', ...types].map(type => (
-          <button key={type} class={filter === type ? 'selected' : ''} onClick={() => setFilter(type)}>
-            {type === 'all' ? t('gui.docs.filterAll') : t(`gui.type.${type}`)}
-          </button>
-        ))}
-      </div>
-      {shown.length === 0 ? <p class="muted">{t('gui.none')}</p> : (
-        <ul class="plain doc-list">
-          {shown.map(d => (
-            <li key={d.id} class={d.status === 'superseded' || d.status === 'rejected' ? 'faded' : ''}>
-              <Badge kind="type" value={d.type} /> <DocLink doc={d} /> {d.status !== 'accepted' && <Badge kind="status" value={d.status} />}
-            </li>
-          ))}
-        </ul>
       )}
     </>
   );
@@ -793,66 +770,36 @@ function DocTimeline({ id }: { id: string }) {
   );
 }
 
-/** 결정 한 줄. 제목은 한 줄로 자르고(전체는 title 속성), 누르면 요약·대체 관계·주제를 편다 */
-function DecisionItem({ d }: { d: DecisionRow }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <li class={`decision-row ${d.status === 'superseded' || d.status === 'rejected' ? 'faded' : ''}`}>
-      <div class="drow">
-        <button class="drow-toggle" aria-expanded={open} aria-label={d.id} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'}</button>
-        <a class="drow-title" href={`#/docs/${enc(d.id)}`} title={d.title}>
-          <span class="doc-id">{d.id}</span> {d.title}
-        </a>
-        <span class="drow-meta">
-          {d.strength && <span class={`badge strength-${d.strength}`}>{d.strength}</span>} <ImplBadge value={d.implementation} />{' '}
-          <span class="muted small">{d.decidedAt ?? ''}</span>
-        </span>
-      </div>
-      {open && (
-        <div class="drow-body">
-          {d.summary && <div class="small"><Markdown source={d.summary} /></div>}
-          <div class="muted small">
-            {d.supersedes && <span>{t('gui.decisions.supersedes', { id: d.supersedes })} </span>}
-            {d.supersededBy && <span>{t('gui.decisions.supersededBy', { id: d.supersededBy })} </span>}
-            {d.topics.length > 0 && (
-              <span>
-                {t('gui.decisions.topics')}{' '}
-                {d.topics.map((tp, k) => <span key={tp.id}>{k > 0 && ', '}<a href={`#/docs/${enc(tp.id)}`}>{tp.title}</a></span>)}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-    </li>
-  );
+// ── DB 표 공통 (결정·문서 탭) ─────────────────────────────────
+
+const STATUS_TONE: Record<string, string> = { accepted: 'ok', proposed: 'warn', open: 'info', superseded: 'muted', rejected: 'danger' };
+const TYPE_TONE: Record<string, string> = { vision: 'dark', goal: 'ok', 'non-goal': 'danger', decision: 'info', topic: 'purple' };
+const IMPL_TONE: Record<string, string> = { done: 'ok', design: 'info' };
+
+/** 색 태그 (Notion의 select 값처럼) */
+function Tag({ tone, children }: { tone: string; children: ComponentChildren }) {
+  return <span class={`tag tag-${tone}`}>{children}</span>;
 }
 
-function DecisionLog() {
-  const { data, error, reload } = useLoad(() => get<TimelineEvent[]>('decisions/log'), []);
-  if (!data) return <Loading error={error} retry={reload} />;
-  return <TimelineList events={data} />;
-}
+const StatusTag = ({ value }: { value: string }) => <Tag tone={STATUS_TONE[value] ?? 'muted'}>{t(`gui.status.${value}`)}</Tag>;
+const TypeTag = ({ value }: { value: string }) => <Tag tone={TYPE_TONE[value] ?? 'muted'}>{t(`gui.type.${value}`)}</Tag>;
 
-function Decisions() {
-  const [byTime, setByTime] = useState(false);
-  const toggle = (
-    <p class="toggle">
-      <button class={byTime ? '' : 'primary'} onClick={() => setByTime(false)}>{t('gui.decisions.byStatus')}</button>{' '}
-      <button class={byTime ? 'primary' : ''} onClick={() => setByTime(true)}>{t('gui.decisions.byTime')}</button>
-    </p>
-  );
+/** 연결 칸: 연결 수와, stale·끊김이 있으면 색 점과 수 */
+function LinkCell({ links, stale, broken }: { links: number; stale: number; broken: number }) {
+  if (!links) return <span class="muted">—</span>;
   return (
-    <>
-      {toggle}
-      {byTime ? <DecisionLog /> : <DecisionSections />}
-    </>
+    <span class="link-cell" title={t('gui.table.linkTitle', { links, stale, broken })}>
+      {links}
+      {stale > 0 && <span class="link-flag"><Dot tone="warn" />{stale}</span>}
+      {broken > 0 && <span class="link-flag"><Dot tone="danger" />{broken}</span>}
+    </span>
   );
 }
 
 function FilterSelect({ label, value, options, set }: { label: string; value: string; options: [string, string][]; set: (v: string) => void }) {
   if (!options.length) return null;
   return (
-    <label class="filter">
+    <label class={`filter ${value !== 'all' ? 'filter-on' : ''}`}>
       {label}{' '}
       <select aria-label={label} value={value} onChange={e => set((e.target as HTMLSelectElement).value)}>
         <option value="all">{t('gui.decisions.filterAll')}</option>
@@ -862,44 +809,183 @@ function FilterSelect({ label, value, options, set }: { label: string; value: st
   );
 }
 
-function DecisionSections() {
+/** 표 위 막대: 제목·ID 검색, 필터들, 보이는 행 수 */
+function TableToolbar({ query, setQuery, shown, total, children }: { query: string; setQuery: (q: string) => void; shown: number; total: number; children: ComponentChildren }) {
+  return (
+    <div class="db-toolbar">
+      <input
+        type="search"
+        class="db-search"
+        aria-label={t('gui.table.search')}
+        placeholder={t('gui.table.search')}
+        value={query}
+        onInput={e => setQuery((e.target as HTMLInputElement).value)}
+      />
+      {children}
+      <span class="muted small db-count">{shown === total ? t('gui.table.count', { n: total }) : t('gui.table.countOf', { n: shown, total })}</span>
+    </div>
+  );
+}
+
+const matches = (q: string, ...fields: string[]) => {
+  const needle = q.trim().toLowerCase();
+  return !needle || fields.some(f => f.toLowerCase().includes(needle));
+};
+const uniq = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => !!v))].sort();
+const docHrefOf = (id: string) => `#/docs/${enc(id)}`;
+const inactive = (status: string) => (status === 'superseded' || status === 'rejected' ? 'faded' : '');
+
+function Decisions() {
   const { data, error, reload } = useLoad(() => get<DecisionRow[]>('decisions'), []);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('all');
   const [strength, setStrength] = useState('all');
   const [impl, setImpl] = useState('all');
   const [topic, setTopic] = useState('all');
   if (!data) return <Loading error={error} retry={reload} />;
-  const uniq = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => !!v))].sort();
   const topics = new Map(data.flatMap(d => d.topics).map(tp => [tp.id, tp.title]));
   const shown = data.filter(
-    d => (strength === 'all' || d.strength === strength) && (impl === 'all' || d.implementation === impl) && (topic === 'all' || d.topics.some(tp => tp.id === topic)),
+    d =>
+      matches(query, d.id, d.title) &&
+      (status === 'all' || d.status === status) &&
+      (strength === 'all' || d.strength === strength) &&
+      (impl === 'all' || d.implementation === impl) &&
+      (topic === 'all' || d.topics.some(tp => tp.id === topic)),
   );
-  const group = (status: string) => shown.filter(d => d.status === status);
-  const groups: [string, DecisionRow[]][] = [
-    ['gui.decisions.open', group('open')],
-    ['gui.decisions.proposed', group('proposed')],
-    ['gui.decisions.active', group('accepted')],
-    ['gui.decisions.superseded', group('superseded')],
+  const columns: Column<DecisionRow>[] = [
+    { key: 'id', label: 'ID', class: 'col-id', cell: d => <span class="doc-id">{d.id}</span>, sort: d => d.id },
+    { key: 'title', label: t('gui.table.title'), class: 'col-title', cell: d => <a href={docHrefOf(d.id)} title={d.summary || d.title}>{d.title}</a>, sort: d => d.title },
+    { key: 'status', label: t('gui.table.status'), cell: d => <StatusTag value={d.status} />, sort: d => d.status },
+    { key: 'strength', label: t('gui.decisions.filterStrength'), cell: d => (d.strength ? <Tag tone={d.strength === 'must' ? 'danger' : 'muted'}>{d.strength}</Tag> : null), sort: d => d.strength },
+    { key: 'impl', label: t('gui.decisions.filterImpl'), cell: d => (d.implementation ? <Tag tone={IMPL_TONE[d.implementation] ?? 'muted'}>{t(`gui.impl.${d.implementation}`)}</Tag> : null), sort: d => d.implementation },
+    {
+      key: 'topics',
+      label: t('gui.decisions.filterTopic'),
+      class: 'col-topics',
+      cell: d => d.topics.map((tp, k) => <span key={tp.id}>{k > 0 && ', '}<a href={docHrefOf(tp.id)}>{tp.title}</a></span>),
+      sort: d => d.topics[0]?.title ?? null,
+    },
+    { key: 'links', label: t('gui.table.links'), class: 'col-num', cell: d => <LinkCell {...d} />, sort: d => d.stale * 1000 + d.broken * 1000 + d.links },
+    { key: 'decided', label: t('gui.table.decided'), class: 'col-date', cell: d => <span class="muted">{d.decidedAt ?? ''}</span>, sort: d => d.decidedAt },
   ];
-  const rejected = group('rejected');
   return (
     <>
-      <div class="filters">
+      <TableToolbar query={query} setQuery={setQuery} shown={shown.length} total={data.length}>
+        <FilterSelect label={t('gui.table.status')} value={status} set={setStatus} options={uniq(data.map(d => d.status)).map(v => [v, t(`gui.status.${v}`)])} />
         <FilterSelect label={t('gui.decisions.filterStrength')} value={strength} set={setStrength} options={uniq(data.map(d => d.strength)).map(v => [v, v])} />
         <FilterSelect label={t('gui.decisions.filterImpl')} value={impl} set={setImpl} options={uniq(data.map(d => d.implementation)).map(v => [v, t(`gui.impl.${v}`)])} />
         <FilterSelect label={t('gui.decisions.filterTopic')} value={topic} set={setTopic} options={[...topics].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))} />
+      </TableToolbar>
+      <DataTable
+        rows={shown}
+        // 구현 상태를 적은 결정이 하나도 없으면 빈 열을 두지 않는다
+        columns={columns.filter(c => c.key !== 'impl' || data.some(d => d.implementation))}
+        rowKey={d => d.id}
+        rowHref={d => docHrefOf(d.id)}
+        rowClass={d => inactive(d.status)}
+        initialSort={{ key: 'decided', dir: 'desc' }}
+        empty={data.length ? t('gui.decisions.noMatch') : t('gui.none')}
+      />
+    </>
+  );
+}
+
+const TYPE_ORDER = ['vision', 'goal', 'non-goal', 'decision', 'topic', 'spec', 'glossary', 'note', 'reference'];
+
+function Docs() {
+  const { data, error, reload } = useLoad(() => get<DocRow[]>('doc-table'), []);
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState('all');
+  const [status, setStatus] = useState('all');
+  if (!data) return <Loading error={error} retry={reload} />;
+  const shown = data.filter(d => matches(query, d.id, d.title) && (type === 'all' || d.type === type) && (status === 'all' || d.status === status));
+  const columns: Column<DocRow>[] = [
+    { key: 'id', label: 'ID', class: 'col-id', cell: d => <span class="doc-id">{d.id}</span>, sort: d => d.id },
+    { key: 'type', label: t('gui.table.type'), cell: d => <TypeTag value={d.type} />, sort: d => TYPE_ORDER.indexOf(d.type) },
+    { key: 'title', label: t('gui.table.title'), class: 'col-title', cell: d => <a href={docHrefOf(d.id)}>{d.title}</a>, sort: d => d.title },
+    { key: 'status', label: t('gui.table.status'), cell: d => <StatusTag value={d.status} />, sort: d => d.status },
+    { key: 'parent', label: t('gui.table.parent'), class: 'col-topics', cell: d => (d.parent ? <a href={docHrefOf(d.parent.id)}>{d.parent.title}</a> : null), sort: d => d.parent?.title ?? null },
+    { key: 'links', label: t('gui.table.links'), class: 'col-num', cell: d => <LinkCell {...d} />, sort: d => d.stale * 1000 + d.broken * 1000 + d.links },
+    {
+      key: 'changed',
+      label: t('gui.table.changed'),
+      class: 'col-date',
+      cell: d => (
+        <span class="muted" title={d.author ? t('gui.table.changedBy', { author: d.author }) : undefined}>
+          <Ago value={d.changedAt} />
+          {d.uncommitted && <> <Tag tone="warn">{t('gui.table.uncommitted')}</Tag></>}
+        </span>
+      ),
+      sort: d => d.changedAt,
+    },
+  ];
+  return (
+    <>
+      <TableToolbar query={query} setQuery={setQuery} shown={shown.length} total={data.length}>
+        <FilterSelect label={t('gui.table.type')} value={type} set={setType} options={TYPE_ORDER.filter(v => data.some(d => d.type === v)).map(v => [v, t(`gui.type.${v}`)])} />
+        <FilterSelect label={t('gui.table.status')} value={status} set={setStatus} options={uniq(data.map(d => d.status)).map(v => [v, t(`gui.status.${v}`)])} />
+      </TableToolbar>
+      <DataTable
+        rows={shown}
+        columns={columns}
+        rowKey={d => d.id}
+        rowHref={d => docHrefOf(d.id)}
+        rowClass={d => inactive(d.status)}
+        initialSort={{ key: 'changed', dir: 'desc' }}
+        empty={data.length ? t('gui.decisions.noMatch') : t('gui.none')}
+      />
+    </>
+  );
+}
+
+// ── 최근 탭: 페이지 변경·문서 상태 변화·검토를 한 줄로 ───────────────
+
+const RECENT_KINDS = ['all', 'page', 'doc', 'review'] as const;
+const RECENT_PAGE = 50;
+
+function RecentItem({ e }: { e: RecentEvent }) {
+  if (e.kind !== 'page') return <ActivityItem e={e} hideTime />;
+  const p = e.page;
+  return (
+    <li class="feed-item">
+      <Dot tone={p.uncommitted ? 'warn' : 'info'} />
+      <div>
+        <span class="small">{t('gui.recent.pageChanged')}</span> <DocLink doc={p} /> <SeenBadge id={p.id} hash={p.bodyHash} changedAt={p.changedAt} />
+        <div class="muted small">
+          {p.uncommitted ? t('gui.recent.uncommitted', { at: clock(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: clock(p.changedAt) }) : clock(p.changedAt)}
+        </div>
       </div>
-      {groups.filter(([, list]) => list.length).map(([key, list]) => (
-        <Section key={key} title={t(key)} count={list.length}>
-          <ul class="plain decision-list">{list.map(d => <DecisionItem key={d.id} d={d} />)}</ul>
-        </Section>
-      ))}
-      {rejected.length > 0 && (
-        <details>
-          <summary>{t('gui.decisions.rejected')} ({rejected.length})</summary>
-          <ul class="plain decision-list">{rejected.map(d => <DecisionItem key={d.id} d={d} />)}</ul>
-        </details>
+    </li>
+  );
+}
+
+function RecentTab({ kind }: { kind: string }) {
+  const { data, error, reload } = useLoad(() => get<RecentEvent[]>('recent'), []);
+  const [shown, setShown] = useState(RECENT_PAGE);
+  if (!data) return <Loading error={error} retry={reload} />;
+  const list = data.filter(e => kind === 'all' || e.kind === kind);
+  const visible = list.slice(0, shown);
+  const days = [...new Set(visible.map(e => e.day))];
+  return (
+    <>
+      <div class="tabs">
+        {RECENT_KINDS.map(k => (
+          <a key={k} href={k === 'all' ? '#/recent' : `#/recent/${k}`} class={`tab ${kind === k ? 'selected' : ''}`}>
+            {t(`gui.recent.kind.${k}`)} <span class="count">{k === 'all' ? data.length : data.filter(e => e.kind === k).length}</span>
+          </a>
+        ))}
+      </div>
+      {list.length === 0 ? <p class="muted">{t('gui.none')}</p> : (
+        <div class="timeline">
+          {days.map(day => (
+            <section key={day} class="tl-day">
+              <h3>{day} <span class="muted small">· {ago(day)}</span></h3>
+              <ul class="plain feed">{visible.filter(e => e.day === day).map((e, i) => <RecentItem key={i} e={e} />)}</ul>
+            </section>
+          ))}
+        </div>
       )}
-      {data.length === 0 ? <p class="muted">{t('gui.none')}</p> : shown.length === 0 && <p class="muted">{t('gui.decisions.noMatch')}</p>}
+      {list.length > shown && <button onClick={() => setShown(n => n + RECENT_PAGE)}>{t('gui.timeline.more', { count: list.length - shown })}</button>}
     </>
   );
 }
@@ -1144,6 +1230,7 @@ function useHash(): string {
 
 const NAV = [
   { hash: '#/', key: 'gui.nav.home' },
+  { hash: '#/recent', key: 'gui.nav.recent' },
   { hash: '#/structure', key: 'gui.nav.structure' },
   { hash: '#/decisions', key: 'gui.nav.decisions' },
   { hash: '#/code', key: 'gui.nav.code' },
@@ -1259,22 +1346,23 @@ function App() {
   const doc = /^#\/docs\/([^#]+)(?:#(.*))?$/.exec(hash);
   const code = /^#\/code(?:\/(.*))?$/.exec(hash);
   const todo = /^#\/todo(?:\/(\w+))?$/.exec(hash);
+  const recent = /^#\/recent(?:\/(\w+))?$/.exec(hash);
   const codePath = code ? (code[1] ?? '').split('/').map(decodeURIComponent).join('/') : '';
   // 예전 주소(제안함·요청)는 할 일 탭의 그 목록으로 보낸다
   const legacy = hash === '#/proposals' ? 'proposals' : hash === '#/requests' ? 'requests' : null;
   const page = doc ? <DocPage id={decodeURIComponent(doc[1]!)} section={doc[2] ? decodeURIComponent(doc[2]) : null} />
     : code ? <CodePage path={codePath} />
     : todo || legacy ? <TodoPage focus={todo?.[1] ?? legacy} />
+    : recent ? <RecentTab kind={recent[1] ?? 'all'} />
     : hash === '#/docs' ? <Docs />
     : hash === '#/structure' ? <Structure />
     : hash === '#/decisions' ? <Decisions />
     : <Home />;
-  // 홈의 '#/home/recent'처럼 홈 안의 절로 가는 주소
+  // 예전 주소 '#/home/recent'(홈의 최근 바뀐 페이지 절)는 최근 탭으로 옮겼다
   useEffect(() => {
-    const m = /^#\/home\/(\w+)$/.exec(hash);
-    if (m) document.getElementById(m[1]!)?.scrollIntoView({ block: 'start' });
+    if (hash === '#/home/recent') location.replace('#/recent/page');
   }, [hash]);
-  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/todo' : hash.startsWith('#/home') ? '#/' : hash;
+  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/todo' : recent ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash;
   return (
     <>
       <nav>

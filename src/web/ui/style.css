@@ -228,14 +228,7 @@ a.stat:hover { border-color: var(--muted); }
 .warn-text { color: var(--warn); }
 
 /* 결정: 한 줄 행 + 펼치기 */
-.filters { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; font-size: 0.875rem; color: var(--muted); }
-.filters select { font: inherit; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 ul.decision-list > li { padding: 4px 0; }
-.drow { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.drow-toggle { border: none; background: none; padding: 0 4px; color: var(--muted); }
-.drow-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.drow-meta { flex: none; white-space: nowrap; }
-.drow-body { padding: 4px 0 6px 28px; }
 
 /* 코드 표 */
 .code-table th { text-align: left; font-size: 0.8rem; font-weight: 600; color: var(--muted); padding: 0.25rem 0.6rem 0.25rem 0; border-bottom: 1px solid var(--border); }
@@ -257,6 +250,56 @@ ul.decision-list > li { padding: 4px 0; }
 .toc .toc-3 { padding-left: 12px; font-size: 0.82rem; }
 .side-stat { display: inline-block; margin: 0 8px 4px 0; }
 .side-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+/* 홈: 왼쪽 열 할 일·최근 바뀐 페이지, 오른쪽 열 최근 활동 */
+.home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 28px; align-items: start; }
+.home-grid > div { min-width: 0; }
+.more { margin: 6px 0 0; font-size: 0.875rem; }
+
+/* 최근 탭의 종류 탭 */
+.tabs a.tab { padding: 4px 12px; border-radius: 6px; border: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: 0.9rem; }
+.tabs a.tab.selected { background: var(--text); color: var(--bg); border-color: var(--text); }
+.tabs a.tab.selected .count { background: transparent; color: inherit; }
+
+/* 색 태그 (Notion의 select 값처럼) */
+.tag { display: inline-block; font-size: 0.78rem; line-height: 1.5; padding: 0 7px; border-radius: 4px; white-space: nowrap; background: var(--code-bg); color: var(--text); }
+.tag-ok { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.tag-warn { background: var(--warn-bg); color: var(--warn); }
+.tag-danger { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.tag-info { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.tag-purple { background: color-mix(in srgb, #8b5cf6 16%, transparent); color: #8b5cf6; }
+.tag-dark { background: var(--text); color: var(--bg); }
+.tag-muted { color: var(--muted); }
+
+/* DB 표 (결정·문서 탭) */
+.db-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; font-size: 0.875rem; color: var(--muted); }
+.db-search { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); width: 14rem; }
+.filter select { font: inherit; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.filter-on select { border-color: var(--accent); color: var(--accent); }
+.db-count { margin-left: auto; }
+.db-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.db-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.db-table th { position: sticky; top: 0; background: var(--surface); text-align: left; font-weight: 500; color: var(--muted); font-size: 0.8rem; padding: 0; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.db-table th:not(:has(button)) { padding: 6px 10px; }
+.db-sort { width: 100%; text-align: left; border: none; border-radius: 0; background: none; padding: 6px 10px; color: inherit; font: inherit; }
+.db-sort:hover { background: var(--code-bg); }
+.db-arrow { display: inline-block; width: 1em; margin-left: 2px; color: var(--accent); }
+.db-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
+.db-table tr:last-child td { border-bottom: none; }
+.db-table th + th, .db-table td + td { border-left: 1px solid var(--border); }
+.db-table tbody tr { cursor: pointer; }
+.db-table tbody tr:hover td { background: var(--code-bg); }
+.db-table td a { color: var(--text); text-decoration: none; }
+.db-table td a:hover { text-decoration: underline; }
+.db-table .col-title { white-space: normal; min-width: 18rem; max-width: 34rem; }
+.db-table .col-title a { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 500; }
+.db-table .col-topics { white-space: normal; min-width: 8rem; font-size: 0.85rem; }
+.db-table .col-topics a { color: var(--muted); }
+.db-table .col-num { text-align: right; }
+.db-table .col-date { font-size: 0.85rem; }
+.db-empty { padding: 12px; margin: 0; }
+.link-cell { display: inline-flex; gap: 8px; align-items: baseline; font-variant-numeric: tabular-nums; }
+.link-flag { display: inline-flex; gap: 3px; align-items: baseline; font-size: 0.8rem; }
+
 @media (max-width: 900px) {
   /* nav가 두 줄이 되므로 절로 옮겨 갈 때 더 띄운다 */
   section, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { scroll-margin-top: 6rem; }

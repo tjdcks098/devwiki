@@ -105,7 +105,23 @@ export interface DecisionRow extends DocBrief {
   supersededBy: string | null;
   topics: DocBrief[];
   summary: string;
+  links: number;
+  stale: number;
+  broken: number;
 }
+
+export interface DocRow extends DocBrief {
+  parent: DocBrief | null;
+  links: number;
+  stale: number;
+  broken: number;
+  changedAt: string;
+  author: string | null;
+  uncommitted: boolean;
+}
+
+/** 최근 탭의 한 줄: 페이지 변경(시각까지 앎) 또는 문서 상태 변화·검토 */
+export type RecentEvent = TimelineEvent | { kind: 'page'; day: string; at: string; page: RecentPage };
 
 export interface CodeEntry {
   kind: 'dir' | 'file';

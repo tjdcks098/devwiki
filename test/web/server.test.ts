@@ -112,6 +112,10 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
   assert.ok(graph.nodes.some(n => n.id === accepted));
   const hits = (await call(port, 'GET', '/api/search?q=tokens')).json() as unknown as { id: string }[];
   assert.deepEqual(hits.map(h => h.id), [accepted]);
+  const table = (await call(port, 'GET', '/api/doc-table')).json() as unknown as { id: string; links: number }[];
+  assert.ok(table.some(r => r.id === accepted && r.links === 1));
+  const recent = (await call(port, 'GET', '/api/recent')).json() as unknown as { kind: string }[];
+  assert.ok(recent.some(e => e.kind === 'review'), '최근 탭에 검토가 보인다');
 
   assert.equal((await call(port, 'POST', '/api/reviews/confirm')).status, 403, '토큰 없음');
   assert.equal((await write('/api/reviews/confirm', { docId: accepted })).status, 400, 'target 없음');

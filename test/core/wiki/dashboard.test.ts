@@ -5,7 +5,10 @@ import test from 'node:test';
 import {
   acceptIntentDoc,
   confirmAiResolutions,
+  listDecisions,
+  getDocTable,
   getOverview,
+  getRecentFeed,
   getTodo,
   getWikiGraph,
   refreshWiki,
@@ -90,6 +93,40 @@ test('홈은 하위 주제까지 세고, 활동·지표를 주며, 그래프는 
     `ref:${[other.id, 'TOPIC-002'].sort().join('-')}`,
   ]);
   assert.deepEqual(graph.nodes.map(n => n.id).sort(), [dec.id, other.id, 'TOPIC-001', 'TOPIC-002'].sort());
+});
+
+test('홈은 활동을 3개까지만 주고, 최근 탭은 페이지 수정과 문서 변화를 한 줄로 주며, 결정·문서 표는 상위 주제와 연결 수를 준다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const ids = ['A', 'B', 'C', 'D'].map(x => {
+    const d = writeIntentDoc(wiki, { type: 'decision', title: `Rule ${x}`, body: 'x', covers: ['src/util/**'] });
+    acceptIntentDoc(wiki, d.id);
+    return d.id;
+  });
+  writeTopic(root, 'TOPIC-001', '인증', '서비스는 `src/auth/service.ts`.');
+  writeTopic(root, 'TOPIC-002', '토큰', '토큰 규칙.', 'TOPIC-001');
+  appendFileSync(join(root, 'src', 'util', 'helpers.ts'), '\nexport const z = 1;\n');
+  await refreshWiki(wiki);
+
+  assert.equal((await getOverview(wiki)).activity.length, 3, '홈은 3개까지');
+
+  const feed = await getRecentFeed(wiki);
+  assert.ok(feed.length > 3, '최근 탭은 전부');
+  assert.deepEqual(feed.filter(e => e.kind === 'page').map(e => (e.kind === 'page' ? e.page.id : '')).sort(), ['TOPIC-001', 'TOPIC-002']);
+  const firstDoc = feed.findIndex(e => e.kind !== 'page');
+  assert.ok(feed.slice(firstDoc).every(e => e.kind !== 'page' || e.day < feed[firstDoc]!.day), '같은 날에는 페이지 수정이 먼저');
+
+  const decisions = await listDecisions(wiki);
+  const a = decisions.find(d => d.id === ids[0])!;
+  assert.deepEqual([a.links, a.stale, a.broken], [1, 1, 0], '바뀐 코드의 연결은 stale로 센다');
+
+  const table = await getDocTable(wiki);
+  assert.deepEqual(table.map(r => r.id).sort(), [...ids, 'TOPIC-001', 'TOPIC-002'].sort(), '표는 종류와 상관없이 모든 문서');
+  const child = table.find(r => r.id === 'TOPIC-002')!;
+  assert.equal(child.parent?.id, 'TOPIC-001');
+  assert.equal(child.parent?.title, '인증');
+  assert.equal(table.find(r => r.id === 'TOPIC-001')!.links, 1, '본문 코드 링크도 연결로 센다');
+  assert.ok(table.every(r => r.changedAt), '마지막 수정 시각');
 });
 
 test('할 일은 문서 경고를 파일과 메시지 키로 준다 (번역은 보여주는 쪽에서)', async () => {

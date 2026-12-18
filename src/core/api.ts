@@ -10,6 +10,7 @@ import { createTranslator, resolveLang, type Lang, type Translate } from './i18n
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
 import { aiResolutions, confirmResolutions, intentStatus, reopenResolution, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
+import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
 import { onAfterEdit, onBeforeEdit, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
 import { editsSince, pruneSessions } from './push/session.ts';
@@ -24,7 +25,7 @@ import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './
 import { watchWiki as watchWikiFiles } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
 import { activityFeed, decisionLog, docTimeline, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
-import { bodyHash, codeView, decisionList, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import { bodyHash, codeView, decisionList, docTable, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
@@ -281,8 +282,36 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
     aiUnconfirmed: aiResolutions(intentCtx(wiki)).length,
     health: healthOf(wiki),
-    activity: activityFeed(wiki.paths, wiki.db),
+    activity: activityFeed(wiki.paths, wiki.db, HOME_SHOWN),
   };
+}
+
+/** 홈이 할 일·최근 바뀐 페이지·최근 활동을 각각 몇 개씩 보여주는지 (나머지는 할 일·최근 탭) */
+const HOME_SHOWN = 3;
+
+/** 최근 탭의 한 줄: 페이지 변경(시각까지 앎) 또는 문서 상태 변화·검토(날짜만 앎) */
+export type RecentEvent = TimelineEvent | { kind: 'page'; day: string; at: string; page: RecentPage };
+
+/**
+ * 최근 탭: 페이지 변경과 문서 상태 변화·검토를 한 줄로. 최신이 위이고,
+ * 같은 날 안에서는 시각을 아는 페이지 변경을 먼저 둔다 (타임라인과 같은 규칙, DEC-039).
+ */
+export async function getRecentFeed(wiki: Wiki, limit = 300): Promise<RecentEvent[]> {
+  await refreshWiki(wiki);
+  const pages: RecentEvent[] = recentPages(wiki.root, wiki.db, limit).map(p => ({ kind: 'page', day: p.changedAt ? localDate(new Date(p.changedAt)) : '', at: p.changedAt, page: p }));
+  const events: RecentEvent[] = [...pages, ...activityFeed(wiki.paths, wiki.db, limit)];
+  const rank = (e: RecentEvent) => (e.kind === 'page' ? 0 : 1);
+  return events
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => b.e.day.localeCompare(a.e.day) || rank(a.e) - rank(b.e) || (a.e.kind === 'page' && b.e.kind === 'page' ? b.e.at.localeCompare(a.e.at) : a.i - b.i))
+    .map(x => x.e)
+    .slice(0, limit);
+}
+
+/** 문서 탭의 표 */
+export async function getDocTable(wiki: Wiki): Promise<DocRow[]> {
+  await refreshWiki(wiki);
+  return docTable(wiki.root, wiki.db);
 }
 
 function healthOf(wiki: Wiki): Overview['health'] {

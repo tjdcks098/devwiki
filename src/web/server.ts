@@ -12,10 +12,12 @@ import {
   closeUserRequest,
   confirmAiResolutions,
   getCodeView,
+  getDocTable,
   getDecisionLog,
   getDocTimeline,
   getIntentDoc,
   getOverview,
+  getRecentFeed,
   getTodo,
   getWikiGraph,
   listDecisions,
@@ -170,6 +172,14 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'graph' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'graph' });
       return getWikiGraph(wiki);
+    }
+    if (resource === 'recent' && !id) {
+      recordUsage(wiki, { type: 'gui.view', page: 'recent' });
+      return getRecentFeed(wiki);
+    }
+    if (resource === 'doc-table' && !id) {
+      recordUsage(wiki, { type: 'gui.view', page: 'doc-table' });
+      return getDocTable(wiki);
     }
     if (resource === 'search' && !id) {
       const q = params.get('q') ?? '';
