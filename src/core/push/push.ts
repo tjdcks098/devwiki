@@ -138,6 +138,7 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
   const topicStale = staleLinksFor(ctx.db, files, 'topic');
   const broken = brokenLinksFor(ctx.db, files);
   const topicBroken = brokenLinksFor(ctx.db, files, 'topic');
+  const drift = driftLinksFor(ctx.db, files);
   const where = via === 'edit' ? { file: files[0] } : { files, via, blind: files.filter(f => docsCovering(ctx.db, [f]).length > 0) };
   return withSession(ctx, state => {
     for (const file of files) {
@@ -154,8 +155,9 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
     const freshTopics = topicStale.filter(isFresh);
     const freshBroken = broken.filter(isFresh);
     const freshTopicBroken = topicBroken.filter(isFresh);
-    if (fresh.length + freshTopics.length + freshBroken.length + freshTopicBroken.length === 0) return decide(ctx, 'after_edit', NONE, where);
-    for (const s of [...fresh, ...freshTopics, ...freshBroken, ...freshTopicBroken]) state.notified[`${s.docId}|${s.target}`] = s.hash;
+    const freshDrift = drift.filter(isFresh);
+    if (fresh.length + freshTopics.length + freshBroken.length + freshTopicBroken.length + freshDrift.length === 0) return decide(ctx, 'after_edit', NONE, where);
+    for (const s of [...fresh, ...freshTopics, ...freshBroken, ...freshTopicBroken, ...freshDrift]) state.notified[`${s.docId}|${s.target}`] = s.hash;
     // 편집 전부터 끊겨 있던 것은 "이 편집으로"라고 하지 않고 따로 알리고 따로 센다 (세션이 바뀌면 다시 알린다)
     const earlier = (b: BrokenLink) => brokenBefore?.has(`${b.docId}|${b.target}`) ?? false;
     const newBroken = freshBroken.filter(b => !earlier(b));
@@ -169,6 +171,7 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
       ...(earlierBroken.length ? [ctx.t('push.brokenEarlierNotice', { items: brokenList(earlierBroken) })] : []),
       ...(fresh.length ? [ctx.t('push.staleNotice', { items: list(fresh) })] : []),
       ...(freshTopics.length ? [ctx.t('push.topicStaleNotice', { items: list(freshTopics) })] : []),
+      ...(freshDrift.length ? [ctx.t('push.driftNotice', { items: freshDrift.map(s => `${s.docId} (${s.title}) → ${s.target} [${s.path}]`).join('\n') })] : []),
     ].join('\n\n');
     // 측정의 stale은 결정만 센다 (DEC-036). 주제 페이지는 topicStale로 따로 남긴다.
     return decide(ctx, 'after_edit', { kind: 'notice', text }, {
@@ -178,6 +181,7 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
       ...(newBroken.length ? { broken: newBroken.map(s => s.docId) } : {}),
       ...(newTopicBroken.length ? { topicBroken: newTopicBroken.map(s => s.docId) } : {}),
       ...(earlierBroken.length ? { brokenEarlier: earlierBroken.map(s => s.docId) } : {}),
+      ...(freshDrift.length ? { drift: freshDrift.map(s => s.docId) } : {}),
     });
   });
 }
@@ -271,6 +275,13 @@ function staleLinksFor(db: Db, files: readonly string[], kind: 'rules' | 'topic'
   return linksFor(db, files, kind)
     .filter(r => r.state === 'stale')
     .map(r => ({ docId: r.doc_id, target: r.target, title: r.title, hash: `${r.reviewed_hash ?? ''}` }));
+}
+
+/** 파일들의 상수를 본문에서 인용한 문서 중 값이 바뀐 것 (결정·주제 모두). 고칠 문서 경로를 함께 준다 */
+function driftLinksFor(db: Db, files: readonly string[]): (StaleLink & { path: string })[] {
+  return [...linksFor(db, files), ...linksFor(db, files, 'topic')]
+    .filter(r => r.state === 'drift')
+    .map(r => ({ docId: r.doc_id, target: r.target, title: r.title, hash: `${r.reviewed_hash ?? ''}`, path: r.path }));
 }
 
 /** 끊긴 연결을 알렸다는 표시. stale의 검토 해시와 겹치지 않는 값이다 */

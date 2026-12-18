@@ -54,19 +54,23 @@ function lineComment() {}
   assert.equal(byName(symbols, 'lineComment').doc, null);
 });
 
-test('함수를 담은 변수는 함수로, 다른 변수는 export된 것만 뽑는다', async () => {
+test('함수를 담은 변수는 함수로, 다른 변수는 export된 것과 내부 대문자 상수 const만 뽑는다', async () => {
   const { symbols } = await extract(`
 export const arrow = (x: number): number => x * 2;
 const localFn = function () { return 1; };
 const internal = 42;
 export const VERSION = '1.0.0';
+const MAX_SIZE = 10;
+let RETRY_COUNT = 1;
+const Mixed_Case = 2;
 const { a, b } = obj;
 `);
-  assert.deepEqual(symbols.map(s => [s.name, s.kind]), [
-    ['arrow', 'function'],
-    ['localFn', 'function'],
-    ['VERSION', 'variable'],
-  ]);
+  assert.deepEqual(symbols.map(s => [s.name, s.kind, s.exported]), [
+    ['arrow', 'function', true],
+    ['localFn', 'function', false],
+    ['VERSION', 'variable', true],
+    ['MAX_SIZE', 'variable', false],
+  ], '내부 변수는 대문자 상수꼴 const만 (let·소문자 섞인 이름은 뺀다)');
   assert.equal(byName(symbols, 'arrow').signature, 'arrow = (x: number): number');
 });
 
@@ -159,6 +163,8 @@ macro_rules! sq { ($x:expr) => { $x * $x }; }
     ['Kind', 'enum', true],
     ['Alias', 'type', true],
     ['MAX', 'variable', true],
+    ['HIDDEN', 'variable', false],
+    ['NAME', 'variable', false],
     ['Shape', 'trait', true],
     ['Shape::area', 'method', true],
     ['Point::new', 'method', true],
@@ -167,7 +173,7 @@ macro_rules! sq { ($x:expr) => { $x * $x }; }
     ['Vec::area', 'method', true],
     ['inner', 'module', false],
     ['sq', 'macro', false],
-  ], '비공개 상수·static, mod 선언, mod 안의 함수는 뽑지 않는다');
+  ], '비공개 상수·static은 비공개로 뽑고, mod 선언과 mod 안의 함수는 뽑지 않는다');
   assert.equal(byName(symbols, 'add').signature, 'pub fn add(a: i32, b: i32) -> i32');
   assert.equal(byName(symbols, 'Alias').signature, 'pub type Alias = Vec<u8>');
   assert.equal(byName(symbols, 'MAX').signature, 'pub const MAX: u32 = 3');

@@ -22,7 +22,7 @@ export interface ExtractedSymbol {
  * 추출 규칙이 바뀌면 올린다. 인덱스에 기록된 값과 다르면 내용이 같은 파일도 다시 파싱한다.
  * 해시만 보면 규칙이 바뀌어도 옛 결과가 남기 때문이다.
  */
-export const EXTRACTOR_VERSION = 2;
+export const EXTRACTOR_VERSION = 3;
 
 const MAX_SIGNATURE = 300;
 const MAX_DOC = 500;

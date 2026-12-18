@@ -44,11 +44,12 @@ export interface FileContext {
  * 결정·이유·기각된 대안 절을 보여준다. 기각된 대안은 AI가 이미 버린 방안을 다시 꺼내지 않게 하기 위해 넣는다.
  * DB만 읽는다 (hook 지연을 작게 유지하기 위해 Markdown을 다시 읽지 않는다).
  */
+// 값 인용 연결(source 'value')은 주입에서 뺀다. 상수 하나를 인용한 문서가 그 파일을 고칠 때마다 주입되면 잡음이고, 값이 바뀌면 따로 알린다(drift).
 export function renderFileContext(db: Db, t: Translate, paths: readonly string[]): FileContext {
   // 주제 페이지 연결은 규칙이 아니라 서술이라 편집 전 주입에서 뺀다 (NARRATIVE_TYPES).
   const links = db.all<LinkRow>(
     `SELECT l.doc_id, l.target_kind, l.target, l.state FROM links l JOIN intent_docs d ON d.id = l.doc_id
-     WHERE l.state != 'broken' AND d.type NOT IN (${NARRATIVE_TYPES_SQL})`,
+     WHERE l.state != 'broken' AND l.source != 'value' AND d.type NOT IN (${NARRATIVE_TYPES_SQL})`,
   );
   const byDoc = new Map<string, { files: Set<string>; stale: Set<string> }>();
   for (const path of paths) {
@@ -123,7 +124,7 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
 function topicsFor(db: Db, paths: readonly string[]) {
   const rows = db.all<LinkRow & { title: string; body: string; file_hash: string }>(
     `SELECT l.doc_id, l.target_kind, l.target, l.state, d.title, d.body, d.file_hash FROM links l JOIN intent_docs d ON d.id = l.doc_id
-     WHERE l.state != 'broken' AND d.type = 'topic' AND d.status = 'accepted' ORDER BY d.id`,
+     WHERE l.state != 'broken' AND l.source != 'value' AND d.type = 'topic' AND d.status = 'accepted' ORDER BY d.id`,
   );
   const byTopic = new Map<string, { id: string; title: string; summary: string; hash: string; files: string[]; stale: string[] }>();
   for (const r of rows) {

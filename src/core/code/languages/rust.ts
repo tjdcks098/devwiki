@@ -184,8 +184,7 @@ function visitItem(item: Node, out: ExtractedSymbol[]): void {
   // 'mod x;'는 다른 파일을 가리키는 선언일 뿐이라 남기지 않는다
   if (item.type === 'mod_item' && !item.childForFieldName('body')) return;
   const exported = item.type === 'macro_definition' ? hasAttribute(item, 'macro_export') : isPub(item);
-  // 함수가 아닌 상수는 공개된 것만 남긴다 (TypeScript의 export된 변수와 같은 기준)
-  if (kind === 'variable' && !exported) return;
+  // 비공개 const·static도 남긴다. 문서가 값을 인용한 상수(`CAMP_RANGE`)를 연결하려면 공개 여부와 상관없이 색인에 있어야 한다 (exported로 구별한다)
   out.push(symbolOf(item, name, name, kind, exported));
   if (item.type === 'trait_item') visitMembers(item, name, exported, out);
 }

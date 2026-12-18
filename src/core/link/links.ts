@@ -4,12 +4,13 @@ import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { similarTargets } from '../search.ts';
 import { ACTIVE_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
-import { bodyCovers } from '../wiki/refs.ts';
+import { bodyConstRefs, bodyCovers } from '../wiki/refs.ts';
 import type { Reviewer, Reviews } from './reviews.ts';
 
-export type LinkState = 'ok' | 'stale' | 'broken';
-/** covers: frontmatter에 적은 연결, body: 주제 페이지 본문의 코드 링크 (DEC-033) */
-export type LinkSource = 'covers' | 'body';
+/** drift: 값 인용 연결의 상수가 바뀜. stale과 달리 규칙 확인이 아니라 본문 숫자 확인이라 따로 센다 */
+export type LinkState = 'ok' | 'stale' | 'broken' | 'drift';
+/** covers: frontmatter에 적은 연결, body: 주제 페이지 본문의 코드 링크 (DEC-033), value: 본문이 값을 인용한 상수 이름 */
+export type LinkSource = 'covers' | 'body' | 'value';
 
 /**
  * 연결 대상이 이 파일에 해당하는지. 심볼 연결은 그 심볼이 있는 파일에 해당한다.
@@ -119,9 +120,13 @@ export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Review
   for (const doc of active) {
     // 본문 링크는 covers에 이미 적은 대상을 빼고 더한다. 같은 키의 검토 기록을 함께 쓰므로 출처만 다르다.
     const written = new Set(doc.covers.map(c => c.key));
+    const known = new Set(Object.keys(reviews[doc.id] ?? {}));
+    const body = bodyCovers(db, doc, known).filter(c => !written.has(c.key));
+    for (const c of body) written.add(c.key);
     const targets = [
       ...doc.covers.map(cover => ({ cover, source: 'covers' as const })),
-      ...bodyCovers(db, doc, new Set(Object.keys(reviews[doc.id] ?? {}))).filter(c => !written.has(c.key)).map(cover => ({ cover, source: 'body' as const })),
+      ...body.map(cover => ({ cover, source: 'body' as const })),
+      ...bodyConstRefs(db, doc, known).covers.filter(c => !written.has(c.key)).map(cover => ({ cover, source: 'value' as const })),
     ];
     for (const { cover, source } of targets) {
       const current = targetHash(db, cover, files);
@@ -132,7 +137,7 @@ export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Review
         reviewsChanged = true;
       }
       const reviewed = entry?.hash ?? null;
-      const state: LinkState = current === null ? 'broken' : reviewed === current ? 'ok' : 'stale';
+      const state: LinkState = current === null ? 'broken' : reviewed === current ? 'ok' : source === 'value' ? 'drift' : 'stale';
       rows.push({ docId: doc.id, cover, source, current, reviewed, state });
     }
   }
@@ -179,7 +184,7 @@ export function resolveLinks(
 ): number {
   let resolved = 0;
   for (const r of rows) {
-    if (r.docId !== docId || r.state !== 'stale' || r.current === null) continue;
+    if (r.docId !== docId || (r.state !== 'stale' && r.state !== 'drift') || r.current === null) continue;
     if (by.coverKey !== undefined && r.cover.key !== by.coverKey) continue;
     (reviews[docId] ??= {})[r.cover.key] = {
       hash: r.current,

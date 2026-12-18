@@ -1013,7 +1013,7 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
         <button type="button" class="summary-item" onClick={() => jumpTo('sec-links')}>
           <span class="summary-label">{t('gui.doc.links')}</span>
           <span class="summary-stats">
-            {(['ok', 'stale', 'broken', 'pending', 'missing', 'untracked'] as const).filter(st => linkCount(st) > 0).map(st => (
+            {(['ok', 'stale', 'drift', 'broken', 'pending', 'missing', 'untracked'] as const).filter(st => linkCount(st) > 0).map(st => (
               <span key={st} class="side-stat"><Badge kind="link" value={st} /> {linkCount(st)}</span>
             ))}
           </span>
@@ -1093,7 +1093,7 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
           <ul class="plain">
             {data.links.map(l => (
               <li key={l.target}>
-                {l.state === 'ok' ? <Dot tone="ok" title={t('gui.link.ok')} /> : <Badge kind="link" value={l.state} />} {l.source === 'body' && <Badge kind="source" value="body" />}{' '}
+                {l.state === 'ok' ? <Dot tone="ok" title={t('gui.link.ok')} /> : <Badge kind="link" value={l.state} />} {l.source !== 'covers' && <Badge kind="source" value={l.source} />}{' '}
                 {codeFiles.has(l.target.split('#')[0]!) ? <a class="code-link" href={codeHref(l.target.split('#')[0]!, l.kind === 'symbol' ? l.target.slice(l.target.indexOf('#') + 1) : null)}><code>{l.target}</code></a> : <code>{l.target}</code>}
                 {codeFiles.has(l.target.split('#')[0]!) && (
                   <button class={`usage-toggle inline${codeOpen === l.target ? ' on' : ''}`} aria-expanded={codeOpen === l.target} onClick={() => setCodeOpen(o => (o === l.target ? null : l.target))}>

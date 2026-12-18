@@ -116,10 +116,11 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         }, new Date(), 'mcp');
         const key = w.status === 'proposed' ? 'mcp.proposed' : w.status === 'open' ? 'mcp.openRecorded' : 'mcp.recorded';
         const head = t(key, { id: w.id, path: w.path });
-        if (!w.coverIssues.length) return head;
-        // 찾지 못한 연결은 그대로 저장되므로, 이 자리에서 알려야 AI가 바로 고친다 (모르면 그 결정은 밀어 넣어지지 않는다)
-        const lines = w.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`);
-        return [head, '', t('mcp.coverIssues', { path: w.path }), ...lines].join('\n');
+        // 찾지 못한 연결과 문서 경고(틀린 상수 이름 등)는 그대로 저장되므로, 이 자리에서 알려야 AI가 바로 고친다
+        const parts = [head];
+        if (w.coverIssues.length) parts.push('', t('mcp.coverIssues', { path: w.path }), ...w.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`));
+        if (w.warnings.length) parts.push('', t('push.docWarnings', { items: w.warnings.map(x => `- ${t(x.key, x.params)}`).join('\n') }));
+        return parts.join('\n');
       })(),
   );
 

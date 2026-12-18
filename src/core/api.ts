@@ -16,7 +16,7 @@ import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
 import { createTranslator, resolveLang, type Lang, type Translate } from './i18n/index.ts';
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
-import { aiResolutions, confirmResolutions, intentStatus, reopenResolutions, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
+import { aiResolutions, confirmResolutions, docWarnings, intentStatus, reopenResolutions, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
@@ -55,6 +55,7 @@ import { bodyHash, codeGaps, codeView, decisionList, docTable, git, pageExtras, 
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
+import type { DocWarning } from './intent/parse.ts';
 import { computeReport, modeAt, parsePeriodBound, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
@@ -158,14 +159,19 @@ export function syncIntentDocs(wiki: Wiki, now = new Date()): SyncResult {
 }
 
 /** 승인이 필요한 종류는 제안으로, 나머지는 바로 기록한다. 기록 후 동기화한다. */
-export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), source = 'api'): WrittenDoc & { coverIssues: CoverIssue[] } {
+/** 문서 하나의 경고 (형식·크기·본문 값 인용). 쓰는 시점에 AI에게 바로 알리는 데 쓴다 */
+function warningsFor(wiki: Wiki, docPath: string): DocWarning[] {
+  return docWarnings(wiki.db, wiki.root, loadDocs(wiki.paths)).filter(w => w.path === docPath);
+}
+
+export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), source = 'api'): WrittenDoc & { coverIssues: CoverIssue[]; warnings: DocWarning[] } {
   const written = createDoc(wiki.paths, input, now);
   syncIntentDocs(wiki, now);
   // 제안 시각은 "제안 처리 지연"(축적 지표)을 재는 데 쓴다.
   logUsage(wiki.paths.usageLog, { type: 'intent', action: written.status === 'proposed' ? 'propose' : written.status === 'open' ? 'open' : 'record', id: written.id, docType: input.type, source }, now);
   const covers = (input.covers ?? []).flatMap(raw => parseCover(raw) ?? []);
   // 적은 대로 저장하되(앞으로 만들 코드일 수 있다) 고칠 수 있게 이유와 후보를 알린다 (DEC-054)
-  return { ...written, coverIssues: covers.flatMap(c => coverIssue(wiki.db, c) ?? []) };
+  return { ...written, coverIssues: covers.flatMap(c => coverIssue(wiki.db, c) ?? []), warnings: warningsFor(wiki, written.path) };
 }
 
 /** 승인·거절은 사람의 사용 지표(M1-PLAN.md §3.1 "사람 사용")라 기록한다. source는 cli·gui 등이다. */
@@ -257,8 +263,8 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
     ...symbolDocOf(wiki.db, c.kind, c.key),
   }));
   // 주제 페이지 본문에서 읽은 코드 링크는 covers에 없으므로 links 테이블에서 더한다.
-  for (const b of wiki.db.all<{ target_kind: string; target: string; state: string }>("SELECT target_kind, target, state FROM links WHERE doc_id = ? AND source = 'body' ORDER BY target", id)) {
-    links.push({ kind: b.target_kind as CoverTarget['kind'], target: b.target, state: b.state, source: 'body', ...symbolDocOf(wiki.db, b.target_kind, b.target) });
+  for (const b of wiki.db.all<{ target_kind: string; target: string; state: string; source: string }>("SELECT target_kind, target, state, source FROM links WHERE doc_id = ? AND source <> 'covers' ORDER BY source, target", id)) {
+    links.push({ kind: b.target_kind as CoverTarget['kind'], target: b.target, state: b.state, source: b.source, ...symbolDocOf(wiki.db, b.target_kind, b.target) });
   }
   const rejection = row.status === 'rejected' ? rejectionOf(wiki.paths.root, row.path) : null;
   return {
@@ -770,7 +776,10 @@ export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string,
   if (!file) {
     // 의도 문서(.devwiki/docs)를 고친 경우 등: 코드 인덱스 대상은 아니지만 문서 동기화는 필요하다.
     syncIntentDocs(wiki, now);
-    return { kind: 'none' };
+    // 문서를 직접 고쳤으면 그 문서의 경고(틀린 상수 이름 등)를 바로 알린다. 막지는 않는다
+    const warnings = warningsFor(wiki, toRepoRelative(wiki.root, resolve(wiki.root, path)));
+    if (!warnings.length) return { kind: 'none' };
+    return { kind: 'notice', text: wiki.t('push.docWarnings', { items: warnings.map(w => `- ${wiki.t(w.key, w.params)}`).join('\n') }) };
   }
   const brokenBefore = brokenKeys(wiki.db);
   await refreshWiki(wiki, { paths: [file], now });

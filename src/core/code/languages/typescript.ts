@@ -137,8 +137,9 @@ function visitDeclaration(decl: Node, outer: Node, exported: boolean, out: Extra
         if (nameNode?.type !== 'identifier') continue;
         const value = declarator.childForFieldName('value');
         const isFunction = value !== null && FUNCTION_VALUES.has(value.type);
-        // 함수가 아닌 변수는 export된 것만 남긴다 (내부 상수까지 넣으면 구조를 훑기 어려워진다).
-        if (!isFunction && !exported) continue;
+        // 함수가 아닌 변수는 export된 것과, 내부라도 대문자 상수꼴(`MAX_SIZE`) const만 남긴다. 내부 변수까지 넣으면 구조를 훑기 어렵고,
+        // 대문자 상수는 문서가 값을 인용하는 대상이라 연결할 수 있어야 한다.
+        if (!isFunction && !exported && !(isConstDeclaration(decl) && CONST_NAME.test(nameNode.text))) continue;
         out.push({
           ...base,
           name: nameNode.text,
@@ -149,6 +150,13 @@ function visitDeclaration(decl: Node, outer: Node, exported: boolean, out: Extra
       }
       return;
   }
+}
+
+/** 대문자 상수꼴 이름. 본문의 상수 이름 풀기(wiki/refs.ts)와 같은 꼴이다 */
+const CONST_NAME = /^[A-Z][A-Z0-9_]*[A-Z0-9]$/;
+
+function isConstDeclaration(decl: Node): boolean {
+  return decl.type === 'lexical_declaration' && decl.firstChild?.text === 'const';
 }
 
 const FUNCTION_VALUES = new Set(['arrow_function', 'function_expression', 'function', 'generator_function']);
