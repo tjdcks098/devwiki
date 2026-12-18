@@ -62,7 +62,7 @@ import {
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
-import { describeProjects, ensureHub, openProject } from './launch.ts';
+import { describeProjects, ensureHub, FROM_SOURCE, openProject } from './launch.ts';
 import { REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts';
 
 // src/web/와 dist/web/ 모두 두 단계 위가 패키지 루트다.
@@ -243,7 +243,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     const [resource, id, sub] = parts;
     if (resource === 'hello' && !id) return { app: 'devwiki', root: wiki.paths.root, pid: process.pid, dev: process.env['DEVWIKI_DEV'] === '1' } satisfies HelloInfo;
-    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined };
+    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined, source: FROM_SOURCE };
     if (resource === 'overview') {
       recordUsage(wiki, { type: 'gui.view', page: 'home' });
       return getOverview(wiki);

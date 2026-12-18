@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, realpathSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DevWikiError } from '../core/errors.ts';
 import { GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, listProjects, projectGuiPort, rootKey, type RegisteredProject } from '../core/api.ts';
@@ -13,14 +13,23 @@ import { GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, listProjects, project
 export const IDLE_EXIT_SECONDS = 300;
 const START_TIMEOUT_MS = 15_000;
 const ICON = fileURLToPath(new URL('../../web-dist/devwiki.ico', import.meta.url));
-const DEVWATCH = fileURLToPath(new URL('./devwatch.ts', import.meta.url));
+/**
+ * 띄울 dev CLI(src/cli/main.ts) 옆의 감시 스크립트. 띄우는 쪽의 위치로 찾으면 안 된다: 고정본 서버가 프로젝트 메뉴로
+ * dev 판(앱 CLI)을 띄울 때 고정본 안에는 .ts 감시 스크립트가 없어 감시 없이 떴다
+ */
+/** 이 코드를 소스(.ts)로 실행 중인가 (dev 판). 고정본·설치본은 빌드한 .js다. 화면 로고가 판을 구별해 보인다 */
+export const FROM_SOURCE = import.meta.url.endsWith('.ts');
+
+function devWatchOf(cli: string): string {
+  return join(dirname(cli), '..', 'web', 'devwatch.ts');
+}
 
 /**
  * 소스(.ts)로 실행한 CLI면 dev다: 서버를 감시(devwatch)로 띄워 코드를 고치면 바로 다시 뜨게 한다.
  * 테스트는 DEVWIKI_DEVWATCH=0으로 끈다(감시가 남지 않게).
  */
 export function isDevCli(cli: string): boolean {
-  return cli.endsWith('.ts') && process.env['DEVWIKI_DEVWATCH'] !== '0' && existsSync(DEVWATCH);
+  return cli.endsWith('.ts') && process.env['DEVWIKI_DEVWATCH'] !== '0' && existsSync(devWatchOf(cli));
 }
 
 export type Probe = { kind: 'free' } | { kind: 'project'; root: string } | { kind: 'hub' } | { kind: 'other' };
@@ -75,7 +84,7 @@ function spawnDetached(args: string[], how: { hiddenConsole?: boolean; devWatch?
   // 작업 폴더는 홈으로 둔다. 프로젝트 폴더로 두면 Windows에서 서버가 떠 있는 동안 그 폴더를 옮기거나 지울 수 없다 (--root로 넘기니 상관없다)
   // dev 감시는 서버를 숨은 콘솔로 띄우므로 중계가 따로 필요 없다
   const argv = how.devWatch
-    ? [DEVWATCH, ...(how.devWatch === 'hub' ? ['--vite'] : []), '--', ...args]
+    ? [devWatchOf(args[0]!), ...(how.devWatch === 'hub' ? ['--vite'] : []), '--', ...args]
     : how.hiddenConsole && process.platform === 'win32'
       ? ['-e', HIDDEN_CONSOLE_RELAY, ...args]
       : args;

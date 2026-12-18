@@ -476,7 +476,7 @@ export async function getDecisionLog(wiki: Wiki): Promise<TimelineEvent[]> {
 /** 코드 탭의 "설명 없는 파일만": 경로 아래에서 주제·자료 페이지가 설명하지 않는 파일 */
 export async function getCodeGaps(wiki: Wiki, path: string): Promise<CodeGapsView> {
   await refreshWiki(wiki);
-  const view = codeGaps(wiki.db, path);
+  const view = codeGaps(wiki.db, path, wiki.config.describe.exclude);
   if (!view) throw new DevWikiError('code.notFound', { path });
   return view;
 }
@@ -484,7 +484,7 @@ export async function getCodeGaps(wiki: Wiki, path: string): Promise<CodeGapsVie
 /** 코드 페이지: 디렉터리(빈 문자열은 루트)면 바로 아래 항목, 파일이면 심볼과 걸린 문서 */
 export async function getCodeView(wiki: Wiki, path: string): Promise<CodeDirView | CodeFileView> {
   await refreshWiki(wiki);
-  const view = codeView(wiki.db, path);
+  const view = codeView(wiki.db, path, wiki.config.describe.exclude);
   if (!view) throw new DevWikiError('code.notFound', { path });
   return view;
 }

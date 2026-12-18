@@ -6,7 +6,7 @@ import { EXTRACTOR_VERSION, sha1, type ExtractedSymbol } from './extract.ts';
 import { extractSymbols } from './languages/index.ts';
 import { gitIgnored, isExcluded, listFiles } from './files.ts';
 import { langOf, parseLangOf } from './lang.ts';
-import { realInside } from './source.ts';
+import { isBinaryContent, realInside } from './source.ts';
 import { loadParsers, type Parsers } from './parser.ts';
 
 export interface IndexContext {
@@ -42,6 +42,7 @@ interface FileRow {
   hash: string;
   size: number;
   mtime_ms: number;
+  text: number | null;
 }
 
 interface ChangedFile {
@@ -49,6 +50,7 @@ interface ChangedFile {
   hash: string;
   size: number;
   mtimeMs: number;
+  text: boolean;
   lang: string | null;
   parseStatus: 'ok' | 'partial' | 'unsupported';
   symbols: ExtractedSymbol[];
@@ -62,7 +64,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const started = performance.now();
   const now = (options.now ?? new Date()).toISOString();
   const { root, db } = ctx;
-  const existing = new Map(db.all<FileRow>('SELECT path, hash, size, mtime_ms FROM files').map(r => [r.path, r]));
+  const existing = new Map(db.all<FileRow>('SELECT path, hash, size, mtime_ms, text FROM files').map(r => [r.path, r]));
 
   const full = options.paths === undefined;
   const { candidates, removed } = full ? fullScanTargets(ctx, existing) : pathTargets(ctx, existing, options.paths ?? []);
@@ -71,7 +73,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const reparseAll = recordedVersion !== String(EXTRACTOR_VERSION);
 
   const changed: ChangedFile[] = [];
-  const touched: { path: string; size: number; mtimeMs: number }[] = [];
+  const touched: { path: string; size: number; mtimeMs: number; text: boolean }[] = [];
   let parsers: Parsers | undefined;
 
   for (const path of candidates) {
@@ -88,12 +90,13 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     const prev = existing.get(path);
     const parseLang = parseLangOf(path);
     const forced = reparseAll && parseLang !== undefined;
-    // 크기와 수정 시각이 같으면 내용을 읽지 않는다.
-    if (!forced && prev && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
+    // 크기와 수정 시각이 같으면 내용을 읽지 않는다. 글자 파일 여부를 아직 모르면(v7 이전 행) 한 번 읽어 채운다.
+    if (!forced && prev && prev.text !== null && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
     const content = readFileSync(join(root, path));
     const hash = sha1(content);
+    const text = !isBinaryContent(content);
     if (!forced && prev && prev.hash === hash) {
-      touched.push({ path, size: stat.size, mtimeMs: stat.mtimeMs });
+      touched.push({ path, size: stat.size, mtimeMs: stat.mtimeMs, text });
       continue;
     }
     let symbols: ExtractedSymbol[] = [];
@@ -109,12 +112,12 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
         tree.delete();
       }
     }
-    changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, lang: langOf(path), parseStatus, symbols });
+    changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text, lang: langOf(path), parseStatus, symbols });
   }
 
   db.transaction(() => {
     for (const path of removed) db.run('DELETE FROM files WHERE path = ?', path);
-    for (const t of touched) db.run('UPDATE files SET size = ?, mtime_ms = ? WHERE path = ?', t.size, t.mtimeMs, t.path);
+    for (const t of touched) db.run('UPDATE files SET size = ?, mtime_ms = ?, text = ? WHERE path = ?', t.size, t.mtimeMs, t.text ? 1 : 0, t.path);
     for (const f of changed) writeFile(db, f, now);
     for (const f of changed) for (const dir of ancestors(f.path)) db.run('INSERT OR IGNORE INTO dirs (path, first_seen) VALUES (?, ?)', dir, now);
     if (full) pruneDirs(db);
@@ -166,10 +169,10 @@ function isFile(path: string): boolean {
 function writeFile(db: Db, f: ChangedFile, now: string): void {
   // first_seen은 처음 기록한 값을 유지한다 (새 영역 판정의 근거).
   db.run(
-    `INSERT INTO files (path, hash, lang, size, mtime_ms, first_seen, parse_status) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO files (path, hash, lang, size, mtime_ms, first_seen, parse_status, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(path) DO UPDATE SET hash = excluded.hash, lang = excluded.lang, size = excluded.size,
-       mtime_ms = excluded.mtime_ms, parse_status = excluded.parse_status`,
-    f.path, f.hash, f.lang, f.size, f.mtimeMs, now, f.parseStatus,
+       mtime_ms = excluded.mtime_ms, parse_status = excluded.parse_status, text = excluded.text`,
+    f.path, f.hash, f.lang, f.size, f.mtimeMs, now, f.parseStatus, f.text ? 1 : 0,
   );
   db.run('DELETE FROM symbols WHERE file = ?', f.path);
   for (const s of f.symbols) {

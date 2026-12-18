@@ -50,6 +50,11 @@ export function readCodeText(root: string, path: string): string | null {
  * 인덱스에 있는 파일의 지금 내용. 제외 설정으로 인덱스에서 뺀 파일(비밀 등)은 읽지 않고,
  * 링크를 따라 저장소 밖으로 나가는 경로도 막는다 (실제 경로로 확인).
  */
+/** 글자 파일이 아닌가. 앞 8000바이트에 NUL이 있으면 이진 파일로 본다 (소스 보기와 설명 비율이 같은 기준을 쓴다) */
+export function isBinaryContent(buf: Uint8Array): boolean {
+  return buf.subarray(0, 8000).includes(0);
+}
+
 export function readSource(db: Db, root: string, path: string): SourceFile {
   const row = db.get<{ lang: string | null }>('SELECT lang FROM files WHERE path = ?', path);
   if (!row) throw new DevWikiError('code.notFound', { path });
@@ -58,7 +63,6 @@ export function readSource(db: Db, root: string, path: string): SourceFile {
   const size = statSync(real).size;
   if (size > SOURCE_MAX_BYTES) throw new DevWikiError('code.tooLarge', { path, size: Math.round(size / 1024), max: SOURCE_MAX_BYTES / 1024 });
   const buf = readFileSync(real);
-  // NUL이 있으면 글자 파일이 아니다
-  if (buf.subarray(0, 8000).includes(0)) throw new DevWikiError('code.binary', { path });
+  if (isBinaryContent(buf)) throw new DevWikiError('code.binary', { path });
   return { path, lang: row.lang, text: buf.toString('utf8') };
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { createWikiSkeleton, findProject, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
 import { startHub } from '../../src/web/hub.ts';
-import { ensureProjectServer, probe } from '../../src/web/launch.ts';
+import { ensureProjectServer, isDevCli, probe } from '../../src/web/launch.ts';
 import { startServer } from '../../src/web/server.ts';
 import { runCli, setupFixtureWiki, tempDir } from '../helpers.ts';
 
@@ -230,4 +230,19 @@ test('CLI: projects add·list·remove, init은 목록에 넣고, 잘못된 --idl
   assert.equal(runCli(['serve', '--idle-exit', 'soon', '--root', fresh]).code, 2);
   const help = runCli(['--help']).stdout;
   for (const name of ['app', 'hub', 'projects']) assert.match(help, new RegExp(`\\b${name}\\b`));
+});
+
+test('dev 판정: 띄울 CLI 옆에 감시 스크립트가 있는 소스 CLI만 dev다 (띄우는 쪽이 고정본이어도)', () => {
+  const before = process.env['DEVWIKI_DEVWATCH'];
+  delete process.env['DEVWIKI_DEVWATCH'];
+  try {
+    assert.equal(isDevCli(join(import.meta.dirname, '../../src/cli/main.ts')), true, '이 저장소의 소스 CLI');
+    const frozen = tempDir();
+    mkdirSync(join(frozen, 'cli'), { recursive: true });
+    assert.equal(isDevCli(join(frozen, 'cli/main.ts')), false, '옆에 web/devwatch.ts가 없으면 감시하지 않는다');
+    assert.equal(isDevCli(join(frozen, 'cli/main.js')), false, '빌드한 CLI');
+  } finally {
+    if (before === undefined) delete process.env['DEVWIKI_DEVWATCH'];
+    else process.env['DEVWIKI_DEVWATCH'] = before;
+  }
 });

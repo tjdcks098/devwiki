@@ -80,15 +80,44 @@ test('설명 없는 파일: 주제·자료 페이지가 설명하지 않는 파�
   acceptIntentDoc(wiki, writeIntentDoc(wiki, { type: 'decision', title: 'Types stay flat', body: '## Decision\n\nFlat.', covers: ['src/types.ts'] }).id);
   const src = await getCodeGaps(wiki, 'src');
   const dir = await getCodeView(wiki, 'src');
-  const undescribed = dir.kind === 'dir' ? dir.entries.reduce((n, e) => n + e.files - e.described, 0) : -1;
+  const undescribed = dir.kind === 'dir' ? dir.entries.reduce((n, e) => n + e.describable - e.described, 0) : -1;
   assert.equal(src.gaps.length, undescribed, '디렉터리 막대와 같은 기준');
-  assert.equal(src.total, dir.kind === 'dir' ? dir.entries.reduce((n, e) => n + e.files, 0) : -1);
+  assert.equal(src.total, dir.kind === 'dir' ? dir.entries.reduce((n, e) => n + e.describable, 0) : -1);
   assert.ok(!src.gaps.some(g => g.path === 'src/auth/service.ts' || g.path === 'src/util/helpers.ts'), '주제 페이지가 설명하는 파일은 빠진다');
   const types = src.gaps.find(g => g.path === 'src/types.ts');
   assert.equal(types?.otherDocs, 1, '결정만 걸린 파일');
   assert.ok((types?.symbols ?? 0) > 0);
   assert.deepEqual((await getCodeGaps(wiki, 'src/auth')).gaps, []);
   await assert.rejects(getCodeGaps(wiki, 'src/nope'), (e: Error & { key?: string }) => e.key === 'code.notFound');
+});
+
+test('주제 설명 비율: 이진 파일과 describe.exclude는 분모에서 빠지고, 문서·테스트 같은 글자 파일은 센다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  mkdirSync(join(root, 'extra'), { recursive: true });
+  writeFileSync(join(root, 'extra/logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0x0d]));
+  writeFileSync(join(root, 'extra/yarn.lock'), '# generated\n');
+  writeFileSync(join(root, 'extra/notes.md'), '# Notes\n');
+  writeFileSync(join(root, 'extra/run.test.ts'), 'export {};\n');
+  await refreshWiki(wiki);
+  const extra = async () => {
+    const root = await getCodeView(wiki, '');
+    return root.kind === 'dir' ? root.entries.find(e => e.name === 'extra') : undefined;
+  };
+  assert.deepEqual([(await extra())?.files, (await extra())?.describable], [4, 2], '그림과 lock 파일은 빼고 문서·테스트는 센다');
+  const gaps = await getCodeGaps(wiki, 'extra');
+  assert.deepEqual([gaps.total, gaps.gaps.map(g => g.path)], [2, ['extra/notes.md', 'extra/run.test.ts']]);
+  const png = await getCodeView(wiki, 'extra');
+  assert.equal(png.kind === 'dir' ? png.entries.find(e => e.name === 'logo.png')?.describable : -1, 0, '파일 행도 설명 대상이 아님을 안다');
+
+  wiki.config.describe.exclude = ['extra/*.md'];
+  assert.deepEqual((await getCodeGaps(wiki, 'extra')).gaps.map(g => g.path), ['extra/run.test.ts', 'extra/yarn.lock'], '설정을 바꾸면 lock 파일은 다시 세고 문서는 뺀다');
+
+  // v7 이전 인덱스: 글자 여부를 모르는 행은 다음 갱신이 내용을 읽어 채운다
+  wiki.db.run("UPDATE files SET text = NULL WHERE path LIKE 'extra/%'");
+  await refreshWiki(wiki);
+  assert.deepEqual(wiki.db.all<{ path: string; text: number }>("SELECT path, text FROM files WHERE path LIKE 'extra/%' ORDER BY path").map(r => [r.path, r.text]), [
+    ['extra/logo.png', 0], ['extra/notes.md', 1], ['extra/run.test.ts', 1], ['extra/yarn.lock', 1],
+  ]);
 });
 
 test('승인처럼 frontmatter만 바뀌면 본문 해시("본 뒤 바뀜" 기준)는 그대로다', async () => {

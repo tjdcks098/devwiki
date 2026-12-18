@@ -172,6 +172,11 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (doc_id, target)
   );
   `,
+  // v7 (2026-12-19): 글자 파일인지 (1 글자, 0 이진, NULL 아직 모름). 코드 탭의 주제 설명 비율이 이진 파일(그림 등)을 분모에서 뺀다.
+  // 기존 행은 NULL로 남고, 다음 갱신이 내용을 읽어 채운다 (indexer.ts).
+  `
+  ALTER TABLE files ADD COLUMN text INTEGER;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

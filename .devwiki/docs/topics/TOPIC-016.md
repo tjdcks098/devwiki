@@ -31,11 +31,12 @@ GUI를 보려고 서버를 손으로 켜지 않게 하는 편의 기능이다. �
   - 목록과 이동은 그 프로젝트 서버가 맡는다(`GET /api/projects`, `POST /api/switch`). 허브와 같은 `describeProjects`·`openProject`(`src/web/launch.ts`)를 쓴다. 허브 API는 주소가 달라 브라우저가 막고 허브 토큰이 필요해 쓰지 않는다.
   - 지금 보는 프로젝트와 폴더가 없는 프로젝트는 막는다. 서버가 CLI를 모르면(`selfCli` 없음) 메뉴 없이 이름만 보인다.
   - 허브와 다른 프로젝트 서버는 앱을 띄운 CLI(목록 파일의 `hubCli`, `devwiki app`이 적음)로 띄운다. 고정본 화면에서 띄워도 허브·DevWiki가 고정본 판으로 뜨지 않게 하려는 것이다. 기록이 없거나 파일이 사라졌으면 자기 CLI를 쓴다.
+- **판 구별 로고**: 상단 로고 "DevWiki"의 "Dev"를 dev 판(서버가 소스 .ts로 실행 중, `FROM_SOURCE`)은 붉은 계열(`--danger`), 일반 판(빌드한 고정본·설치본)은 푸른 계열(`--accent`)로 칠한다. 서버가 `GET /api/messages`의 `source`로 알린다. 고정본 화면과 dev 화면을 오가므로 지금 보는 것이 어느 판인지 한눈에 알게 한다. 툴팁에 판 설명이 있다.
 
 ## 서버 수명
 
 - **유휴 종료**: 런처·허브가 띄운 서버는 보는 화면(SSE 연결)이 없는 채로 5분이 지나면 스스로 끝난다(`--idle-exit`). 손으로 띄운 `serve`는 계속 떠 있다.
-- **dev 감시**: CLI를 소스(`.ts`)로 실행하면 런처가 서버·허브를 `src/web/devwatch.ts` 아래에서 띄운다(`isDevCli`).
+- **dev 감시**: CLI를 소스(`.ts`)로 실행하면 런처가 서버·허브를 `src/web/devwatch.ts` 아래에서 띄운다(`isDevCli`). 감시 스크립트는 띄울 CLI 옆(`<cli>/../../web/devwatch.ts`)에서 찾는다. 고정본 서버가 프로젝트 메뉴로 앱 CLI(dev)를 띄울 때도 감시가 붙게 하기 위해서다(전에는 띄우는 쪽 위치로 찾아, 고정본 안에 없는 .ts를 못 찾고 감시 없이 떴다. 그러면 화면은 새로 빌드되고 서버는 옛 코드라 어긋난다).
   - 서버 코드(`src/**/*.ts`, 화면 제외)나 빌드한 화면(`web-dist/assets`의 해시 이름)이 바뀌면 서버를 다시 띄운다.
   - dev 허브는 `vite build --watch`도 함께 돌린다.
   - 페이지는 SSE가 다시 이어질 때 `/api/hello`의 pid가 바뀌었고 `dev`이면 스스로 새로 고친다(`reloadIfServerRestarted`, `src/web/ui/api.ts`).

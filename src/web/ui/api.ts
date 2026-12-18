@@ -183,6 +183,8 @@ export interface CodeEntry {
   files: number;
   docs: number;
   stale: number;
+  /** 설명 대상 파일 수 (이진 파일·describe.exclude 제외) */
+  describable: number;
   described: number;
 }
 

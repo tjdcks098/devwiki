@@ -43,6 +43,9 @@ nav {
 }
 /* 로고는 작게 두고 지금 보는 프로젝트 이름을 앞세운다. 여러 프로젝트의 GUI를 함께 띄울 때 먼저 읽혀야 하는 것은 프로젝트다 */
 nav .brand { font-size: 0.72rem; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; margin-right: 6px; }
+/* 판 구별: dev 판(소스 실행)은 붉은 계열, 일반 판(고정본·설치본)은 푸른 계열 */
+nav .brand .brand-dev { color: var(--danger); }
+nav .brand .brand-release { color: var(--accent); }
 .project-menu { position: relative; margin-right: 16px; }
 .project-menu > button.project { margin-right: 0; background: none; border: 1px solid transparent; border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 1.15rem; font-weight: 700; color: var(--text); }
 .project-menu > button.project:hover, .project-menu > button.project[aria-expanded='true'] { border-color: var(--border); }

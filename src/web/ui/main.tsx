@@ -57,6 +57,8 @@ import './style.css';
 let messages: Record<string, string> = {};
 /** 이 GUI 서버가 허브(프로젝트 목록)를 띄울 수 있는지. 고정본처럼 허브를 모르는 판에서는 링크를 숨긴다 */
 let hubAvailable = false;
+/** 서버가 소스(.ts)로 실행 중인 dev 판인지. 로고의 "Dev"를 dev 판은 붉은 계열, 일반 판은 푸른 계열로 칠한다 */
+let devBuild = false;
 
 /** 허브를 (필요하면 띄워) 같은 창에서 연다 */
 function openHub(e: Event) {
@@ -2286,14 +2288,14 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
               <tr key={e.path} onClick={ev => { if (!(ev.target as HTMLElement).closest('a, button')) location.hash = codeHref(e.path); }}>
                 <td class={`entry entry-${e.kind}`}><a href={codeHref(e.path)}>{e.kind === 'dir' ? <>{e.name}<span class="muted">/</span></> : e.name}</a></td>
                 <td class="muted small">{e.kind === 'dir' ? t('gui.code.files', { count: e.files }) : ''}</td>
-                <td class="coverage-cell" title={t('gui.code.described', { n: e.described, total: e.files })}>
-                  {/* 파일 한 개는 설명됨·안 됨뿐이라 막대 대신 점으로 보인다 */}
-                  {e.kind === 'dir' ? (
+                <td class="coverage-cell" title={e.describable > 0 ? t('gui.code.described', { n: e.described, total: e.describable }) : t('gui.code.notDescribable')}>
+                  {/* 파일 한 개는 설명됨·안 됨뿐이라 막대 대신 점으로 보인다. 설명 대상(글자 파일, describe.exclude 밖)이 없으면 - */}
+                  {e.describable === 0 ? <span class="muted">-</span> : e.kind === 'dir' ? (
                     <>
                       <span class="bar">
-                        <span class="bar-fill" style={{ width: `${(e.described / Math.max(1, e.files)) * 100}%` }} />
+                        <span class="bar-fill" style={{ width: `${(e.described / e.describable) * 100}%` }} />
                       </span>
-                      <span class="muted small">{Math.round((e.described / Math.max(1, e.files)) * 100)}%</span>
+                      <span class="muted small">{Math.round((e.described / e.describable) * 100)}%</span>
                     </>
                   ) : e.described > 0 ? <Dot tone="ok" /> : <span class="muted">-</span>}
                 </td>
@@ -3350,7 +3352,9 @@ function App() {
   return (
     <>
       <nav ref={nav}>
-        <span class="brand">DevWiki</span>
+        <span class="brand" title={t(devBuild ? 'gui.brand.dev' : 'gui.brand.release')}>
+          <span class={devBuild ? 'brand-dev' : 'brand-release'}>Dev</span>Wiki
+        </span>
         {hubAvailable ? (
           <ProjectMenu />
         ) : (
@@ -3378,10 +3382,11 @@ const PROJECT = { name: projectMeta?.getAttribute('content') ?? '', root: projec
 const mainEl = () => document.querySelector('main');
 
 const root = document.getElementById('app')!;
-get<{ lang: string; messages: Record<string, string>; hub?: boolean }>('messages').then(
-  ({ lang, messages: loaded, hub }) => {
+get<{ lang: string; messages: Record<string, string>; hub?: boolean; source?: boolean }>('messages').then(
+  ({ lang, messages: loaded, hub, source }) => {
     messages = loaded;
     hubAvailable = hub === true;
+    devBuild = source === true;
     document.documentElement.lang = lang;
     render(<App />, root);
     if (startAtTop) scrollToPageTop();

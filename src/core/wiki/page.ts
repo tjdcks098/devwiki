@@ -6,6 +6,7 @@ import type { Db } from '../db/adapter.ts';
 import { NARRATIVE_TYPES, NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { coversPath, crowdedSymbols, type LinkState } from '../link/links.ts';
 import { sha1 } from '../code/extract.ts';
+import { isExcluded } from '../code/files.ts';
 import { clipText, summaryOf } from '../render/text.ts';
 import { topicTree, type TreeNode } from './tree.ts';
 
@@ -322,7 +323,9 @@ export interface CodeEntry {
   /** 이 항목을 다루는 문서 수 (결정·주제 등) */
   docs: number;
   stale: number;
-  /** 주제·자료 페이지가 설명하는 파일 수 (코드 탭의 막대: 사람이 읽을 설명이 있는 비율) */
+  /** 설명 대상 파일 수: 글자 파일이고 describe.exclude에 걸리지 않은 것. 테스트·문서·설정도 포함한다 */
+  describable: number;
+  /** 설명 대상 중 주제·자료 페이지가 설명하는 파일 수 (코드 탭의 막대: 사람이 읽을 설명이 있는 비율) */
   described: number;
 }
 
@@ -356,7 +359,7 @@ export interface CodeGap {
 
 export interface CodeGapsView {
   path: string;
-  /** 경로 아래 전체 파일 수 */
+  /** 경로 아래 설명 대상 파일 수 (CodeEntry.describable과 같은 기준) */
   total: number;
   gaps: CodeGap[];
 }
@@ -364,12 +367,19 @@ export interface CodeGapsView {
 /** 사람이 읽을 설명(주제·자료 페이지)이 있는 문서인가. 코드 탭 막대와 "설명 없는 파일"이 같은 기준을 쓴다 */
 const describes = (l: { type: string }) => l.type === 'topic' || l.type === 'reference';
 
+/**
+ * 주제 설명 비율의 분모에 드는 파일인가: 이진 파일(그림 등)과 describe.exclude(lock 같은 생성물)만 뺀다.
+ * 코드가 아닌 문서·설정과 테스트도 무엇을 위한 것인지 설명이 있어야 하므로 센다. 글자 여부를 아직 모르면(NULL) 센다
+ */
+const isDescribable = (f: { path: string; text: number | null }, exclude: readonly string[]) => f.text !== 0 && !isExcluded(f.path, exclude);
+
 /** 경로(디렉터리, 빈 문자열은 루트) 아래에서 주제·자료 페이지가 설명하지 않는 파일 전부. 경로 아래에 파일이 없으면 undefined */
-export function codeGaps(db: Db, path: string): CodeGapsView | undefined {
+export function codeGaps(db: Db, path: string, exclude: readonly string[] = []): CodeGapsView | undefined {
   const clean = path.replace(/^\/+|\/+$/g, '');
   const prefix = clean ? `${clean}/` : '';
-  const under = db.all<{ path: string; lang: string | null; size: number }>('SELECT path, lang, size FROM files ORDER BY path').filter(f => f.path.startsWith(prefix));
-  if (!under.length) return undefined;
+  const all = db.all<{ path: string; lang: string | null; size: number; text: number | null }>('SELECT path, lang, size, text FROM files ORDER BY path').filter(f => f.path.startsWith(prefix));
+  if (!all.length) return undefined;
+  const under = all.filter(f => isDescribable(f, exclude));
   const byFile = linksByFile(db, under.map(f => f.path));
   const symbolCount = new Map(db.all<{ file: string; n: number }>('SELECT file, COUNT(*) AS n FROM symbols GROUP BY file').map(r => [r.file, r.n]));
   const gaps = under
@@ -394,7 +404,7 @@ function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo
 }
 
 /** 경로가 파일이면 파일 화면, 디렉터리(빈 문자열은 루트)면 바로 아래 항목. 없으면 undefined */
-export function codeView(db: Db, path: string): CodeDirView | CodeFileView | undefined {
+export function codeView(db: Db, path: string, exclude: readonly string[] = []): CodeDirView | CodeFileView | undefined {
   const clean = path.replace(/^\/+|\/+$/g, '');
   const file = db.get<{ path: string; lang: string | null; parse_status: string }>('SELECT path, lang, parse_status FROM files WHERE path = ?', clean);
   if (file) {
@@ -407,8 +417,10 @@ export function codeView(db: Db, path: string): CodeDirView | CodeFileView | und
     return { kind: 'file', path: clean, lang: file.lang, parseStatus: file.parse_status, symbols, docs: linksByFile(db, [clean]).get(clean) ?? [], crowded: crowdedSymbols(db, clean).map(c => ({ name: c.target.slice(clean.length + 1), docs: c.docs.length })) };
   }
   const prefix = clean ? `${clean}/` : '';
-  const under = db.all<{ path: string }>('SELECT path FROM files ORDER BY path').map(f => f.path).filter(p => p.startsWith(prefix));
-  if (!under.length) return undefined;
+  const rows = db.all<{ path: string; text: number | null }>('SELECT path, text FROM files ORDER BY path').filter(f => f.path.startsWith(prefix));
+  if (!rows.length) return undefined;
+  const under = rows.map(f => f.path);
+  const describable = new Set(rows.filter(f => isDescribable(f, exclude)).map(f => f.path));
   const byFile = linksByFile(db, under);
   const entries = new Map<string, CodeEntry & { docIds: Set<string>; staleKeys: Set<string> }>();
   for (const p of under) {
@@ -417,9 +429,12 @@ export function codeView(db: Db, path: string): CodeDirView | CodeFileView | und
     const name = slash < 0 ? rest : rest.slice(0, slash);
     const kind = slash < 0 ? 'file' : 'dir';
     const key = `${kind}:${name}`;
-    const e = entries.get(key) ?? { kind, path: prefix + name, name, files: 0, docs: 0, stale: 0, described: 0, docIds: new Set<string>(), staleKeys: new Set<string>() };
+    const e = entries.get(key) ?? { kind, path: prefix + name, name, files: 0, docs: 0, stale: 0, describable: 0, described: 0, docIds: new Set<string>(), staleKeys: new Set<string>() };
     e.files++;
-    if ((byFile.get(p) ?? []).some(describes)) e.described++;
+    if (describable.has(p)) {
+      e.describable++;
+      if ((byFile.get(p) ?? []).some(describes)) e.described++;
+    }
     for (const l of byFile.get(p) ?? []) {
       e.docIds.add(l.id);
       if (l.state === 'stale') e.staleKeys.add(`${l.id}|${l.target}`);

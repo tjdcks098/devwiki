@@ -19,6 +19,10 @@ export interface Config {
     /** inject: 주입·차단을 한다. observe: 판단만 하고 "했어야 할 일"을 기록한다 (검증 기간 관찰 주간용) */
     mode: PushMode;
   };
+  describe: {
+    /** 주제 설명 비율의 분모에서 뺄 파일 (lock 같은 생성물). 인덱스와 연결에는 남는다 */
+    exclude: string[];
+  };
   gui: {
     /** GUI 서버 포트. auto면 프로젝트 경로로 정한 고정 포트를 쓴다 (바로가기·북마크 주소가 바뀌지 않게) */
     port: 'auto' | number;
@@ -36,6 +40,7 @@ export const DEFAULT_CONFIG: Config = {
   brief: { tokens: 2000, staleTop: 5, reconfirmTop: 2 },
   lifecycle: { reconfirmDays: 30, changeRatio: 0.3 },
   push: { mode: 'inject' },
+  describe: { exclude: ['**/*.lock', '**/package-lock.json', '**/pnpm-lock.yaml', '**/go.sum'] },
   gui: { port: 'auto' },
 };
 
@@ -78,6 +83,7 @@ export function loadConfig(file: string): LoadedConfig {
     'push.mode': (v, k) => {
       if (!PUSH_MODES.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: PUSH_MODES.join(', ') } });
     },
+    'describe.exclude': (v, k) => { if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' }); },
     'gui.port': (v, k) => { if (v !== 'auto' && !(isInt(v) && v > 0 && v <= 65535)) fail(k, { key: 'config.expected.port' }); },
   };
 
@@ -131,6 +137,11 @@ export function renderConfigTemplate(t: Translate): string {
     `# ${t('config.template.push')}`,
     'push:',
     `  mode: ${d.push.mode}    # ${t('config.template.pushMode')}`,
+    '',
+    `# ${t('config.template.describe')}`,
+    'describe:',
+    '  exclude:',
+    ...d.describe.exclude.map(p => `    - "${p}"`),
     '',
     `# ${t('config.template.gui')}`,
     'gui:',
