@@ -74,12 +74,11 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 9d80b1652bcbd225f42e54f257ed61cbcfbdc508
+    hash: 30ea8bb5cca1f52a467f0f80d408b3682739e4ca
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 새 문구(intent.supersedeNeedsApproval, push.brokenEarlierNotice)를 ko·en 카탈로그에
-      넣었고 core는 키만 쓴다.
-    confirmed_at: 2026-12-18
+    note: "이번 변경은 i18n 카탈로그에 mcp.instructions 키를 ko·en 짝으로 더한 것뿐이다(i18n-check: ko
+      702, en 702, 짝 없음 0). core는 키만 쓰고, 문구는 카탈로그에 있다."
 DEC-011:
   src/core/code/extract.ts:
     hash: 7715a7e0e1332a366a50c186f3c72ab87d6082b1
@@ -123,12 +122,12 @@ DEC-016:
     hash: 4ad210fd6f9a04997e266127b07269b034660526
     reviewed_at: 2026-12-17
   src/mcp/server.ts:
-    hash: aea5a2d6860efda459669ff6d9bf91e6a47bf041
+    hash: 76bcf81268a9aef7fb74a735359b873e72d8e60e
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: wiki_resolve_stale의 note 필수 규칙은 그대로다. MCP 서버는 연결 경고 한 줄을 공통 함수
-      describeCoverIssue로 만들게 바꿨을 뿐 출력은 같다.
-    confirmed_at: 2026-12-18
+    note: server.ts에서 바꾼 것은 McpServer 생성자에 instructions 옵션을 준 한 줄뿐이다.
+      wiki_resolve_stale의 note 필수(minLength 1)와 해소 주체 기록은 그대로다. 안내문도 note가 필수라고
+      적는다.
 DEC-018:
   src/core/push/push.ts:
     hash: 3dc000d7ec1e36cdcdf238d7840a2eec55e9db9c
@@ -224,11 +223,10 @@ DEC-021:
       부른다.
     confirmed_at: 2026-12-18
   src/mcp/**:
-    hash: bc845bcaf9d3a81a298fa97b84f66e2c501d19c5
+    hash: 4af578003884c42d53a3c26cfa6ab7ea91d91f1d
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 이유·후보 판정은 core(links.ts)에 두고 api.ts가 다시 내보낸다. MCP 어댑터는 api.ts에서만 가져온다.
-    confirmed_at: 2026-12-18
+    note: MCP 어댑터에 연결 안내 문자열을 넘긴 것뿐이고 도메인 로직은 더하지 않았다. 문구는 i18n 키(t)로 가져온다.
   src/web/**:
     hash: 4292f14b45a922cbcf229ecc2f0c9fb4cf105afe
     reviewed_at: 2026-12-18
@@ -598,12 +596,11 @@ DEC-054:
     hash: c971f812584743705283aa1870a1440b4a15e84c
     reviewed_at: 2026-12-18
   src/mcp/server.ts:
-    hash: aea5a2d6860efda459669ff6d9bf91e6a47bf041
+    hash: 76bcf81268a9aef7fb74a735359b873e72d8e60e
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 경고 판정(coverIssue)을 links.ts로 옮겨 편집 뒤 알림과 함께 쓴다. 쓸 때 경고 동작은 그대로이고, 이 문서의
-      covers도 옮긴 위치로 고쳤다.
-    confirmed_at: 2026-12-18
+    note: wiki_propose 처리(없는 대상에 이유·후보를 알리고 적은 대로 저장)는 바꾸지 않았다. MCP 테스트의 오타 covers
+      단언이 그대로 통과한다.
 DEC-055:
   src/core/link/links.ts#coverIssue:
     hash: 9cb9c61e51088f082455c6be1a942657034f1c3d
@@ -767,12 +764,11 @@ NOGO-001:
     confirmed_at: 2026-12-18
 NOGO-005:
   src/**:
-    hash: ebd2379d777717636930a3fe788ebbbc9837f18f
+    hash: f33df1e8c73f15022984db629d035d5994867fb0
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: push 판정에 기대는 M1b 기능은 없다. 끊김 알림 구분은 사용자가 고른 검증 정확도 개선이며 교체 때 검증 대상에
-      반영한다(TOPIC-010에 적음).
-    confirmed_at: 2026-12-18
+    note: 연결 안내는 push 판정에 기대는 M1b 기능이 아니다(판정 없이 연결할 때 고정 문구를 보냄). 재시작한 관찰 기간(12-19
+      00:00~)이 시작되기 전에 사용자 결정으로 고정본에 넣으므로, 기간 중간에 반영하지 말라는 제약과도 맞는다.
 NOTE-001:
   src/core/push/push.ts:
     hash: 3dc000d7ec1e36cdcdf238d7840a2eec55e9db9c
@@ -809,17 +805,17 @@ TOPIC-001:
     note: 전체 구조 서술(core/api·i18n·web 나눔)은 그대로 맞다.
     confirmed_at: 2026-12-18
   src/core/i18n/en.ts:
-    hash: 541ca520335d72a985a99dcd8e77f1938f006dc9
+    hash: acd73e08b1948478ab5b77a8e2a0a5595a18bbaf
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 전체 구조 서술(core/api·i18n·web 나눔)은 그대로 맞다.
-    confirmed_at: 2026-12-18
+    note: TOPIC-001의 구조 서술(core/api 중심, 어댑터, i18n 카탈로그)은 그대로 맞다. 연결 안내 서술은
+      TOPIC-009에 더했다.
   src/core/i18n/ko.ts:
-    hash: 56b55cdf55e5860946adb60ae687f2c19160d909
+    hash: 6931261ba0035e9b312b7a500f0d317cfe5b62d5
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 전체 구조 서술(core/api·i18n·web 나눔)은 그대로 맞다.
-    confirmed_at: 2026-12-18
+    note: TOPIC-001의 구조 서술(core/api 중심, 어댑터, i18n 카탈로그)은 그대로 맞다. 연결 안내 서술은
+      TOPIC-009에 더했다.
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
     reviewed_at: 2026-12-18
@@ -831,11 +827,11 @@ TOPIC-001:
       적었다.
     confirmed_at: 2026-12-18
   src/mcp/server.ts:
-    hash: aea5a2d6860efda459669ff6d9bf91e6a47bf041
+    hash: 76bcf81268a9aef7fb74a735359b873e72d8e60e
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: 전체 구조 서술은 그대로 맞다.
-    confirmed_at: 2026-12-18
+    note: TOPIC-001의 구조 서술(core/api 중심, 어댑터, i18n 카탈로그)은 그대로 맞다. 연결 안내 서술은
+      TOPIC-009에 더했다.
   src/web/server.ts:
     hash: 394b00a0d924866ae0c76e0491990761dd7254dd
     reviewed_at: 2026-12-18
@@ -1115,11 +1111,11 @@ TOPIC-009:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
   src/mcp/server.ts:
-    hash: aea5a2d6860efda459669ff6d9bf91e6a47bf041
+    hash: 76bcf81268a9aef7fb74a735359b873e72d8e60e
     reviewed_at: 2026-12-18
     reviewed_by: ai
-    note: MCP 도구 표 서술(wiki_propose 경고)은 그대로 맞다.
-    confirmed_at: 2026-12-18
+    note: MCP 도구 절에 연결 안내(instructions, mcp.instructions 키, observe에서도 나감, 넣은 시점)를
+      더했다. 도구 표 9개는 그대로 맞다.
 TOPIC-010:
   scripts/freeze.ts:
     hash: 976c67a5c55b881330645231c10cac588e140a96

@@ -26,6 +26,9 @@ test('MCP 서버는 도구 9개를 제공하고 core와 같은 결과를 준다'
 
   const client = await connect(root);
   try {
+    const instructions = client.getInstructions() ?? '';
+    assert.match(instructions, /wiki_context_for/, '연결할 때 사용 흐름을 안내한다');
+    for (const tool of ['wiki_brief', 'wiki_propose', 'wiki_request_add', 'wiki_resolve_stale']) assert.ok(instructions.includes(tool), tool);
     const tools = (await client.listTools()).tools.map(t => t.name).sort();
     assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_page', 'wiki_propose', 'wiki_report', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search']);
 

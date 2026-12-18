@@ -24,6 +24,8 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 | `wiki_request_add` / `wiki_request_update` | 요청 목록 |
 | `wiki_report` | 긴 작업의 보고서 쓰기(제목, 본문 HTML, 검증 칸). 사용자가 보고서를 요청한 세션에서만 쓴다 |
 
+연결할 때 서버가 사용 흐름을 `instructions`로 알린다(문구 키 `mcp.instructions`). 시작할 때 brief, 고치기 전 context_for, 새로 정하면 propose, 요청 기록과 닫기, stale은 확인한 뒤에만 해소, 요청받은 보고서가 그 흐름이다. hook이 없는 도구(Claude Desktop, Cursor 등)에서 MCP만 연결해도 이 흐름을 알게 하려는 것이다. push 모드가 observe여도 이 안내는 나간다. hook 출력이 아니라 MCP 연결의 일부이기 때문이다. 2026-12-18 22시대에 넣었다. 그 전 고정본에는 없다.
+
 읽기 전용 도구는 그렇게 표시한다. 실행 중인 MCP 서버는 시작할 때의 코드를 쓰므로, 고친 뒤에는 다시 띄워야 반영된다.
 
 ## CLI (`src/cli/commands.ts`)

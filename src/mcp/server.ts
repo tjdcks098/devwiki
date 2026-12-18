@@ -31,7 +31,7 @@ const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: fa
 
 export function createMcpServer(wiki: Wiki, version: string): McpServer {
   const { t } = wiki;
-  const server = new McpServer({ name: 'devwiki', version });
+  const server = new McpServer({ name: 'devwiki', version }, { instructions: t('mcp.instructions') });
 
   /** 오류를 도구 결과로 돌려준다. 사용자용 오류는 번역하고, 그 밖의 오류는 메시지만 준다. */
   const run = (tool: string, fn: () => Promise<string> | string) => async (): Promise<ToolResult> => {
