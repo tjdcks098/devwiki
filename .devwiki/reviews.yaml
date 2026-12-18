@@ -79,6 +79,7 @@ DEC-010:
     reviewed_by: ai
     note: "이번 변경은 i18n 카탈로그에 mcp.instructions 키를 ko·en 짝으로 더한 것뿐이다(i18n-check: ko
       702, en 702, 짝 없음 0). core는 키만 쓰고, 문구는 카탈로그에 있다."
+    confirmed_at: 2026-12-18
 DEC-011:
   src/core/code/extract.ts:
     hash: 7715a7e0e1332a366a50c186f3c72ab87d6082b1
@@ -128,6 +129,7 @@ DEC-016:
     note: server.ts에서 바꾼 것은 McpServer 생성자에 instructions 옵션을 준 한 줄뿐이다.
       wiki_resolve_stale의 note 필수(minLength 1)와 해소 주체 기록은 그대로다. 안내문도 note가 필수라고
       적는다.
+    confirmed_at: 2026-12-18
 DEC-018:
   src/core/push/push.ts:
     hash: 3dc000d7ec1e36cdcdf238d7840a2eec55e9db9c
@@ -227,6 +229,7 @@ DEC-021:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: MCP 어댑터에 연결 안내 문자열을 넘긴 것뿐이고 도메인 로직은 더하지 않았다. 문구는 i18n 키(t)로 가져온다.
+    confirmed_at: 2026-12-18
   src/web/**:
     hash: 4292f14b45a922cbcf229ecc2f0c9fb4cf105afe
     reviewed_at: 2026-12-18
@@ -601,6 +604,7 @@ DEC-054:
     reviewed_by: ai
     note: wiki_propose 처리(없는 대상에 이유·후보를 알리고 적은 대로 저장)는 바꾸지 않았다. MCP 테스트의 오타 covers
       단언이 그대로 통과한다.
+    confirmed_at: 2026-12-18
 DEC-055:
   src/core/link/links.ts#coverIssue:
     hash: 9cb9c61e51088f082455c6be1a942657034f1c3d
@@ -741,6 +745,10 @@ DEC-064:
   src/core/push/push.ts#onFilesChanged:
     hash: 005c736090845c34e2d3973eb9281ac259fb6872
     reviewed_at: 2026-12-18
+DEC-065:
+  src/mcp/server.ts:
+    hash: 76bcf81268a9aef7fb74a735359b873e72d8e60e
+    reviewed_at: 2026-12-18
 GOAL-003:
   src/core/code/**:
     hash: 8678ac7545ab29890b1f6187a78f9b46ed94530a
@@ -769,6 +777,7 @@ NOGO-005:
     reviewed_by: ai
     note: 연결 안내는 push 판정에 기대는 M1b 기능이 아니다(판정 없이 연결할 때 고정 문구를 보냄). 재시작한 관찰 기간(12-19
       00:00~)이 시작되기 전에 사용자 결정으로 고정본에 넣으므로, 기간 중간에 반영하지 말라는 제약과도 맞는다.
+    confirmed_at: 2026-12-18
 NOTE-001:
   src/core/push/push.ts:
     hash: 3dc000d7ec1e36cdcdf238d7840a2eec55e9db9c
@@ -810,12 +819,14 @@ TOPIC-001:
     reviewed_by: ai
     note: TOPIC-001의 구조 서술(core/api 중심, 어댑터, i18n 카탈로그)은 그대로 맞다. 연결 안내 서술은
       TOPIC-009에 더했다.
+    confirmed_at: 2026-12-18
   src/core/i18n/ko.ts:
     hash: 6931261ba0035e9b312b7a500f0d317cfe5b62d5
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: TOPIC-001의 구조 서술(core/api 중심, 어댑터, i18n 카탈로그)은 그대로 맞다. 연결 안내 서술은
       TOPIC-009에 더했다.
+    confirmed_at: 2026-12-18
   src/git/install.ts:
     hash: f4d1e6b347aa67329fdb089e7c1c1a69ea3f0e6a
     reviewed_at: 2026-12-18
@@ -832,6 +843,7 @@ TOPIC-001:
     reviewed_by: ai
     note: TOPIC-001의 구조 서술(core/api 중심, 어댑터, i18n 카탈로그)은 그대로 맞다. 연결 안내 서술은
       TOPIC-009에 더했다.
+    confirmed_at: 2026-12-18
   src/web/server.ts:
     hash: 394b00a0d924866ae0c76e0491990761dd7254dd
     reviewed_at: 2026-12-18
@@ -1013,27 +1025,8 @@ TOPIC-007:
     note: 목차 요약(topicTreeOf)을 서술에 더했다.
     confirmed_at: 2026-12-18
 TOPIC-008:
-  src/core/code/grep.ts:
-    hash: 2cafdeea7fcfc497d52061a3101d08b779995615
-    reviewed_at: 2026-12-18
-    reviewed_by: ai
-    note: 심볼 이력, 검토 diff·해소 근거의 심볼 요약, 본문 검색 범위·낱말·대소문자(주소에 남음), 단축키를 적었다.
-    confirmed_at: 2026-12-18
-  src/core/code/history.ts:
-    hash: 32ab8cffd8c37021c987e18e75c90f6481cf80b6
-    reviewed_at: 2026-12-18
-    reviewed_by: ai
-    note: 지운 파일 이력, exclude 파일 diff 거절, CRLF 무시, 부모 판 비교, 큰 파일 봤음 기준을 서술에 더했다. 다음 바뀐
-      곳·단축키는 서술대로 동작한다.
-    confirmed_at: 2026-12-18
   src/core/watch.ts:
     hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
-    reviewed_at: 2026-12-18
-  src/core/wiki/graph.ts:
-    hash: 7718c462c59b5a0a90a85c957a0751aabeabbba0
-    reviewed_at: 2026-12-18
-  src/web/report-frame.ts:
-    hash: 3e18fe5238231ce59a9d339fadcb9a12a5d7443d
     reviewed_at: 2026-12-18
   src/web/server.ts:
     hash: 394b00a0d924866ae0c76e0491990761dd7254dd
@@ -1043,18 +1036,6 @@ TOPIC-008:
     confirmed_at: 2026-12-18
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
-    reviewed_at: 2026-12-18
-  src/web/ui/dirgraph.tsx:
-    hash: 892c931df006ec08fc1abc359480363f06b60669
-    reviewed_at: 2026-12-18
-  src/web/ui/graph.tsx:
-    hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
-    reviewed_at: 2026-12-18
-    reviewed_by: ai
-    note: 관계 그래프 절을 트리 배치로 고쳤고, 최근 탭 표·'커밋 전 변경' 절·본문 검색·AI 해소 확인의 해소 근거를 적었다.
-    confirmed_at: 2026-12-18
-  src/web/ui/highlight-languages.ts:
-    hash: 113b3fb80c3cad1cea09a81b09cff2a0f2985f9a
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
     hash: 201a3cfc353c42c73c866eae51cb91f77faf3312
@@ -1068,25 +1049,6 @@ TOPIC-008:
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 화면 절에 코드 칩과 활동 카드(FeedCard) 설명을 더함.
-    confirmed_at: 2026-12-18
-  src/web/ui/outline.tsx:
-    hash: 8269ab43966ce7bb9e2db7733718a13d53d79ef6
-    reviewed_at: 2026-12-18
-    reviewed_by: ai
-    note: 목차 맨 위의 맨 위로 항목을 적었다.
-    confirmed_at: 2026-12-18
-  src/web/ui/source.tsx:
-    hash: 1ff45c554751e80695cfc71da39f476d489c40aa
-    reviewed_at: 2026-12-18
-    reviewed_by: ai
-    note: 지운 파일 이력, exclude 파일 diff 거절, CRLF 무시, 부모 판 비교, 큰 파일 봤음 기준을 서술에 더했다. 다음 바뀐
-      곳·단축키는 서술대로 동작한다.
-    confirmed_at: 2026-12-18
-  src/web/ui/table.tsx:
-    hash: bfebef455641bcbc4ce7ea8e19bf064a9079d049
-    reviewed_at: 2026-12-18
-    reviewed_by: ai
-    note: 거절 사유 표시와 쪽 크기 10을 적었다.
     confirmed_at: 2026-12-18
 TOPIC-009:
   scripts/prepare.mjs:
@@ -1116,6 +1078,7 @@ TOPIC-009:
     reviewed_by: ai
     note: MCP 도구 절에 연결 안내(instructions, mcp.instructions 키, observe에서도 나감, 넣은 시점)를
       더했다. 도구 표 9개는 그대로 맞다.
+    confirmed_at: 2026-12-18
 TOPIC-010:
   scripts/freeze.ts:
     hash: 976c67a5c55b881330645231c10cac588e140a96
@@ -1128,4 +1091,42 @@ TOPIC-010:
     reviewed_at: 2026-12-18
   src/core/usage/report.ts:
     hash: e03a4d7014c40e5671f07e4ee8e3dd224e81f516
+    reviewed_at: 2026-12-18
+TOPIC-011:
+  src/core/code/grep.ts:
+    hash: 2cafdeea7fcfc497d52061a3101d08b779995615
+    reviewed_at: 2026-12-18
+  src/core/code/history.ts:
+    hash: 32ab8cffd8c37021c987e18e75c90f6481cf80b6
+    reviewed_at: 2026-12-18
+  src/web/ui/highlight-languages.ts:
+    hash: 113b3fb80c3cad1cea09a81b09cff2a0f2985f9a
+    reviewed_at: 2026-12-18
+  src/web/ui/source.tsx:
+    hash: 1ff45c554751e80695cfc71da39f476d489c40aa
+    reviewed_at: 2026-12-18
+TOPIC-012:
+  src/core/code/history.ts:
+    hash: 32ab8cffd8c37021c987e18e75c90f6481cf80b6
+    reviewed_at: 2026-12-18
+TOPIC-013:
+  src/web/report-frame.ts:
+    hash: 3e18fe5238231ce59a9d339fadcb9a12a5d7443d
+    reviewed_at: 2026-12-18
+TOPIC-014:
+  src/web/ui/outline.tsx:
+    hash: 8269ab43966ce7bb9e2db7733718a13d53d79ef6
+    reviewed_at: 2026-12-18
+  src/web/ui/table.tsx:
+    hash: bfebef455641bcbc4ce7ea8e19bf064a9079d049
+    reviewed_at: 2026-12-18
+TOPIC-015:
+  src/core/wiki/graph.ts:
+    hash: 7718c462c59b5a0a90a85c957a0751aabeabbba0
+    reviewed_at: 2026-12-18
+  src/web/ui/dirgraph.tsx:
+    hash: 892c931df006ec08fc1abc359480363f06b60669
+    reviewed_at: 2026-12-18
+  src/web/ui/graph.tsx:
+    hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-18
