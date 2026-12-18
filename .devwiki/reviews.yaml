@@ -812,6 +812,10 @@ DEC-079:
   src/core/wiki/page.ts#codeView:
     hash: e21d3233b1debb97a09dba32f17d3d6122e56136
     reviewed_at: 2026-12-19
+DEC-080:
+  src/web/launch.ts#FROM_SOURCE:
+    hash: 4c8bf552134ddc1854fc7d5e32298d8851f9000b
+    reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
     hash: 1fe2422cf90c62a5d64877abc6a10c8677174629
