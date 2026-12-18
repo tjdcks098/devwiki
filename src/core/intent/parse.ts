@@ -4,10 +4,12 @@ import type { MessageKey, MessageParams } from '../i18n/index.ts';
 import {
   DOC_STATUSES,
   DOC_TYPES,
+  ENDED_STATUSES,
   IMPLEMENTATIONS,
   MILESTONE_PROGRESS,
   TYPE_INFO,
   parseCover,
+  type Applicability,
   type DocStatus,
   type DocType,
   type Implementation,
@@ -84,7 +86,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
   const covers = [];
   if (fm['covers'] === undefined) {
     // 대체·거절된 문서는 효력이 없어 코드를 걸지 따질 이유가 없다. 코드와 무관한 유효 문서는 covers: []로 적어 경고를 끈다.
-    if (info.expectsCovers && status !== 'superseded' && status !== 'rejected') warn('intent.warn.missingField', { field: 'covers' });
+    if (info.expectsCovers && !ENDED_STATUSES.includes(status)) warn('intent.warn.missingField', { field: 'covers' });
   } else if (!Array.isArray(fm['covers'])) {
     warn('intent.warn.badCover', { value: JSON.stringify(fm['covers']) });
   } else {
@@ -121,6 +123,22 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
     return v;
   };
 
+  const applicability: Applicability[] = [];
+  if (fm['applicability'] !== undefined) {
+    const raw = fm['applicability'];
+    if (!info.lifecycle) warn('intent.warn.notForType', { field: 'applicability', type: 'decision' });
+    else if (!Array.isArray(raw)) warn('intent.warn.badValue', { field: 'applicability', value: String(raw), allowed: '[{ area, applies, reason }]' });
+    else for (const e of raw as unknown[]) {
+      const r = e && typeof e === 'object' ? (e as Record<string, unknown>) : {};
+      if (typeof r['area'] !== 'string' || typeof r['applies'] !== 'boolean') {
+        warn('intent.warn.badValue', { field: 'applicability', value: JSON.stringify(e), allowed: '{ area, applies, reason }' });
+        continue;
+      }
+      const at = typeof r['at'] === 'string' ? r['at'] : r['at'] instanceof Date ? r['at'].toISOString().slice(0, 10) : null;
+      applicability.push({ area: r['area'].replace(/\/+$/, ''), applies: r['applies'], reason: typeof r['reason'] === 'string' ? r['reason'] : '', at });
+    }
+  }
+
   let milestone: MilestoneInfo | null = null;
   if (docType === 'milestone') {
     const orderRaw = fm['order'];
@@ -153,6 +171,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
       parent,
       implementation,
       milestone,
+      applicability,
       path,
       fileHash: sha1(text),
     },

@@ -34,11 +34,18 @@ export interface MilestoneInfo {
  * open은 "나중에 정하자"고 미룬 결정이다 (PLAN.md §12.2). 승인 없이 기록하고, 관련 코드를 다룰 때
  * "임의로 정하지 말라"고 주입한다. 해소는 이 문서를 supersedes하는 결정을 승인하는 것으로 한다.
  */
-export const DOC_STATUSES = ['proposed', 'accepted', 'rejected', 'superseded', 'open'] as const;
+export const DOC_STATUSES = ['proposed', 'accepted', 'rejected', 'superseded', 'open', 'retired'] as const;
 export type DocStatus = (typeof DOC_STATUSES)[number];
 
 /** 코드 연결과 주입 대상이 되는 상태 */
 export const ACTIVE_STATUSES: readonly DocStatus[] = ['accepted', 'open'];
+
+/**
+ * 효력이 끝난 상태: 거절, 대체, 폐기(retired). 폐기는 수명 관리에서 사람이 "더는 지키지 않는다"고 정한 것이다 (DEC-084).
+ * 기록으로 남지만 경고·연결 추적·주입에서 빠진다.
+ */
+export const ENDED_STATUSES: readonly DocStatus[] = ['rejected', 'superseded', 'retired'];
+export const ENDED_STATUSES_SQL = ENDED_STATUSES.map(s => `'${s}'`).join(', ');
 
 export type Strength = 'must' | 'should';
 
@@ -69,6 +76,14 @@ export const TYPE_INFO: Record<DocType, TypeInfo> = {
   milestone: { prefix: 'MS', folder: 'milestones', needsApproval: true, lifecycle: false, expectsCovers: false },
 };
 
+export interface Applicability {
+  /** 루트 기준 디렉터리 */
+  area: string;
+  applies: boolean;
+  reason: string;
+  at: string | null;
+}
+
 export type CoverKind = 'file' | 'glob' | 'symbol';
 
 export interface CoverTarget {
@@ -95,6 +110,8 @@ export interface IntentDoc {
   implementation: Implementation | null;
   /** 마일스톤의 순서·목표 날짜·진행 (마일스톤만) */
   milestone: MilestoneInfo | null;
+  /** 결정 이후 생긴 영역(디렉터리)에 적용하는지 판단한 기록 (수명 관리 대상만, DEC-084) */
+  applicability: Applicability[];
   /** 루트 기준 '/' 표기 */
   path: string;
   fileHash: string;

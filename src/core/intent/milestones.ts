@@ -1,14 +1,12 @@
 // 마일스톤(장기 계획)의 진행 기록과 완료 확정. 만들기·순서 변경은 제안·승인(proposals.ts)으로 하고,
 // 여기서는 승인된 마일스톤의 진행만 바꾼다. 진행은 frontmatter의 progress와 본문 끝 "진행 기록" 절에 남긴다.
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import type { Translate } from '../i18n/index.ts';
 import type { WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
 import type { Db } from '../db/adapter.ts';
 import type { IntentDoc, MilestoneInfo, MilestoneProgress } from './model.ts';
-import { updateFrontmatter } from './parse.ts';
+import { updateDocFile } from './doclog.ts';
 import { loadDocs } from './store.ts';
 
 function findMilestone(paths: WikiPaths, id: string): IntentDoc & { milestone: NonNullable<IntentDoc['milestone']> } {
@@ -19,25 +17,8 @@ function findMilestone(paths: WikiPaths, id: string): IntentDoc & { milestone: N
   return doc as IntentDoc & { milestone: NonNullable<IntentDoc['milestone']> };
 }
 
-/** 본문 끝의 "진행 기록" 절에 한 줄을 더한다. 절이 없으면 맨 끝에 만든다 */
-export function appendLog(text: string, heading: string, line: string): string {
-  const body = text.replace(/\s+$/, '');
-  const marker = `\n## ${heading}\n`;
-  const at = body.lastIndexOf(marker);
-  // 절이 맨 마지막 절이면 그 끝에 붙인다. 뒤에 다른 절이 있으면(사람이 옮긴 경우) 그 절 끝, 다음 절 앞에 넣는다
-  if (at >= 0) {
-    const next = body.indexOf('\n## ', at + marker.length);
-    if (next < 0) return `${body}\n${line}\n`;
-    return `${body.slice(0, next).replace(/\s+$/, '')}\n${line}\n${body.slice(next)}\n`;
-  }
-  return `${body}\n\n## ${heading}\n\n${line}\n`;
-}
-
 function write(paths: WikiPaths, doc: IntentDoc, updates: Record<string, unknown>, log: string | null, t: Translate): void {
-  const file = join(paths.root, doc.path);
-  let text = updateFrontmatter(readFileSync(file, 'utf8'), updates);
-  if (log !== null) text = appendLog(text, t('milestone.logHeading'), log);
-  writeFileSync(file, text, 'utf8');
+  updateDocFile(paths.root, doc.path, updates, log === null ? undefined : { heading: t('milestone.logHeading'), line: log });
 }
 
 export interface MilestoneUpdate {

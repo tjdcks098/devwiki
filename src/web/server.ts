@@ -12,6 +12,8 @@ import {
   acceptIntentDoc,
   closeUserRequest,
   confirmWikiMilestone,
+  humanReconfirm,
+  type HumanReconfirm,
   confirmAiResolutions,
   getCodeView,
   getSourceFile,
@@ -146,7 +148,7 @@ export class HttpError extends Error {
 /** GUI가 쓰는 메시지(gui.*)만 현재 언어로 내려준다 (DEC-010). */
 function guiMessages(wiki: Wiki): Record<string, string> {
   return Object.fromEntries(
-    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.') || k.startsWith('link.reason.')).map(k => [k, wiki.t(k)]),
+    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')).map(k => [k, wiki.t(k)]),
   );
 }
 
@@ -225,6 +227,23 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       if (typeof body['accept'] !== 'boolean') throw new HttpError(400, 'accept must be a boolean');
       const reason = str(body['reason']);
       return { progress: confirmWikiMilestone(wiki, id, body['accept'], reason) };
+    }
+    if (resource === 'reconfirm' && id && action) {
+      const reason = str(body['reason']) ?? '';
+      const area = str(body['area']) ?? '';
+      const record = str(body['record']);
+      let input: HumanReconfirm;
+      if (action === 'keep') input = { action, note: str(body['note']) ?? '' };
+      else if (action === 'revise' || action === 'retire') input = { action, reason };
+      else if (action === 'applies' || action === 'excepts') {
+        if (!area) throw new HttpError(400, 'area is required');
+        input = { action, area, reason };
+      } else if (action === 'confirmAi' || action === 'revertAi') {
+        if (record !== 'keep' && record !== 'applies' && record !== 'excepts') throw new HttpError(400, 'record must be keep, applies or excepts');
+        input = { action, record, ...(area ? { area } : {}) };
+      } else throw new HttpError(404, 'not found');
+      humanReconfirm(wiki, id, input);
+      return { ok: true };
     }
     if (resource === 'reviews' && (id === 'confirm' || id === 'reopen') && !action) {
       // 한 건은 {docId, target}, 여러 건(한번에 확인·묶음 되돌리기)은 {items: [{docId, target}, ...]}

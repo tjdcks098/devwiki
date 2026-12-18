@@ -182,6 +182,13 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE intent_docs ADD COLUMN plan TEXT;
   DELETE FROM meta WHERE key = 'intent_cache';
   `,
+  // v9 (2026-12-19): 결정의 새 영역 적용 기록(JSON, Applicability[]), 새 영역 판정의 기준 시각 (DEC-084).
+  // 기준 시각은 첫 색인 시각이다. 이미 색인한 저장소는 가장 이른 디렉터리 발견 시각으로 채운다.
+  `
+  ALTER TABLE intent_docs ADD COLUMN applicability TEXT;
+  INSERT OR IGNORE INTO meta (key, value) SELECT 'dirs_baseline', MIN(first_seen) FROM dirs HAVING COUNT(*) > 0;
+  DELETE FROM meta WHERE key = 'intent_cache';
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

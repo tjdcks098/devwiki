@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { coversPath } from '../link/links.ts';
-import { ACTIVE_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
+import { ACTIVE_STATUSES, ENDED_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import type { DocWarning } from '../intent/parse.ts';
 import { dirOf, stemOf } from '../code/languages/paths.ts';
 
@@ -270,7 +270,7 @@ const UNKNOWN_CONST_KEYS: ReadonlySet<string> = new Set(['intent.warn.unknownCon
  * 파일을 읽으므로 hook마다 도는 동기화가 아니라 현황·제안·문서 편집 때만 부른다.
  */
 export function constRefWarnings(db: Db, root: string, docs: readonly IntentDoc[]): DocWarning[] {
-  const warnings = docs.filter(d => d.status !== 'rejected' && d.status !== 'superseded').flatMap(d => bodyConstRefs(db, d).warnings);
+  const warnings = docs.filter(d => !ENDED_STATUSES.includes(d.status)).flatMap(d => bodyConstRefs(db, d).warnings);
   const unknown = new Set(warnings.filter(w => UNKNOWN_CONST_KEYS.has(w.key)).map(w => String(w.params['name'])));
   const inCode = namesInCode(db, root, unknown);
   return warnings.filter(w => !(UNKNOWN_CONST_KEYS.has(w.key) && inCode.has(String(w.params['name']))));

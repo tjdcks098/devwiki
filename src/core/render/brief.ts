@@ -21,6 +21,8 @@ export interface BriefOptions {
   staleTop: number;
   /** 열린 요청 (요청 목록은 DB가 아니라 requests.md에 있어 호출하는 쪽이 넘긴다) */
   openRequests?: readonly { id: string; text: string }[];
+  /** 재확인 줄 (재확인함과 선별 대기, lifecycle/reconfirm.ts가 만든다) */
+  reconfirm?: readonly string[];
 }
 
 /** brief에 나열할 열린 요청 수. 나머지는 개수만 알린다 */
@@ -37,7 +39,7 @@ export interface Brief {
   docIds: string[];
 }
 
-type PartKey = 'vision' | 'nonGoals' | 'goals' | 'milestones' | 'topics' | 'open' | 'requests' | 'decisions' | 'stale';
+type PartKey = 'vision' | 'nonGoals' | 'goals' | 'milestones' | 'topics' | 'open' | 'requests' | 'reconfirm' | 'decisions' | 'stale';
 
 interface Part {
   heading: string;
@@ -46,7 +48,7 @@ interface Part {
 
 /**
  * 세션 시작 시 주입하는 brief.
- * 예산은 우선순위(비전 > 비목표 > 미결 결정 > 열린 요청 > 목표 > stale > 주제 목차 > 결정) 순으로 채운다.
+ * 예산은 우선순위(비전 > 비목표 > 미결 결정 > 마일스톤 > 열린 요청 > 재확인 > 목표 > stale > 주제 목차 > 결정) 순으로 채운다.
  * 미결 결정은 "임의로 정하지 말 것"이라 비목표 다음으로 중요하고, 열린 요청은 세션이 바뀌어도 남은 일을 기억하게 한다.
  * 보여주는 순서는 비전 > 비목표 > 목표 > 미결 결정 > 열린 요청 > 결정 > stale이다 (PLAN.md §5.2, §6 C, §12).
  * 결정은 must를 먼저, 그다음 최근 결정 순이다.
@@ -98,6 +100,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
     topics: { heading: `## ${t('brief.topics')}`, lines: [] },
     open: { heading: `## ${t('brief.open')}`, lines: [] },
     requests: { heading: `## ${t('brief.requests')}`, lines: [] },
+    reconfirm: { heading: `## ${t('brief.reconfirm')}`, lines: [] },
     decisions: { heading: `## ${t('brief.decisions')}`, lines: [] },
     stale: { heading: `## ${t('brief.stale')}`, lines: [] },
   };
@@ -131,6 +134,8 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   if (milestones.rows.length > MILESTONES_TOP) add('milestones', `- ${t('cli.andMore', { count: milestones.rows.length - MILESTONES_TOP })}`);
   for (const r of requests.slice(0, REQUESTS_TOP)) add('requests', `- ${r.id} ${clipText(r.text, 100)}`);
   if (requests.length > REQUESTS_TOP) add('requests', `- ${t('cli.andMore', { count: requests.length - REQUESTS_TOP })}`);
+  // 재확인은 요청 다음이다. 사람이 판단할 것이라 짧게(reconfirmTop개) 넣고 나머지는 검토 탭에서 본다 (DEC-084)
+  for (const line of options.reconfirm ?? []) add('reconfirm', line);
   for (const d of goals) add('goals', docLine(d), d.id);
   for (const s of stale.slice(0, options.staleTop)) add('stale', `- ${s.doc_id} → ${s.target}`);
   // 목차는 결정보다 먼저 채운다. 결정이 많으면 예산이 결정으로 다 차서 목차가 아예 빠졌다(W5에서 DevWiki 결정 40개로 확인).
@@ -146,7 +151,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   let shown = 0;
   for (const d of decisions) if (add('decisions', decisionLine(d), d.id)) shown++;
 
-  const body = (['vision', 'nonGoals', 'goals', 'milestones', 'topics', 'open', 'requests', 'decisions', 'stale'] as const)
+  const body = (['vision', 'nonGoals', 'goals', 'milestones', 'topics', 'open', 'requests', 'reconfirm', 'decisions', 'stale'] as const)
     .filter(k => parts[k].lines.length)
     .flatMap(k => ['', parts[k].heading, ...parts[k].lines]);
   const text = [...head, ...body, footer(decisions.length - shown)].join('\n');

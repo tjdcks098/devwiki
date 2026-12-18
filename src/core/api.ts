@@ -43,7 +43,7 @@ export {
   type RegisteredProject,
 } from './registry.ts';
 export { CROWDED_SYMBOL_DOCS, describeCoverIssue, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
-import { NARRATIVE_TYPES_SQL, parseCover, type CoverTarget } from './intent/model.ts';
+import { ENDED_STATUSES, NARRATIVE_TYPES_SQL, parseCover, type CoverTarget, type DocStatus } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchCode, searchDocs, similarTargets, type CodeHit, type DocHit } from './search.ts';
@@ -56,6 +56,22 @@ import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
 import { clipText, summaryOf } from './render/text.ts';
+import {
+  aiReconfirm,
+  decideArea,
+  keepDecision,
+  reconfirmBriefLines,
+  reconfirmStatus,
+  requestRevise,
+  retireDecision,
+  reviewAiRecord,
+  submitTriage,
+  triageBatch,
+  type AiAction,
+  type AiRecord,
+  type LifecycleCtx,
+  type QueueItem,
+} from './lifecycle/reconfirm.ts';
 import { confirmMilestone, currentMilestoneId, milestoneRows, updateMilestone, type MilestoneRow, type MilestoneUpdate } from './intent/milestones.ts';
 import type { MilestoneProgress } from './intent/model.ts';
 import type { DocWarning } from './intent/parse.ts';
@@ -257,7 +273,7 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
     wiki.db.all<{ target: string; state: string }>('SELECT target, state FROM links WHERE doc_id = ?', id).map(r => [r.target, r.state]),
   );
   const covers = JSON.parse(row.covers) as CoverTarget[];
-  const retired = row.status === 'superseded' || row.status === 'rejected';
+  const retired = ENDED_STATUSES.includes(row.status as DocStatus);
   const links: DocDetail['links'] = covers.map(c => ({
     kind: c.kind,
     target: c.key,
@@ -269,7 +285,7 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
   for (const b of wiki.db.all<{ target_kind: string; target: string; state: string; source: string }>("SELECT target_kind, target, state, source FROM links WHERE doc_id = ? AND source <> 'covers' ORDER BY source, target", id)) {
     links.push({ kind: b.target_kind as CoverTarget['kind'], target: b.target, state: b.state, source: b.source, ...symbolDocOf(wiki.db, b.target_kind, b.target) });
   }
-  const rejection = row.status === 'rejected' ? rejectionOf(wiki.paths.root, row.path) : null;
+  const rejection = row.status === 'rejected' || row.status === 'retired' ? rejectionOf(wiki.paths.root, row.path, row.status) : null;
   return {
     id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
     strength: row.strength, decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, links,
@@ -297,6 +313,8 @@ export interface Overview {
   /** AI가 해소했고 사람이 아직 확인하지 않은 검토 수 */
   aiUnconfirmed: number;
   milestonesReview: number;
+  /** 재확인함 항목과 사람 확인을 기다리는 AI 재확인 기록 수 */
+  reconfirm: number;
   /** 대시보드 지표 */
   health: {
     links: { ok: number; stale: number; broken: number };
@@ -324,6 +342,8 @@ export interface Todo {
   warnings: IntentStatus['warnings'];
   /** 기능이 몰린 심볼. 서로 다른 문서 여럿이 직접 건 함수·타입 */
   crowded: IntentStatus['crowded'];
+  /** 재확인함과 사람 확인을 기다리는 AI 재확인 기록 (DEC-084) */
+  reconfirm: ReconfirmView;
 }
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
@@ -347,6 +367,7 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
     aiUnconfirmed: aiResolutions(intentCtx(wiki)).length,
     milestonesReview: milestoneRows(wiki.db).filter(m => m.status === 'accepted' && m.progress === 'review').length,
+    reconfirm: (r => r.queue.length + r.ai.length)(getReconfirm(wiki)),
     health: healthOf(wiki),
     activity: activityFeed(wiki.paths, wiki.db, HOME_SHOWN),
     reports: listReports(wiki.paths).slice(0, HOME_SHOWN),
@@ -422,6 +443,7 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
     milestones: workMilestones(wiki).filter(m => m.status === 'accepted' && m.progress === 'review'),
     warnings: status.warnings,
     crowded: status.crowded,
+    reconfirm: getReconfirm(wiki),
   };
 }
 
@@ -648,6 +670,7 @@ function renderBriefFor(wiki: Wiki): Brief {
     tokens: wiki.config.brief.tokens,
     staleTop: wiki.config.brief.staleTop,
     openRequests: loadRequests(wiki.paths).filter(r => r.status === 'open'),
+    reconfirm: reconfirmBriefLines(reconfirmStatus(lifeCtx(wiki)), wiki.t, wiki.config.brief.reconfirmTop),
   });
 }
 
@@ -663,7 +686,7 @@ export async function getBrief(wiki: Wiki, options: ServeOptions): Promise<Brief
 export async function getFileContext(wiki: Wiki, paths: readonly string[], options: ServeOptions): Promise<FileContext> {
   const rel = paths.map(p => toRepoRelative(wiki.root, resolve(wiki.root, p)));
   if (options.refresh !== false) await refreshWiki(wiki, { paths: rel });
-  const context = renderFileContext(wiki.db, wiki.t, rel);
+  const context = renderFileContext(wiki.db, wiki.t, rel, { reconfirmDays: wiki.config.lifecycle.reconfirmDays });
   logUsage(wiki.paths.usageLog, { type: 'context', source: options.source, files: rel, docs: context.docIds });
   return context;
 }
@@ -740,6 +763,7 @@ const pushCtx = (wiki: Wiki, sessionId: string, now: Date): PushContext => ({
   mode: wiki.config.push.mode,
   sessionId,
   now,
+  reconfirmDays: wiki.config.lifecycle.reconfirmDays,
 });
 
 /**
@@ -965,6 +989,87 @@ export function confirmWikiMilestone(wiki: Wiki, id: string, accept: boolean, re
   syncIntentDocs(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'milestone', action: accept ? 'confirm' : 'reopen', id }, now);
   return progress;
+}
+
+// ── 결정 수명 관리 (DEC-084, PLAN.md §7) ─────────────────────
+
+const lifeCtx = (wiki: Wiki, now = new Date()): LifecycleCtx => ({ paths: wiki.paths, db: wiki.db, t: wiki.t, days: wiki.config.lifecycle.reconfirmDays, now });
+
+interface LifeDocInfo {
+  title: string;
+  strength: string;
+  type: string;
+  lastConfirmed: string | null;
+  decidedAt: string | null;
+}
+
+export interface ReconfirmView {
+  days: number;
+  queue: (QueueItem & LifeDocInfo)[];
+  ai: (AiRecord & LifeDocInfo)[];
+  /** AI 선별을 기다리는 결정 수와 가장 오래 기다린 날 */
+  triage: { count: number; oldest: string | null };
+}
+
+/** 검토 탭의 재확인 섹션 */
+export function getReconfirm(wiki: Wiki, now = new Date()): ReconfirmView {
+  const status = reconfirmStatus(lifeCtx(wiki, now));
+  const ids = [...new Set([...status.queue, ...status.ai].map(x => x.doc))];
+  const rows = ids.length
+    ? wiki.db.all<{ id: string; title: string; strength: string | null; type: string; last_confirmed: string | null; decided_at: string | null }>(
+        `SELECT id, title, strength, type, last_confirmed, decided_at FROM intent_docs WHERE id IN (${ids.map(() => '?').join(', ')})`, ...ids,
+      )
+    : [];
+  const info = new Map(rows.map(r => [r.id, { title: r.title, strength: r.strength ?? 'should', type: r.type, lastConfirmed: r.last_confirmed, decidedAt: r.decided_at }]));
+  const withInfo = <T extends { doc: string }>(x: T) => ({ ...x, ...info.get(x.doc)! });
+  return {
+    days: wiki.config.lifecycle.reconfirmDays,
+    queue: status.queue.filter(q => info.has(q.doc)).map(withInfo),
+    ai: status.ai.filter(a => info.has(a.doc)).map(withInfo),
+    triage: { count: status.candidates.length, oldest: status.candidates[0]?.dueSince ?? null },
+  };
+}
+
+/** AI의 재확인 기록 (wiki_reconfirm) */
+export function recordReconfirm(wiki: Wiki, id: string, action: 'keep' | 'raise' | AiAction, note: string, area?: string, now = new Date()): void {
+  aiReconfirm(lifeCtx(wiki, now), id, action, note, area);
+  syncIntentDocs(wiki, now);
+  logUsage(wiki.paths.usageLog, { type: 'reconfirm', source: 'ai', action, id }, now);
+}
+
+/** AI 선별 묶음. 후보가 없으면 null */
+export function getTriageBatch(wiki: Wiki, now = new Date()): string | null {
+  const batch = triageBatch(lifeCtx(wiki, now));
+  if (batch) logUsage(wiki.paths.usageLog, { type: 'reconfirm', source: 'ai', action: 'triageList', count: batch.ids.length }, now);
+  return batch?.text ?? null;
+}
+
+export function submitWikiTriage(wiki: Wiki, reviewed: readonly string[], picks: readonly { id: string; reason: string }[], now = new Date()) {
+  const result = submitTriage(lifeCtx(wiki, now), reviewed, picks);
+  logUsage(wiki.paths.usageLog, { type: 'reconfirm', source: 'ai', action: 'triage', reviewed: reviewed.length, picks: picks.map(p => p.id), floor: result.floor }, now);
+  return result;
+}
+
+export type HumanReconfirm =
+  | { action: 'keep'; note?: string }
+  | { action: 'revise' | 'retire'; reason: string }
+  | { action: 'applies' | 'excepts'; area: string; reason: string }
+  | { action: 'confirmAi' | 'revertAi'; record: AiAction; area?: string };
+
+/** 사람의 재확인 판단 (검토 탭). 폐기와 수정 요청은 사람만 한다 */
+export function humanReconfirm(wiki: Wiki, id: string, input: HumanReconfirm, now = new Date()): void {
+  const ctx = lifeCtx(wiki, now);
+  switch (input.action) {
+    case 'keep': keepDecision(ctx, id, input.note); break;
+    case 'revise': requestRevise(ctx, id, input.reason); break;
+    case 'retire': retireDecision(ctx, id, input.reason); break;
+    case 'applies':
+    case 'excepts': decideArea(ctx, id, input.area, input.action === 'applies', input.reason); break;
+    case 'confirmAi':
+    case 'revertAi': reviewAiRecord(ctx, id, input.record, input.action === 'confirmAi', input.area); break;
+  }
+  syncIntentDocs(wiki, now);
+  logUsage(wiki.paths.usageLog, { type: 'reconfirm', source: 'human', action: input.action, id }, now);
 }
 
 // ── 요청 목록 (PLAN.md §12.1) ───────────────────────────────

@@ -2,6 +2,8 @@ import type { Db } from '../db/adapter.ts';
 import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { coversPath } from '../link/links.ts';
 import type { Translate } from '../i18n/index.ts';
+import { newAreaNotes } from '../lifecycle/reconfirm.ts';
+import { localDate } from '../time.ts';
 import { clipText, section, summaryOf } from './text.ts';
 
 interface LinkRow {
@@ -45,7 +47,13 @@ export interface FileContext {
  * DB만 읽는다 (hook 지연을 작게 유지하기 위해 Markdown을 다시 읽지 않는다).
  */
 // 값 인용 연결(source 'value')은 주입에서 뺀다. 상수 하나를 인용한 문서가 그 파일을 고칠 때마다 주입되면 잡음이고, 값이 바뀌면 따로 알린다(drift).
-export function renderFileContext(db: Db, t: Translate, paths: readonly string[]): FileContext {
+export interface ContextOptions {
+  /** 마지막 확인이 이 일수보다 오래된 결정에 "지금 흐름과 맞는지 보라"를 붙인다 (lifecycle.reconfirmDays, DEC-084) */
+  reconfirmDays?: number;
+  now?: Date;
+}
+
+export function renderFileContext(db: Db, t: Translate, paths: readonly string[], options: ContextOptions = {}): FileContext {
   // 주제 페이지 연결은 규칙이 아니라 서술이라 편집 전 주입에서 뺀다 (NARRATIVE_TYPES).
   const links = db.all<LinkRow>(
     `SELECT l.doc_id, l.target_kind, l.target, l.state FROM links l JOIN intent_docs d ON d.id = l.doc_id
@@ -74,6 +82,8 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
   );
 
   const lines = docs.length ? [`# ${t('context.title')}`, '', t('brief.rule')] : [];
+  const today = localDate(options.now ?? new Date());
+  const areas = docs.length ? newAreaNotes(db, paths) : [];
   for (const d of docs) {
     const entry = byDoc.get(d.id)!;
     if (d.status === 'open') {
@@ -101,6 +111,10 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
     if (reason) lines.push(`${t('context.reason')}: ${clipText(reason, 300)}`);
     if (rejected) lines.push(`${t('context.rejected')}: ${clipText(rejected, 300)}`);
     for (const target of entry.stale) lines.push(`⚠ ${t('context.stale', { target })}`);
+    const base = d.last_confirmed ?? d.decided_at;
+    const age = base ? Math.floor((Date.parse(today) - Date.parse(base)) / 86_400_000) : 0;
+    if (options.reconfirmDays && age >= options.reconfirmDays) lines.push(t('context.reconfirmAge', { days: age }));
+    for (const a of areas.filter(x => x.doc === d.id)) lines.push(t(a.strength === 'must' ? 'context.newAreaMust' : 'context.newAreaShould', { area: a.area }));
   }
   if (topics.length) {
     lines.push(...(lines.length ? [''] : []), `# ${t('context.topics')}`);

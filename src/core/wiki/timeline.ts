@@ -12,7 +12,7 @@ import type { WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
 import { git, type DocBrief } from './page.ts';
 
-export type DocChange = 'proposed' | 'deferred' | 'created' | 'accepted' | 'rejected' | 'superseded';
+export type DocChange = 'proposed' | 'deferred' | 'created' | 'accepted' | 'rejected' | 'superseded' | 'retired';
 
 /**
  * day는 현지 날짜(YYYY-MM-DD). 문서의 상태 변화와 검토는 날짜만 기록돼 있어 at이 없고,
@@ -40,6 +40,7 @@ const DATE_FIELDS: readonly [string, DocChange][] = [
   ['created_at', 'created'],
   ['accepted_at', 'accepted'],
   ['rejected_at', 'rejected'],
+  ['retired_at', 'retired'],
 ];
 
 function frontmatterOf(root: string, path: string): Record<string, unknown> {
@@ -57,11 +58,11 @@ function frontmatterOf(root: string, path: string): Record<string, unknown> {
 const dayOf = (v: unknown): string | undefined =>
   typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : v instanceof Date ? localDate(v) : undefined;
 
-/** 거절된 문서의 사유와 날짜. 인덱스에 담지 않으므로 문서 화면이 열 때 파일에서 읽는다 */
-export function rejectionOf(root: string, path: string): { reason: string; at: string | null } | null {
+/** 거절·폐기된 문서의 사유와 날짜. 인덱스에 담지 않으므로 문서 화면이 열 때 파일에서 읽는다 */
+export function rejectionOf(root: string, path: string, status: 'rejected' | 'retired' = 'rejected'): { reason: string; at: string | null } | null {
   const fm = frontmatterOf(root, path);
-  const reason = fm['rejected_reason'];
-  return typeof reason === 'string' && reason.trim() ? { reason: reason.trim(), at: dayOf(fm['rejected_at']) ?? null } : null;
+  const reason = fm[`${status}_reason`];
+  return typeof reason === 'string' && reason.trim() ? { reason: reason.trim(), at: dayOf(fm[`${status}_at`]) ?? null } : null;
 }
 
 const toBrief = (d: ScopeDoc): DocBrief => ({ id: d.id, title: d.title, type: d.type, status: d.status });
@@ -74,7 +75,7 @@ function docEvents(root: string, docs: readonly ScopeDoc[], db: Db): TimelineEve
     for (const [field, change] of DATE_FIELDS) {
       const day = dayOf(fm[field]);
       if (!day) continue;
-      out.push({ kind: 'doc', day, doc: toBrief(d), change, ...(change === 'rejected' && typeof fm['rejected_reason'] === 'string' ? { reason: fm['rejected_reason'] } : {}) });
+      out.push({ kind: 'doc', day, doc: toBrief(d), change, ...((change === 'rejected' || change === 'retired') && typeof fm[`${change}_reason`] === 'string' ? { reason: fm[`${change}_reason`] as string } : {}) });
     }
     const by = typeof fm['superseded_by'] === 'string' ? fm['superseded_by'] : undefined;
     if (by) {
@@ -100,7 +101,7 @@ function reviewEvents(reviews: Reviews, docs: readonly ScopeDoc[]): TimelineEven
 }
 
 const KIND_RANK: Record<string, number> = { uncommitted: 0, commit: 1, review: 2, doc: 3 };
-const CHANGE_RANK: Record<DocChange, number> = { superseded: 0, rejected: 1, accepted: 2, created: 3, deferred: 4, proposed: 5 };
+const CHANGE_RANK: Record<DocChange, number> = { retired: 0, superseded: 0, rejected: 1, accepted: 2, created: 3, deferred: 4, proposed: 5 };
 
 /** 최신이 위. 같은 날 안에서는 시각을 아는 커밋을 먼저, 날짜만 아는 기록을 뒤에 둔다 */
 function sortEvents(events: TimelineEvent[]): TimelineEvent[] {

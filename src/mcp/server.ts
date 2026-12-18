@@ -10,6 +10,9 @@ import {
   getFileContext,
   getWikiPage,
   recordMilestoneProgress,
+  recordReconfirm,
+  getTriageBatch,
+  submitWikiTriage,
   recordUsage,
   resolveStaleLinks,
   searchIntentDocs,
@@ -176,6 +179,43 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       run('wiki_milestone', () => {
         const progress = recordMilestoneProgress(wiki, id, { note, ...(done !== undefined && { done }) });
         return t(progress === 'review' ? 'mcp.milestoneDoneProposed' : 'mcp.milestoneRecorded', { id });
+      })(),
+  );
+
+  server.registerTool(
+    'wiki_reconfirm',
+    {
+      description: t('mcp.tool.reconfirm'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        id: z.string(),
+        action: z.enum(['keep', 'raise', 'applies', 'excepts']).describe(t('mcp.arg.reconfirmAction')),
+        note: z.string().min(1).describe(t('mcp.arg.reconfirmNote')),
+        area: z.string().optional().describe(t('mcp.arg.reconfirmArea')),
+      }),
+    },
+    ({ id, action, note, area }) =>
+      run('wiki_reconfirm', () => {
+        recordReconfirm(wiki, id, action, note, area);
+        return t('mcp.reconfirmed', { id, action });
+      })(),
+  );
+
+  server.registerTool(
+    'wiki_reconfirm_triage',
+    {
+      description: t('mcp.tool.reconfirmTriage'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        reviewed: z.array(z.string()).optional().describe(t('mcp.arg.triageReviewed')),
+        picks: z.array(z.object({ id: z.string(), reason: z.string().min(1) })).optional().describe(t('mcp.arg.triagePicks')),
+      }),
+    },
+    ({ reviewed, picks }) =>
+      run('wiki_reconfirm_triage', () => {
+        if (!reviewed?.length && !picks?.length) return getTriageBatch(wiki) ?? t('mcp.triageNone');
+        const result = submitWikiTriage(wiki, reviewed ?? [], picks ?? []);
+        return t('mcp.triageDone', { picked: result.picked, floor: result.floor.length ? t('mcp.triageFloor', { items: result.floor.join(', ') }) : '' });
       })(),
   );
 

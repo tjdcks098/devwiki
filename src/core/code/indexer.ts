@@ -121,6 +121,8 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     for (const f of changed) writeFile(db, f, now);
     for (const f of changed) for (const dir of ancestors(f.path)) db.run('INSERT OR IGNORE INTO dirs (path, first_seen) VALUES (?, ?)', dir, now);
     if (full) pruneDirs(db);
+    // 새 영역 판정의 기준: 첫 색인(도입·색인 재생성) 때 있던 디렉터리는 옛 영역이다 (DEC-084)
+    if (changed.length) db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('dirs_baseline', ?)", now);
     db.run("INSERT INTO meta (key, value) VALUES ('last_update', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
     if (full) {
       db.run("INSERT INTO meta (key, value) VALUES ('last_full_scan', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);

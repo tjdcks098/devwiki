@@ -30,7 +30,7 @@ test('MCP 서버는 도구 10개를 제공하고 core와 같은 결과를 준다
     assert.match(instructions, /wiki_context_for/, '연결할 때 사용 흐름을 안내한다');
     for (const tool of ['wiki_brief', 'wiki_propose', 'wiki_request_add', 'wiki_resolve_stale']) assert.ok(instructions.includes(tool), tool);
     const tools = (await client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_milestone', 'wiki_page', 'wiki_propose', 'wiki_report', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search']);
+    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_milestone', 'wiki_page', 'wiki_propose', 'wiki_reconfirm', 'wiki_reconfirm_triage', 'wiki_report', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search']);
 
     assert.match(text(await client.callTool({ name: 'wiki_brief', arguments: {} })), /Auth is required/);
     assert.match(text(await client.callTool({ name: 'wiki_context_for', arguments: { paths: ['src/auth/service.ts'] } })), /Every handler checks the token\./);
@@ -88,6 +88,8 @@ test('MCP 도구는 읽기 전용 여부를 표시한다', async () => {
       wiki_propose: false,
       wiki_resolve_stale: false,
       wiki_milestone: false,
+      wiki_reconfirm: false,
+      wiki_reconfirm_triage: false,
     wiki_report: false,
       wiki_request_add: false,
       wiki_request_update: false,

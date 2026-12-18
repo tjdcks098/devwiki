@@ -260,6 +260,7 @@ export interface Overview {
   aiUnconfirmed: number;
   /** AI가 완료를 제안해 확정을 기다리는 마일스톤 수 */
   milestonesReview: number;
+  reconfirm: number;
   health: {
     links: { ok: number; stale: number; broken: number };
     decisions: { total: number; linked: number };
@@ -289,6 +290,30 @@ export interface Todo {
   warnings: { path: string; message: string }[];
   crowded: { target: string; docs: string[] }[];
   crowdedMin: number;
+  reconfirm: ReconfirmView;
+}
+
+interface LifeDocInfo {
+  title: string;
+  strength: string;
+  type: string;
+  lastConfirmed: string | null;
+  decidedAt: string | null;
+}
+
+export interface ReconfirmView {
+  days: number;
+  queue: (LifeDocInfo & {
+    doc: string;
+    trigger: 'triage' | 'use' | 'floor' | 'new_area' | 'human';
+    reason: string;
+    at: string;
+    by: 'ai' | 'program' | 'human';
+    area?: string;
+    revise?: { reason: string; at: string };
+  })[];
+  ai: (LifeDocInfo & { doc: string; action: 'keep' | 'applies' | 'excepts'; note: string; at: string; prev?: string | null; area?: string })[];
+  triage: { count: number; oldest: string | null };
 }
 
 export interface GraphNode {
@@ -322,7 +347,7 @@ export interface DocHit {
 
 /** 타임라인 한 줄. day는 현지 날짜, 커밋만 시각(at)을 안다 (core/wiki/timeline.ts) */
 export type TimelineEvent =
-  | { kind: 'doc'; day: string; doc: DocBrief; change: 'proposed' | 'deferred' | 'created' | 'accepted' | 'rejected' | 'superseded'; by?: string; reason?: string }
+  | { kind: 'doc'; day: string; doc: DocBrief; change: 'proposed' | 'deferred' | 'created' | 'accepted' | 'rejected' | 'superseded' | 'retired'; by?: string; reason?: string }
   | { kind: 'review'; day: string; doc: DocBrief; target: string; by: string | null; note: string | null; targets?: string[] }
   | { kind: 'commit'; day: string; at: string; hash: string; author: string; subject: string; files: string[]; pages: DocBrief[]; unreviewed: string[] }
   | { kind: 'uncommitted'; day: string; at: string; files: string[]; pages: DocBrief[]; unreviewed: string[] };

@@ -39,6 +39,7 @@ import {
   type CodeActivity,
   type LastCodeChanges,
   type SymbolChanges,
+  type ReconfirmView,
   type Todo,
   type WorkMilestone,
   type WorkView,
@@ -769,6 +770,9 @@ function queueOf(data: Overview): QueueItem[] {
       : []),
     ...(data.milestonesReview > 0
       ? [{ key: 'ms', tone: 'warn' as Tone, kind: 'milestones', href: '#/review/milestones', content: <a class="queue-link" href="#/review/milestones">{t('gui.home.milestoneQueue', { count: data.milestonesReview })}</a> }]
+      : []),
+    ...(data.reconfirm > 0
+      ? [{ key: 'rc', tone: 'info' as Tone, kind: 'reconfirm', href: '#/review/reconfirm', content: <a class="queue-link" href="#/review/reconfirm">{t('gui.home.reconfirmQueue', { count: data.reconfirm })}</a> }]
       : []),
     ...data.stale.map(l => ({ key: `s:${l.docId}|${l.target}`, tone: 'warn' as Tone, kind: 'stale', href: '#/review/stale', content: link(l) })),
     ...data.open.map(d => ({ key: `o:${d.id}`, tone: 'info' as Tone, kind: 'open', href: '#/review/open', content: <DocLink doc={d} /> })),
@@ -1652,7 +1656,7 @@ const matches = (q: string, ...fields: string[]) => {
 };
 const uniq = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => !!v))].sort();
 const docHrefOf = (id: string) => `#/docs/${enc(id)}`;
-const RETIRED = new Set(['superseded', 'rejected']);
+const RETIRED = new Set(['superseded', 'rejected', 'retired']);
 const inactive = (status: string) => (RETIRED.has(status) ? 'faded' : '');
 
 /**
@@ -2848,6 +2852,7 @@ function TodoPage({ focus }: { focus: string | null }) {
     proposals: data.proposals.length,
     ai: data.ai.length,
     milestones: data.milestones.length,
+    reconfirm: data.reconfirm.queue.length + data.reconfirm.ai.length,
     stale: data.stale.length,
     broken: data.broken.length,
     open: data.open.length,
@@ -2916,6 +2921,11 @@ function TodoPage({ focus }: { focus: string | null }) {
           </ul>
         </Section>
       )}
+      {(counts.reconfirm > 0 || data.reconfirm.triage.count > 0) && (
+        <Section id="todo-reconfirm" title={t('gui.todo.reconfirm')} count={counts.reconfirm}>
+          <Reconfirm view={data.reconfirm} done={reload} />
+        </Section>
+      )}
       {counts.open > 0 && (
         <Section id="todo-open" title={t('gui.home.open')} count={counts.open}>
           <ul class="plain">{data.open.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul>
@@ -2952,6 +2962,71 @@ function TodoPage({ focus }: { focus: string | null }) {
             })}
           </ul>
         </Section>
+      )}
+    </>
+  );
+}
+
+/**
+ * 결정 재확인 (DEC-084). 재확인함 항목은 사람이 유지·수정 요청·폐기하고, 새 영역 항목은 적용·예외를 정한다.
+ * AI가 바로 기록한 판단(유지, 새 영역 적용·예외)은 아래에서 확인하거나 되돌린다.
+ */
+function Reconfirm({ view, done }: { view: ReconfirmView; done: () => void }) {
+  const act = (id: string, action: string, body: Record<string, string> = {}) => post(`reconfirm/${enc(id)}/${action}`, body);
+  const meta = (d: { strength: string; lastConfirmed: string | null; decidedAt: string | null }) =>
+    <span class="muted small"> {d.strength} · {t('gui.reconfirm.confirmedAt', { date: d.lastConfirmed ?? d.decidedAt ?? '-' })}</span>;
+  return (
+    <>
+      <p class="muted small">{t('gui.reconfirm.hint', { days: view.days })}</p>
+      {view.triage.count > 0 && <p class="small">{t('gui.reconfirm.triage', { count: view.triage.count, date: view.triage.oldest ?? '-' })}</p>}
+      {view.queue.length > 0 && (
+        <ul class="plain">
+          {view.queue.map(q => (
+            <li key={`${q.doc}|${q.trigger}|${q.area ?? ''}`} class="reconfirm-item">
+              <DocLink doc={{ id: q.doc, title: q.title }} />{meta(q)}
+              <div class="small">
+                <span class="badge reconfirm-trigger">{t(`reconfirm.trigger.${q.trigger}`)}</span>
+                {q.area && <> <code>{q.area}</code></>}
+                {q.reason && <span class="muted"> — {q.reason}</span>}
+              </div>
+              {q.revise ? (
+                <div class="small warn-text">{t('gui.reconfirm.revising', { reason: q.revise.reason, date: q.revise.at })}</div>
+              ) : q.trigger === 'new_area' ? (
+                <div class="buttons">
+                  <TextAction label={t('gui.reconfirm.applies')} kind="primary" prompt={t('gui.prompt.reconfirmArea')} required run={reason => act(q.doc, 'applies', { area: q.area!, reason })} done={done} />
+                  <TextAction label={t('gui.reconfirm.excepts')} prompt={t('gui.prompt.reconfirmArea')} required run={reason => act(q.doc, 'excepts', { area: q.area!, reason })} done={done} />
+                </div>
+              ) : (
+                <div class="buttons">
+                  <TextAction label={t('gui.reconfirm.keep')} kind="primary" prompt={t('gui.prompt.reconfirmKeep')} required={false} run={note => act(q.doc, 'keep', note ? { note } : {})} done={done} />
+                  <TextAction label={t('gui.reconfirm.revise')} prompt={t('gui.prompt.reconfirmRevise')} required run={reason => act(q.doc, 'revise', { reason })} done={done} />
+                  <TextAction label={t('gui.reconfirm.retire')} kind="danger" prompt={t('gui.prompt.reconfirmRetire')} required run={reason => act(q.doc, 'retire', { reason })} done={done} />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.ai.length > 0 && (
+        <>
+          <h3 class="sub">{t('gui.reconfirm.aiTitle')}</h3>
+          <ul class="plain">
+            {view.ai.map(a => (
+              <li key={`${a.doc}|${a.action}|${a.area ?? ''}`} class="reconfirm-item">
+                <DocLink doc={{ id: a.doc, title: a.title }} />{meta(a)}
+                <div class="small">
+                  <span class="badge reconfirm-trigger">{t(`gui.reconfirm.ai.${a.action}`)}</span>
+                  {a.area && <> <code>{a.area}</code></>}
+                  <span class="muted"> — {a.note} ({a.at})</span>
+                </div>
+                <div class="buttons">
+                  <ActionButton label={t('gui.action.confirm')} kind="primary" run={() => act(a.doc, 'confirmAi', { record: a.action, ...(a.area ? { area: a.area } : {}) })} done={done} />
+                  <ActionButton label={t('gui.reconfirm.revert')} run={() => act(a.doc, 'revertAi', { record: a.action, ...(a.area ? { area: a.area } : {}) })} done={done} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </>
   );

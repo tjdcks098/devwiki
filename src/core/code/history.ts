@@ -7,7 +7,7 @@ import { DevWikiError } from '../errors.ts';
 import type { Db } from '../db/adapter.ts';
 import { git, lit } from '../wiki/page.ts';
 import { coversPath } from '../link/links.ts';
-import type { CoverTarget } from '../intent/model.ts';
+import { ENDED_STATUSES_SQL, type CoverTarget } from '../intent/model.ts';
 import { readCodeText, realInside } from './source.ts';
 import { isExcluded } from './files.ts';
 import type { ExtractedSymbol } from './extract.ts';
@@ -324,7 +324,7 @@ export function codeActivity(db: Db, root: string, docId: string): CodeActivity 
   const decided = self.type === 'topic'
     ? db.all<{ id: string }>(
         `SELECT DISTINCT d.id FROM doc_refs r JOIN intent_docs d ON d.id = r.resolved_id
-         WHERE r.from_id = ? AND d.type = 'decision' AND d.status NOT IN ('superseded', 'rejected') ORDER BY d.id`,
+         WHERE r.from_id = ? AND d.type = 'decision' AND d.status NOT IN (${ENDED_STATUSES_SQL}) ORDER BY d.id`,
         docId,
       ).map(r => r.id)
     : [];

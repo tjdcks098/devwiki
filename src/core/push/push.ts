@@ -11,6 +11,7 @@ import { loadRequests } from '../requests/requests.ts';
 import { logUsage } from '../usage/log.ts';
 import { loadSession, saveSession, type SessionState } from './session.ts';
 import { currentMilestones } from '../intent/milestones.ts';
+import { NAG_DAYS, takeTriageNag } from '../lifecycle/reconfirm.ts';
 
 export interface PushContext {
   paths: WikiPaths;
@@ -19,6 +20,8 @@ export interface PushContext {
   mode: PushMode;
   sessionId: string;
   now: Date;
+  /** lifecycle.reconfirmDays */
+  reconfirmDays: number;
 }
 
 /**
@@ -84,8 +87,10 @@ export function onPrompt(ctx: PushContext, prompt = ''): PushAction {
 const REPORT_REQUEST = /보고서|리포트|\breports?\b/i;
 
 /** 파일을 읽었을 때: 걸린 결정을 붙인다. 같은 내용은 세션당 한 번만. */
+const contextFor = (ctx: PushContext, file: string) => renderFileContext(ctx.db, ctx.t, [file], { reconfirmDays: ctx.reconfirmDays, now: ctx.now });
+
 export function onRead(ctx: PushContext, file: string): PushAction {
-  const context = renderFileContext(ctx.db, ctx.t, [file]);
+  const context = contextFor(ctx, file);
   if (!context.text) return decide(ctx, 'read', NONE, { file });
   return withSession(ctx, state => {
     if (!markShown(state, [...context.docs, ...context.topics])) return decide(ctx, 'read', NONE, { file, reason: 'already-shown' });
@@ -105,7 +110,7 @@ function markShown(state: SessionState, docs: readonly { id: string; hash: strin
  * PreToolUse의 허용+주입은 편집 뒤에 보이므로(P0 실측) 편집 전에 보여주려면 막는 수밖에 없다.
  */
 export function onBeforeEdit(ctx: PushContext, file: string): PushAction {
-  const context = renderFileContext(ctx.db, ctx.t, [file]);
+  const context = contextFor(ctx, file);
   // 주제 페이지만 걸린 파일은 막지 않는다: 서술은 규칙이 아니다 (DEC-036, PLAN.md §13.5). 요약은 파일을 읽을 때 붙는다.
   if (context.docs.length === 0) return decide(ctx, 'before_edit', NONE, { file });
   return withSession(ctx, state => {
@@ -226,12 +231,18 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
     const requests = since ? loadRequests(ctx.paths).filter(r => r.status === 'open' && r.at >= since) : [];
     const changed = state.changed;
     const reportDue = !!state.reportRequestedAt && !state.reportId && !state.reportNagged;
-    if (requests.length === 0 && changed.length === 0 && !reportDue) return decide(ctx, 'stop', NONE);
+    // 선별을 오래 미뤘으면 7일에 한 번 막는다 (DEC-084). 막기로 정하면 그 시각을 남기므로 다른 이유로 막을 때 함께 싣는다
+    const triage = takeTriageNag({ paths: ctx.paths, db: ctx.db, t: ctx.t, days: ctx.reconfirmDays, now: ctx.now });
+    if (requests.length === 0 && changed.length === 0 && !reportDue && !triage) return decide(ctx, 'stop', NONE);
     state.changed = [];
     if (reportDue) state.reportNagged = true;
 
     const lines: string[] = [];
     if (reportDue) lines.push(ctx.t('push.stopReport'));
+    if (triage) {
+      if (lines.length) lines.push('');
+      lines.push(ctx.t('push.stopTriage', { days: NAG_DAYS, count: triage }));
+    }
     if (requests.length) {
       if (lines.length) lines.push('');
       lines.push(ctx.t('push.stopRequests', { count: requests.length }), ...requests.map(r => `- ${r.id} ${r.text}`), ctx.t('push.stopRequestsAsk'));
@@ -261,6 +272,7 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
       ...(topicBroken.length ? { topicBroken: topicBroken.length } : {}),
       requests: requests.map(r => r.id),
       ...(reportDue ? { report: true } : {}),
+      ...(triage ? { triage } : {}),
     });
   });
 }

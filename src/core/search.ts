@@ -1,4 +1,5 @@
 import type { Db } from './db/adapter.ts';
+import { ENDED_STATUSES_SQL } from './intent/model.ts';
 
 /**
  * 사용자 검색어를 FTS5 질의로 바꾼다. 낱말마다 접두 질의로 만들고 모두 포함(AND)하게 한다.
@@ -29,7 +30,7 @@ export function searchDocs(db: Db, query: string, limit = 10): DocHit[] {
     `SELECT d.id, d.type, d.status, d.title, snippet(fts_docs, 2, '[', ']', '…', 12) AS snippet
      FROM fts_docs JOIN intent_docs d ON d.id = fts_docs.id
      WHERE fts_docs MATCH ?
-     ORDER BY d.status IN ('superseded', 'rejected'), bm25(fts_docs, 0, 5, 1) LIMIT ?`,
+     ORDER BY d.status IN (${ENDED_STATUSES_SQL}), bm25(fts_docs, 0, 5, 1) LIMIT ?`,
     q, limit,
   );
 }
