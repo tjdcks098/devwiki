@@ -1392,8 +1392,8 @@ const TYPE_TONE: Record<string, string> = { vision: 'dark', goal: 'ok', 'non-goa
 const IMPL_TONE: Record<string, string> = { done: 'ok', design: 'info' };
 
 /** 색 태그 (Notion의 select 값처럼) */
-function Tag({ tone, children }: { tone: string; children: ComponentChildren }) {
-  return <span class={`tag tag-${tone}`}>{children}</span>;
+function Tag({ tone, title, children }: { tone: string; title?: string; children: ComponentChildren }) {
+  return <span class={`tag tag-${tone}`} title={title}>{children}</span>;
 }
 
 const StatusTag = ({ value }: { value: string }) => <Tag tone={STATUS_TONE[value] ?? 'muted'}>{t(`gui.status.${value}`)}</Tag>;
@@ -2053,6 +2053,10 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
     () => (filePath ? get<WorkingChanges>('changes').then(c => (c.files.some(f => f.path === filePath) ? get<SymbolChanges>(`symbol-changes?path=${enc(filePath)}`) : null)) : Promise.resolve(null)),
     [filePath],
   ).data;
+  const crowdedTag = (name: string) => {
+    const c = data?.kind === 'file' ? data.crowded.find(x => x.name === name) : undefined;
+    return c ? <> <Tag tone="warn" title={t('gui.code.crowdedTitle', { count: c.docs })}>{t('gui.code.crowded', { count: c.docs })}</Tag></> : null;
+  };
   const workingTag = (name: string) =>
     workingSyms?.added.some(x => x.name === name) ? <> <Tag tone="ok">{t('gui.code.symWorkingAdded')}</Tag></>
     : workingSyms?.modified.some(x => x.name === name) ? <> <Tag tone="info">{t('gui.code.symWorkingModified')}</Tag></>
@@ -2242,7 +2246,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                 <tr data-sym={s.qualifiedName} class={s.qualifiedName === symbol ? 'focused' : ''}>
                   <td class="muted small">{s.kind}</td>
                   <td>
-                    <code>{s.qualifiedName}</code>{s.exported && <span class="muted small"> · export</span>}{workingTag(s.qualifiedName)}
+                    <code>{s.qualifiedName}</code>{s.exported && <span class="muted small"> · export</span>}{workingTag(s.qualifiedName)}{crowdedTag(s.qualifiedName)}
                     {docsOfSymbol.get(s.qualifiedName)?.map(d => <span key={d.id} class="sym-doc-chip"><IdChip id={d.id} /></span>)}
                     {s.doc && <div class="sym-doc small muted" title={s.doc}>{s.doc}</div>}
                   </td>
@@ -2646,6 +2650,7 @@ function TodoPage({ focus }: { focus: string | null }) {
     requests: open.length,
     open: data.open.length,
     warnings: data.warnings.length,
+    crowded: data.crowded.length,
   };
   const nothing = Object.values(counts).every(n => n === 0);
   return (
@@ -2717,6 +2722,23 @@ function TodoPage({ focus }: { focus: string | null }) {
                 <div class="small">{w.message.startsWith(`${w.path}: `) ? w.message.slice(w.path.length + 2) : w.message}</div>
               </li>
             ))}
+          </ul>
+        </Section>
+      )}
+      {counts.crowded > 0 && (
+        <Section id="todo-crowded" title={t('gui.todo.crowded')} count={counts.crowded}>
+          <p class="muted small">{t('gui.todo.crowdedHint', { min: data.crowdedMin })}</p>
+          <ul class="plain">
+            {data.crowded.map(c => {
+              const [file, symbol] = [c.target.slice(0, c.target.indexOf('#')), c.target.slice(c.target.indexOf('#') + 1)];
+              return (
+                <li key={c.target}>
+                  <a class="code-link" href={codeHref(file, symbol)}><code>{c.target}</code></a>{' '}
+                  <span class="muted small">{t('gui.code.crowded', { count: c.docs.length })}</span>
+                  <div>{c.docs.map(id => <span key={id} class="sym-doc-chip"><IdChip id={id} /></span>)}</div>
+                </li>
+              );
+            })}
           </ul>
         </Section>
       )}

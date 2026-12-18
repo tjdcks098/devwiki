@@ -26,7 +26,7 @@ import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, ty
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
 import { gitChangedFiles, isExcluded } from './code/files.ts';
 import { coverIssue, coversPath, targetHash, type CoverIssue } from './link/links.ts';
-export { describeCoverIssue, type CoverIssue } from './link/links.ts';
+export { CROWDED_SYMBOL_DOCS, describeCoverIssue, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
 import { NARRATIVE_TYPES_SQL, parseCover, type CoverTarget } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
@@ -295,6 +295,8 @@ export interface Todo {
   requests: RequestItem[];
   /** 문서 경고. 메시지 키 그대로이고, 보여주는 쪽(GUI 서버)이 번역한다 (DEC-010) */
   warnings: IntentStatus['warnings'];
+  /** 기능이 몰린 심볼. 서로 다른 문서 여럿이 직접 건 함수·타입 */
+  crowded: IntentStatus['crowded'];
 }
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
@@ -391,6 +393,7 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
     open: docs.filter(d => d.status === 'open'),
     requests: listRequests(wiki),
     warnings: status.warnings,
+    crowded: status.crowded,
   };
 }
 

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { toRepoRelative, type WikiPaths } from '../paths.ts';
+import { checkPageSize } from '../wiki/size.ts';
 import { checkTree } from '../wiki/tree.ts';
 import { TYPE_INFO, type DocType, type IntentDoc } from './model.ts';
 import { parseIntentDoc, type DocWarning } from './parse.ts';
@@ -75,6 +76,7 @@ export function loadDocs(paths: WikiPaths): LoadedDocs {
     }
   }
   warnings.push(...checkTree(docs));
+  for (const doc of docs) warnings.push(...checkPageSize(doc));
   return { docs, warnings, unreadable };
 }
 

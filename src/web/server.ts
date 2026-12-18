@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CROWDED_SYMBOL_DOCS,
   acceptIntentDoc,
   closeUserRequest,
   confirmAiResolutions,
@@ -205,7 +206,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'todo' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'todo' });
       const todo = await getTodo(wiki);
-      return { ...todo, warnings: todo.warnings.map(w => ({ path: w.path, message: wiki.t(w.key, w.params) })) };
+      return { ...todo, warnings: todo.warnings.map(w => ({ path: w.path, message: wiki.t(w.key, w.params) })), crowdedMin: CROWDED_SYMBOL_DOCS };
     }
     if (resource === 'graph' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'graph' });

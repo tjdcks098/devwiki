@@ -1,7 +1,7 @@
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import type { Translate } from '../i18n/index.ts';
-import { computeLinks, resolveLinks, writeLinks } from '../link/links.ts';
+import { computeLinks, crowdedSymbols, resolveLinks, writeLinks, type CrowdedSymbol } from '../link/links.ts';
 import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
 import { pruneSnapshots, recordResolution, snapshotReviewed } from '../link/snapshots.ts';
 import type { WikiPaths } from '../paths.ts';
@@ -61,7 +61,7 @@ function readCache(db: Db): DocsCache | undefined {
  * 문서에서 인덱스를 만드는 규칙(문서 링크·본문 코드 링크 추출 등)이 바뀌면 올린다.
  * 지문에 섞여 있어, 파일이 그대로여도 새 규칙으로 다시 만든다 (코드 쪽 EXTRACTOR_VERSION과 같은 역할, DEC-011).
  */
-const INTENT_RULES_VERSION = 3;
+const INTENT_RULES_VERSION = 4;
 
 const fingerprintOf = (paths: WikiPaths) => `r${INTENT_RULES_VERSION}:${docsFingerprint(paths)}`;
 
@@ -236,6 +236,8 @@ export interface IntentStatus {
   stale: LinkIssue[];
   broken: LinkIssue[];
   warnings: DocWarning[];
+  /** 서로 다른 문서가 많이 직접 건 심볼 (기능이 몰린 코드) */
+  crowded: CrowdedSymbol[];
 }
 
 /** 인덱스 기준의 현황. 경고는 문서를 다시 읽어 구한다 (읽기만 하고 아무것도 쓰지 않는다). */
@@ -254,5 +256,6 @@ export function intentStatus(ctx: IntentContext): IntentStatus {
     stale: issues('stale'),
     broken: issues('broken'),
     warnings: loadDocs(ctx.paths).warnings,
+    crowded: crowdedSymbols(ctx.db),
   };
 }

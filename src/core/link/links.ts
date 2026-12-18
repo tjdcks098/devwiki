@@ -191,3 +191,33 @@ export function resolveLinks(
   }
   return resolved;
 }
+
+/**
+ * 서로 다른 문서가 이만큼 이상 covers로 직접 건 심볼은 기능이 몰린 것으로 본다.
+ * 주제 본문의 코드 언급(source 'body')은 참조라 세지 않는다. 파일 단위가 아니라 심볼 단위로 세는 것은,
+ * 기능마다 작은 입구 함수가 모인 창구 파일(api.ts 같은)은 정상이고 한 함수에 여러 기능이 몰린 것만 문제이기 때문이다.
+ * 기준: DevWiki 저장소의 최대는 3, CivilSim의 think(1,527줄)는 7이었다.
+ */
+export const CROWDED_SYMBOL_DOCS = 5;
+
+export interface CrowdedSymbol {
+  /** covers 표기 (경로#심볼) */
+  target: string;
+  docs: string[];
+}
+
+/** 기능이 몰린 심볼. path를 주면 그 파일의 심볼만. 끊긴 연결(대상 없음)은 세지 않는다. 많은 순 */
+export function crowdedSymbols(db: Db, path?: string): CrowdedSymbol[] {
+  const prefix = path === undefined ? '' : `${path}#`;
+  const rows = db.all<{ target: string; doc_id: string }>(
+    "SELECT DISTINCT target, doc_id FROM links WHERE source = 'covers' AND target_kind = 'symbol' AND state <> 'broken' AND substr(target, 1, length(?)) = ? ORDER BY target, doc_id",
+    prefix,
+    prefix,
+  );
+  const byTarget = new Map<string, string[]>();
+  for (const r of rows) byTarget.set(r.target, [...(byTarget.get(r.target) ?? []), r.doc_id]);
+  return [...byTarget]
+    .filter(([, docs]) => docs.length >= CROWDED_SYMBOL_DOCS)
+    .map(([target, docs]) => ({ target, docs }))
+    .sort((a, b) => b.docs.length - a.docs.length || a.target.localeCompare(b.target));
+}

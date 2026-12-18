@@ -181,6 +181,7 @@ export type CodeView =
       parseStatus: string;
       symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; doc: string | null; exported: boolean; startLine: number; endLine: number }[];
       docs: CodeLinkInfo[];
+      crowded: { name: string; docs: number }[];
     };
 
 export interface RequestItem {
@@ -242,6 +243,8 @@ export interface Todo {
   open: DocSummary[];
   requests: RequestItem[];
   warnings: { path: string; message: string }[];
+  crowded: { target: string; docs: string[] }[];
+  crowdedMin: number;
 }
 
 export interface GraphNode {

@@ -4,7 +4,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { NARRATIVE_TYPES, NARRATIVE_TYPES_SQL } from '../intent/model.ts';
-import { coversPath, type LinkState } from '../link/links.ts';
+import { coversPath, crowdedSymbols, type LinkState } from '../link/links.ts';
 import { sha1 } from '../code/extract.ts';
 import { clipText, summaryOf } from '../render/text.ts';
 import { topicTree, type TreeNode } from './tree.ts';
@@ -340,6 +340,8 @@ export interface CodeFileView {
   /** doc은 소스의 문서 주석(JSDoc 등). 모르는 언어의 코드를 사람이 읽을 때 가장 먼저 필요한 설명이다 */
   symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; doc: string | null; exported: boolean; startLine: number; endLine: number }[];
   docs: CodeLinkInfo[];
+  /** 기능이 몰린 심볼(qualifiedName)과 직접 건 문서 수 (crowdedSymbols) */
+  crowded: { name: string; docs: number }[];
 }
 
 /** 주제·자료 페이지가 설명하지 않는 파일. 코드 탭의 "설명 없는 파일만"이 쓴다 */
@@ -402,7 +404,7 @@ export function codeView(db: Db, path: string): CodeDirView | CodeFileView | und
         clean,
       )
       .map(s => ({ name: s.name, qualifiedName: s.qualified_name, kind: s.kind, signature: s.signature, doc: s.doc, exported: s.exported === 1, startLine: s.start_line, endLine: s.end_line }));
-    return { kind: 'file', path: clean, lang: file.lang, parseStatus: file.parse_status, symbols, docs: linksByFile(db, [clean]).get(clean) ?? [] };
+    return { kind: 'file', path: clean, lang: file.lang, parseStatus: file.parse_status, symbols, docs: linksByFile(db, [clean]).get(clean) ?? [], crowded: crowdedSymbols(db, clean).map(c => ({ name: c.target.slice(clean.length + 1), docs: c.docs.length })) };
   }
   const prefix = clean ? `${clean}/` : '';
   const under = db.all<{ path: string }>('SELECT path FROM files ORDER BY path').map(f => f.path).filter(p => p.startsWith(prefix));

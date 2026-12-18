@@ -2,6 +2,7 @@ import type { ParseArgsConfig } from 'node:util';
 import {
   acceptIntentDoc,
   applyDocMigration,
+  CROWDED_SYMBOL_DOCS,
   planDocMigration,
   getBrief,
   getFileContext,
@@ -133,6 +134,11 @@ const statusCommand: Command = {
         ctx.out(ctx.t('status.warnings', { count: i.warnings.length }));
         for (const w of i.warnings.slice(0, MAX_LISTED)) ctx.out(`  ${ctx.t(w.key, w.params)}`);
         if (i.warnings.length > MAX_LISTED) ctx.out(`  ${ctx.t('cli.andMore', { count: i.warnings.length - MAX_LISTED })}`);
+      }
+      if (i.crowded.length) {
+        ctx.out(ctx.t('status.crowded', { count: i.crowded.length, min: CROWDED_SYMBOL_DOCS }));
+        for (const c of i.crowded.slice(0, MAX_LISTED)) ctx.out(`  ${c.target} ← ${c.docs.join(', ')}`);
+        if (i.crowded.length > MAX_LISTED) ctx.out(`  ${ctx.t('cli.andMore', { count: i.crowded.length - MAX_LISTED })}`);
       }
       return EXIT.ok;
     }),
