@@ -2,13 +2,6 @@
 # 의도 문서의 covers 대상을 마지막으로 검토한 시점의 해시입니다. 현재 해시와 다르면 stale입니다.
 # index.db와 달리 커밋해서, 인덱스를 다시 만들거나 다른 PC에서도 검토 상태가 유지되게 합니다.
 
-DEC-001:
-  structure:src/core/push/**:
-    hash: 89094991d6d6edf115ff93a7699759fd1d66a678
-    reviewed_at: 2026-12-19
-  structure:src/hooks/**:
-    hash: 0d88c7b17fdc1e9236eac9d96f9a6ebfd5635121
-    reviewed_at: 2026-12-19
 DEC-004:
   src/core/db/schema.ts:
     hash: 86d123595473c84fecf93887bc42a7232a232f2b
@@ -16,9 +9,6 @@ DEC-004:
     reviewed_by: ai
     note: schema.ts는 migrate가 쓰기 잠금 안에서 버전을 다시 읽게만 바뀌었다(DEC-097 제안). index.db는 여전히
       다시 만들 수 있는 캐시이고 스키마·표는 그대로다.
-  structure:src/core/intent/**:
-    hash: 1b9aa443c6e88f19c59731c0dc8b61ada48e44f4
-    reviewed_at: 2026-12-19
 DEC-005:
   src/core/link/links.ts:
     hash: 639b546e8b10083ce7c2664f510a2741ef5efba9
@@ -61,9 +51,6 @@ DEC-010:
   src/core/errors.ts:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
-  structure:src/core/i18n/**:
-    hash: d32c55723e31412a008dfec57e1c07cc84a68b74
-    reviewed_at: 2026-12-19
 DEC-011:
   src/core/code/extract.ts:
     hash: db2e80f59332638749493c7c5d41583c9d13e7f2
@@ -178,25 +165,6 @@ DEC-020:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: markdown.tsx는 주석 문구만 바꿨다(점선 밑줄→형광펜). 여전히 HTML 문자열 없이 Preact 요소로 그린다.
-DEC-021:
-  structure:src/cli/**:
-    hash: 89653156f0ce9a6314753130c39aa804e6836acf
-    reviewed_at: 2026-12-19
-  structure:src/core/api.ts:
-    hash: 538c1fda2ef7c0d5c167a37f5a1465ca9855588a
-    reviewed_at: 2026-12-19
-  structure:src/git/**:
-    hash: e785daa541448d7ddcb063dc4f4dd4bc5dc436dc
-    reviewed_at: 2026-12-19
-  structure:src/hooks/**:
-    hash: 0d88c7b17fdc1e9236eac9d96f9a6ebfd5635121
-    reviewed_at: 2026-12-19
-  structure:src/mcp/**:
-    hash: 4b0268caed266da3c279382b605adf816810bacf
-    reviewed_at: 2026-12-19
-  structure:src/web/**:
-    hash: 102b3de7eda59755ce2713211c1f830662678189
-    reviewed_at: 2026-12-19
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: 26e669ecffd368177a26b85ea76625f747ff250e
@@ -278,9 +246,6 @@ DEC-032:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: model.ts에 구조 연결 해석, context.ts 행 타입. 주제 페이지 뼈대·결정 끌어오기와 무관.
-  structure:src/web/ui/**:
-    hash: c0ac44a20eaf5543b558101c1d9b907ba55d0db1
-    reviewed_at: 2026-12-19
 DEC-035:
   src/core/watch.ts:
     hash: c7db4253a373229618abdf86ba74c590586f2118
@@ -306,9 +271,6 @@ DEC-037:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: model.ts에 covers 종류 하나(structure)를 더했다. 위키 기능 위치·links 출처 열 규칙은 그대로.
-  structure:src/core/wiki/**:
-    hash: 0052c05815b87ccf45fd53896117be7545d26c48
-    reviewed_at: 2026-12-19
 DEC-038:
   src/core/wiki/page.ts#recentPages:
     hash: a52007345078479b6ab1cd88dfdf5066dcd526b9
@@ -441,9 +403,6 @@ DEC-049:
     reviewed_by: ai
     note: 보고서 저장·CSP 규칙은 그대로다. 보고서 ID는 ids.ts로 같은 형식(RPT-NNN)을 만들고, .gitignore 줄은
       fsx.ensureLine으로 더한다. escapeHtml을 report-frame에서 내보내 서버도 쓴다.
-  structure:src/core/report/**:
-    hash: 8b749ee870fe521bf0c43042ff69791db1a0b8aa
-    reviewed_at: 2026-12-19
 DEC-050:
   src/core/api.ts#getIntentDoc:
     hash: be6993a898221755e9c2a540c342125e59ceb7f9
@@ -596,9 +555,6 @@ DEC-057:
       src/web/ui/highlight-languages.ts: 같은 언어 id(cpp)의 highlight.js 로더 한 줄을
       더했다"
     confirmed_at: 2026-12-19
-  structure:src/core/code/languages/**:
-    hash: 03b9c78e17d0bee415d04ff0d2fda7e170c71743
-    reviewed_at: 2026-12-19
 DEC-058:
   src/core/code/source.ts:
     hash: b3ca38019059c6e7b3eb35224efb9ca23f5a2791
@@ -754,10 +710,6 @@ DEC-074:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 새로 더한 것은 select 스타일(.settings select)뿐이고 버튼 커서·호버 규칙은 그대로다.
-DEC-075:
-  structure:src/core/usage/**:
-    hash: 98b36d89a88e8ab5de3ff3963158b206d822083a
-    reviewed_at: 2026-12-19
 DEC-076:
   scripts/freeze.ts:
     hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
@@ -940,9 +892,6 @@ DEC-084:
     reviewed_by: ai
     note: renderBrief·renderFileContext의 재확인 줄은 그대로이고 용어 줄만 더했다.
     confirmed_at: 2026-12-19
-  structure:src/core/lifecycle/**:
-    hash: 3baff84a8950d812d39b0835c4b6b309586025df
-    reviewed_at: 2026-12-19
 DEC-085:
   src/core/api.ts#getSymbolRefs:
     hash: 1c7587a562292c4e5a415195c2f5ef1dc943c0e7
@@ -993,12 +942,6 @@ DEC-089:
     reviewed_at: 2026-12-19
   src/core/code/extract.ts#EXTRACTOR_VERSION:
     hash: 171f4b72b6058820474ae0f7db8c7f5e38fde7c2
-    reviewed_at: 2026-12-19
-  structure:queries/**:
-    hash: f1a548b010998387307d80179605a5869927d4da
-    reviewed_at: 2026-12-19
-  structure:src/core/code/languages/**:
-    hash: 03b9c78e17d0bee415d04ff0d2fda7e170c71743
     reviewed_at: 2026-12-19
 DEC-090:
   src/core/code/extract.ts#EXTRACTOR_VERSION:
@@ -1543,14 +1486,6 @@ DEC-113:
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx#SettingsPage:
     hash: 1c43797233a0647a7d0eea4d695a1186678ea1b0
-    reviewed_at: 2026-12-19
-GOAL-003:
-  structure:src/core/code/**:
-    hash: da36afe12e7128dbcf9f4385361187cbaed9c335
-    reviewed_at: 2026-12-19
-GOAL-004:
-  structure:src/core/api.ts:
-    hash: 538c1fda2ef7c0d5c167a37f5a1465ca9855588a
     reviewed_at: 2026-12-19
 NOGO-001:
   src/core/search.ts:

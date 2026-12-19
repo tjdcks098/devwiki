@@ -32,4 +32,4 @@ review:
 llm:
   provider: none
   model: claude-opus-5-5
-  effort: medium
+  effort: high
