@@ -81,12 +81,32 @@ test('잘못된 입력은 오류로 막는다', () => {
   assert.equal(code(() => writeIntentDoc(wiki, { type: 'spec', title: 'x', covers: [42] })), 'intent.badCover');
   assert.equal(code(() => writeIntentDoc(wiki, { type: 'decision', title: 'x', supersedes: 'DEC-404' })), 'intent.notFound');
   writeIntentDoc(wiki, { type: 'vision', title: '비전' });
-  assert.equal(code(() => writeIntentDoc(wiki, { type: 'vision', title: '또 비전' })), 'intent.visionExists');
+  assert.equal(code(() => writeIntentDoc(wiki, { type: 'vision', title: '또 비전' })), 'intent.visionPending');
   assert.equal(code(() => acceptIntentDoc(wiki, 'DEC-404')), 'intent.notFound');
   // 승인이 필요 없는 노트로 결정을 승인 없이 밀어내지 못한다
   const dec = writeIntentDoc(wiki, { type: 'decision', title: '결정' });
   assert.equal(code(() => writeIntentDoc(wiki, { type: 'note', title: '노트', supersedes: dec.id })), 'intent.supersedeNeedsApproval');
   assert.equal(code(() => rejectIntentDoc(wiki, 'VISION', ' ')), 'intent.reasonRequired');
+});
+
+test('승인된 비전을 바꾸려면 개정을 제안하고, 승인하면 VISION의 본문이 바뀐다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  acceptIntentDoc(wiki, writeIntentDoc(wiki, { type: 'vision', title: '첫 비전', body: '옛 본문' }, NOW).id, NOW);
+  const rev = writeIntentDoc(wiki, { type: 'vision', title: '새 비전', body: '새 본문' }, NOW);
+  assert.deepEqual([rev.id, rev.status], ['VISION-001', 'proposed']);
+  assert.equal(frontmatter(root, rev.path)['supersedes'], 'VISION');
+  assert.throws(() => writeIntentDoc(wiki, { type: 'vision', title: '또' }, NOW), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.visionPending');
+  assert.equal((await getIntentDoc(wiki, 'VISION')).title, '첫 비전', '승인 전에는 그대로다');
+
+  const accepted = acceptIntentDoc(wiki, rev.id, NOW);
+  assert.deepEqual([accepted.id, accepted.path], ['VISION', '.devwiki/docs/vision.md']);
+  const vision = read(root, '.devwiki/docs/vision.md');
+  assert.match(vision, /# 새 비전\n\n새 본문/);
+  assert.deepEqual([frontmatter(root, '.devwiki/docs/vision.md')['status'], frontmatter(root, '.devwiki/docs/vision.md')['revision']], ['accepted', 'VISION-001']);
+  assert.equal(frontmatter(root, rev.path)['superseded_by'], 'VISION', '제안은 합쳐진 이력으로 남는다');
+  await refreshWiki(wiki, { now: NOW });
+  assert.deepEqual(syncIntentDocs(wiki).warnings, [], 'ID 중복·접두어 경고가 없다');
+  assert.equal(writeIntentDoc(wiki, { type: 'vision', title: '셋째' }, NOW).id, 'VISION-002', '번호를 다시 쓰지 않는다');
 });
 
 test('승인하면 docs/로 옮기고 날짜를 기록하며, 대체된 결정은 superseded가 된다', async () => {
@@ -190,6 +210,23 @@ test('AI가 해소할 때는 사유가 필수이고, 해소한 주체와 사유�
 
   const log = read(root, '.devwiki/usage.log').trim().split('\n').map(l => JSON.parse(l) as Record<string, unknown>);
   assert.deepEqual(log.filter(e => e['type'] === 'resolve').map(e => [e['reviewer'], e['count']]), [['ai', 1]]);
+});
+
+test('검토 기록 파일이 비었는데 인덱스에 기준점이 있으면 기준점을 다시 잡지 않고 멈춘다 (지우면 다시 잡는다)', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  await refreshWiki(wiki, { now: NOW });
+  rewrite(join(root, 'src/types.ts'), 'export type Changed = 1;\n');
+  await refreshWiki(wiki, { now: NOW });
+  assert.equal(linkStates(wiki)['src/types.ts'], 'stale');
+
+  rewrite(join(root, '.devwiki/reviews.yaml'), '');
+  await assert.rejects(refreshWiki(wiki, { now: NOW }), (e: unknown) => e instanceof DevWikiError && e.key === 'reviews.emptyFile');
+  assert.throws(() => resolveStaleLinks(wiki, id, { reviewer: 'human' }), (e: unknown) => e instanceof DevWikiError && e.key === 'reviews.emptyFile');
+  assert.equal(read(root, '.devwiki/reviews.yaml'), '', '빈 파일을 덮어쓰지 않는다');
+
+  rmSync(join(root, '.devwiki/reviews.yaml'));
+  await refreshWiki(wiki, { now: NOW });
+  assert.equal(linkStates(wiki)['src/types.ts'], 'ok', '파일을 지우면 지금 코드로 기준점을 다시 잡는다');
 });
 
 test('glob 연결은 파일이 추가돼도 stale이 되고, 대상이 사라지면 끊김이 된다', async () => {

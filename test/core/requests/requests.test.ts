@@ -30,6 +30,21 @@ test('요청을 기록하면 ID가 붙고, 같은 내용의 열린 요청은 중
   assert.equal(errorKey(() => addUserRequest(wiki, '  ')), 'requests.textRequired');
 });
 
+test('여러 줄 메모·본문의 " — "·"-->"가 있어도 한 줄로 저장되고 그대로 다시 읽힌다', () => {
+  const { root, wiki } = setupFixtureWiki();
+  const a = addUserRequest(wiki, '설정 — 주석 정렬 고치기');
+  addUserRequest(wiki, '다른 요청');
+  closeUserRequest(wiki, a.id, { status: 'done', by: 'ai', note: '첫 줄\n\n  둘째 줄 --> 끝' });
+  const text = readFileSync(join(root, '.devwiki/requests.md'), 'utf8');
+  assert.equal(text.split('\n').filter(l => l.startsWith('- [')).length, 2, '가짜 요청 줄이 생기지 않는다');
+  const items = listRequests(wiki);
+  const closed = items.find(i => i.id === a.id)!;
+  assert.equal(closed.text, '설정 — 주석 정렬 고치기', '본문의 " — " 뒤를 자르지 않는다');
+  assert.equal(closed.note, '첫 줄\n\n  둘째 줄 --> 끝', '메타의 메모는 원문 그대로다');
+  assert.match(text, /— done: 첫 줄 \/ 둘째 줄 --> 끝 <!--/);
+  assert.deepEqual(items.filter(i => i.status === 'open').map(i => i.text), ['다른 요청']);
+});
+
 test('파일은 사람이 읽는 체크리스트이고, 메타데이터는 주석에 숨긴다', () => {
   const { root, wiki } = setupFixtureWiki();
   addUserRequest(wiki, '첫 요청');

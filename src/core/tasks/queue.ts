@@ -1,7 +1,8 @@
 // AI 작업 큐: 사람이나 init이 쌓아 두고, 사용자가 AI에게 처리를 요청할 때 AI가 하나씩 꺼내 처리한다.
 // GUI는 LLM을 부르지 않으므로(LLM 직접 호출은 MS-003) 큐는 "할 일 목록"일 뿐이다. 평소 작업 중에는 알리지 않는다.
 // 파일은 .devwiki/tasks.yaml이고 커밋하지 않는다(처리하면 지워지는 일시 상태). DB를 다시 만들어도 남게 파일에 둔다.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomic } from '../fsx.ts';
 import { parse, stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
 
@@ -43,7 +44,7 @@ export function loadTasks(file: string): Task[] {
 
 export function saveTasks(file: string, tasks: readonly Task[], header: string): void {
   const comment = header.split('\n').map(line => `# ${line}`).join('\n') + '\n\n';
-  writeFileSync(file, comment + (tasks.length ? stringify(tasks) : ''), 'utf8');
+  writeFileAtomic(file, comment + (tasks.length ? stringify(tasks) : ''));
 }
 
 const idNumber = (id: string) => Number(/^TASK-(\d+)$/.exec(id)?.[1] ?? 0);

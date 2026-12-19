@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomic } from '../fsx.ts';
 import { isMap, isScalar, parse, parseDocument, stringify } from 'yaml';
 import { DevWikiError, type MessageRef } from '../errors.ts';
 import { LANGS, type LangSetting, type Translate } from '../i18n/index.ts';
@@ -172,7 +173,7 @@ export function writeConfigSection(file: string, section: keyof Config, value: u
   const raw = existsSync(file) ? readFileSync(file, 'utf8') : renderConfigTemplate(t);
   const text = raw.replace(/\r\n/g, '\n');
   // 원래 줄바꿈(CRLF)을 지킨다. 한 절 때문에 파일 전체가 diff에 오르지 않게
-  const save = (out: string) => writeFileSync(file, raw.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
+  const save = (out: string) => writeFileAtomic(file, raw.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
   const rendered = stringify({ [section]: value });
   const doc = parseDocument(text);
   const pair = isMap(doc.contents) ? doc.contents.items.find(p => isScalar(p.key) && p.key.value === section) : undefined;

@@ -1,7 +1,8 @@
 // 기존 프로젝트 문서를 .devwiki로 옮긴다 (PLAN.md §13.7, W6). 토큰을 쓰지 않는 기계 작업만 한다.
 // 두 단계다: plan이 계획 파일(종류·ID·제목·상위)을 만들고, 사람이나 AI가 고친 뒤 apply가 옮긴다.
 // 문서 사이 링크를 [[ID]]로 바꾸려면 모든 문서의 ID가 먼저 정해져 있어야 해서 나눴다.
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { updateFile, writeFileAtomic } from '../fsx.ts';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
@@ -10,7 +11,7 @@ import { renderNewDoc } from '../intent/parse.ts';
 import { TYPE_INFO, type IntentDoc } from '../intent/model.ts';
 import { acceptedPath } from '../intent/store.ts';
 import { toPosix, toRepoRelative, type WikiPaths } from '../paths.ts';
-import { loadRequests, saveRequests, type RequestItem } from '../requests/requests.ts';
+import { loadRequests, requestsFile, saveRequests, type RequestItem } from '../requests/requests.ts';
 import { localDate } from '../time.ts';
 import { git } from './page.ts';
 
@@ -383,13 +384,15 @@ export function applyMigration(
 
   for (const o of outputs) {
     mkdirSync(dirname(o.file), { recursive: true });
-    writeFileSync(o.file, o.content, 'utf8');
+    writeFileAtomic(o.file, o.content);
   }
   if (requests.length) {
-    const items = loadRequests(paths);
-    const fresh = requests.filter(r => !items.some(i => i.status === 'open' && i.text === r.text));
-    result.requests = fresh.length;
-    if (fresh.length) saveRequests(paths, [...items, ...fresh], t, now);
+    updateFile(requestsFile(paths), () => {
+      const items = loadRequests(paths);
+      const fresh = requests.filter(r => !items.some(i => i.status === 'open' && i.text === r.text));
+      result.requests = fresh.length;
+      if (fresh.length) saveRequests(paths, [...items, ...fresh], t, now);
+    });
   }
   for (const o of outputs) unlinkSync(join(paths.root, o.entry.source));
   return result;

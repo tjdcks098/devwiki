@@ -530,7 +530,7 @@ function MilestoneItem({ m, done }: { m: WorkMilestone; done: () => void }) {
 }
 
 /** 작업 탭: 장기 계획(마일스톤, 진행 순)과 그에 붙은 요청, 마일스톤 없는 요청 */
-function WorkPage() {
+function WorkPage({ focus }: { focus: string | null }) {
   const { data, error, reload } = useLoad(() => get<WorkView>('work'), []);
   if (!data) return <Loading error={error} retry={reload} />;
   const live = data.milestones.filter(m => m.progress !== 'done');
@@ -560,7 +560,20 @@ function WorkPage() {
           </details>
         )}
       </Section>
+      <WorkReports focus={focus === 'reports'} />
     </>
+  );
+}
+
+/** 작업 탭의 보고서: 맡긴 작업의 결과라 요청·마일스톤 옆에 모두 둔다. 홈에는 아직 열지 않은 것만 뜬다 */
+function WorkReports({ focus }: { focus: boolean }) {
+  const { data } = useLoad(() => get<ReportSummary[]>('reports'), []);
+  useScrollOnce(focus ? 'reports' : null, !!data, () => document.getElementById('work-reports'), 'start');
+  if (!data) return null;
+  return (
+    <Section id="work-reports" title={t('gui.work.reports')} count={data.length}>
+      {data.length ? <ul class="cards">{data.map(r => <ReportCard key={r.id} r={r} time={<Ago value={r.createdAt} />} />)}</ul> : <p class="muted">{t('gui.work.noReports')}</p>}
+    </Section>
   );
 }
 
@@ -968,6 +981,7 @@ function Home() {
   const cards: { key: string; value: number; tone: Tone }[] = [
     { key: 'proposals', value: data.proposals.length, tone: 'warn' },
     { key: 'ai', value: data.aiUnconfirmed, tone: 'info' },
+    { key: 'edited', value: data.edited, tone: 'warn' },
     { key: 'stale', value: data.stale.length, tone: 'warn' },
     { key: 'broken', value: data.broken.length, tone: 'danger' },
     { key: 'requests', value: data.requests.length, tone: 'info' },
@@ -2043,7 +2057,8 @@ function Docs() {
 
 // ── 최근 탭: 페이지 변경·문서 상태 변화·검토를 한 줄로 ───────────────
 
-const RECENT_KINDS = ['all', 'report', 'page', 'doc', 'review'] as const;
+// 보고서는 작업 탭에 모아 두고, 최근 탭에는 '전체'의 소식으로만 둔다
+const RECENT_KINDS = ['all', 'page', 'doc', 'review'] as const;
 const RECENT_PAGE = 50;
 
 function RecentItem({ e }: { e: RecentEvent }) {
@@ -2176,7 +2191,7 @@ function ReportPage({ id }: { id: string }) {
   const toReview = f ? f.pending.length + f.open.length + f.ai.length + f.stale.length : 0;
   return (
     <article class="report">
-      <p class="crumbs"><BackButton /> <a class="ghost-link" href="#/recent/report">{t('gui.toList.reports')}</a></p>
+      <p class="crumbs"><BackButton /> <a class="ghost-link" href="#/work/reports">{t('gui.toList.reports')}</a></p>
       <h1>{data.title}</h1>
       <p class="muted small">
         <span class="doc-id">{data.id}</span> · {f ? t('gui.report.window', { from: new Date(f.from).toLocaleString(), to: new Date(f.to).toLocaleString() }) : new Date(data.createdAt).toLocaleString()}
@@ -3155,6 +3170,7 @@ function TodoPage({ focus }: { focus: string | null }) {
   if (!data) return <Loading error={error} retry={reload} />;
   const counts = {
     proposals: data.proposals.length,
+    edited: data.edited.length,
     ai: data.ai.length,
     milestones: data.milestones.length,
     reconfirm: data.reconfirm.queue.length + data.reconfirm.ai.length,
@@ -3174,6 +3190,12 @@ function TodoPage({ focus }: { focus: string | null }) {
       </div>
       {nothing && <p class="all-clear">{t('gui.home.allClear')}</p>}
       {counts.proposals > 0 && <Section id="todo-proposals" title={t('gui.todo.proposals')} count={counts.proposals}><Proposals loaded={() => setProposalsLoaded(true)} /></Section>}
+      {counts.edited > 0 && (
+        <Section id="todo-edited" title={t('gui.todo.edited')} count={counts.edited}>
+          <p class="muted small">{t('gui.todo.editedHint')}</p>
+          <ApprovalEdits items={data.edited} done={reload} />
+        </Section>
+      )}
       {(counts.ai > 0 || data.aiOutside > 0) && (
         <Section id="todo-ai" title={t('gui.todo.ai')} count={counts.ai}>
           <p class="muted small">{t('gui.todo.aiHint')}</p>
@@ -3270,6 +3292,28 @@ function TodoPage({ focus }: { focus: string | null }) {
         </Section>
       )}
     </>
+  );
+}
+
+/** 승인 뒤 직접 바뀐 문서 (DEC-095): 승인 때와의 diff를 보고 받아들이거나 되돌린다 */
+function ApprovalEdits({ items, done }: { items: Todo['edited']; done: () => void }) {
+  return (
+    <ul class="plain">
+      {items.map(c => {
+        // 제목은 frontmatter에 있어 본문 diff에 안 보이므로, 바뀌었을 때만 첫 줄로 보인다
+        const text = (x: { title: string; body: string }) => (c.before && c.before.title !== c.after.title ? `title: ${x.title}\n\n` : '') + x.body;
+        return (
+          <li key={c.docId}>
+            <DocLink doc={{ id: c.docId, title: c.title }} /> <span class="muted small">{t('gui.todo.editedSince', { date: c.approvedAt })}</span>
+            {c.before ? <DiffView before={text(c.before)} after={text(c.after)} /> : <p class="muted small">{t('gui.todo.editedNoBefore')}</p>}
+            <div class="buttons">
+              <ActionButton label={t('gui.action.acceptEdit')} kind="primary" run={() => post(`approvals/${enc(c.docId)}/confirm`, {})} done={done} />
+              {c.before && <ActionButton label={t('gui.action.revertEdit')} run={() => post(`approvals/${enc(c.docId)}/revert`, {})} done={done} />}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -3790,6 +3834,7 @@ function App() {
   const recent = /^#\/recent(?:\/(\w+))?$/.exec(hash);
   const grep = /^#\/grep(?:\/([^#]*))?$/.exec(hash);
   const report = /^#\/reports\/([^/#]+)$/.exec(hash);
+  const work = /^#\/work(?:\/(\w+))?$/.exec(hash);
   const codePath = code ? (code[1] ?? '').split('/').map(decode).join('/') : '';
   // 예전 주소(제안함)는 검토 탭의 그 목록으로 보낸다. 할 일 탭(#/todo)과 요청은 아래 효과에서 새 주소로 바꾼다
   const legacy = hash === '#/proposals' ? 'proposals' : null;
@@ -3798,7 +3843,7 @@ function App() {
     // 파일마다 새로 만든다: 소스를 펼친 상태와 강조한 줄이 다른 파일로 넘어가지 않게
     : code ? <CodePage key={codePath} path={codePath} symbol={code[2] ? decode(code[2]) : null} />
     : todo || legacy ? <TodoPage focus={todo?.[1] ?? legacy} />
-    : hash === '#/work' ? <WorkPage />
+    : work ? <WorkPage focus={work[1] ?? null} />
     : recent ? <RecentTab kind={recent[1] ?? 'all'} />
     : grep ? <GrepPage key={grep[1] ?? ''} query={decode((grep[1] ?? '').split('?')[0]!)} options={new URLSearchParams((grep[1] ?? '').split('?')[1] ?? '')} />
     : report ? <ReportPage id={decode(report[1]!)} />
@@ -3807,10 +3852,10 @@ function App() {
     : hash === '#/structure' ? <Structure />
     : hash === '#/decisions' ? <Decisions />
     : <Home />;
-  // 예전 주소 '#/home/recent'(홈의 최근 바뀐 페이지 절)는 최근 탭으로 옮겼다. 보고서 목록은 따로 없고 최근 탭의 보고서 필터다
+  // 예전 주소 '#/home/recent'(홈의 최근 바뀐 페이지 절)는 최근 탭으로 옮겼다. 보고서 목록은 작업 탭에 있다
   useEffect(() => {
     if (hash === '#/home/recent') replaceHash('#/recent/page');
-    else if (hash === '#/reports') replaceHash('#/recent/report');
+    else if (hash === '#/reports' || hash === '#/recent/report') replaceHash('#/work/reports');
     // 할 일 탭은 검토(판정할 것)와 작업(요청·마일스톤)으로 나뉘었다 (DEC-082)
     else if (hash === '#/requests' || hash === '#/todo/requests') replaceHash('#/work');
     else if (/^#\/todo(\/\w+)?$/.test(hash)) replaceHash(hash.replace('#/todo', '#/review'));
@@ -3825,7 +3870,7 @@ function App() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/review' : recent || report ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash === '#/glossary' ? '#/docs' : hash;
+  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/review' : work || report ? '#/work' : recent ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash === '#/glossary' ? '#/docs' : hash;
   return (
     <GlossaryContext.Provider value={glossary}>
       <nav ref={nav}>

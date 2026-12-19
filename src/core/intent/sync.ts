@@ -1,5 +1,8 @@
 import type { Db } from '../db/adapter.ts';
+import { existsSync } from 'node:fs';
 import { DevWikiError } from '../errors.ts';
+import { updateFile } from '../fsx.ts';
+import { syncApprovals } from './approvals.ts';
 import type { Translate } from '../i18n/index.ts';
 import { computeLinks, crowdedSymbols, inWatch, resolveLinks, writeLinks, type CrowdedSymbol } from '../link/links.ts';
 import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
@@ -71,13 +74,18 @@ export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions =
   const docsSame = cache?.fingerprint === fingerprint;
   if (docsSame && options.codeChanged === false) {
     ctx.db.transaction(() => snapshotReviewed(ctx.db, ctx.paths.root));
+    // 이 기능 전에 만든 위키: 문서가 바뀌기 전에 기준점을 잡아야, 그 뒤의 직접 수정이 기준점에 묻히지 않는다
+    if (!existsSync(ctx.paths.approvals)) syncApprovals(approvalCtx(ctx), now);
     return resultFromIndex(ctx.db, cache);
   }
 
   const loaded: LoadedDocs = docsSame ? cache : loadDocs(ctx.paths);
-  const reviews = loadReviews(ctx.paths.reviews);
-  const { rows, reviewsChanged } = computeLinks(ctx.db, loaded.docs, reviews, localDate(now), loaded.unreadable === 0);
-  if (reviewsChanged) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+  const { rows, reviewsChanged } = updateFile(ctx.paths.reviews, () => {
+    const reviews = loadReviewsGuarded(ctx);
+    const computed = computeLinks(ctx.db, loaded.docs, reviews, localDate(now), loaded.unreadable === 0);
+    if (computed.reviewsChanged) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+    return computed;
+  });
   // 검토 기록을 방금 썼으면 지문이 바뀌므로, 저장한 뒤의 지문을 캐시에 남긴다.
   const stored: DocsCache = { ...loaded, fingerprint: reviewsChanged ? fingerprintOf(ctx.paths) : fingerprint };
   ctx.db.transaction(() => {
@@ -87,6 +95,7 @@ export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions =
     snapshotReviewed(ctx.db, ctx.paths.root);
     ctx.db.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', CACHE_KEY, JSON.stringify(stored));
   });
+  syncApprovals(approvalCtx(ctx), now);
   return {
     docs: loaded.docs.length,
     warnings: loaded.warnings,
@@ -95,6 +104,21 @@ export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions =
     broken: rows.filter(r => r.state === 'broken').length,
   };
 }
+
+/**
+ * 검토 기록을 읽는다. 파일은 있는데 비어 있고 인덱스에는 기준점이 잡힌 연결이 있으면 멈춘다.
+ * 그대로 두면 모든 연결의 기준점을 지금 코드로 다시 잡아 stale과 검토 기록이 조용히 사라진다 (DEC-093).
+ * 기준점을 정말 다시 잡으려면 파일을 지우면 된다.
+ */
+function loadReviewsGuarded(ctx: IntentContext): ReturnType<typeof loadReviews> {
+  const reviews = loadReviews(ctx.paths.reviews);
+  if (Object.keys(reviews).length || !existsSync(ctx.paths.reviews)) return reviews;
+  const linked = ctx.db.get<{ n: number }>("SELECT count(*) AS n FROM links WHERE state != 'broken'")?.n ?? 0;
+  if (linked > 0) throw new DevWikiError('reviews.emptyFile', { file: ctx.paths.reviews, links: linked });
+  return reviews;
+}
+
+const approvalCtx = (ctx: IntentContext) => ({ db: ctx.db, paths: ctx.paths, header: ctx.t('approvals.header') });
 
 /** 건너뛸 때의 결과. 연결 수는 인덱스에 남아 있는 값으로 센다. */
 function resultFromIndex(db: Db, cache: DocsCache): SyncResult {
@@ -122,15 +146,18 @@ export function resolveStale(ctx: IntentContext, docId: string, now: Date, input
   const loaded = loadDocs(ctx.paths);
   if (!loaded.docs.some(d => d.id === docId)) throw new DevWikiError('intent.notFound', { id: docId });
   const today = localDate(now);
-  const reviews = loadReviews(ctx.paths.reviews);
-  const { rows, reviewsChanged } = computeLinks(ctx.db, loaded.docs, reviews, today, loaded.unreadable === 0);
-  const before = new Map(Object.entries(reviews[docId] ?? {}).map(([key, e]) => [key, e.hash]));
-  const resolved = resolveLinks(rows, reviews, docId, today, {
-    reviewer: input.reviewer,
-    ...(note ? { note } : {}),
-    ...(input.coverKey !== undefined ? { coverKey: input.coverKey } : {}),
+  const { reviews, before, resolved } = updateFile(ctx.paths.reviews, () => {
+    const reviews = loadReviewsGuarded(ctx);
+    const { rows, reviewsChanged } = computeLinks(ctx.db, loaded.docs, reviews, today, loaded.unreadable === 0);
+    const before = new Map(Object.entries(reviews[docId] ?? {}).map(([key, e]) => [key, e.hash]));
+    const resolved = resolveLinks(rows, reviews, docId, today, {
+      reviewer: input.reviewer,
+      ...(note ? { note } : {}),
+      ...(input.coverKey !== undefined ? { coverKey: input.coverKey } : {}),
+    });
+    if (reviewsChanged || resolved > 0) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+    return { reviews, before, resolved };
   });
-  if (reviewsChanged || resolved > 0) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
   // 해소 근거 diff의 앞쪽 판. 동기화의 스냅샷 정리보다 먼저 남겨야 그 판의 내용이 지워지지 않는다
   for (const [key, e] of Object.entries(reviews[docId] ?? {})) {
     const prev = before.get(key);
@@ -178,16 +205,18 @@ export interface ReviewKey {
  * @returns 새로 확인한 수 (이미 확인한 것은 세지 않는다)
  */
 export function confirmResolutions(ctx: IntentContext, keys: readonly ReviewKey[], now: Date): number {
-  const reviews = loadReviews(ctx.paths.reviews);
-  const entries = keys.map(({ docId, target }) => {
-    const entry = reviews[docId]?.[target];
-    if (!entry || entry.reviewed_by !== 'ai') throw new DevWikiError('reviews.notAiResolved', { id: docId, target });
-    return entry;
+  return updateFile(ctx.paths.reviews, () => {
+    const reviews = loadReviews(ctx.paths.reviews);
+    const entries = keys.map(({ docId, target }) => {
+      const entry = reviews[docId]?.[target];
+      if (!entry || entry.reviewed_by !== 'ai') throw new DevWikiError('reviews.notAiResolved', { id: docId, target });
+      return entry;
+    });
+    const fresh = entries.filter(e => !e.confirmed_at);
+    for (const e of fresh) e.confirmed_at = localDate(now);
+    if (fresh.length) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+    return fresh.length;
   });
-  const fresh = entries.filter(e => !e.confirmed_at);
-  for (const e of fresh) e.confirmed_at = localDate(now);
-  if (fresh.length) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
-  return fresh.length;
 }
 
 /**
@@ -197,14 +226,16 @@ export function confirmResolutions(ctx: IntentContext, keys: readonly ReviewKey[
  * @returns 되돌린 수 (같은 키는 한 번)
  */
 export function reopenResolutions(ctx: IntentContext, keys: readonly ReviewKey[], now: Date): number {
-  const reviews = loadReviews(ctx.paths.reviews);
   const unique = [...new Map(keys.map(k => [`${k.docId}\0${k.target}`, k])).values()];
-  for (const { docId, target } of unique) {
-    const entry = reviews[docId]?.[target];
-    if (!entry || entry.reviewed_by !== 'ai') throw new DevWikiError('reviews.notAiResolved', { id: docId, target });
-  }
-  for (const { docId, target } of unique) reviews[docId]![target] = { hash: '', reviewed_at: localDate(now) };
-  saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+  updateFile(ctx.paths.reviews, () => {
+    const reviews = loadReviews(ctx.paths.reviews);
+    for (const { docId, target } of unique) {
+      const entry = reviews[docId]?.[target];
+      if (!entry || entry.reviewed_by !== 'ai') throw new DevWikiError('reviews.notAiResolved', { id: docId, target });
+    }
+    for (const { docId, target } of unique) reviews[docId]![target] = { hash: '', reviewed_at: localDate(now) };
+    saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+  });
   syncIntent(ctx, now);
   return unique.length;
 }

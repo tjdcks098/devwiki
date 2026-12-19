@@ -71,7 +71,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
   const docType = type as DocType;
   const info = TYPE_INFO[docType];
 
-  if (docType === 'vision' ? id !== info.prefix : !id.startsWith(`${info.prefix}-`)) warn('intent.warn.idPrefix', { id, prefix: info.prefix });
+  if (docType === 'vision' ? !new RegExp(`^${info.prefix}(-\\d+)?$`).test(id) : !id.startsWith(`${info.prefix}-`)) warn('intent.warn.idPrefix', { id, prefix: info.prefix });
 
   let status = str('status') as DocStatus | null;
   if (!status) {

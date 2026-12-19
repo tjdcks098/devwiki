@@ -7,7 +7,8 @@ import type { WikiPaths } from './paths.ts';
 import { requestsFile } from './requests/requests.ts';
 
 /** 바뀌어도 화면에 보이는 것이 달라지지 않는 파일 (열람 기록, 세션 상태). 이것까지 보면 화면을 다시 불러올 때마다 또 알리게 된다 */
-const IGNORED = /^(usage\.log|sessions[\\/])/;
+// 잠금·임시 파일은 저장하는 동안만 생긴다 (DEC-093)
+const IGNORED = /^(usage\.log|sessions[\\/])|\.(lock|tmp)$/;
 
 /**
  * 화면에 보이는 위키 상태의 지문: 의도 문서·제안·검토 기록, 요청 목록, 설정, 용어집, 설명, 작업 큐, 연결 상태.
@@ -18,7 +19,7 @@ export function wikiSignature(paths: WikiPaths, db: Db): string {
   const links = db.all<{ doc_id: string; target: string; state: string }>('SELECT doc_id, target, state FROM links ORDER BY doc_id, target');
   return createHash('sha1')
     .update(docsFingerprint(paths))
-    .update(`\n${stat(requestsFile(paths))}\n${stat(paths.config)}\n${stat(paths.glossary)}\n${stat(paths.explanations)}\n${stat(paths.tasks)}\n`)
+    .update(`\n${stat(requestsFile(paths))}\n${stat(paths.config)}\n${stat(paths.glossary)}\n${stat(paths.explanations)}\n${stat(paths.tasks)}\n${stat(paths.approvals)}\n`)
     .update(links.map(l => `${l.doc_id}|${l.target}|${l.state}`).join('\n'))
     .digest('hex');
 }

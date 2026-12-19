@@ -2,7 +2,8 @@
 // AI는 문서 본문에 코드 이름(`Depot`)을 쓰고, GUI가 등록된 말(창고)로 바꿔 보인다. 원문에는 코드 이름 하나만 있으니
 // 같은 것을 다른 말로 부를 여지가 없다. 키가 코드 이름이라 한 코드에 말이 둘일 수도 없다.
 // 파일은 .devwiki/glossary.yaml 하나이고 AI는 wiki_term 도구로만 고친다(파일이 커져도 AI가 통째로 읽고 쓰지 않게).
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomic } from '../fsx.ts';
 import { parse, stringify } from 'yaml';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
@@ -67,7 +68,7 @@ export function loadGlossary(file: string): Glossary {
 export function saveGlossary(file: string, glossary: Glossary, header: string): void {
   const sorted = Object.fromEntries(Object.keys(glossary).sort((a, b) => a.localeCompare(b)).map(k => [k, glossary[k]!]));
   const comment = header.split('\n').map(line => `# ${line}`).join('\n') + '\n\n';
-  writeFileSync(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''), 'utf8');
+  writeFileAtomic(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''));
 }
 
 export function setTerm(glossary: Glossary, code: string, entry: TermEntry): Glossary {

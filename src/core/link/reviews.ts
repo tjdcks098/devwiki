@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomic } from '../fsx.ts';
 import { parse, stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
 
@@ -41,5 +42,5 @@ export function saveReviews(file: string, reviews: Reviews, header: string): voi
     sorted[docId] = Object.fromEntries(keys.map(k => [k, targets[k]!]));
   }
   const comment = header.split('\n').map(line => `# ${line}`).join('\n') + '\n\n';
-  writeFileSync(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''), 'utf8');
+  writeFileAtomic(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''));
 }

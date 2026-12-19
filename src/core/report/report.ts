@@ -1,10 +1,11 @@
 // 긴 작업의 보고서 (DEC-048). AI가 쓴 본문(자유 HTML)과 검증 칸, 그리고 그 작업 구간을 담는다.
 // .devwiki/reports/에 두고 커밋하지 않는다. 사실(요청·파일·커밋·결정 변화)은 볼 때 구간으로 다시 모은다.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
+import { writeFileAtomic } from '../fsx.ts';
 import type { WikiPaths } from '../paths.ts';
-import { allSessions, saveSession } from '../push/session.ts';
+import { allSessions, updateSession } from '../push/session.ts';
 
 export interface VerificationRun {
   command: string;
@@ -54,7 +55,7 @@ const ID = /^RPT-(\d+)$/;
 function ensureIgnored(paths: WikiPaths): void {
   const current = existsSync(paths.gitignore) ? readFileSync(paths.gitignore, 'utf8') : '';
   if (current.split(/\r?\n/).includes('reports/')) return;
-  writeFileSync(paths.gitignore, `${current}${current && !current.endsWith('\n') ? '\n' : ''}reports/\n`, 'utf8');
+  writeFileAtomic(paths.gitignore, `${current}${current && !current.endsWith('\n') ? '\n' : ''}reports/\n`);
 }
 /** 본문 상한. 보고서 한 편이 GUI를 느리게 할 만큼 커지지 않게 한다 */
 export const REPORT_MAX_BYTES = 2 * 1024 * 1024;
@@ -111,13 +112,14 @@ export function writeReport(paths: WikiPaths, input: ReportInput, now: Date): Re
     const [sessionId, state] = waiting;
     const from = state.reportRequestedAt!;
     session = { id: sessionId, from, files: [...new Set(state.edits.filter(e => e.at >= from).map(e => e.file))].sort() };
-    state.reportId = id;
-    saveSession(paths, sessionId, state);
+    updateSession(paths, sessionId, s => {
+      s.reportId = id;
+    });
   }
 
   ensureIgnored(paths);
   const report: Report = { id, title, html: input.html, verification: input.verification, createdAt: now.toISOString(), ...(session ? { session } : {}) };
   mkdirSync(dirOf(paths), { recursive: true });
-  writeFileSync(join(dirOf(paths), `${id}.json`), JSON.stringify(report, null, 2), 'utf8');
+  writeFileAtomic(join(dirOf(paths), `${id}.json`), JSON.stringify(report, null, 2));
   return report;
 }

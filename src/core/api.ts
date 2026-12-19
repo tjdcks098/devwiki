@@ -1,5 +1,6 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { updateFile, writeFileAtomic } from './fsx.ts';
 import { join, resolve } from 'node:path';
 import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { readSource, type SourceFile } from './code/source.ts';
@@ -80,6 +81,7 @@ import {
   type LifecycleCtx,
   type QueueItem,
 } from './lifecycle/reconfirm.ts';
+import { approvalChanges, confirmApprovalChange, forgetApprovals, revertApprovalChange, type ApprovalChange } from './intent/approvals.ts';
 import { confirmMilestone, currentMilestoneId, milestoneRows, updateMilestone, type MilestoneRow, type MilestoneUpdate } from './intent/milestones.ts';
 import type { MilestoneProgress } from './intent/model.ts';
 import type { DocWarning } from './intent/parse.ts';
@@ -101,7 +103,8 @@ export interface Wiki {
 }
 
 /** 대상 프로젝트의 .gitignore와 무관하게 재생성 가능한 산출물이 커밋되지 않도록 .devwiki/ 안에 둔다. */
-const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'sessions/', 'reports/', 'tasks.yaml', ''].join('\n');
+// *.lock·*.tmp: 상태 파일을 저장하는 동안만 생기는 잠금·임시 파일 (DEC-093)
+const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'sessions/', 'reports/', 'tasks.yaml', '*.lock', '*.tmp', ''].join('\n');
 
 export interface SkeletonResult {
   created: string[];
@@ -134,7 +137,7 @@ export function createWikiSkeleton(root: string): SkeletonResult {
       result.kept.push(file);
       return;
     }
-    writeFileSync(file, content, 'utf8');
+    writeFileAtomic(file, content);
     result.created.push(file);
   };
   writeOnce(paths.config, renderConfigTemplate(t));
@@ -163,6 +166,7 @@ export function getIndexStatus(wiki: Wiki): IndexStatus {
 export type { DocHit, DocInput, IntentStatus, ResolveInput, SyncResult, WrittenDoc };
 
 const intentCtx = (wiki: Wiki) => ({ paths: wiki.paths, db: wiki.db, t: wiki.t });
+const approvalCtx = (wiki: Wiki) => ({ paths: wiki.paths, db: wiki.db, header: wiki.t('approvals.header') });
 
 export interface RefreshResult {
   code: UpdateSummary;
@@ -204,6 +208,8 @@ export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), so
 /** 승인·거절은 사람의 사용 지표(M1-PLAN.md §3.1 "사람 사용")라 기록한다. source는 cli·gui 등이다. */
 export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date(), source = 'api'): WrittenDoc {
   const written = acceptProposal(wiki.paths, id, now);
+  // 승인으로 내용이 바뀐 문서(비전 개정)는 기준점을 새로 잡는다 (DEC-095)
+  forgetApprovals(approvalCtx(wiki), [written.id]);
   syncIntentDocs(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'intent', action: 'accept', id, source }, now);
   return written;
@@ -327,6 +333,8 @@ export interface Overview {
   topicCount: number;
   /** AI가 해소했고 사람이 아직 확인하지 않은 검토 수 */
   aiUnconfirmed: number;
+  /** 승인 뒤 직접 바뀐 문서 수 (DEC-095) */
+  edited: number;
   milestonesReview: number;
   /** 재확인함 항목과 사람 확인을 기다리는 AI 재확인 기록 수 */
   reconfirm: number;
@@ -364,6 +372,8 @@ export interface Todo {
   crowded: IntentStatus['crowded'];
   /** 재확인함과 사람 확인을 기다리는 AI 재확인 기록 (DEC-084) */
   reconfirm: ReconfirmView;
+  /** 승인 뒤 제목·본문이 직접 바뀐 문서 (DEC-095) */
+  edited: ApprovalChange[];
 }
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
@@ -386,6 +396,7 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     recent: recentPages(wiki.root, wiki.db),
     topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
     aiUnconfirmed: aiResolutions(intentCtx(wiki), wiki.config.review.watch).length,
+    edited: approvalChanges(approvalCtx(wiki)).length,
     milestonesReview: milestoneRows(wiki.db).filter(m => m.status === 'accepted' && m.progress === 'review').length,
     reconfirm: (r => r.queue.length + r.ai.length)(getReconfirm(wiki)),
     health: healthOf(wiki),
@@ -468,7 +479,21 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
     warnings: status.warnings,
     crowded: status.crowded,
     reconfirm: getReconfirm(wiki),
+    edited: approvalChanges(approvalCtx(wiki)),
   };
+}
+
+/** 승인 뒤 직접 바뀐 문서를 사람이 받아들인다: 지금 내용이 새 기준점이 된다 (DEC-095) */
+export function confirmApprovalEdit(wiki: Wiki, id: string, now = new Date()): void {
+  confirmApprovalChange(approvalCtx(wiki), id, now);
+  logUsage(wiki.paths.usageLog, { type: 'approval', action: 'confirm', id }, now);
+}
+
+/** 승인 뒤 직접 바뀐 문서를 승인 때의 제목·본문으로 되돌린다 */
+export function revertApprovalEdit(wiki: Wiki, id: string, now = new Date()): void {
+  revertApprovalChange(approvalCtx(wiki), id);
+  syncIntentDocs(wiki, now);
+  logUsage(wiki.paths.usageLog, { type: 'approval', action: 'revert', id }, now);
 }
 
 /**
@@ -816,7 +841,7 @@ const taskView = (x: Task): TaskView => ({
 function saveQueue(wiki: Wiki, tasks: readonly Task[]): void {
   const file = wiki.paths.gitignore;
   const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  if (!text.split(/\r?\n/).includes('tasks.yaml')) writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}tasks.yaml\n`, 'utf8');
+  if (!text.split(/\r?\n/).includes('tasks.yaml')) writeFileAtomic(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}tasks.yaml\n`);
   saveTasks(wiki.paths.tasks, tasks, wiki.t('tasks.header'));
 }
 
@@ -845,27 +870,29 @@ export async function addTasks(wiki: Wiki, input: AddTasksInput, now = new Date(
   if (!TASK_KINDS.includes(input.kind)) throw new DevWikiError('tasks.badKind', { kind: String(input.kind), kinds: TASK_KINDS.join(', ') });
   if (input.part && !BOOTSTRAP_PARTS.includes(input.part)) throw new DevWikiError('tasks.badPart', { part: String(input.part), parts: BOOTSTRAP_PARTS.join(', ') });
   await refreshWiki(wiki);
-  const tasks = loadTasks(wiki.paths.tasks);
-  const exclude = wiki.config.describe.exclude;
-  const path = (input.path ?? '').trim().replace(/^\/+|\/+$/g, '');
-  let fresh: Omit<Task, 'id' | 'created_at'>[];
-  if (input.kind === 'explain') {
-    const pinned = path.includes('#') || !!wiki.db.get('SELECT 1 FROM files WHERE path = ?', path);
-    const targets = selectExplainTargets(wiki.db, loadExplanations(wiki.paths.explanations), wiki.lang, exclude, { path, auto: !pinned });
-    fresh = [...targets].map(([file, symbols]) => ({ kind: 'explain' as const, path: file, symbols, source: input.source }));
-  } else {
-    const parts = input.part ? [input.part] : bootstrapParts('all');
-    fresh = parts.flatMap((part): Omit<Task, 'id' | 'created_at'>[] =>
-      part === 'topics'
-        ? topicTaskInputs(wiki.db, exclude, path).map(g => ({ kind: 'bootstrap' as const, part, path: g.path, files: g.files, source: input.source }))
-        : [{ kind: 'bootstrap' as const, part, source: input.source }],
-    );
-  }
-  const before = tasks.reduce((n, x) => n + taskItems(x), 0);
-  const added = enqueue(tasks, fresh, now);
-  saveQueue(wiki, tasks);
-  const items = tasks.reduce((n, x) => n + taskItems(x), 0) - before;
-  return { added: added.map(taskView), items, waiting: fresh.reduce((n, x) => n + taskItems(x), 0) - items };
+  return updateFile(wiki.paths.tasks, () => {
+    const tasks = loadTasks(wiki.paths.tasks);
+    const exclude = wiki.config.describe.exclude;
+    const path = (input.path ?? '').trim().replace(/^\/+|\/+$/g, '');
+    let fresh: Omit<Task, 'id' | 'created_at'>[];
+    if (input.kind === 'explain') {
+      const pinned = path.includes('#') || !!wiki.db.get('SELECT 1 FROM files WHERE path = ?', path);
+      const targets = selectExplainTargets(wiki.db, loadExplanations(wiki.paths.explanations), wiki.lang, exclude, { path, auto: !pinned });
+      fresh = [...targets].map(([file, symbols]) => ({ kind: 'explain' as const, path: file, symbols, source: input.source }));
+    } else {
+      const parts = input.part ? [input.part] : bootstrapParts('all');
+      fresh = parts.flatMap((part): Omit<Task, 'id' | 'created_at'>[] =>
+        part === 'topics'
+          ? topicTaskInputs(wiki.db, exclude, path).map(g => ({ kind: 'bootstrap' as const, part, path: g.path, files: g.files, source: input.source }))
+          : [{ kind: 'bootstrap' as const, part, source: input.source }],
+      );
+    }
+    const before = tasks.reduce((n, x) => n + taskItems(x), 0);
+    const added = enqueue(tasks, fresh, now);
+    saveQueue(wiki, tasks);
+    const items = tasks.reduce((n, x) => n + taskItems(x), 0) - before;
+    return { added: added.map(taskView), items, waiting: fresh.reduce((n, x) => n + taskItems(x), 0) - items };
+  });
 }
 
 /** init의 light·full: 초기 적재를 담고, full은 자동 선별한 설명도 담는다. 처리는 사용자가 AI에게 요청할 때 한다 */
@@ -881,9 +908,11 @@ export function listTasks(wiki: Wiki): TaskView[] {
 }
 
 export function clearTasks(wiki: Wiki): number {
-  const n = loadTasks(wiki.paths.tasks).length;
-  saveQueue(wiki, []);
-  return n;
+  return updateFile(wiki.paths.tasks, () => {
+    const n = loadTasks(wiki.paths.tasks).length;
+    saveQueue(wiki, []);
+    return n;
+  });
 }
 
 /** 다음 작업과 AI에게 줄 내용. 초기 적재를 먼저 꺼낸다 */
@@ -906,21 +935,23 @@ export interface SubmitTaskInput {
 /** 작업 결과를 받는다. 설명은 저장하고, 빠진 심볼이 있으면 그것만 남긴 채 작업을 둔다 */
 export async function submitTask(wiki: Wiki, id: string, input: SubmitTaskInput): Promise<{ done: boolean; saved: number; missing: string[]; unknown: string[]; remaining: number }> {
   await refreshWiki(wiki);
-  const tasks = loadTasks(wiki.paths.tasks);
-  const task = findTask(tasks, id);
-  if (task.kind === 'explain') {
-    if (!input.explanations || !Object.keys(input.explanations).length) throw new DevWikiError('tasks.needExplanations', { id });
-    const r = acceptExplanations(wiki.db, task, input.explanations);
-    const saved = Object.keys(r.entries).length;
-    if (saved) saveExplanations(wiki.paths.explanations, { ...loadExplanations(wiki.paths.explanations), ...r.entries }, wiki.t('explanations.header'));
-    const rest = r.missing.length ? tasks.map(x => (x.id === id ? { ...x, symbols: r.missing } : x)) : tasks.filter(x => x.id !== id);
+  return updateFile(wiki.paths.tasks, () => {
+    const tasks = loadTasks(wiki.paths.tasks);
+    const task = findTask(tasks, id);
+    if (task.kind === 'explain') {
+      if (!input.explanations || !Object.keys(input.explanations).length) throw new DevWikiError('tasks.needExplanations', { id });
+      const r = acceptExplanations(wiki.db, task, input.explanations);
+      const saved = Object.keys(r.entries).length;
+      if (saved) updateFile(wiki.paths.explanations, () => saveExplanations(wiki.paths.explanations, { ...loadExplanations(wiki.paths.explanations), ...r.entries }, wiki.t('explanations.header')));
+      const rest = r.missing.length ? tasks.map(x => (x.id === id ? { ...x, symbols: r.missing } : x)) : tasks.filter(x => x.id !== id);
+      saveQueue(wiki, rest);
+      return { done: !r.missing.length, saved, missing: r.missing, unknown: r.unknown, remaining: rest.length };
+    }
+    if (!input.note?.trim()) throw new DevWikiError('tasks.needNote', { id });
+    const rest = tasks.filter(x => x.id !== id);
     saveQueue(wiki, rest);
-    return { done: !r.missing.length, saved, missing: r.missing, unknown: r.unknown, remaining: rest.length };
-  }
-  if (!input.note?.trim()) throw new DevWikiError('tasks.needNote', { id });
-  const rest = tasks.filter(x => x.id !== id);
-  saveQueue(wiki, rest);
-  return { done: true, saved: 0, missing: [], unknown: [], remaining: rest.length };
+    return { done: true, saved: 0, missing: [], unknown: [], remaining: rest.length };
+  });
 }
 
 /** wiki_propose에 넘긴 작업 ID가 초기 적재 작업이면 제안에 출처 표시를 단다 */
@@ -956,12 +987,15 @@ export interface TermInput {
  * 없으면(색인에 없음) 경고하되 적은 대로 저장하고, 여럿이면(흔한 이름) 다른 코드를 가리킨 백틱까지 같은 말로 바뀌므로 좁히라고 경고한다
  */
 export function writeTerm(wiki: Wiki, input: TermInput): { code: string; found: boolean; removed: boolean; locations: TermLocation[] } {
-  const glossary = loadGlossary(wiki.paths.glossary);
   const code = input.code.trim();
-  const next = input.remove
-    ? removeTerm(glossary, code)
-    : setTerm(glossary, code, { term: input.term ?? '', def: input.def ?? '', ...(input.aliases && { aliases: input.aliases }) });
-  saveGlossary(wiki.paths.glossary, next, wiki.t('glossary.header'));
+  const next = updateFile(wiki.paths.glossary, () => {
+    const glossary = loadGlossary(wiki.paths.glossary);
+    const next = input.remove
+      ? removeTerm(glossary, code)
+      : setTerm(glossary, code, { term: input.term ?? '', def: input.def ?? '', ...(input.aliases && { aliases: input.aliases }) });
+    saveGlossary(wiki.paths.glossary, next, wiki.t('glossary.header'));
+    return next;
+  });
   const locations = input.remove ? [] : (termLocations(wiki.db, { [code]: next[code]! }).get(code) ?? []);
   return { code, found: input.remove ? true : locations.length > 0, removed: !!input.remove, locations };
 }
@@ -1417,7 +1451,7 @@ export function planDocMigration(wiki: Wiki, sourceDir: string, force = false): 
   const path = toRepoRelative(wiki.paths.root, file);
   if (existsSync(file) && !force) throw new DevWikiError('migrate.planExists', { path });
   const plan = planMigration(wiki.paths, loadDocs(wiki.paths).docs, sourceDir);
-  writeFileSync(file, renderPlan(plan, wiki.t), 'utf8');
+  writeFileAtomic(file, renderPlan(plan, wiki.t));
   return { plan, path };
 }
 

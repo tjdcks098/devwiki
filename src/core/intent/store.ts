@@ -83,7 +83,8 @@ export function loadDocs(paths: WikiPaths): LoadedDocs {
 /** 같은 종류의 가장 큰 번호 + 1. 거절된 제안의 번호도 다시 쓰지 않는다 (이력 혼동 방지). */
 export function nextId(type: DocType, docs: readonly IntentDoc[]): string {
   const { prefix } = TYPE_INFO[type];
-  if (type === 'vision') return prefix;
+  // 비전의 첫 제안은 VISION, 그 뒤의 개정 제안은 VISION-001부터 번호를 붙인다 (DEC-094)
+  if (type === 'vision' && !docs.some(d => d.id === prefix)) return prefix;
   const pattern = new RegExp(`^${prefix}-(\\d+)$`);
   const max = docs.reduce((m, d) => Math.max(m, Number(pattern.exec(d.id)?.[1] ?? 0)), 0);
   return `${prefix}-${String(max + 1).padStart(3, '0')}`;

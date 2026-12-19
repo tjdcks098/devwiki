@@ -10,7 +10,7 @@ import { loadGlossary } from '../glossary/glossary.ts';
 import { estimateTokens } from '../render/text.ts';
 import { loadRequests } from '../requests/requests.ts';
 import { logUsage } from '../usage/log.ts';
-import { loadSession, saveSession, type SessionState } from './session.ts';
+import { updateSession, type SessionState } from './session.ts';
 import { currentMilestones } from '../intent/milestones.ts';
 import { NAG_DAYS, takeTriageNag } from '../lifecycle/reconfirm.ts';
 
@@ -48,10 +48,7 @@ function decide(ctx: PushContext, event: string, action: PushAction, extra: Reco
 }
 
 function withSession<T>(ctx: PushContext, fn: (state: SessionState) => T): T {
-  const state = loadSession(ctx.paths, ctx.sessionId);
-  const result = fn(state);
-  saveSession(ctx.paths, ctx.sessionId, state);
-  return result;
+  return updateSession(ctx.paths, ctx.sessionId, fn);
 }
 
 /**

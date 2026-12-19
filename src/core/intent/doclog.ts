@@ -1,6 +1,7 @@
 // 의도 문서 파일에 frontmatter 변경과 기록 한 줄을 함께 남기는 공용 도구.
 // 마일스톤 진행 기록(DEC-082)과 결정 재확인 기록(DEC-084)이 같이 쓴다.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { writeFileAtomic } from '../fsx.ts';
 import { join } from 'node:path';
 import { updateFrontmatter } from './parse.ts';
 
@@ -23,5 +24,5 @@ export function updateDocFile(root: string, path: string, updates: Record<string
   const file = join(root, path);
   let text = updateFrontmatter(readFileSync(file, 'utf8'), updates);
   if (log) text = appendLog(text, log.heading, log.line);
-  writeFileSync(file, text, 'utf8');
+  writeFileAtomic(file, text);
 }

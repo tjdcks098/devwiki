@@ -2,7 +2,8 @@
 // 문서 주석이 이미 설정 언어로 있으면 그것이 설명이므로, 주석이 없거나 설정 언어가 아닌 심볼만 고른다.
 // 설명은 .devwiki/explanations.yaml에 '경로#심볼' → {text, hash}로 커밋한다. hash는 쓸 때의 심볼 내용 해시라,
 // 지금 해시와 다르면 코드가 바뀐 뒤라 낡았을 수 있다고 보인다 (지우지 않는다: 대개 여전히 대략 맞다).
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomic } from '../fsx.ts';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import type { Db } from '../db/adapter.ts';
@@ -45,7 +46,7 @@ export function loadExplanations(file: string): Explanations {
 export function saveExplanations(file: string, explanations: Explanations, header: string): void {
   const sorted = Object.fromEntries(Object.keys(explanations).sort().map(k => [k, explanations[k]!]));
   const comment = header.split('\n').map(line => `# ${line}`).join('\n') + '\n\n';
-  writeFileSync(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''), 'utf8');
+  writeFileAtomic(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''));
 }
 
 /** 문서 주석이 설정 언어의 설명 노릇을 하는지. 한국어 설정이면 한글이 있어야 한다 */

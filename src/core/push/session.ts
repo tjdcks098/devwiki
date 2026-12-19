@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { updateFile, writeFileAtomic } from '../fsx.ts';
 import { join } from 'node:path';
 import type { WikiPaths } from '../paths.ts';
 
@@ -55,7 +56,18 @@ export function loadSession(paths: WikiPaths, sessionId: string): SessionState {
 
 export function saveSession(paths: WikiPaths, sessionId: string, state: SessionState): void {
   mkdirSync(paths.sessions, { recursive: true });
-  writeFileSync(fileOf(paths, sessionId), JSON.stringify(state), 'utf8');
+  writeFileAtomic(fileOf(paths, sessionId), JSON.stringify(state));
+}
+
+/** 세션 상태를 잠근 동안 읽고 고치고 쓴다. 병렬로 도는 hook이 서로의 기록을 지우지 않게 한다 (DEC-093) */
+export function updateSession<T>(paths: WikiPaths, sessionId: string, fn: (state: SessionState) => T): T {
+  mkdirSync(paths.sessions, { recursive: true });
+  return updateFile(fileOf(paths, sessionId), () => {
+    const state = loadSession(paths, sessionId);
+    const result = fn(state);
+    saveSession(paths, sessionId, state);
+    return result;
+  });
 }
 
 /** 모든 세션의 [세션 ID(파일 이름), 상태]. MCP 서버처럼 세션 ID를 모르는 쪽이 세션을 찾을 때 쓴다 */

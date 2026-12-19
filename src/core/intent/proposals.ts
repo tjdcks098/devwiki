@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { writeFileAtomic } from '../fsx.ts';
 import { dirname, join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import { toRepoRelative, type WikiPaths } from '../paths.ts';
@@ -65,8 +66,10 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
   if (replaced && !TYPE_INFO[input.type].needsApproval && !input.open && TYPE_INFO[replaced.type].needsApproval) {
     throw new DevWikiError('intent.supersedeNeedsApproval', { id: replaced.id, type: input.type });
   }
-  const existingVision = docs.find(d => d.type === 'vision');
-  if (input.type === 'vision' && existingVision) throw new DevWikiError('intent.visionExists', { path: existingVision.path });
+  // 비전은 하나다. 승인된 비전이 있으면 새 제안은 그 개정이 되고, 승인하면 VISION의 본문을 바꾼다 (DEC-094)
+  const pendingVision = input.type === 'vision' ? docs.find(d => d.type === 'vision' && d.status === 'proposed') : undefined;
+  if (pendingVision) throw new DevWikiError('intent.visionPending', { id: pendingVision.id });
+  const supersedes = input.supersedes ?? (input.type === 'vision' ? docs.find(d => d.type === 'vision' && d.status === 'accepted')?.id : undefined);
 
   const info = TYPE_INFO[input.type];
   const id = nextId(input.type, docs);
@@ -87,7 +90,7 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
       due: isMilestone ? input.due : undefined,
       progress: isMilestone ? (input.progress ?? 'planned') : undefined,
       covers: covers.length ? covers.map(coverToYaml) : undefined,
-      supersedes: input.supersedes,
+      supersedes,
       origin: input.origin,
       strength: info.lifecycle && status !== 'open' ? (input.strength ?? 'should') : undefined,
       [dateField]: today,
@@ -95,9 +98,9 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
     `# ${title}\n\n${input.body?.trim() ?? ''}`,
   );
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, content, 'utf8');
+  writeFileAtomic(file, content);
   // 승인이 필요 없는 문서(노트·스펙 등)는 쓰는 순간 효력이 생기므로, 대체도 바로 반영한다
-  if (status === 'accepted' && input.supersedes) markSuperseded(paths, input.supersedes, id);
+  if (status === 'accepted' && supersedes) markSuperseded(paths, supersedes, id);
   return { id, path: toRepoRelative(paths.root, file), status };
 }
 
@@ -106,7 +109,7 @@ function markSuperseded(paths: WikiPaths, oldId: string, newId: string): void {
   const old = loadDocs(paths).docs.find(d => d.id === oldId);
   if (!old) return;
   const oldFile = join(paths.root, old.path);
-  writeFileSync(oldFile, updateFrontmatter(readFileSync(oldFile, 'utf8'), { status: 'superseded', superseded_by: newId }), 'utf8');
+  writeFileAtomic(oldFile, updateFrontmatter(readFileSync(oldFile, 'utf8'), { status: 'superseded', superseded_by: newId }));
 }
 
 function findProposal(paths: WikiPaths, id: string) {
@@ -123,6 +126,7 @@ function findProposal(paths: WikiPaths, id: string) {
 export function acceptProposal(paths: WikiPaths, id: string, now: Date): WrittenDoc {
   const doc = findProposal(paths, id);
   const today = localDate(now);
+  if (doc.type === 'vision' && doc.id !== TYPE_INFO.vision.prefix) return acceptVisionRevision(paths, doc, today);
   const from = join(paths.root, doc.path);
   const to = acceptedPath(paths, doc.type, doc.id);
   if (existsSync(to) && to !== from) throw new DevWikiError('intent.targetExists', { path: toRepoRelative(paths.root, to) });
@@ -135,10 +139,25 @@ export function acceptProposal(paths: WikiPaths, id: string, now: Date): Written
     last_confirmed: lifecycle ? today : undefined,
   });
   mkdirSync(dirname(to), { recursive: true });
-  writeFileSync(to, updated, 'utf8');
+  writeFileAtomic(to, updated);
   if (to !== from) unlinkSync(from);
 
   if (doc.supersedes) markSuperseded(paths, doc.supersedes, doc.id);
+  return { id, path: toRepoRelative(paths.root, to), status: 'accepted' };
+}
+
+/**
+ * 비전 개정을 승인한다: 제안 본문으로 docs/vision.md를 바꾸고 ID는 VISION 그대로 둔다([[VISION]] 링크 유지).
+ * 옛 글은 git 이력에 남고, 제안 파일은 VISION에 합쳐진 것(superseded)으로 proposals/에 남아 번호가 다시 쓰이지 않는다.
+ */
+function acceptVisionRevision(paths: WikiPaths, doc: { id: string; path: string }, today: string): WrittenDoc {
+  const id = TYPE_INFO.vision.prefix;
+  const from = join(paths.root, doc.path);
+  const text = readFileSync(from, 'utf8');
+  const to = acceptedPath(paths, 'vision', id);
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileAtomic(to, updateFrontmatter(text, { id, status: 'accepted', accepted_at: today, supersedes: undefined, revision: doc.id }));
+  writeFileAtomic(from, updateFrontmatter(text, { status: 'superseded', superseded_by: id }));
   return { id, path: toRepoRelative(paths.root, to), status: 'accepted' };
 }
 
@@ -147,9 +166,5 @@ export function rejectProposal(paths: WikiPaths, id: string, reason: string, now
   if (!reason.trim()) throw new DevWikiError('intent.reasonRequired');
   const doc = findProposal(paths, id);
   const file = join(paths.root, doc.path);
-  writeFileSync(
-    file,
-    updateFrontmatter(readFileSync(file, 'utf8'), { status: 'rejected', rejected_reason: reason.trim(), rejected_at: localDate(now) }),
-    'utf8',
-  );
+  writeFileAtomic(file, updateFrontmatter(readFileSync(file, 'utf8'), { status: 'rejected', rejected_reason: reason.trim(), rejected_at: localDate(now) }));
 }

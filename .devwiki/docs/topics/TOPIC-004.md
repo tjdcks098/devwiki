@@ -31,7 +31,7 @@ created_at: 2026-12-18
 
 ## 검토 기록과 해소
 
-`.devwiki/reviews.yaml`에 문서·대상별 해시, 날짜, 검토자(human/ai), 메모를 남기고 커밋한다. 그래서 index.db를 다시 만들거나 다른 PC에서도 검토 상태가 유지된다. 키를 정렬해 diff를 작게 둔다.
+`.devwiki/reviews.yaml`에 문서·대상별 해시, 날짜, 검토자(human/ai), 메모를 남기고 커밋한다. 그래서 index.db를 다시 만들거나 다른 PC에서도 검토 상태가 유지된다. 키를 정렬해 diff를 작게 둔다. GUI 서버·MCP·hook이 함께 쓰므로 잠금(`src/core/fsx.ts#updateFile`) 안에서 다시 읽고 고치고, 임시 파일을 바꿔 끼워 쓴다([[DEC-093]] 제안). 파일이 비었는데 인덱스에 기준점이 잡힌 연결이 있으면 기준점을 다시 잡지 않고 멈춘다(`reviews.emptyFile`). 그대로 두면 모든 stale과 검토 기록이 조용히 사라지기 때문이다. 기준점을 정말 다시 잡으려면 파일을 지운다.
 
 AI가 해소할 때는 `wiki_resolve_stale`에 무엇을 확인했는지 메모를 꼭 남긴다. 사람은 GUI의 "검토 완료"나 `devwiki resolve`로 한다. 코드가 결정과 어긋나면 해소하지 말고 사람에게 알린다.
 

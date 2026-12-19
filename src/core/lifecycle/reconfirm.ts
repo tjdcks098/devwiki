@@ -3,7 +3,8 @@
 // - 안 쓰인 결정: 주기가 지나면 AI 선별 후보가 된다. AI가 흐름 요약을 보고 고른 것만 재확인함으로 간다.
 // - 새 영역(glob 연결, 결정 이후 생긴 디렉터리): must는 재확인함, should는 참고로만 알린다.
 // 후보·쓰임·새 영역은 매번 계산한다. 선별 결과·재확인함·사람 확인을 기다리는 AI 기록만 .devwiki/reconfirm.yaml에 둔다.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { updateFile, writeFileAtomic } from '../fsx.ts';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { ancestors } from '../code/indexer.ts';
@@ -86,6 +87,9 @@ interface LifeDoc {
 
 const statePath = (paths: WikiPaths) => join(paths.dir, 'reconfirm.yaml');
 
+/** 상태 파일을 잠근 동안 읽고 고치고 쓴다 (DEC-093) */
+const locked = <T>(ctx: LifecycleCtx, fn: () => T): T => updateFile(statePath(ctx.paths), fn);
+
 function loadState(paths: WikiPaths): State {
   const file = statePath(paths);
   const empty: State = { triage: {}, queue: [], ai: [] };
@@ -103,7 +107,7 @@ function saveState(ctx: LifecycleCtx, state: State): void {
     ai: state.ai.filter(a => live.has(a.doc)),
     ...(state.nagged_at ? { nagged_at: state.nagged_at } : {}),
   };
-  writeFileSync(statePath(ctx.paths), `# ${ctx.t('reconfirm.fileHeader')}\n${stringify(clean)}`, 'utf8');
+  writeFileAtomic(statePath(ctx.paths), `# ${ctx.t('reconfirm.fileHeader')}\n${stringify(clean)}`);
 }
 
 function lifeDocs(db: Db): LifeDoc[] {
@@ -266,17 +270,19 @@ export function reconfirmStatus(ctx: LifecycleCtx): ReconfirmStatus {
 
 /** 선별을 오래 미뤘으면 응답 끝에서 막을 후보 수. 막을 때가 아니면 0. 막기로 하면 그 시각을 남긴다 */
 export function takeTriageNag(ctx: LifecycleCtx): number {
-  const state = loadState(ctx.paths);
-  const today = localDate(ctx.now);
-  if (state.nagged_at && daysBetween(state.nagged_at, today) < NAG_DAYS) return 0;
-  // 응답마다 불리므로, 주기 + NAG_DAYS보다 오래된 결정이 없으면 usage.log와 git을 읽지 않고 끝낸다
-  const old = addDays(today, -(ctx.days + NAG_DAYS));
-  if (!lifeDocs(ctx.db).some(d => baseDay(d) !== null && baseDay(d)! <= old)) return 0;
-  const { candidates } = reconfirmStatus(ctx);
-  if (!candidates.some(c => daysBetween(c.dueSince, today) >= NAG_DAYS)) return 0;
-  state.nagged_at = today;
-  saveState(ctx, state);
-  return candidates.length;
+  return locked(ctx, () => {
+    const state = loadState(ctx.paths);
+    const today = localDate(ctx.now);
+    if (state.nagged_at && daysBetween(state.nagged_at, today) < NAG_DAYS) return 0;
+    // 응답마다 불리므로, 주기 + NAG_DAYS보다 오래된 결정이 없으면 usage.log와 git을 읽지 않고 끝낸다
+    const old = addDays(today, -(ctx.days + NAG_DAYS));
+    if (!lifeDocs(ctx.db).some(d => baseDay(d) !== null && baseDay(d)! <= old)) return 0;
+    const { candidates } = reconfirmStatus(ctx);
+    if (!candidates.some(c => daysBetween(c.dueSince, today) >= NAG_DAYS)) return 0;
+    state.nagged_at = today;
+    saveState(ctx, state);
+    return candidates.length;
+  });
 }
 
 /** AI 선별 묶음: 후보 한 줄 목록과 프로그램이 만든 최근 흐름 요약. 후보가 없으면 null */
@@ -328,27 +334,29 @@ export function submitTriage(ctx: LifecycleCtx, reviewed: readonly string[], pic
   const docs = new Map(lifeDocs(ctx.db).map(d => [d.id, d]));
   for (const id of [...reviewed, ...picks.map(p => p.id)]) if (!docs.has(id)) throw new DevWikiError('reconfirm.notLifecycle', { id });
   for (const p of picks) if (!p.reason.trim()) throw new DevWikiError('reconfirm.reasonRequired', { id: p.id });
-  const state = loadState(ctx.paths);
-  const today = localDate(ctx.now);
-  const pickedIds = new Set(picks.map(p => p.id));
-  const floor: string[] = [];
-  for (const p of picks) {
-    state.triage[p.id] = { at: today, skips: 0 };
-    if (!state.queue.some(q => q.doc === p.id && q.trigger !== 'new_area')) state.queue.push({ doc: p.id, trigger: 'triage', reason: oneLine(p.reason), at: today, by: 'ai' });
-  }
-  for (const id of new Set(reviewed)) {
-    if (pickedIds.has(id)) continue;
-    const skips = (state.triage[id]?.skips ?? 0) + 1;
-    if (docs.get(id)!.strength === 'must' && skips >= FLOOR_SKIPS) {
-      floor.push(id);
-      state.triage[id] = { at: today, skips: 0 };
-      if (!state.queue.some(q => q.doc === id && q.trigger !== 'new_area')) state.queue.push({ doc: id, trigger: 'floor', reason: '', at: today, by: 'program' });
-    } else {
-      state.triage[id] = { at: today, skips };
+  return locked(ctx, () => {
+    const state = loadState(ctx.paths);
+    const today = localDate(ctx.now);
+    const pickedIds = new Set(picks.map(p => p.id));
+    const floor: string[] = [];
+    for (const p of picks) {
+      state.triage[p.id] = { at: today, skips: 0 };
+      if (!state.queue.some(q => q.doc === p.id && q.trigger !== 'new_area')) state.queue.push({ doc: p.id, trigger: 'triage', reason: oneLine(p.reason), at: today, by: 'ai' });
     }
-  }
-  saveState(ctx, state);
-  return { picked: picks.length, floor };
+    for (const id of new Set(reviewed)) {
+      if (pickedIds.has(id)) continue;
+      const skips = (state.triage[id]?.skips ?? 0) + 1;
+      if (docs.get(id)!.strength === 'must' && skips >= FLOOR_SKIPS) {
+        floor.push(id);
+        state.triage[id] = { at: today, skips: 0 };
+        if (!state.queue.some(q => q.doc === id && q.trigger !== 'new_area')) state.queue.push({ doc: id, trigger: 'floor', reason: '', at: today, by: 'program' });
+      } else {
+        state.triage[id] = { at: today, skips };
+      }
+    }
+    saveState(ctx, state);
+    return { picked: picks.length, floor };
+  });
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -380,30 +388,34 @@ export function aiReconfirm(ctx: LifecycleCtx, id: string, action: 'keep' | 'rai
   const text = oneLine(note);
   if (!text) throw new DevWikiError('reconfirm.noteRequired');
   const d = lifeDoc(ctx.db, id);
-  const state = loadState(ctx.paths);
-  const today = localDate(ctx.now);
-  if (action === 'raise') {
-    if (!state.queue.some(q => q.doc === id && q.trigger !== 'new_area')) state.queue.push({ doc: id, trigger: 'use', reason: text, at: today, by: 'ai' });
-  } else if (action === 'keep') {
-    state.ai = state.ai.filter(a => !(a.doc === id && a.action === 'keep'));
-    state.ai.push({ doc: id, action, note: text, at: today, prev: d.last_confirmed });
-    confirmKeep(ctx, state, d, text, 'ai');
-  } else {
-    if (!area?.trim()) throw new DevWikiError('reconfirm.areaRequired');
-    const clean = area.trim().replace(/\/+$/, '');
-    recordArea(ctx, d, clean, action === 'applies', text, 'ai');
-    state.ai = state.ai.filter(a => !(a.doc === id && a.area === clean));
-    state.ai.push({ doc: id, action, note: text, at: today, area: clean });
-  }
-  saveState(ctx, state);
+  locked(ctx, () => {
+    const state = loadState(ctx.paths);
+    const today = localDate(ctx.now);
+    if (action === 'raise') {
+      if (!state.queue.some(q => q.doc === id && q.trigger !== 'new_area')) state.queue.push({ doc: id, trigger: 'use', reason: text, at: today, by: 'ai' });
+    } else if (action === 'keep') {
+      state.ai = state.ai.filter(a => !(a.doc === id && a.action === 'keep'));
+      state.ai.push({ doc: id, action, note: text, at: today, prev: d.last_confirmed });
+      confirmKeep(ctx, state, d, text, 'ai');
+    } else {
+      if (!area?.trim()) throw new DevWikiError('reconfirm.areaRequired');
+      const clean = area.trim().replace(/\/+$/, '');
+      recordArea(ctx, d, clean, action === 'applies', text, 'ai');
+      state.ai = state.ai.filter(a => !(a.doc === id && a.area === clean));
+      state.ai.push({ doc: id, action, note: text, at: today, area: clean });
+    }
+    saveState(ctx, state);
+  });
 }
 
 /** 사람이 유지한다 */
 export function keepDecision(ctx: LifecycleCtx, id: string, note = ''): void {
   const d = lifeDoc(ctx.db, id);
-  const state = loadState(ctx.paths);
-  confirmKeep(ctx, state, d, oneLine(note), 'human');
-  saveState(ctx, state);
+  locked(ctx, () => {
+    const state = loadState(ctx.paths);
+    confirmKeep(ctx, state, d, oneLine(note), 'human');
+    saveState(ctx, state);
+  });
 }
 
 /** 사람이 새 영역에 적용하는지 정한다 */
@@ -418,13 +430,15 @@ export function requestRevise(ctx: LifecycleCtx, id: string, reason: string): vo
   const text = oneLine(reason);
   if (!text) throw new DevWikiError('reconfirm.reasonRequired', { id });
   const d = lifeDoc(ctx.db, id);
-  const state = loadState(ctx.paths);
-  const today = localDate(ctx.now);
-  const items = state.queue.filter(q => q.doc === id && q.trigger !== 'new_area');
-  if (!items.length) state.queue.push({ doc: id, trigger: 'human', reason: '', at: today, by: 'human', revise: { reason: text, at: today } });
-  for (const q of items) q.revise = { reason: text, at: today };
-  updateDocFile(ctx.paths.root, d.path, {}, logLine(ctx, 'reconfirm.logRevise', { note: text }));
-  saveState(ctx, state);
+  locked(ctx, () => {
+    const state = loadState(ctx.paths);
+    const today = localDate(ctx.now);
+    const items = state.queue.filter(q => q.doc === id && q.trigger !== 'new_area');
+    if (!items.length) state.queue.push({ doc: id, trigger: 'human', reason: '', at: today, by: 'human', revise: { reason: text, at: today } });
+    for (const q of items) q.revise = { reason: text, at: today };
+    updateDocFile(ctx.paths.root, d.path, {}, logLine(ctx, 'reconfirm.logRevise', { note: text }));
+    saveState(ctx, state);
+  });
 }
 
 /** 사람이 폐기한다: 효력이 끝나고 기록으로만 남는다 (사람만, 이유 필수) */
@@ -434,32 +448,36 @@ export function retireDecision(ctx: LifecycleCtx, id: string, reason: string): v
   const d = lifeDoc(ctx.db, id);
   const today = localDate(ctx.now);
   updateDocFile(ctx.paths.root, d.path, { status: 'retired', retired_at: today, retired_reason: text }, logLine(ctx, 'reconfirm.logRetire', { note: text }));
-  const state = loadState(ctx.paths);
-  state.queue = state.queue.filter(q => q.doc !== id);
-  state.ai = state.ai.filter(a => a.doc !== id);
-  delete state.triage[id];
-  // 문서 상태가 아직 인덱스에 반영되지 않았으므로 saveState의 정리 대신 직접 쓴다
-  writeFileSync(statePath(ctx.paths), `# ${ctx.t('reconfirm.fileHeader')}\n${stringify(state)}`, 'utf8');
+  locked(ctx, () => {
+    const state = loadState(ctx.paths);
+    state.queue = state.queue.filter(q => q.doc !== id);
+    state.ai = state.ai.filter(a => a.doc !== id);
+    delete state.triage[id];
+    // 문서 상태가 아직 인덱스에 반영되지 않았으므로 saveState의 정리 대신 직접 쓴다
+    writeFileAtomic(statePath(ctx.paths), `# ${ctx.t('reconfirm.fileHeader')}\n${stringify(state)}`);
+  });
 }
 
 /** 사람이 AI 기록을 확인하거나(accept) 되돌린다. 되돌리면 확인일·적용 기록을 원래대로 돌리고 재확인함에 다시 올린다 */
 export function reviewAiRecord(ctx: LifecycleCtx, id: string, action: AiAction, accept: boolean, area?: string): void {
-  const state = loadState(ctx.paths);
-  const rec = state.ai.find(a => a.doc === id && a.action === action && (action === 'keep' || a.area === area));
-  if (!rec) throw new DevWikiError('reconfirm.noAiRecord', { id });
-  state.ai = state.ai.filter(a => a !== rec);
-  if (!accept) {
-    const d = lifeDoc(ctx.db, id);
-    const today = localDate(ctx.now);
-    if (action === 'keep') {
-      updateDocFile(ctx.paths.root, d.path, { last_confirmed: rec.prev ?? undefined }, logLine(ctx, 'reconfirm.logRevertKeep'));
-      state.queue.push({ doc: id, trigger: 'use', reason: rec.note, at: today, by: 'ai' });
-    } else {
-      const rest = applicabilityOf(d).filter(a => a.area !== rec.area);
-      updateDocFile(ctx.paths.root, d.path, { applicability: rest.length ? rest : undefined }, logLine(ctx, 'reconfirm.logRevertArea', { area: rec.area ?? '' }));
+  locked(ctx, () => {
+    const state = loadState(ctx.paths);
+    const rec = state.ai.find(a => a.doc === id && a.action === action && (action === 'keep' || a.area === area));
+    if (!rec) throw new DevWikiError('reconfirm.noAiRecord', { id });
+    state.ai = state.ai.filter(a => a !== rec);
+    if (!accept) {
+      const d = lifeDoc(ctx.db, id);
+      const today = localDate(ctx.now);
+      if (action === 'keep') {
+        updateDocFile(ctx.paths.root, d.path, { last_confirmed: rec.prev ?? undefined }, logLine(ctx, 'reconfirm.logRevertKeep'));
+        state.queue.push({ doc: id, trigger: 'use', reason: rec.note, at: today, by: 'ai' });
+      } else {
+        const rest = applicabilityOf(d).filter(a => a.area !== rec.area);
+        updateDocFile(ctx.paths.root, d.path, { applicability: rest.length ? rest : undefined }, logLine(ctx, 'reconfirm.logRevertArea', { area: rec.area ?? '' }));
+      }
     }
-  }
-  saveState(ctx, state);
+    saveState(ctx, state);
+  });
 }
 
 /** brief에 넣을 재확인 줄: 사람이 수정을 요청한 것 먼저, 그다음 재확인함 */

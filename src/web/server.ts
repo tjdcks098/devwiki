@@ -11,7 +11,9 @@ import {
   CROWDED_SYMBOL_DOCS,
   acceptIntentDoc,
   closeUserRequest,
+  confirmApprovalEdit,
   confirmWikiMilestone,
+  revertApprovalEdit,
   humanReconfirm,
   type HumanReconfirm,
   confirmAiResolutions,
@@ -239,6 +241,12 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       return closeUserRequest(wiki, id, { status, by: 'human', ...(note ? { note } : {}) });
     }
     if (resource === 'requests' && id && action === 'reopen') return reopenUserRequest(wiki, id);
+    // 승인 뒤 직접 바뀐 문서: 받아들이거나 되돌린다 (DEC-095)
+    if (resource === 'approvals' && id && (action === 'confirm' || action === 'revert')) {
+      if (action === 'confirm') confirmApprovalEdit(wiki, id);
+      else revertApprovalEdit(wiki, id);
+      return { ok: true };
+    }
     if (resource === 'milestones' && id && action === 'confirm') {
       if (typeof body['accept'] !== 'boolean') throw new HttpError(400, 'accept must be a boolean');
       const reason = str(body['reason']);

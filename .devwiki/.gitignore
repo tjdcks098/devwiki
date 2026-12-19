@@ -3,3 +3,5 @@ index.db-*
 usage.log
 sessions/
 reports/
+*.lock
+*.tmp

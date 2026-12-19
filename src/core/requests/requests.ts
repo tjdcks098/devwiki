@@ -3,6 +3,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
+import { updateFile, writeFileAtomic } from '../fsx.ts';
 import type { Translate } from '../i18n/index.ts';
 import type { WikiPaths } from '../paths.ts';
 
@@ -64,7 +65,8 @@ export function parseRequests(text: string): RequestItem[] {
     }
     const status: RequestStatus = mark === ' ' ? 'open' : mark === '-' ? 'deferred' : 'done';
     // 닫힌 항목의 " — 완료: ..." 꼬리는 저장할 때 메타데이터로 다시 만드므로 본문에서 뗀다.
-    const textPart = status !== 'open' && meta.note !== undefined ? (visible ?? '').split(' — ')[0]! : (visible ?? '');
+    // 본문에도 " — "가 있을 수 있어, 메모로 끝나는 마지막 꼬리만 뗀다.
+    const textPart = status !== 'open' && meta.note !== undefined ? stripTail(visible ?? '', meta.note) : (visible ?? '');
     if (!textPart.trim()) continue;
     items.push({
       id: id ?? '',
@@ -81,6 +83,15 @@ export function parseRequests(text: string): RequestItem[] {
   return items;
 }
 
+/** 요청 한 줄에 들어갈 글. 줄바꿈이 있으면 체크리스트 줄이 깨져 메타가 사라지므로 " / "로 잇는다 (DEC-093) */
+const oneLine = (s: string) => s.split(/\s*\r?\n\s*/).filter(Boolean).join(' / ').trim();
+
+function stripTail(visible: string, note: string): string {
+  const at = visible.lastIndexOf(`: ${oneLine(note)}`);
+  const dash = at < 0 ? -1 : visible.lastIndexOf(' — ', at);
+  return dash < 0 ? visible : visible.slice(0, dash);
+}
+
 function renderLine(item: RequestItem, t: Translate): string {
   const meta: Meta = { at: item.at };
   if (item.closedAt) meta.closedAt = item.closedAt;
@@ -92,9 +103,11 @@ function renderLine(item: RequestItem, t: Translate): string {
   if (item.status !== 'open' && item.note) {
     const label = t(item.status === 'done' ? 'requests.done' : 'requests.deferred');
     const files = item.files?.length ? ` (${t('requests.files', { files: item.files.join(', ') })})` : '';
-    tail = ` — ${label}: ${item.note}${files}`;
+    tail = ` — ${label}: ${oneLine(item.note)}${files}`;
   }
-  return `- [${MARK[item.status]}] ${item.id} ${item.text}${tail} <!-- devwiki ${JSON.stringify(meta)} -->`;
+  // 메모의 "-->"가 주석을 일찍 닫지 않게 한다 (JSON.parse는 \u003e를 그대로 읽는다)
+  const metaJson = JSON.stringify(meta).replace(/-->/g, '--\\u003e');
+  return `- [${MARK[item.status]}] ${item.id} ${oneLine(item.text)}${tail} <!-- devwiki ${metaJson} -->`;
 }
 
 function nextRequestId(items: readonly RequestItem[], archived: readonly RequestItem[]): string {
@@ -136,7 +149,7 @@ export function saveRequests(paths: WikiPaths, items: RequestItem[], t: Translat
   // 열린 요청을 위에, 닫힌 요청을 아래에 둔다.
   const ordered = [...keep.filter(i => i.status === 'open'), ...keep.filter(i => i.status !== 'open')];
   const body = [`# ${t('requests.title')}`, '', `<!-- ${t('requests.header')} -->`, '', ...ordered.map(i => renderLine(i, t)), ''].join('\n');
-  writeFileSync(requestsFile(paths), body, 'utf8');
+  writeFileAtomic(requestsFile(paths), body);
   return ordered;
 }
 
@@ -145,13 +158,16 @@ export function saveRequests(paths: WikiPaths, items: RequestItem[], t: Translat
 export function addRequest(paths: WikiPaths, text: string, t: Translate, now: Date, milestone?: string): RequestItem {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) throw new DevWikiError('requests.textRequired');
-  const items = loadRequests(paths);
-  const existing = items.find(i => i.status === 'open' && i.text === clean);
-  if (existing) return existing;
-  const item: RequestItem = { id: '', text: clean, status: 'open', at: now.toISOString(), ...(milestone ? { milestone } : {}) };
-  items.push(item);
-  saveRequests(paths, items, t, now);
-  return item;
+  // ID를 고르는 일까지 잠금 안에서 해야 동시에 기록한 두 요청이 같은 ID를 받지 않는다
+  return updateFile(requestsFile(paths), () => {
+    const items = loadRequests(paths);
+    const existing = items.find(i => i.status === 'open' && i.text === clean);
+    if (existing) return existing;
+    const item: RequestItem = { id: '', text: clean, status: 'open', at: now.toISOString(), ...(milestone ? { milestone } : {}) };
+    items.push(item);
+    saveRequests(paths, items, t, now);
+    return item;
+  });
 }
 
 export interface CloseInput {
@@ -167,29 +183,33 @@ export interface CloseInput {
 export function closeRequest(paths: WikiPaths, id: string, input: CloseInput, t: Translate, now: Date): RequestItem {
   const note = input.note?.trim();
   if (input.by === 'ai' && !note) throw new DevWikiError(input.status === 'done' ? 'requests.doneNoteRequired' : 'requests.deferReasonRequired');
-  const items = loadRequests(paths);
-  const item = items.find(i => i.id === id);
-  if (!item) throw new DevWikiError('requests.notFound', { id });
-  if (item.status !== 'open') throw new DevWikiError('requests.notOpen', { id, status: item.status });
-  item.status = input.status;
-  item.closedAt = now.toISOString();
-  item.by = input.by;
-  if (note) item.note = note;
-  if (input.files?.length) item.files = input.files;
-  saveRequests(paths, items, t, now);
-  return item;
+  return updateFile(requestsFile(paths), () => {
+    const items = loadRequests(paths);
+    const item = items.find(i => i.id === id);
+    if (!item) throw new DevWikiError('requests.notFound', { id });
+    if (item.status !== 'open') throw new DevWikiError('requests.notOpen', { id, status: item.status });
+    item.status = input.status;
+    item.closedAt = now.toISOString();
+    item.by = input.by;
+    if (note) item.note = note;
+    if (input.files?.length) item.files = input.files;
+    saveRequests(paths, items, t, now);
+    return item;
+  });
 }
 
 /** 닫힌 요청을 다시 연다. 사람만 쓴다 (AI용 도구에는 열지 않는다). */
 export function reopenRequest(paths: WikiPaths, id: string, t: Translate, now: Date): RequestItem {
-  const items = loadRequests(paths);
-  const item = items.find(i => i.id === id);
-  if (!item) throw new DevWikiError('requests.notFound', { id });
-  item.status = 'open';
-  delete item.closedAt;
-  delete item.note;
-  delete item.files;
-  delete item.by;
-  saveRequests(paths, items, t, now);
-  return item;
+  return updateFile(requestsFile(paths), () => {
+    const items = loadRequests(paths);
+    const item = items.find(i => i.id === id);
+    if (!item) throw new DevWikiError('requests.notFound', { id });
+    item.status = 'open';
+    delete item.closedAt;
+    delete item.note;
+    delete item.files;
+    delete item.by;
+    saveRequests(paths, items, t, now);
+    return item;
+  });
 }
