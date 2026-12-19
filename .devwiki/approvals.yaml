@@ -2,7 +2,7 @@
 # 승인 뒤 제목·본문이 바뀌면 GUI 검토 탭의 "승인 뒤 바뀐 문서"에 올라갑니다.
 
 DEC-001:
-  hash: 96777fd968a0cf9e
+  hash: 9b21801c8388341d
   at: 2026-12-19
   v: 2
 DEC-003:
@@ -10,7 +10,7 @@ DEC-003:
   at: 2026-12-19
   v: 2
 DEC-004:
-  hash: a00968c716020733
+  hash: 05310c0757e67fcb
   at: 2026-12-19
   v: 2
 DEC-005:
@@ -30,7 +30,7 @@ DEC-009:
   at: 2026-12-19
   v: 2
 DEC-010:
-  hash: 05610239bdb424d8
+  hash: 131706bcb38d3675
   at: 2026-12-19
   v: 2
 DEC-011:
@@ -58,11 +58,11 @@ DEC-019:
   at: 2026-12-19
   v: 2
 DEC-020:
-  hash: e49700a4ffd9c6c6
+  hash: 2da738da426d52d8
   at: 2026-12-19
   v: 2
 DEC-021:
-  hash: 9333873855e5f355
+  hash: c6ec9f10106d5e4e
   at: 2026-12-19
   v: 2
 DEC-022:
@@ -90,15 +90,15 @@ DEC-029:
   at: 2026-12-19
   v: 2
 DEC-032:
-  hash: 86e55ce0fbb28f93
+  hash: dd142c8a53998c19
   at: 2026-12-19
   v: 2
 DEC-035:
-  hash: 53aa767074954dc3
+  hash: 9971726c7f41113a
   at: 2026-12-19
   v: 2
 DEC-037:
-  hash: 27c8f72febd595de
+  hash: 3576eabf9a7d3f79
   at: 2026-12-19
   v: 2
 DEC-038:
@@ -130,7 +130,7 @@ DEC-046:
   at: 2026-12-19
   v: 2
 DEC-049:
-  hash: 71f1f08d1764836f
+  hash: ce8b1969fc143887
   at: 2026-12-19
   v: 2
 DEC-050:
@@ -158,7 +158,7 @@ DEC-055:
   at: 2026-12-19
   v: 2
 DEC-057:
-  hash: f1f2e25e7bf2d4a0
+  hash: fd013f103d44e9f0
   at: 2026-12-19
   v: 2
 DEC-058:
@@ -190,7 +190,7 @@ DEC-066:
   at: 2026-12-19
   v: 2
 DEC-069:
-  hash: 659208a2b5ca429c
+  hash: fb658de58d24e946
   at: 2026-12-19
   v: 2
 DEC-072:
@@ -202,7 +202,7 @@ DEC-074:
   at: 2026-12-19
   v: 2
 DEC-075:
-  hash: 64cee4439c4fb9a7
+  hash: bdbfdc3860502ff5
   at: 2026-12-19
   v: 2
 DEC-076:
@@ -234,11 +234,11 @@ DEC-082:
   at: 2026-12-19
   v: 2
 DEC-083:
-  hash: d82ab9746dbf50bb
+  hash: d21056f13ce3952a
   at: 2026-12-19
   v: 2
 DEC-084:
-  hash: ccb9f40b13621d79
+  hash: 29debd2af4a06181
   at: 2026-12-19
   v: 2
 DEC-085:
@@ -246,7 +246,7 @@ DEC-085:
   at: 2026-12-19
   v: 2
 DEC-087:
-  hash: fa8ea19e124deda7
+  hash: eb07c9bf04fcaf21
   at: 2026-12-19
   v: 2
 DEC-088:
@@ -254,7 +254,7 @@ DEC-088:
   at: 2026-12-19
   v: 2
 DEC-089:
-  hash: 7fb1907231f7d9dd
+  hash: eeb1d4cb8802813d
   at: 2026-12-19
   v: 2
 DEC-090:
@@ -266,11 +266,11 @@ DEC-091:
   at: 2026-12-19
   v: 2
 DEC-092:
-  hash: aa462b552bf0d829
+  hash: 5b5df7685677f1e5
   at: 2026-12-19
   v: 2
 DEC-093:
-  hash: e546bbe96b7572c1
+  hash: 031cbbabd06bc7fd
   at: 2026-12-19
   v: 2
 DEC-094:
@@ -294,7 +294,7 @@ DEC-098:
   at: 2026-12-19
   v: 2
 DEC-099:
-  hash: e811b93269a3e68b
+  hash: c1e02ebf1371f836
   at: 2026-12-19
   v: 2
 DEC-100:
@@ -334,11 +334,11 @@ GOAL-002:
   at: 2026-12-19
   v: 2
 GOAL-003:
-  hash: b67b1b8fd6f4a81c
+  hash: baf55ed8d695bf8f
   at: 2026-12-19
   v: 2
 GOAL-004:
-  hash: b3f6e7fd44bc8be4
+  hash: 2ab7da5f64422868
   at: 2026-12-19
   v: 2
 MS-002:
