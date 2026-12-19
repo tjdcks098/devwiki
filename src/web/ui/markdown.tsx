@@ -12,8 +12,10 @@ export interface GlossaryView {
   terms: ReadonlyMap<string, GlossaryItem>;
   /** 호버 카드의 "코드 보기" 글자 (markdown.tsx는 문구 카탈로그를 모른다) */
   gotoLabel: string;
+  /** `old:이름`(이 저장소의 옛 코드)·`ext:이름`(이 저장소 밖 이름)에 붙는 설명 */
+  markLabels: { old: string; ext: string };
 }
-export const GlossaryContext = createContext<GlossaryView>({ terms: new Map(), gotoLabel: '' });
+export const GlossaryContext = createContext<GlossaryView>({ terms: new Map(), gotoLabel: '', markLabels: { old: '', ext: '' } });
 
 /**
  * 용어: 말을 형광펜 배경으로 보이고, 호버·초점을 받으면 정의·코드 이름·코드 보기 링크를 띄운다.
@@ -95,8 +97,13 @@ function inline(text: string, ctx: LinkContext, glossary: GlossaryView): Compone
     if (m.index > last) plain(text.slice(last, m.index));
     termBefore = null;
     const token = m[0];
-    const termItem = m[1] ? glossary.terms.get(token.slice(1, -1)) : undefined;
-    if (termItem) {
+    // 코드에 없는 이름이라고 표시한 백틱: 접두어를 떼고 옛 코드는 취소선, 바깥 이름은 흐리게 보인다
+    const mark = m[1] ? /^(old|ext):(.+)$/.exec(token.slice(1, -1)) : null;
+    const termItem = m[1] && !mark ? glossary.terms.get(token.slice(1, -1)) : undefined;
+    if (mark) {
+      const kind = mark[1] as 'old' | 'ext';
+      out.push(<code class={`code-${kind}`} title={glossary.markLabels[kind]}>{mark[2]}</code>);
+    } else if (termItem) {
       out.push(<TermText item={termItem} gotoLabel={glossary.gotoLabel} />);
       termBefore = termItem.term;
     } else if (m[1]) {

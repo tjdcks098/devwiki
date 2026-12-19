@@ -165,7 +165,7 @@ export function extractConstMentions(body: string): ConstMention[] {
 const SIMILAR_CONSTS = 3;
 
 /** 편집 거리. 오기(COOK_BITE_RESTORE ↔ COOKED_BITE_RESTORE)를 잡는 데만 쓰므로 짧은 이름 사이만 잰다 */
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];

@@ -40,7 +40,7 @@ test('MCP 서버는 도구 10개를 제공하고 core와 같은 결과를 준다
     assert.match(refs, /used in \d+ places/);
     assert.match(refs, /src\/auth\/service\.ts#AuthService\.login/);
     assert.match(text(await client.callTool({ name: 'wiki_term', arguments: { code: 'hashPassword', term: 'password hash', def: 'Hashes a password.' } })), /Term recorded/);
-    assert.match(text(await client.callTool({ name: 'wiki_term', arguments: { code: 'Missing', term: 'x', def: 'y' } })), /No symbol `Missing`/);
+    assert.match(text(await client.callTool({ name: 'wiki_term', arguments: { code: 'Missing', term: 'x', def: 'y' } })), /`Missing` was not found in the current code/);
     assert.doesNotMatch(text(await client.callTool({ name: 'wiki_term', arguments: { code: 'AuthService', term: 'auth', def: 'Auth.' } })), /matches \d+ symbols/);
     assert.match(text(await client.callTool({ name: 'wiki_tasks_add', arguments: { kind: 'explain', path: 'src/util/helpers.ts#ids' } })), /Queued 1 new tasks/);
     const next = text(await client.callTool({ name: 'wiki_tasks_next', arguments: {} }));

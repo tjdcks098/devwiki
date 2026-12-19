@@ -7,7 +7,7 @@
 - 작업을 시작할 때 MCP `wiki_brief`로 전체 방향을 읽으세요. MCP가 없으면 `devwiki brief`를 실행하세요.
 - 파일을 고치거나 만들기 전에 `wiki_context_for`(MCP가 없으면 `devwiki context <경로>`)로 그 파일에 걸린 결정을 확인하세요.
 - 결정은 날짜와 근거가 붙은 과거 판단입니다. 지금 상황과 맞지 않으면 조용히 따르거나 어기지 말고 사용자에게 확인하세요.
-- 새로 정한 설계 선택은 `wiki_propose`로 남기세요. 승인된 문서 파일은 직접 고치지 마세요(연결 대상은 `wiki_propose_link`).
+- 새로 정한 설계 선택은 `wiki_propose`로 남기세요. 승인된 문서 파일은 직접 고치지 마세요(연결 대상은 `wiki_propose_link`). 예외로, 본문 백틱에 `old:`(지워진 코드)·`ext:`(저장소 밖 이름) 표시만 붙이는 것은 직접 고쳐도 됩니다.
 
 ### 비전
 AI와 사람이 함께 보는, 방향을 잃지 않게 하는 프로젝트 위키
@@ -23,6 +23,7 @@ AI와 사람이 함께 보는, 방향을 잃지 않게 하는 프로젝트 위�
 - GOAL-004 AI용 인터페이스와 사람용 GUI가 같은 데이터를 본다
 
 ### 지켜야 할 결정 (must)
+- DEC-119 문서 본문의 백틱 코드 이름은 지금 코드에서 구조로 찾아 없으면 경고하고, 일부러 쓰는 없는 이름은 백틱 안 old:(옛 코드)·ext:(저장소 밖 이름)로 표시한다
 - DEC-117 패키지는 언어 모듈의 packages 훅이 manifest를 읽어 인식하고, 색인 meta에 JSON으로 저장하며, import 해석은 상대 경로·tsconfig 별칭·패키지 이름 순으로 그 목록을 쓴다
 - DEC-114 옛 판 DevWiki는 더 새 판이 고친 위키를 고치지 않는다: 판 묶음(INTENT_RULES_VERSION·EXTRACTOR_VERSION·SCHEMA_VERSION)을 .devwiki/format.yaml에 적고, writeFileAtomic이 쓰기 전에 비교해 옛 판이면 쓰기를 거부하며 읽기는 알림과 함께 계속한다
 - DEC-112 실행기는 src/core/llm의 제공자 인터페이스(LlmProvider)로 LLM을 부르고, 첫 제공자는 선택 의존성 @anthropic-ai/sdk로 부르는 Claude다. 설정 llm.provider가 none(기본)이면 돌지 않으며(GUI 설정 화면이나 CLI에서 동의를 받고 켠다), API 키는 위키 밖 OS 암호화 보관소에 사용자 전체로 두고, 한 번에 하나만 돈다
@@ -42,6 +43,5 @@ AI와 사람이 함께 보는, 방향을 잃지 않게 하는 프로젝트 위�
 - DEC-091 AI 해소의 사람 확인은 사용자가 고른 주요 코드(config의 review.watch)에 걸린 것만 받는다. 고른 것이 없으면 지금처럼 모두 받고, 나머지는 메모와 함께 기록만 남긴다
 - DEC-090 언어 지원이 새로 생긴 파일(전에 파싱하지 않고 기록한 파일)은 EXTRACTOR_VERSION과 상관없이 다음 갱신에서 다시 파싱한다
 - DEC-089 언어 처리는 tree-sitter 쿼리 기반 공통 엔진으로 한다: 지원 언어는 자체 쿼리(queries/<언어>.scm), 자체 쿼리가 없는 언어는 문법 패키지 tags.scm으로 기본 지원(비공개·주석 없음)하고, 기존 Rust·TS는 결과가 완전히 같을 때만 바꾼다
-- DEC-084 결정 수명 관리: 최근 30일에 쓰인 결정은 쓸 때 AI가 지금 흐름과 비교하고, 안 쓰인 결정만 AI가 흐름 요약을 보고 골라 사람에게 재확인받는다. 폐기는 retired 상태로 남긴다
-- 외 12개는 `wiki_brief`로 보세요.
+- 외 13개는 `wiki_brief`로 보세요.
 <!-- devwiki:end -->

@@ -4134,9 +4134,9 @@ const decode = (part: string): string => {
 /** 용어집을 불러와 모든 Markdown과 코드 화면에 넣는다. 위키가 바뀌면(wiki_term) 다시 불러온다 */
 function useGlossary(): GlossaryView {
   const { data } = useLoad(() => get<GlossaryItem[]>('glossary'), []);
-  const [view, setView] = useState<GlossaryView>({ terms: new Map(), gotoLabel: '' });
+  const [view, setView] = useState<GlossaryView>({ terms: new Map(), gotoLabel: '', markLabels: { old: t('gui.code.markOld'), ext: t('gui.code.markExt') } });
   useEffect(() => {
-    if (data) setView({ terms: new Map(data.map(i => [i.code, i])), gotoLabel: t('gui.term.gotoCode') });
+    if (data) setView({ terms: new Map(data.map(i => [i.code, i])), gotoLabel: t('gui.term.gotoCode'), markLabels: { old: t('gui.code.markOld'), ext: t('gui.code.markExt') } });
   }, [data]);
   return view;
 }

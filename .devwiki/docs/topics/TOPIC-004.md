@@ -20,6 +20,7 @@ created_at: 2026-12-18
 - 이미 있는 문서의 covers는 `wiki_propose_link`로 더하거나 뺀다. 사람이 승인한 문서는 연결 제안으로 담겨 검토 탭에서 승인할 때 반영되고, 주제 페이지 등은 바로 반영된다. 끊긴 연결은 옛 대상을 빼고 이동 후보를 더하는 제안 하나로 옮긴다(`src/core/intent/linkProposals.ts`, [[DEC-102]] 제안).
 - 문서를 쓸 때 covers 중 지금 없는 대상은 적은 대로 저장하되 이유와 후보를 알린다([[DEC-054]] 제안). 이유는 파일 없음·glob에 맞는 파일 없음·심볼을 읽지 못하는 언어·심볼 없음·색인 제외 경로 다섯이다(`src/core/link/links.ts#missingReason`). 색인 제외 경로는 후보 없이 covers에서 빼라고 알린다. `wiki_propose` 응답, 편집 뒤 알림([[DEC-055]] 제안), 할 일 탭의 끊긴 연결이 같은 판정(`src/core/link/links.ts#coverIssue`)을 쓴다.
 - 모든 문서는 본문이 값을 인용한 상수 이름도 연결로 읽는다(값 인용, 출처 `value`, `src/core/wiki/refs.ts#bodyConstRefs`, [[DEC-081]] 제안). 인라인 코드의 밑줄 있는 대문자 이름(`CAMP_RANGE`, `life::CAMP_RANGE`)을 색인 심볼로 푼다. 같은 이름이 여럿이면 `mod::` 단서, covers 안, 전에 연결한 것 순으로 고르고, 그래도 여럿이면 문서 경고를 낸다. 색인에 없는 이름은 비슷한 이름과 함께 문서 경고로 알리되, 코드 파일 본문에 나오는 이름(환경 변수 등)은 빼고 본다(`src/core/wiki/refs.ts#constRefWarnings`).
+- **코드에 없는 이름 경고**: 대체·거절·폐기되지 않은 모든 문서는 본문 백틱의 코드 이름이 지금 코드에 있는지 본다(`src/core/wiki/codeNames.ts#unknownCodeNameWarnings`, [[DEC-119]] 제안). 색인 심볼, 코드 글자의 이름 사슬, 타입 정의 범위(필드·enum 값), 모듈 파일 순으로 찾아(`src/core/wiki/codeNames.ts#codeNameChecker`) 못 찾으면 비슷한 이름과 함께 문서 경고로 알린다. 일부러 쓰는 없는 이름은 백틱 안에 `old:`(옛 코드)·`ext:`(저장소 밖 이름)를 붙여 검사에서 뺀다. 같은 확인기가 `wiki_term`의 경고와 brief의 못 찾은 용어(`src/core/api.ts#termsNotInCode`)도 거른다.
 
 ## 상태
 

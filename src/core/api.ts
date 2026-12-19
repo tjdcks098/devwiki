@@ -15,6 +15,7 @@ import { newerFormat } from './format.ts';
 import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
+import { codeNameChecker } from './wiki/codeNames.ts';
 import { dirDeps, dirGraph, fileDeps, packageGraph, packageList, type DirDeps, type DirGraph, type FileDeps, type PackageGraph, type PackageList, type PackageView } from './code/deps.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
@@ -963,6 +964,14 @@ export interface ServeOptions {
   source: string;
 }
 
+/** 용어집의 코드 이름 중 지금 코드에서 찾지 못한 것. 색인에 없어도 필드·enum 값·모듈 경로로 코드에 있으면 뺀다 */
+function termsNotInCode(wiki: Wiki): string[] {
+  const missing = missingTerms(wiki.db, loadGlossary(wiki.paths.glossary));
+  if (!missing.length) return [];
+  const checker = codeNameChecker(wiki.db, wiki.root);
+  return missing.filter(code => !checker.exists(code));
+}
+
 /** brief 렌더링. MCP·CLI와 세션 시작 hook이 같은 내용을 보도록 한 곳에서 만든다. */
 function renderBriefFor(wiki: Wiki): Brief {
   return renderBrief(wiki.db, wiki.t, {
@@ -970,7 +979,7 @@ function renderBriefFor(wiki: Wiki): Brief {
     staleTop: wiki.config.brief.staleTop,
     openRequests: loadRequests(wiki.paths).filter(r => r.status === 'open'),
     reconfirm: reconfirmBriefLines(reconfirmStatus(lifeCtx(wiki)), wiki.t, wiki.config.brief.reconfirmTop),
-    missingTerms: missingTerms(wiki.db, loadGlossary(wiki.paths.glossary)),
+    missingTerms: termsNotInCode(wiki),
     ...(taskBriefLine(wiki) && { tasks: taskBriefLine(wiki)! }),
   });
 }
@@ -1516,7 +1525,9 @@ export function writeTerm(wiki: Wiki, input: TermInput): { code: string; found: 
     return next;
   });
   const locations = input.remove ? [] : (termLocations(wiki.db, { [code]: next[code]! }).get(code) ?? []);
-  return { code, found: input.remove ? true : locations.length > 0, removed: !!input.remove, locations };
+  // 색인 심볼이 아니어도(필드·enum 값·모듈 경로) 코드에 있으면 찾은 것으로 본다. 경고가 정말 없는 이름에만 나와야 무시되지 않는다
+  const found = input.remove || locations.length > 0 || codeNameChecker(wiki.db, wiki.root).exists(code);
+  return { code, found, removed: !!input.remove, locations };
 }
 
 /** 문서 본문의 코드 이름 중 색인에 있는데 용어가 없는 것 (wiki_propose가 AI에게 등록을 권한다) */

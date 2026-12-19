@@ -31,6 +31,9 @@ Applicability:
 ApprovalEdits:
   term: 승인 뒤 바뀐 문서
   def: 승인 뒤 직접 바뀐 문서를 diff로 보고 받아들이거나 되돌리는 검토 탭 영역.
+bodyCodeNames:
+  term: 검사할 본문 코드 이름
+  def: "본문 백틱 중 코드 이름 꼴인 것. old:·ext: 표시, 값 인용 상수(대문자 이름), 코드 블록 안은 뺀다."
 bodyConstRefs:
   term: 값 인용 풀기
   def: 본문이 백틱으로 인용한 상수 이름을 색인 심볼로 이어 값 인용 연결을 만든다. 못 찾으면 경고한다.
@@ -59,6 +62,10 @@ claudeProvider:
 closeRequest:
   term: 요청 닫기
   def: 요청을 완료나 보류로 닫고 메모와 바뀐 파일을 남긴다.
+codeNameChecker:
+  term: 코드 이름 확인기
+  def: 문서 본문의 백틱 이름이 지금 코드에 있는지 색인 심볼, 코드 글자의 이름 사슬, 타입 정의 범위, 모듈 파일 순으로 찾는다. 처음
+    물을 때 색인과 코드 파일을 한 번 읽는다.
 computeLinks:
   term: 연결 계산
   def: 문서마다 covers·본문 링크·값 인용을 대상 코드와 잇고, 검토 기록과 견줘 정상·stale·끊김을 정한다.
@@ -107,6 +114,10 @@ docTable:
 DocType:
   term: 문서 종류
   def: 의도 문서의 종류(vision, goal, decision, topic, milestone 등).
+docWarnings:
+  term: 문서 경고 모음
+  def: 문서 읽기 경고, 값 인용 상수 경고, 코드에 없는 이름 경고, 넓은 본문 연결 경고를 한데 모은다. 현황·제안 응답·편집 push가
+    같이 쓴다.
 enqueue:
   term: 큐에 담기
   def: 작업을 큐에 넣는다. 같은 파일의 설명은 합치고 넘치면 나누며, 묶음으로 보낸 작업에는 합치지 않는다.
@@ -258,6 +269,9 @@ loadParsers:
 loadProvider:
   term: 제공자 고르기
   def: 설정 llm.provider에 맞는 제공자를 돌려준다. none이면 실행기를 멈춘다.
+markOf:
+  term: 이름 표시 읽기
+  def: 백틱 글자에서 old:(옛 코드)·ext:(저장소 밖 이름) 접두어를 떼어 표시 종류와 이름을 돌려준다.
 markSeen:
   term: 봤음 기록
   def: 문서를 본 때의 내용을 브라우저에 기억해 '본 뒤 바뀜'을 판단한다.
@@ -520,9 +534,15 @@ TermEntry:
 termsIn:
   term: 글에 나온 용어
   def: 글에 이름(마지막 조각)이 식별자로 나온 용어의 코드 이름을 고른다. AI 세션 작업 글에 붙일 용어를 고를 때 쓴다.
+termsNotInCode:
+  term: 코드에 없는 용어
+  def: 용어집의 코드 이름 중 색인 심볼도 아니고 코드 이름 확인기로도 찾지 못한 것. brief의 못 찾은 용어 경고에 쓴다.
 topicTreeOf:
   term: 주제 목차
   def: 주제 페이지를 상위 주제로 엮은 목차 트리.
+unknownCodeNameWarnings:
+  term: 코드에 없는 이름 경고
+  def: 대체·거절·폐기되지 않은 문서마다 본문 백틱 이름 중 지금 코드에서 찾지 못한 것을 비슷한 이름과 함께 문서 경고로 만든다.
 updateFile:
   term: 잠금 안 고치기
   def: 파일 잠금을 잡은 채 다시 읽고 고치고 쓴다. 여러 프로세스가 동시에 고쳐도 변경이 사라지지 않는다.

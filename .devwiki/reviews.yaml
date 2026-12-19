@@ -17,11 +17,11 @@ DEC-004:
     note: schema.ts는 migrate가 쓰기 잠금 안에서 버전을 다시 읽게만 바뀌었다(DEC-097 제안). index.db는 여전히
       다시 만들 수 있는 캐시이고 스키마·표는 그대로다.
   structure:src/core/intent/**:
-    hash: 4f967a629a51544c51597e7daef908a9be12b1dd
+    hash: 8a06ff72bedb0ec204ba8f7e5338b78bd40a9f92
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: intent/sync.ts가 판 비교(format.ts)를 import하게 됐을 뿐, 원본은 Markdown이고 index.db는
-      다시 만드는 캐시라는 구조는 그대로다.
+    note: sync.ts의 docWarnings에 코드에 없는 이름 경고를 더했을 뿐이고, 경고는 Markdown 원본을 읽어 그때 계산하며
+      index.db에 새로 저장하는 것이 없다. 원본은 Markdown, index.db는 캐시라는 결정과 맞다.
 DEC-005:
   src/core/link/links.ts:
     hash: 639b546e8b10083ce7c2664f510a2741ef5efba9
@@ -179,20 +179,22 @@ DEC-020:
     hash: 95d7bf64fc7ab76d37d5b8e586768fe026871301
     reviewed_at: 2026-12-19
   src/web/ui/markdown.tsx:
-    hash: 3065c53caecc095464c15ca5c2d52b47ac098147
-    reviewed_at: 2026-12-19
+    hash: 70c4a664cb85591c7c70be1faeedd028643493c0
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: markdown.tsx는 주석 문구만 바꿨다(점선 밑줄→형광펜). 여전히 HTML 문자열 없이 Preact 요소로 그린다.
+    note: "markdown.tsx의 old:/ext: 표시는 Preact 요소(code)로만 그리고 HTML 문자열을 쓰지 않는다. 서버 보안
+      규칙과 무관한 변경이라 결정과 맞다."
 DEC-021:
   structure:src/cli/**:
     hash: 89653156f0ce9a6314753130c39aa804e6836acf
     reviewed_at: 2026-12-19
   structure:src/core/api.ts:
-    hash: 907bb5894309cfdff1b5d8d1c3851d6551033b74
+    hash: 2ad56cacf95e462acbc7daa7207ea8995bdc275f
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 옛 판 판단은 core(format.ts)와 api.olderVersionNotice에 두고 MCP·hook은 그 함수만 부른다.
-      core/api에 도메인 로직을 두는 구조 그대로다.
+    note: 코드 이름 확인은 core(src/core/wiki/codeNames.ts)에 두고 api.ts의
+      writeTerm·termsNotInCode와 sync.ts docWarnings가 부른다. MCP·CLI·GUI는 그 결과만 받으며
+      어댑터에 도메인 로직을 넣지 않았다.
     confirmed_at: 2026-12-20
   structure:src/git/**:
     hash: e785daa541448d7ddcb063dc4f4dd4bc5dc436dc
@@ -319,8 +321,11 @@ DEC-037:
     reviewed_by: ai
     note: model.ts에 covers 종류 하나(structure)를 더했다. 위키 기능 위치·links 출처 열 규칙은 그대로.
   structure:src/core/wiki/**:
-    hash: 0052c05815b87ccf45fd53896117be7545d26c48
-    reviewed_at: 2026-12-19
+    hash: e84c399e97841e5be19b083dc94eec67752b3f0b
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 새 위키 기능 codeNames.ts를 src/core/wiki/에 두었다. 스키마·links 테이블은 바꾸지 않았고 경고만
+      계산한다. 위키 기능을 src/core/wiki/에 모은다는 결정과 맞다.
 DEC-038:
   src/core/wiki/page.ts#recentPages:
     hash: a52007345078479b6ab1cd88dfdf5066dcd526b9
@@ -398,10 +403,11 @@ DEC-043:
     reviewed_by: ai
     note: startServer 변경은 패키지 읽기 경로 2개 추가뿐이고 문서 이전·이미지 읽기 경로는 그대로다.
   src/web/ui/markdown.tsx:
-    hash: 3065c53caecc095464c15ca5c2d52b47ac098147
-    reviewed_at: 2026-12-19
+    hash: 70c4a664cb85591c7c70be1faeedd028643493c0
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: markdown.tsx의 링크·이미지 처리는 바꾸지 않았다(주석만).
+    note: "markdown.tsx 변경은 백틱 old:/ext: 표시를 그리는 분기 추가뿐이다. 문서 링크 [[ID]] 처리·루트 기준
+      경로·이미지 표시는 그대로다."
 DEC-045:
   src/core/code/extract.ts#EXTRACTOR_VERSION:
     hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
@@ -419,10 +425,11 @@ DEC-045:
     note: INTENT_RULES_VERSION을 지문에 섞는 규칙은 그대로다(값 9 유지). 상수 위치만 src/core/format.ts로
       옮겼다(DEC-114 제안). 본문의 sync.ts 위치 서술은 사람이 고칠지 정할 일로 사용자에게 알린다.
   src/core/wiki/refs.ts:
-    hash: f92c47d991064b697c55b854007cca3c2d74ecef
-    reviewed_at: 2026-12-19
+    hash: 4596fa1dd214b1eb9e1998b6ccd17a9ba2a47326
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: refs.ts의 본문 연결 규칙을 바꿔 INTENT_RULES_VERSION을 8에서 9로 올렸다. 결정대로다.
+    note: refs.ts는 editDistance를 export로 바꾼 것뿐이다. 새 코드 이름 경고는 index에 저장하지 않고 그때
+      계산하므로 의도 문서에서 인덱스를 만드는 규칙이 바뀌지 않아 INTENT_RULES_VERSION을 올릴 필요가 없다.
 DEC-046:
   src/core/format.ts#INTENT_RULES_VERSION:
     hash: c6c74b4cc344714501a7fa44569c0876bd889ddf
@@ -464,10 +471,11 @@ DEC-050:
     reviewed_by: ai
     note: schema.ts의 표·열은 그대로라 검토 화면 표시와 무관하다(migrate 잠금만 바뀜).
   src/core/intent/sync.ts:
-    hash: 4d51446af6aaa9db4068c14bbf0c41ce3be7cd1a
+    hash: ca8d6a2d934309807f334fc8d62833e0d858eeb3
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: sync.ts 변경은 옛 판 쓰기 막기뿐이고, 검토 화면에 covers를 보이는 동작과는 무관하다.
+    note: sync.ts는 docWarnings에 경고 하나를 더했을 뿐 covers 표시(승인 후 추적·대상 없음·추적 안 함) 로직은 바꾸지
+      않았다.
 DEC-051:
   src/core/search.ts#searchDocs:
     hash: 4830756c044aea7ef57359714b538dc9d4dc5e42
@@ -762,11 +770,10 @@ DEC-072:
     note: dev 감시가 서버를 다시 띄우면 여전히 새로 고친다. dev가 아닌 재시작만 토큰을 다시 받는다.
 DEC-074:
   src/web/ui/style.css:
-    hash: 2468ad61e12ba4ad0a6d518382dfcf412c252062
+    hash: 216cf0c0e7e0e093500e50b0f3ec397db0a25a02
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: style.css에는 .package-card(테두리·여백·제목 크기)만 더했다. 버튼 규칙(호버 효과, 손가락 커서 없음)은
-      건드리지 않았다.
+    note: style.css에 code.code-old·code.code-ext 두 규칙만 더했다. 버튼 호버·커서 규칙은 건드리지 않았다.
 DEC-075:
   structure:src/core/usage/**:
     hash: 98b36d89a88e8ab5de3ff3963158b206d822083a
@@ -805,11 +812,10 @@ DEC-077:
       합치고, 쓰지 않던 HubProject 별칭을 지웠다.
 DEC-078:
   src/web/ui/style.css:
-    hash: 2468ad61e12ba4ad0a6d518382dfcf412c252062
+    hash: 216cf0c0e7e0e093500e50b0f3ec397db0a25a02
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: style.css에는 .package-card만 더했다. 구조 탭의 "패키지 의존" 버튼은 기존 보기 전환 버튼 줄(왼쪽)에 같은
-      모양으로 붙였다.
+    note: style.css에 인라인 code 표시 규칙 두 개만 더했다. 버튼 묶음 배치는 바꾸지 않았다.
 DEC-079:
   src/core/code/source.ts#isBinaryContent:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
@@ -1063,10 +1069,10 @@ DEC-092:
     hash: a6ef45b2ba0853b85ae12e26446fba22e9b144e1
     reviewed_at: 2026-12-19
   src/web/ui/markdown.tsx:
-    hash: 3065c53caecc095464c15ca5c2d52b47ac098147
-    reviewed_at: 2026-12-19
+    hash: 70c4a664cb85591c7c70be1faeedd028643493c0
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: markdown.tsx는 주석만 바뀌었고 경로 검사·이미지 제한은 그대로.
+    note: markdown.tsx 변경은 표시용 code 요소뿐이고 요청·파일 경로·iframe 처리는 바꾸지 않았다.
 DEC-093:
   src/core/fsx.ts:
     hash: 656bf6d7a23e310acf8d434ed5b31afff27e970b
@@ -1081,11 +1087,10 @@ DEC-093:
     hash: 7b2b00630d272fc2e73205ee40f6125071c6f324
     reviewed_at: 2026-12-19
   src/core/intent/sync.ts:
-    hash: 4d51446af6aaa9db4068c14bbf0c41ce3be7cd1a
+    hash: ca8d6a2d934309807f334fc8d62833e0d858eeb3
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: writeFileAtomic은 임시 파일+rename 그대로이고 앞에 판 검사(guardWikiWrite)만 더했다.
-      format.yaml도 같은 방식으로 쓴다. sync.ts의 updateFile 잠금 구조도 그대로다.
+    note: sync.ts 변경은 읽기 전용 경고 계산 추가뿐이고 위키 파일 쓰기·잠금 경로는 바뀌지 않았다.
   src/core/lifecycle/reconfirm.ts#locked:
     hash: 233efd5697e309b2a452d502aa7ba134f78ffcef
     reviewed_at: 2026-12-19
@@ -1383,8 +1388,13 @@ DEC-104:
     hash: 6a168a5fd02557560addcc2377cc1ddb89e0c2f2
     reviewed_at: 2026-12-19
   src/core/api.ts#writeTerm:
-    hash: 0025c17f0f6206e7b976de66948bddcda487a8df
-    reviewed_at: 2026-12-19
+    hash: 17fa7c858434711304cb8696b4480a20aac09d93
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: "writeTerm은 여전히 용어를 glossary.yaml에 모으고, found 판정만 색인 심볼에 더해 코드 이름 확인기로
+      넓혔다(경고하고 저장). GlossaryContext에는 old:/ext: 툴팁 글자(markLabels)를 더했고 용어 형광펜
+      표시는 그대로다. 본문은 코드 이름을 백틱으로 쓴다는 결정과 맞고, DEC-119가 그 위에 이름 확인을 더한다."
+    confirmed_at: 2026-12-20
   src/core/glossary/glossary.ts:
     hash: e5a95bc2817fb4091ffb62cb185486957ef7a6c1
     reviewed_at: 2026-12-20
@@ -1395,8 +1405,12 @@ DEC-104:
     hash: ceb1380a69660b47b020073777a00cdad58fe814
     reviewed_at: 2026-12-19
   src/web/ui/markdown.tsx#GlossaryContext:
-    hash: f521eb8f716cc5657334fef853a02589238b7621
-    reviewed_at: 2026-12-19
+    hash: c80fb1488532f1dfe2aa75fc9e7e7d0681f1ce11
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: "writeTerm은 여전히 용어를 glossary.yaml에 모으고, found 판정만 색인 심볼에 더해 코드 이름 확인기로
+      넓혔다(경고하고 저장). GlossaryContext에는 old:/ext: 툴팁 글자(markLabels)를 더했고 용어 형광펜
+      표시는 그대로다. 본문은 코드 이름을 백틱으로 쓴다는 결정과 맞고, DEC-119가 그 위에 이름 확인을 더한다."
   src/web/ui/markdown.tsx#TermText:
     hash: 6bbcf4ded3077ee1a21c8da906d6fff60a440e3f
     reviewed_at: 2026-12-19
@@ -1719,6 +1733,22 @@ DEC-118:
   src/web/ui/main.tsx#PackagePanel:
     hash: a68f6641cb177ec22ca40c76afc83cac81293662
     reviewed_at: 2026-12-20
+DEC-119:
+  src/core/api.ts#termsNotInCode:
+    hash: 9d2e9a291a966ae41eb6fa65c3ea6d748065b274
+    reviewed_at: 2026-12-20
+  src/core/api.ts#writeTerm:
+    hash: 17fa7c858434711304cb8696b4480a20aac09d93
+    reviewed_at: 2026-12-20
+  src/core/intent/sync.ts#docWarnings:
+    hash: 1a34cc40dba51c66daf888dbb7df505aa5e8f1af
+    reviewed_at: 2026-12-20
+  src/core/wiki/codeNames.ts:
+    hash: b97d12d7187ba7ec6a616cdc2d7a946fe31ccd50
+    reviewed_at: 2026-12-20
+  src/web/ui/markdown.tsx#inline:
+    hash: 0466db78a6dc4a7252bbf48a76840aff7fec3f22
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
     hash: ad7ecb5fd53e88e44d232679fbc89ec846f772c4
@@ -1728,10 +1758,11 @@ GOAL-003:
       manifest를 읽어 자동으로 채우고(AI 토큰 없음), manifest가 바뀔 때만 다시 읽는다. 목표와 맞다.
 GOAL-004:
   structure:src/core/api.ts:
-    hash: 907bb5894309cfdff1b5d8d1c3851d6551033b74
+    hash: 2ad56cacf95e462acbc7daa7207ea8995bdc275f
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 옛 판 알림은 api.olderVersionNotice 하나로 MCP·hook이 같은 판단을 본다.
+    note: 코드 이름 경고는 docWarnings 한 곳에서 만들어 MCP 제안 응답·편집 push·CLI 현황·GUI 문서 경고가 같은
+      데이터를 본다.
     confirmed_at: 2026-12-20
 NOGO-001:
   src/core/search.ts:
@@ -1791,19 +1822,17 @@ TOPIC-001:
     note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
       용어집 프롬프트 키뿐이다.
   src/core/i18n/en.ts:
-    hash: 38b5aed3ff0e90d9a318cc56e06c720349d2132a
+    hash: 1e9256e08b6c8fc9809bb61a0e223d81edb390ba
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
-      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
-      api.ts에 있다. i18n ko·en 1240개로 맞음.
+    note: i18n 변경은 경고 문구·MCP 안내·GUI 툴팁 문구 추가와 termNoCode 문구 수정뿐이다. TOPIC-001의 세 층·코드
+      배치 서술과 어긋나지 않는다.
   src/core/i18n/ko.ts:
-    hash: a3af432b4e11a70fded96c2695dae9ded3f015a9
+    hash: acb2385f3cb853e6c0da6911625cd30f3945ea0c
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
-      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
-      api.ts에 있다. i18n ko·en 1240개로 맞음.
+    note: i18n 변경은 경고 문구·MCP 안내·GUI 툴팁 문구 추가와 termNoCode 문구 수정뿐이다. TOPIC-001의 세 층·코드
+      배치 서술과 어긋나지 않는다.
   src/core/llm/keystore.ts:
     hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
     reviewed_at: 2026-12-19
@@ -2000,10 +2029,11 @@ TOPIC-003:
     note: 흐름 6번(비전 개정)과 '승인 뒤 바뀐 내용' 절을 더했다. doclog·reconfirm 쓰기는 원자적·잠금으로 바뀌었고 서술과
       어긋나지 않는다.
   src/core/intent/sync.ts:
-    hash: 4d51446af6aaa9db4068c14bbf0c41ce3be7cd1a
+    hash: ca8d6a2d934309807f334fc8d62833e0d858eeb3
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 동기화 문단에 옛 판이면 쓰지 않는다는 것과 INTENT_RULES_VERSION 위치를 더했다.
+    note: sync.ts에 문서 경고 하나를 더했을 뿐 의도 문서의 종류·승인 흐름은 바뀌지 않았다. 새 경고 설명은 TOPIC-004 연결
+      대상 절에 적었다.
   src/core/lifecycle/reconfirm.ts#reconfirmStatus:
     hash: ec61527f173d3983a02a99c2c05b53bfa329a785
     reviewed_at: 2026-12-19
@@ -2013,6 +2043,9 @@ TOPIC-003:
     reviewed_by: ai
     note: 재확인 시험은 기록 문구 기대값만 kept (user)로 맞췄다. 시험 내용·서술은 그대로.
 TOPIC-004:
+  src/core/api.ts#termsNotInCode:
+    hash: 9d2e9a291a966ae41eb6fa65c3ea6d748065b274
+    reviewed_at: 2026-12-20
   src/core/fsx.ts#updateFile:
     hash: 3389b0655d1c50d24c2eb1bf81dd70716ce83cea
     reviewed_at: 2026-12-19
@@ -2058,6 +2091,12 @@ TOPIC-004:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 연결 대상 절에 구조 연결·넓은 연결 경고, 검토 뒤 바뀐 내용 절에 구조 글 diff를 적었다.
+  src/core/wiki/codeNames.ts#codeNameChecker:
+    hash: 3f755cb12dc6b507aa34d270b2d5bcf895c021c3
+    reviewed_at: 2026-12-20
+  src/core/wiki/codeNames.ts#unknownCodeNameWarnings:
+    hash: 4031f9f8ee66fb16810d9d02210ca1b877634ce7
+    reviewed_at: 2026-12-20
   src/core/wiki/refs.ts#bodyConstRefs:
     hash: 4dd1364831a2bc49003e82465fbdeea947cf7a99
     reviewed_at: 2026-12-19
@@ -2199,10 +2238,13 @@ TOPIC-008:
     reviewed_by: ai
     note: 화면 표에 설정 행(#/settings, 톱니 링크, API)을 더했다.
   src/web/ui/markdown.tsx:
-    hash: 3065c53caecc095464c15ca5c2d52b47ac098147
-    reviewed_at: 2026-12-19
+    hash: 70c4a664cb85591c7c70be1faeedd028643493c0
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: markdown.tsx 변경은 주석뿐이고, 용어 표시 방식은 TOPIC-013에 적었다.
+    note: "markdown.tsx의 old:/ext: 표시를 TOPIC-008 링크와 칩 절에 문단으로 더했고 나머지 서술은 그대로 맞다."
+  src/web/ui/markdown.tsx#inline:
+    hash: 0466db78a6dc4a7252bbf48a76840aff7fec3f22
+    reviewed_at: 2026-12-20
 TOPIC-009:
   scripts/prepare.mjs:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5

@@ -10,6 +10,7 @@ import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
 import { pruneSnapshots, recordResolution, snapshotReviewed } from '../link/snapshots.ts';
 import type { WikiPaths } from '../paths.ts';
 import { broadBodyLinkWarnings, constRefWarnings, extractDocRefs, resolveRef } from '../wiki/refs.ts';
+import { unknownCodeNameWarnings } from '../wiki/codeNames.ts';
 import { localDate } from '../time.ts';
 import { DOC_STATUSES, type DocStatus, type IntentDoc } from './model.ts';
 import type { DocWarning } from './parse.ts';
@@ -279,7 +280,7 @@ export interface IntentStatus {
  * 동기화 결과(SyncResult)의 경고에는 넣지 않는다. 동기화는 편집마다 hook에서 돌아 코드 파일을 읽을 여유가 없다.
  */
 export function docWarnings(db: Db, root: string, loaded: LoadedDocs): DocWarning[] {
-  return [...loaded.warnings, ...constRefWarnings(db, root, loaded.docs), ...broadBodyLinkWarnings(db, loaded.docs)];
+  return [...loaded.warnings, ...constRefWarnings(db, root, loaded.docs), ...unknownCodeNameWarnings(db, root, loaded.docs), ...broadBodyLinkWarnings(db, loaded.docs)];
 }
 
 /** 인덱스 기준의 현황. 경고는 문서를 다시 읽어 구한다 (읽기만 하고 아무것도 쓰지 않는다). */
