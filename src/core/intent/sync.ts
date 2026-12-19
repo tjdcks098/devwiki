@@ -2,6 +2,7 @@ import type { Db } from '../db/adapter.ts';
 import { existsSync } from 'node:fs';
 import { DevWikiError } from '../errors.ts';
 import { updateFile } from '../fsx.ts';
+import { INTENT_RULES_VERSION, newerFormat } from '../format.ts';
 import { syncApprovals } from './approvals.ts';
 import type { Translate } from '../i18n/index.ts';
 import { computeLinks, crowdedSymbols, inWatch, resolveLinks, writeLinks, type CrowdedSymbol } from '../link/links.ts';
@@ -60,11 +61,6 @@ function readCache(db: Db): DocsCache | undefined {
  * - 지문이 같으면 Markdown을 다시 읽지 않고 캐시한 문서로 연결만 다시 계산한다.
  * 캐시에는 읽지 못한 문서 수도 들어 있어, 깨진 문서가 있을 때 검토 기록을 정리하지 않는 규칙(DEC-012)이 그대로 지켜진다.
  */
-/**
- * 문서에서 인덱스를 만드는 규칙(문서 링크·본문 코드 링크 추출 등)이 바뀌면 올린다.
- * 지문에 섞여 있어, 파일이 그대로여도 새 규칙으로 다시 만든다 (코드 쪽 EXTRACTOR_VERSION과 같은 역할, DEC-011).
- */
-const INTENT_RULES_VERSION = 9;
 
 const fingerprintOf = (paths: WikiPaths) => `r${INTENT_RULES_VERSION}:${docsFingerprint(paths)}`;
 
@@ -75,16 +71,18 @@ export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions =
   if (docsSame && options.codeChanged === false) {
     ctx.db.transaction(() => snapshotReviewed(ctx.db, ctx.paths.root));
     // 이 기능 전에 만든 위키: 문서가 바뀌기 전에 기준점을 잡아야, 그 뒤의 직접 수정이 기준점에 묻히지 않는다
-    if (!existsSync(ctx.paths.approvals)) syncApprovals(approvalCtx(ctx), now);
+    if (!existsSync(ctx.paths.approvals) && !newerFormat(ctx.paths.dir)) syncApprovals(approvalCtx(ctx), now);
     return resultFromIndex(ctx.db, cache);
   }
 
   const loaded: LoadedDocs = docsSame ? cache : loadDocs(ctx.paths);
+  // 더 새 판이 고친 위키면 읽기만 한다: 모르는 기록을 정리하지도, 검토 기록·승인 기준점을 쓰지도 않는다 (DEC-114)
+  const older = newerFormat(ctx.paths.dir) !== null;
   const { rows, reviewsChanged } = updateFile(ctx.paths.reviews, () => {
     const reviews = loadReviewsGuarded(ctx);
-    const computed = computeLinks(ctx.db, loaded.docs, reviews, localDate(now), loaded.unreadable === 0);
-    if (computed.reviewsChanged) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
-    return computed;
+    const computed = computeLinks(ctx.db, loaded.docs, reviews, localDate(now), !older && loaded.unreadable === 0);
+    if (computed.reviewsChanged && !older) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
+    return { ...computed, reviewsChanged: computed.reviewsChanged && !older };
   });
   // 검토 기록을 방금 썼으면 지문이 바뀌므로, 저장한 뒤의 지문을 캐시에 남긴다.
   const stored: DocsCache = { ...loaded, fingerprint: reviewsChanged ? fingerprintOf(ctx.paths) : fingerprint };
@@ -95,7 +93,7 @@ export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions =
     snapshotReviewed(ctx.db, ctx.paths.root);
     ctx.db.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', CACHE_KEY, JSON.stringify(stored));
   });
-  syncApprovals(approvalCtx(ctx), now);
+  if (!older) syncApprovals(approvalCtx(ctx), now);
   return {
     docs: loaded.docs.length,
     warnings: loaded.warnings,

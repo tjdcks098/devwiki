@@ -50,6 +50,15 @@ function logRawError(root: string, event: string | undefined, error: unknown): v
   }
 }
 
+/** 맥락을 넣을 수 있는 hook이면 알림을 앞에 붙인다. 막기·거부 출력은 그대로 둔다 */
+function withNotice(event: string, output: Record<string, unknown>, notice: string): Record<string, unknown> {
+  if (!['SessionStart', 'UserPromptSubmit', 'PostToolUse'].includes(event)) return output;
+  const current = output['hookSpecificOutput'] as { additionalContext?: string; permissionDecision?: string } | undefined;
+  if (current?.permissionDecision) return output;
+  const context = current?.additionalContext ? `${notice}\n\n${current.additionalContext}` : notice;
+  return { ...output, hookSpecificOutput: { ...current, hookEventName: event, additionalContext: context } };
+}
+
 async function main(): Promise<void> {
   let output: Record<string, unknown> = {};
   let wiki: Wiki | undefined;
@@ -62,6 +71,9 @@ async function main(): Promise<void> {
     const api: Api = await import('../core/api.ts');
     wiki = api.openWiki(root);
     output = await dispatch(api, wiki, input);
+    // 이 hook이 가리키는 DevWiki가 위키보다 옛 판이면 AI에게 알린다 (DEC-114). 실패하면 지금처럼 빈 출력이다 (DEC-023)
+    const notice = api.olderVersionNotice(wiki);
+    if (notice) output = withNotice(input.hook_event_name ?? '', output, notice);
   } catch (e) {
     logRawError(root, input.hook_event_name, e);
     output = {};

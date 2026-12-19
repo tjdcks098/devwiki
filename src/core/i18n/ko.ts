@@ -749,6 +749,8 @@ export const ko: Record<MessageKey, string> = {
   'gui.settings.modelsBuiltin': "모델 목록을 조회하지 못해 기본 목록을 보입니다: {error}",
   'gui.settings.effort': "effort",
   'gui.settings.effortHint': "높을수록 더 깊이 생각하고 토큰을 더 씁니다.",
+  'wiki.olderVersion': "이 위키는 더 새 판 DevWiki가 고쳤습니다(위키: {recorded} / 이 프로세스: {mine}). 옛 판이 고치면 새 판의 기록을 지울 수 있어 멈췄습니다. 이 프로세스를 다시 시작하세요: MCP는 /mcp에서 다시 연결하고, GUI는 서버를 다시 띄우고, CLI·hook은 DevWiki를 업데이트하세요.",
+  'wiki.olderVersionNotice': "⚠ DevWiki가 업데이트됐습니다(위키: {recorded} / 이 프로세스: {mine}). 이 프로세스는 옛 판이라 위키를 읽기만 하고 고치지 않습니다. 사용자에게 다시 시작을 안내하세요: MCP는 /mcp에서 다시 연결, GUI는 서버를 다시 띄우기.",
   'llm.apiError': "LLM 호출이 실패했습니다 ({status}): {detail}",
   'llm.refused': "모델이 작업 {id}를 거절했습니다. 작업은 큐에 남습니다.",
   'llm.truncated': "작업 {id}의 답이 길이 한도에서 잘렸습니다. 작업은 큐에 남습니다.",

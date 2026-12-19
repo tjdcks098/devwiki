@@ -24,6 +24,7 @@ import {
   getTriageBatch,
   submitWikiTriage,
   recordUsage,
+  olderVersionNotice,
   resolveStaleLinks,
   searchIntentDocs,
   writeIntentDoc,
@@ -61,7 +62,9 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     try {
       const text = await fn();
       recordUsage(wiki, { type: 'mcp.call', tool, ok: true });
-      return { content: [{ type: 'text', text }] };
+      // 업데이트 전부터 떠 있는 서버면 결과마다 다시 시작을 알린다 (DEC-114)
+      const notice = olderVersionNotice(wiki);
+      return { content: [{ type: 'text', text: notice ? `${notice}\n\n${text}` : text }] };
     } catch (e) {
       recordUsage(wiki, { type: 'mcp.call', tool, ok: false });
       const message = e instanceof DevWikiError ? e.format(t) : (e as Error).message;

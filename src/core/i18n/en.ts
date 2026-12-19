@@ -748,6 +748,8 @@ export const en = {
   'gui.settings.modelsBuiltin': "Could not list models, showing the built-in list: {error}",
   'gui.settings.effort': "Effort",
   'gui.settings.effortHint': "Higher thinks more deeply and uses more tokens.",
+  'wiki.olderVersion': "A newer DevWiki has changed this wiki (wiki: {recorded} / this process: {mine}). Stopped, because an older version can erase what the newer one recorded. Restart this process: reconnect MCP with /mcp, restart the GUI server, and update DevWiki for the CLI and hooks.",
+  'wiki.olderVersionNotice': "⚠ DevWiki has been updated (wiki: {recorded} / this process: {mine}). This process is older, so it only reads the wiki and does not change it. Ask the user to restart it: reconnect MCP with /mcp, or restart the GUI server.",
   'llm.apiError': "The LLM call failed ({status}): {detail}",
   'llm.refused': "The model declined task {id}. The task stays in the queue.",
   'llm.truncated': "The reply for task {id} was cut off at the length limit. The task stays in the queue.",

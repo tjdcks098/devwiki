@@ -11,6 +11,7 @@ import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, sa
 import { acceptExplanations, currentExplanationHash, explanationKey, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
 import { acquireRunLock, estimateTokens, explainRequest } from './tasks/run.ts';
 import { effectiveModel, loadProvider, type LlmModel, type LlmProvider, type LlmUsage } from './llm/provider.ts';
+import { newerFormat } from './format.ts';
 import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { loadGlossary, missingTerms, removeTerm, saveGlossary, setTerm, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
@@ -1275,6 +1276,15 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
   } finally {
     release();
   }
+}
+
+/**
+ * 이 위키를 더 새 판 DevWiki가 고쳤으면 다시 시작하라는 한 줄 (DEC-114). 이 프로세스는 그동안 위키를 읽기만 한다.
+ * MCP 결과와 hook 출력 앞에 붙인다
+ */
+export function olderVersionNotice(wiki: Wiki): string | null {
+  const newer = newerFormat(wiki.paths.dir);
+  return newer ? wiki.t('wiki.olderVersionNotice', newer) : null;
 }
 
 /** 키를 보관하는 제공자. 지금은 Claude 하나다 (실행기가 꺼져 있어도 키를 넣고 확인할 수 있다) */

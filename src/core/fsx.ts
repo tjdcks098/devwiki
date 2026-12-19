@@ -1,6 +1,7 @@
 import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DevWikiError } from './errors.ts';
+import { guardWikiWrite } from './format.ts';
 
 /** 잠금을 기다리는 최대 시간. hook이 오래 막히지 않게 짧게 둔다 */
 export const LOCK_WAIT_MS = 3000;
@@ -23,6 +24,8 @@ const codeOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? '';
  * 쓰다 만 빈 파일을 읽지 않는다.
  */
 export function writeFileAtomic(file: string, data: string): void {
+  // 위키를 더 새 판 DevWiki가 고쳤으면 옛 판은 쓰지 않는다 (DEC-114)
+  guardWikiWrite(file);
   const tmp = join(dirname(file), `.${basename(file)}.${process.pid}.${++seq}.tmp`);
   writeFileSync(tmp, data, 'utf8');
   for (let attempt = 0; ; attempt++) {

@@ -17,8 +17,11 @@ DEC-004:
     note: schema.ts는 migrate가 쓰기 잠금 안에서 버전을 다시 읽게만 바뀌었다(DEC-097 제안). index.db는 여전히
       다시 만들 수 있는 캐시이고 스키마·표는 그대로다.
   structure:src/core/intent/**:
-    hash: 1b9aa443c6e88f19c59731c0dc8b61ada48e44f4
-    reviewed_at: 2026-12-19
+    hash: 4f967a629a51544c51597e7daef908a9be12b1dd
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: intent/sync.ts가 판 비교(format.ts)를 import하게 됐을 뿐, 원본은 Markdown이고 index.db는
+      다시 만드는 캐시라는 구조는 그대로다.
 DEC-005:
   src/core/link/links.ts:
     hash: 639b546e8b10083ce7c2664f510a2741ef5efba9
@@ -112,10 +115,10 @@ DEC-016:
     note: resolveLinks가 drift도 해소하게 됐고, AI 해소는 여전히 note 필수·주체 기록
     confirmed_at: 2026-12-19
   src/mcp/server.ts:
-    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
-    reviewed_at: 2026-12-19
+    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: server.ts 변경은 인자 엄격 검사(args)뿐이다. wiki_resolve_stale의 note 필수·해소 주체 기록은 그대로.
+    note: MCP run 감싸개는 옛 판 알림을 결과 앞에 붙일 뿐, stale 해소의 note 필수·해소 주체 기록은 바뀌지 않았다.
 DEC-018:
   src/core/push/push.ts:
     hash: 7084fa5de5217415ffae339ca8e0bcee93d4d1ad
@@ -183,8 +186,11 @@ DEC-021:
     hash: 89653156f0ce9a6314753130c39aa804e6836acf
     reviewed_at: 2026-12-19
   structure:src/core/api.ts:
-    hash: 538c1fda2ef7c0d5c167a37f5a1465ca9855588a
-    reviewed_at: 2026-12-19
+    hash: 907bb5894309cfdff1b5d8d1c3851d6551033b74
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 옛 판 판단은 core(format.ts)와 api.olderVersionNotice에 두고 MCP·hook은 그 함수만 부른다.
+      core/api에 도메인 로직을 두는 구조 그대로다.
   structure:src/git/**:
     hash: e785daa541448d7ddcb063dc4f4dd4bc5dc436dc
     reviewed_at: 2026-12-19
@@ -222,10 +228,11 @@ DEC-022:
     reviewed_at: 2026-12-17
 DEC-023:
   src/hooks/main.ts:
-    hash: 6af195fc31d83d6e60d84bf788e6b9d217dfd83f
-    reviewed_at: 2026-12-19
+    hash: 872e9395788f2eb26dce786a753124855495096d
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: hook 진입점의 동적 import와 빈 출력 처리는 그대로다. 입력에서 notebook_path도 읽을 뿐이다.
+    note: hook 진입점은 dispatch 성공 뒤에만 api.olderVersionNotice로 알림을 붙이고, 실패하면 지금처럼
+      hook.error 기록과 빈 출력이다.
 DEC-024:
   src/core/api.ts#refreshWiki:
     hash: 8aa51765ba1524bde541f781222a630bb09dd806
@@ -240,10 +247,11 @@ DEC-024:
     hash: c5827b0d74e1811498707064feddd4b4d39859a6
     reviewed_at: 2026-12-17
   src/core/intent/sync.ts#syncIntent:
-    hash: bcac082da08375b70bc149bbeeb538c4d779d7f8
-    reviewed_at: 2026-12-19
+    hash: 02bb78d8d537658c96e7acc2f65d42a971715501
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: syncIntent의 지문·캐시 흐름은 그대로이고, 검토 기록 부분을 잠금으로 감싸고 끝에 승인 기준점 동기화를 더했다.
+    note: 지문 증분과 쓰기 뒤 전체 동기화는 그대로다. INTENT_RULES_VERSION은 format.ts에서 가져와 지문에 같은 값으로
+      섞는다. 옛 판이면 reviews·approvals 쓰기만 건너뛴다.
 DEC-029:
   scripts/review-transcripts.ts:
     hash: 9d158d051bc0db6b64dbf4c44f3637fada12114f
@@ -397,34 +405,29 @@ DEC-045:
     reviewed_by: ai
     note: refs.ts 변경은 경고 계산을 건너뛰는 인자뿐이라 의도 문서에서 인덱스를 만드는 규칙(연결)은 바뀌지 않아
       INTENT_RULES_VERSION을 올리지 않았다.
-  src/core/intent/sync.ts#INTENT_RULES_VERSION:
-    hash: 92053fb180ebcfd8bbfd537e9ad6798b5aaa89fb
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: refs.ts의 본문 연결 규칙을 바꿔 INTENT_RULES_VERSION을 8에서 9로 올렸다. 결정대로다.
+  src/core/format.ts#INTENT_RULES_VERSION:
+    hash: c6c74b4cc344714501a7fa44569c0876bd889ddf
+    reviewed_at: 2026-12-20
   src/core/intent/sync.ts#syncIntent:
-    hash: bcac082da08375b70bc149bbeeb538c4d779d7f8
-    reviewed_at: 2026-12-19
+    hash: 02bb78d8d537658c96e7acc2f65d42a971715501
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: syncIntent의 동기화 규칙은 그대로다(잠금·승인 기준점 추가뿐).
+    note: INTENT_RULES_VERSION을 지문에 섞는 규칙은 그대로다(값 9 유지). 상수 위치만 src/core/format.ts로
+      옮겼다(DEC-114 제안). 본문의 sync.ts 위치 서술은 사람이 고칠지 정할 일로 사용자에게 알린다.
   src/core/wiki/refs.ts:
     hash: f92c47d991064b697c55b854007cca3c2d74ecef
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: refs.ts의 본문 연결 규칙을 바꿔 INTENT_RULES_VERSION을 8에서 9로 올렸다. 결정대로다.
 DEC-046:
+  src/core/format.ts#INTENT_RULES_VERSION:
+    hash: c6c74b4cc344714501a7fa44569c0876bd889ddf
+    reviewed_at: 2026-12-20
   src/core/intent/parse.ts:
     hash: 06d3ddd6a34eaab0fc757244652680b12a04f637
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: parse.ts는 비전 ID로 VISION-NNN(개정 제안)도 접두어 경고 없이 받게 한 것뿐이다.
-  src/core/intent/sync.ts#INTENT_RULES_VERSION:
-    hash: c4b8fab72f2201342973413152fd9500fc6ddbcd
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: "covers 없음 경고는 효력이 끝난 상태(ENDED_STATUSES: rejected·superseded·retired)를 빼므로
-      폐기 문서도 경고하지 않는다. 대체·거절 처리는 그대로다."
-    confirmed_at: 2026-12-19
 DEC-049:
   src/core/api.ts#getWikiReport:
     hash: d5f39a60efeb39e0bafedb23d76429f1d3d51144
@@ -457,10 +460,10 @@ DEC-050:
     reviewed_by: ai
     note: schema.ts의 표·열은 그대로라 검토 화면 표시와 무관하다(migrate 잠금만 바뀜).
   src/core/intent/sync.ts:
-    hash: 12c6da2b4a628529100896a1beb3aac06dcddae5
-    reviewed_at: 2026-12-19
+    hash: 4d51446af6aaa9db4068c14bbf0c41ce3be7cd1a
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: sync.ts는 INTENT_RULES_VERSION 값만 올렸다. covers 표시 규칙은 바뀌지 않았다.
+    note: sync.ts 변경은 옛 판 쓰기 막기뿐이고, 검토 화면에 covers를 보이는 동작과는 무관하다.
 DEC-051:
   src/core/search.ts#searchDocs:
     hash: 4830756c044aea7ef57359714b538dc9d4dc5e42
@@ -535,10 +538,10 @@ DEC-054:
     note: missingReason에 excluded 이유를 더했고 coverIssue는 그 경우 후보를 비운다. 적은 대로 저장하고 이유와
       후보로 알리는 결정과 맞다(이유 하나가 늘었을 뿐).
   src/mcp/server.ts:
-    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
-    reviewed_at: 2026-12-19
+    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 모르는 칸만 거부하고 covers 값 검사는 그대로라, 없는 대상은 여전히 이유·후보와 함께 적은 대로 저장한다.
+    note: MCP 결과에 옛 판 알림이 붙을 뿐 연결 제안의 이유·후보 알림과 저장 방식은 그대로다.
 DEC-055:
   src/core/link/links.ts#coverIssue:
     hash: 267bfd37cf1357ef3686305c4da493858d3a08a0
@@ -687,10 +690,10 @@ DEC-064:
       색인 경로를 gitChangedFiles에 넘긴다.
 DEC-065:
   src/mcp/server.ts:
-    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
-    reviewed_at: 2026-12-19
+    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: instructions 전달은 그대로이고 도구 인자 검사만 엄격해졌다.
+    note: instructions는 그대로 연결 때 보낸다. 바뀐 곳은 도구 결과 감싸개뿐이다.
 DEC-066:
   src/core/link/links.ts#CROWDED_SYMBOL_DOCS:
     hash: 31670589e1a596237c67e0e71fa7d2af8687d7d9
@@ -1046,11 +1049,11 @@ DEC-092:
     note: markdown.tsx는 주석만 바뀌었고 경로 검사·이미지 제한은 그대로.
 DEC-093:
   src/core/fsx.ts:
-    hash: a66d89c076eeaa241ce083312b874ddcc0e98ad6
-    reviewed_at: 2026-12-19
+    hash: 656bf6d7a23e310acf8d434ed5b31afff27e970b
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 원자적 쓰기·잠금 규칙에 맞다. ensureLine도 writeFileAtomic을 쓰고, 새 문서 ID 발급은
-      updateFile(proposals) 잠금 안에서 한다. 요청 note 한 줄 저장은 그대로다.
+    note: writeFileAtomic은 임시 파일+rename 그대로이고 앞에 판 검사(guardWikiWrite)만 더했다.
+      format.yaml도 같은 방식으로 쓴다. sync.ts의 updateFile 잠금 구조도 그대로다.
   src/core/fsx.ts#LOCK_STALE_MS:
     hash: 561887103c5e65efc3d893ecb19facdeb3701313
     reviewed_at: 2026-12-19
@@ -1058,10 +1061,11 @@ DEC-093:
     hash: 7b2b00630d272fc2e73205ee40f6125071c6f324
     reviewed_at: 2026-12-19
   src/core/intent/sync.ts:
-    hash: 12c6da2b4a628529100896a1beb3aac06dcddae5
-    reviewed_at: 2026-12-19
+    hash: 4d51446af6aaa9db4068c14bbf0c41ce3be7cd1a
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: sync.ts는 INTENT_RULES_VERSION 값만 올렸다. 원자적 쓰기·잠금은 바뀌지 않았다.
+    note: writeFileAtomic은 임시 파일+rename 그대로이고 앞에 판 검사(guardWikiWrite)만 더했다.
+      format.yaml도 같은 방식으로 쓴다. sync.ts의 updateFile 잠금 구조도 그대로다.
   src/core/lifecycle/reconfirm.ts#locked:
     hash: 233efd5697e309b2a452d502aa7ba134f78ffcef
     reviewed_at: 2026-12-19
@@ -1262,8 +1266,10 @@ DEC-101:
     hash: 4dd1364831a2bc49003e82465fbdeea947cf7a99
     reviewed_at: 2026-12-19
   src/hooks/main.ts:
-    hash: 6af195fc31d83d6e60d84bf788e6b9d217dfd83f
-    reviewed_at: 2026-12-19
+    hash: 872e9395788f2eb26dce786a753124855495096d
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: hook 출력에 알림을 붙이는 것 외에 알림 길이·git status·문서 ID 규칙은 바뀌지 않았다.
   src/web/ui/api.ts#reloadIfServerRestarted:
     hash: 95d7bf64fc7ab76d37d5b8e586768fe026871301
     reviewed_at: 2026-12-19
@@ -1363,14 +1369,14 @@ DEC-105:
     hash: 3a2782d6d1cdd1b2af2c781b333462137c770fd2
     reviewed_at: 2026-12-19
 DEC-106:
+  src/core/format.ts#INTENT_RULES_VERSION:
+    hash: c6c74b4cc344714501a7fa44569c0876bd889ddf
+    reviewed_at: 2026-12-20
   src/core/intent/model.ts#coverScope:
     hash: 35302d1f03f13f1f2ef0721a7df3d8cca0021df1
     reviewed_at: 2026-12-19
   src/core/intent/model.ts#parseCover:
     hash: cd02e57fa6d439bd9c2e152b393c7850ea2e1f62
-    reviewed_at: 2026-12-19
-  src/core/intent/sync.ts#INTENT_RULES_VERSION:
-    hash: cf17a257c6b1d6593a56810900c14c03d3e48508
     reviewed_at: 2026-12-19
   src/core/link/links.ts#BROAD_COVER_SYMBOLS:
     hash: e7fcabd0258f5ae679a1551eb14b2781392872b1
@@ -1392,8 +1398,10 @@ DEC-106:
     reviewed_at: 2026-12-19
 DEC-107:
   src/mcp/server.ts#createMcpServer:
-    hash: 6b7495c3958c5b69d17ba4276eee9d34caea6b00
-    reviewed_at: 2026-12-19
+    hash: bfe1f6e3895da4bcf2f9c35175a8be5f9da6c83f
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 모든 도구 인자는 여전히 strictObject로 받는다. 바뀐 것은 성공 결과 앞 알림뿐이다.
 DEC-108:
   src/core/api.ts#addTasks:
     hash: 935e8b4fafea9e77d980444e5d7a166939fbb89d
@@ -1455,9 +1463,9 @@ DEC-111:
   src/core/code/indexer.ts#isIndexExcluded:
     hash: 1f5e8e15a5f0939b3aef1e07d31a28542de0a549
     reviewed_at: 2026-12-19
-  src/core/intent/sync.ts#INTENT_RULES_VERSION:
-    hash: 92053fb180ebcfd8bbfd537e9ad6798b5aaa89fb
-    reviewed_at: 2026-12-19
+  src/core/format.ts#INTENT_RULES_VERSION:
+    hash: c6c74b4cc344714501a7fa44569c0876bd889ddf
+    reviewed_at: 2026-12-20
   src/core/link/links.ts#coverIssue:
     hash: 267bfd37cf1357ef3686305c4da493858d3a08a0
     reviewed_at: 2026-12-19
@@ -1544,14 +1552,38 @@ DEC-113:
   src/web/ui/main.tsx#SettingsPage:
     hash: 1c43797233a0647a7d0eea4d695a1186678ea1b0
     reviewed_at: 2026-12-19
+DEC-114:
+  src/core/api.ts#olderVersionNotice:
+    hash: 617ef703f92eaaa25476418b07bb6ddef5169eb6
+    reviewed_at: 2026-12-20
+  src/core/code/extract.ts#EXTRACTOR_VERSION:
+    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
+    reviewed_at: 2026-12-20
+  src/core/db/schema.ts#SCHEMA_VERSION:
+    hash: 57e978d7feced92c42e8406c5b6785bf5275570e
+    reviewed_at: 2026-12-20
+  src/core/format.ts:
+    hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
+    reviewed_at: 2026-12-20
+  src/core/format.ts#INTENT_RULES_VERSION:
+    hash: c6c74b4cc344714501a7fa44569c0876bd889ddf
+    reviewed_at: 2026-12-20
+  src/core/fsx.ts#writeFileAtomic:
+    hash: 76cada3e801f4b4412a4b30bf0a6942d1cc36e7b
+    reviewed_at: 2026-12-20
+  src/core/intent/sync.ts#syncIntent:
+    hash: 02bb78d8d537658c96e7acc2f65d42a971715501
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
     hash: da36afe12e7128dbcf9f4385361187cbaed9c335
     reviewed_at: 2026-12-19
 GOAL-004:
   structure:src/core/api.ts:
-    hash: 538c1fda2ef7c0d5c167a37f5a1465ca9855588a
-    reviewed_at: 2026-12-19
+    hash: 907bb5894309cfdff1b5d8d1c3851d6551033b74
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 옛 판 알림은 api.olderVersionNotice 하나로 MCP·hook이 같은 판단을 본다.
 NOGO-001:
   src/core/search.ts:
     hash: 544918890b8e0c5a17fa67278764aa722dbb56aa
@@ -1587,12 +1619,15 @@ TOPIC-001:
     reviewed_by: ai
     note: commands·i18n·server 변경은 llm model/effort 명령과 모델 설정 API 추가로, 전체 구조 서술(키
       보관·실행기)과 맞다.
+  src/core/format.ts:
+    hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
+    reviewed_at: 2026-12-20
   src/core/fsx.ts:
-    hash: a66d89c076eeaa241ce083312b874ddcc0e98ad6
-    reviewed_at: 2026-12-19
+    hash: 656bf6d7a23e310acf8d434ed5b31afff27e970b
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
-      범위 안이다.
+    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
+      더했고 hook·MCP 서술은 그대로 맞다.
   src/core/fsx.ts#LOCK_STALE_MS:
     hash: 561887103c5e65efc3d893ecb19facdeb3701313
     reviewed_at: 2026-12-19
@@ -1606,17 +1641,17 @@ TOPIC-001:
     note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
       범위 안이다.
   src/core/i18n/en.ts:
-    hash: b217aa6649f3631c509f917f3b82ea790a676513
-    reviewed_at: 2026-12-19
+    hash: 8d4409cc385893e5e910eefec20602912ef448d8
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands·i18n·server 변경은 llm model/effort 명령과 모델 설정 API 추가로, 전체 구조 서술(키
-      보관·실행기)과 맞다.
+    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
+      더했고 hook·MCP 서술은 그대로 맞다.
   src/core/i18n/ko.ts:
-    hash: 7190a7d6c03b19fd4cdebc8ac0612637d60587ea
-    reviewed_at: 2026-12-19
+    hash: 7927cb1dcaf952fe135e4f9ca62496dbb2bbbe72
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands·i18n·server 변경은 llm model/effort 명령과 모델 설정 API 추가로, 전체 구조 서술(키
-      보관·실행기)과 맞다.
+    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
+      더했고 hook·MCP 서술은 그대로 맞다.
   src/core/llm/keystore.ts:
     hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
     reviewed_at: 2026-12-19
@@ -1630,17 +1665,17 @@ TOPIC-001:
     note: 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/hooks/main.ts:
-    hash: 6af195fc31d83d6e60d84bf788e6b9d217dfd83f
-    reviewed_at: 2026-12-19
+    hash: 872e9395788f2eb26dce786a753124855495096d
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
-      범위 안이다.
+    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
+      더했고 hook·MCP 서술은 그대로 맞다.
   src/mcp/server.ts:
-    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
-    reviewed_at: 2026-12-19
+    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP 인자 엄격 검사와 문구 2개(mcp.unknownArgs, body 설명) 추가. 서술은 TOPIC-009에 적었고 전체
-      구조는 그대로.
+    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
+      더했고 hook·MCP 서술은 그대로 맞다.
   src/web/hub.ts:
     hash: dec7bf93ab33a7430ea450e30a9ff901e7f5039f
     reviewed_at: 2026-12-19
@@ -1738,6 +1773,12 @@ TOPIC-002:
       맞다.
     confirmed_at: 2026-12-19
 TOPIC-003:
+  src/core/format.ts:
+    hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
+    reviewed_at: 2026-12-20
+  src/core/format.ts#INTENT_RULES_VERSION:
+    hash: c6c74b4cc344714501a7fa44569c0876bd889ddf
+    reviewed_at: 2026-12-20
   src/core/intent/approvals.ts:
     hash: ed8afcc6ec6940763c0cadb88702f76ff95234c2
     reviewed_at: 2026-12-19
@@ -1786,15 +1827,10 @@ TOPIC-003:
     note: 흐름 6번(비전 개정)과 '승인 뒤 바뀐 내용' 절을 더했다. doclog·reconfirm 쓰기는 원자적·잠금으로 바뀌었고 서술과
       어긋나지 않는다.
   src/core/intent/sync.ts:
-    hash: 12c6da2b4a628529100896a1beb3aac06dcddae5
-    reviewed_at: 2026-12-19
+    hash: 4d51446af6aaa9db4068c14bbf0c41ce3be7cd1a
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: sync.ts는 INTENT_RULES_VERSION 값만 올렸다. 지문에 규칙 판이 섞인다는 서술은 그대로 맞다.
-  src/core/intent/sync.ts#INTENT_RULES_VERSION:
-    hash: 92053fb180ebcfd8bbfd537e9ad6798b5aaa89fb
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: sync.ts는 INTENT_RULES_VERSION 값만 올렸다. 지문에 규칙 판이 섞인다는 서술은 그대로 맞다.
+    note: 동기화 문단에 옛 판이면 쓰지 않는다는 것과 INTENT_RULES_VERSION 위치를 더했다.
   src/core/lifecycle/reconfirm.ts#reconfirmStatus:
     hash: ec61527f173d3983a02a99c2c05b53bfa329a785
     reviewed_at: 2026-12-19
@@ -1921,11 +1957,10 @@ TOPIC-005:
     note: 편집·셸 뒤 행에 문서 경고 기록(doc_edit), 목록 20개 상한, 셸 뒤 추가 후보를, 본문에 NotebookEdit 경로를
       적었다. 보고서 저장 서술은 그대로 맞다.
   src/hooks/main.ts:
-    hash: 6af195fc31d83d6e60d84bf788e6b9d217dfd83f
-    reviewed_at: 2026-12-19
+    hash: 872e9395788f2eb26dce786a753124855495096d
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 편집·셸 뒤 행에 문서 경고 기록(doc_edit), 목록 20개 상한, 셸 뒤 추가 후보를, 본문에 NotebookEdit 경로를
-      적었다. 보고서 저장 서술은 그대로 맞다.
+    note: hook 흐름은 그대로이고 옛 판 알림이 맥락 앞에 붙는 것만 늘었다. 주제 서술과 어긋나지 않는다.
 TOPIC-006:
   src/core/requests/requests.ts:
     hash: f2df9df6ba594d5454477cd90f9970c882bb3ae1
@@ -2035,13 +2070,15 @@ TOPIC-009:
     reviewed_by: ai
     note: 설치되는 것 절을 settings.local.json으로 바로잡고 command 없는 hook을 두는 것을 적었다.
   src/mcp/server.ts:
-    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
-    reviewed_at: 2026-12-19
+    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP 도구 절에 모르는 인자 거부 서술을 더했다.
+    note: MCP 도구 목록·인자는 그대로이고 결과 앞 알림만 늘었다.
   src/mcp/server.ts#createMcpServer:
-    hash: 6b7495c3958c5b69d17ba4276eee9d34caea6b00
-    reviewed_at: 2026-12-19
+    hash: bfe1f6e3895da4bcf2f9c35175a8be5f9da6c83f
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: MCP 도구 목록·인자는 그대로이고 결과 앞 알림만 늘었다.
 TOPIC-010:
   scripts/freeze.ts:
     hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
