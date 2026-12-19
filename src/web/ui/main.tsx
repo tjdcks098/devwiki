@@ -1734,14 +1734,14 @@ function FilterSelect({ label, value, options, set }: { label: string; value: st
 }
 
 /** 표 위 막대: 제목·ID 검색, 필터들, 보이는 행 수 */
-function TableToolbar({ query, setQuery, shown, total, children }: { query: string; setQuery: (q: string) => void; shown: number; total: number; children: ComponentChildren }) {
+function TableToolbar({ query, setQuery, shown, total, children, placeholder = t('gui.table.search') }: { query: string; setQuery: (q: string) => void; shown: number; total: number; children: ComponentChildren; placeholder?: string }) {
   return (
     <div class="db-toolbar">
       <input
         type="search"
         class="db-search"
-        aria-label={t('gui.table.search')}
-        placeholder={t('gui.table.search')}
+        aria-label={placeholder}
+        placeholder={placeholder}
         value={query}
         onInput={e => setQuery((e.target as HTMLInputElement).value)}
       />
@@ -1874,6 +1874,85 @@ const pagerText = (): PagerText => ({
 
 const TYPE_ORDER = ['vision', 'goal', 'non-goal', 'decision', 'topic', 'spec', 'glossary', 'note', 'reference'];
 
+/** 문서 탭 위의 갈래: 문서 표와 용어집 표 */
+function DocsTabs({ glossary }: { glossary: boolean }) {
+  return (
+    <div class="tabs">
+      <a href="#/docs" class={`tab ${glossary ? '' : 'selected'}`}>{t('gui.docs.tab.docs')}</a>
+      <a href="#/glossary" class={`tab ${glossary ? 'selected' : ''}`}>{t('gui.docs.tab.glossary')}</a>
+    </div>
+  );
+}
+
+/** 구분자(::, .)가 없는 코드 이름: 이름이 같은 심볼 모두에 맞는다 (DEC-086) */
+const bareCodeName = (code: string) => !/::|\./.test(code);
+
+/**
+ * 용어집 표 (읽기 전용): 용어는 AI가 wiki_term으로만 고친다 (DEC-086).
+ * 코드를 못 찾는 용어와, 여러 심볼에 맞는 흔한 이름을 걸러 볼 수 있게 한다
+ */
+function GlossaryTable() {
+  const { data, error, reload } = useLoad(() => get<GlossaryItem[]>('glossary'), []);
+  const [query, setQuery] = useViewState('glossary.query', '');
+  const [problem, setProblem] = useViewState('glossary.problem', 'all');
+  if (!data) return <Loading error={error} retry={reload} />;
+  const missing = (g: GlossaryItem) => g.count === 0;
+  const ambiguous = (g: GlossaryItem) => g.count > 1 && bareCodeName(g.code);
+  const shown = data.filter(
+    g =>
+      matches(query, g.term, g.code, g.def, ...(g.aliases ?? [])) &&
+      (problem === 'all' || (problem === 'missing' ? missing(g) : ambiguous(g))),
+  );
+  const columns: Column<GlossaryItem>[] = [
+    {
+      key: 'term',
+      label: t('gui.glossary.term'),
+      cell: g => (
+        <>
+          <strong>{g.term}</strong>
+          {g.aliases?.length ? <div class="muted small">{t('gui.glossary.aliases', { names: g.aliases.join(', ') })}</div> : null}
+        </>
+      ),
+      sort: g => g.term,
+    },
+    { key: 'code', label: t('gui.glossary.code'), cell: g => <code>{g.code}</code>, sort: g => g.code },
+    { key: 'def', label: t('gui.glossary.def'), class: 'col-title', cell: g => g.def, sort: g => g.def },
+    {
+      key: 'where',
+      label: t('gui.glossary.where'),
+      cell: g =>
+        missing(g) ? <Tag tone="danger" title={t('gui.glossary.missingHint')}>{t('gui.glossary.missing')}</Tag>
+        : ambiguous(g) ? <Tag tone="warn" title={t('gui.glossary.ambiguousHint')}>{t('gui.glossary.ambiguous', { n: g.count })}</Tag>
+        : <code class="small">{g.locations[0]!.path}</code>,
+      sort: g => (missing(g) ? -1 : g.count),
+    },
+  ];
+  return (
+    <>
+      <p class="muted small">{t('gui.glossary.hint')}</p>
+      <TableToolbar query={query} setQuery={setQuery} shown={shown.length} total={data.length} placeholder={t('gui.glossary.search')}>
+        <FilterSelect
+          label={t('gui.glossary.problem')}
+          value={problem}
+          set={setProblem}
+          options={[['missing', t('gui.glossary.missing')], ['ambiguous', t('gui.glossary.ambiguousFilter')]]}
+        />
+      </TableToolbar>
+      <DataTable
+        viewKey="glossary"
+        rows={shown}
+        columns={columns}
+        rowKey={g => g.code}
+        rowHref={g => (g.locations[0] ? codeHref(g.locations[0].path, g.locations[0].symbol) : '#/glossary')}
+        initialSort={{ key: 'term', dir: 'asc' }}
+        empty={data.length ? t('gui.decisions.noMatch') : t('gui.glossary.empty')}
+        resetKey={[query, problem].join('\u0000')}
+        pager={pagerText()}
+      />
+    </>
+  );
+}
+
 function Docs() {
   const { data, error, reload } = useLoad(() => get<DocRow[]>('doc-table'), []);
   const [query, setQuery] = useViewState('docs.query', '');
@@ -1903,6 +1982,7 @@ function Docs() {
   ];
   return (
     <>
+      <DocsTabs glossary={false} />
       <TableToolbar query={query} setQuery={setQuery} shown={shown.length} total={data.length}>
         <FilterSelect label={t('gui.table.type')} value={type} set={setType} options={TYPE_ORDER.filter(v => data.some(d => d.type === v)).map(v => [v, t(`gui.type.${v}`)])} />
         <FilterSelect label={t('gui.table.status')} value={status} set={setStatus} options={statusOptions(data.map(d => d.status))} />
@@ -3661,6 +3741,7 @@ function App() {
     : grep ? <GrepPage key={grep[1] ?? ''} query={decode((grep[1] ?? '').split('?')[0]!)} options={new URLSearchParams((grep[1] ?? '').split('?')[1] ?? '')} />
     : report ? <ReportPage id={decode(report[1]!)} />
     : hash === '#/docs' ? <Docs />
+    : hash === '#/glossary' ? <><DocsTabs glossary /><GlossaryTable /></>
     : hash === '#/structure' ? <Structure />
     : hash === '#/decisions' ? <Decisions />
     : <Home />;
@@ -3682,7 +3763,7 @@ function App() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/review' : recent || report ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash;
+  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/review' : recent || report ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash === '#/glossary' ? '#/docs' : hash;
   return (
     <GlossaryContext.Provider value={glossary}>
       <nav ref={nav}>

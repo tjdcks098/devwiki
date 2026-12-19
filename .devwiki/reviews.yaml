@@ -73,12 +73,10 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 4d5544089a5edac5508636c447f95a36c3fa7505
+    hash: 456379a3722dcc51bd917b33cfa9625d0ac79d56
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: i18n ko·en에 작업 큐 문구(tasks.*, mcp.tool.tasks*, gui.tasks.*, gui.explain.*,
-      init.queued)를 짝으로 더하고 쓰이지 않는 init.modeLater를 지웠다. 짝 검사 '없는 키 []'. 사용자 문구는
-      모두 i18n 키로 나온다.
+    note: 용어집 표 문구(gui.docs.tab.*, gui.glossary.*)를 ko·en 짝으로 더했다. 짝 검사 '없는 키 []'.
 DEC-011:
   src/core/code/extract.ts:
     hash: 707b980665984293f14856dfec110af9bde824d7
@@ -184,12 +182,11 @@ DEC-020:
       /api/tasks/clear를 더했다. 쓰기는 기존 mutate 경로라 토큰·Origin·Host 검사를 그대로 거친다. 서버
       시험에 토큰 붙은 write로 확인. ui/api.ts는 형식(TaskView, origin, explanation)만 더했다.
   src/web/ui/api.ts:
-    hash: 2917fa444f7eac031055d05cd57ed7c79ea4df8a
+    hash: 6f49b2d488022b295323c18b1a96b26a641a01c6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: web/server.ts에 GET /api/tasks, POST /api/tasks(종류 검사), POST
-      /api/tasks/clear를 더했다. 쓰기는 기존 mutate 경로라 토큰·Origin·Host 검사를 그대로 거친다. 서버
-      시험에 토큰 붙은 write로 확인. ui/api.ts는 형식(TaskView, origin, explanation)만 더했다.
+    note: ui/api.ts는 GlossaryItem에 count 형식만 더했다. 새 쓰기 요청은 없고 읽기 GET /api/glossary를
+      그대로 쓴다.
   src/web/ui/markdown.tsx:
     hash: a5099ae9fa68ac365472a776369f052c04e8ac19
     reviewed_at: 2026-12-19
@@ -205,12 +202,10 @@ DEC-021:
       core/api.ts(addTasks·queueInitTasks·nextTaskFor·submitTask·proposalOrigin)에만
       있고, CLI tasks 명령·MCP 도구 3개·웹 엔드포인트·GUI 버튼은 api만 부르는 어댑터다.
   src/core/api.ts:
-    hash: 2ff6c22e7432b14bfb57b0b930d0219ed9208bc5
+    hash: e620d049dcc9f6b7e127280723690db446b6c1a8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 작업 큐 도메인 로직은 src/core/tasks/*와
-      core/api.ts(addTasks·queueInitTasks·nextTaskFor·submitTask·proposalOrigin)에만
-      있고, CLI tasks 명령·MCP 도구 3개·웹 엔드포인트·GUI 버튼은 api만 부르는 어댑터다.
+    note: count 계산은 core getGlossary에 있고, GUI 용어집 표는 그 값을 받아 그리기만 한다.
   src/git/**:
     hash: 0b8ac6da70b1fa976d64b9077dec21d851277c6c
     reviewed_at: 2026-12-19
@@ -232,12 +227,10 @@ DEC-021:
       core/api.ts(addTasks·queueInitTasks·nextTaskFor·submitTask·proposalOrigin)에만
       있고, CLI tasks 명령·MCP 도구 3개·웹 엔드포인트·GUI 버튼은 api만 부르는 어댑터다.
   src/web/**:
-    hash: 7ffc0db1b885d5c01118efefb40874c782938905
+    hash: 245a0652696f2aedc45b7924750881e2374a6db5
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 작업 큐 도메인 로직은 src/core/tasks/*와
-      core/api.ts(addTasks·queueInitTasks·nextTaskFor·submitTask·proposalOrigin)에만
-      있고, CLI tasks 명령·MCP 도구 3개·웹 엔드포인트·GUI 버튼은 api만 부르는 어댑터다.
+    note: count 계산은 core getGlossary에 있고, GUI 용어집 표는 그 값을 받아 그리기만 한다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: fa97b2c906da1a1fde0cc84ec4f9af45d0ee3dda
@@ -319,10 +312,10 @@ DEC-032:
     reviewed_by: ai
     note: 주제 페이지 구조는 그대로이고, Markdown 렌더러가 용어집에 있는 인라인 코드를 말로 바꿔 보일 뿐이다.
   src/web/ui/**:
-    hash: 04b8ffba1cebbcc1a45ac659839580c4024164cc
+    hash: 3eba12d52ca31a3689e5bea5eed0e4951e156023
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: brief의 tasks 줄과 GUI 코드 탭 설명·작업 탭 큐는 주제 페이지 뼈대와 결정 섹션 구조를 바꾸지 않는다.
+    note: 용어집 표는 문서 탭 안의 갈래로 더했고 주제 페이지 뼈대와 결정 섹션 구조는 그대로다.
 DEC-035:
   src/core/watch.ts:
     hash: 3d71d58fd7b2dac35fd7060d98c1bf15937985ce
@@ -337,11 +330,10 @@ DEC-035:
     note: watch.ts 지문에 tasks.yaml·explanations.yaml stat을 더해 큐·설명이 바뀌면 SSE change가
       나간다. ui/api.ts는 형식만 더했다.
   src/web/ui/api.ts:
-    hash: 2917fa444f7eac031055d05cd57ed7c79ea4df8a
+    hash: 6f49b2d488022b295323c18b1a96b26a641a01c6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: watch.ts 지문에 tasks.yaml·explanations.yaml stat을 더해 큐·설명이 바뀌면 SSE change가
-      나간다. ui/api.ts는 형식만 더했다.
+    note: ui/api.ts 변경은 형식뿐이다. 용어집 갱신은 기존 SSE change로 다시 불러온다.
 DEC-037:
   src/core/db/schema.ts:
     hash: 73465e57e000f260bf782b912773f7e8a9daf102
@@ -922,11 +914,11 @@ DEC-083:
     hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: 563042f32486b53a2618dbf1f3c8f00f515fe6b4
+    hash: 6fbdd3e9d2ca2001e29d041a8ac0cf132fbe80c4
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: main.tsx는 기존 여덟 탭 안에 설명 표시·요청 버튼(코드 탭)과 큐(작업 탭), 초기 적재 태그(검토 탭)를 더했다. 탭
-      구성은 그대로다.
+    note: 상단 탭은 여덟 개 그대로이고 용어집은 문서 탭 안 갈래(#/glossary, 상단은 문서 탭으로 표시)의 정렬·필터되는 DB 표다.
+      결정의 '문서 탭은 DB 표' 방향과 맞다.
   src/web/ui/main.tsx#HOME_SHOWN:
     hash: c40a3a362f0d4d8dda0257b98f20e4222823c1be
     reviewed_at: 2026-12-19
@@ -977,8 +969,11 @@ DEC-085:
       다시 푼다. 쓰인 곳·부르는 것 계산과 요약 형식은 그대로다.
 DEC-086:
   src/core/api.ts#getGlossary:
-    hash: 8099eb07017705da0fc482a778f6ac54fa36b7f1
+    hash: 94a4b8785d7921d09846a412a4d2ee3512a96491
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: getGlossary가 맞는 심볼 자리 전체 수 count를 더 돌려줄 뿐 저장 형식과 locate 규칙은 그대로다. GUI 표는
+      읽기 전용이라 고치기는 여전히 wiki_term 하나다.
   src/core/api.ts#untermedCodeNames:
     hash: 6a168a5fd02557560addcc2377cc1ddb89e0c2f2
     reviewed_at: 2026-12-19
@@ -1022,6 +1017,16 @@ DEC-087:
   src/core/tasks/queue.ts#TASK_BATCH:
     hash: b9cb1701087a2d8efa77f657925108b6b89f0b09
     reviewed_at: 2026-12-19
+DEC-088:
+  src/core/api.ts#getGlossary:
+    hash: 94a4b8785d7921d09846a412a4d2ee3512a96491
+    reviewed_at: 2026-12-19
+  src/web/ui/main.tsx#DocsTabs:
+    hash: 2b07443138138b18adbf7d6e5092b2910384e58c
+    reviewed_at: 2026-12-19
+  src/web/ui/main.tsx#GlossaryTable:
+    hash: b3595547efa27a37104aba9e4b0281a6c3cda258
+    reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
     hash: 34c4be9aa34b5ff28e9de649f3d79aa3eee098d4
@@ -1030,11 +1035,10 @@ GOAL-003:
     note: 참조는 색인에 저장하지 않고 누를 때 계산하며, AI에게는 줄 코드 없이 묶음과 결정 ID만 줘 토큰을 아낀다.
 GOAL-004:
   src/core/api.ts:
-    hash: 2ff6c22e7432b14bfb57b0b930d0219ed9208bc5
+    hash: e620d049dcc9f6b7e127280723690db446b6c1a8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 작업 큐와 설명은 core/api 하나를 MCP·CLI·GUI가 함께 부른다. GUI 담기와 AI 꺼내기가 같은 tasks.yaml을
-      본다.
+    note: GUI 용어집 표는 AI가 wiki_term으로 쓰는 같은 glossary.yaml을 getGlossary로 본다.
 NOGO-001:
   src/core/search.ts:
     hash: 544918890b8e0c5a17fa67278764aa722dbb56aa
@@ -1069,25 +1073,25 @@ TOPIC-001:
     reviewed_by: ai
     note: 데이터 목록에 tasks.yaml·explanations.yaml 항목을 더했다(ed332). 바뀐 파일은 그 기능의 어댑터·문구다.
   src/core/api.ts:
-    hash: 2ff6c22e7432b14bfb57b0b930d0219ed9208bc5
+    hash: e620d049dcc9f6b7e127280723690db446b6c1a8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 데이터 목록에 tasks.yaml·explanations.yaml 항목을 더했다(ed332). 바뀐 파일은 그 기능의 어댑터·문구다.
+    note: 데이터 목록의 용어집 서술(glossary.yaml, GUI가 말로 바꿔 보임)과 맞다. 바뀐 것은 GUI 표와 그 문구다.
   src/core/glossary/glossary.ts:
     hash: 6c5b59024cc3bb32bf7032f119f1f59e4afb7921
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 용어집 항목 서술은 그대로 맞다. 바뀐 것은 흔한 이름 경고와 맞추기 규칙 세부다.
   src/core/i18n/en.ts:
-    hash: 916e0b0072e0e6d608cdaa0d5281b5a66af3e53f
+    hash: 04fd49a03e8b31c802a8e42c430ac16f57439c68
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 데이터 목록에 tasks.yaml·explanations.yaml 항목을 더했다(ed332). 바뀐 파일은 그 기능의 어댑터·문구다.
+    note: 데이터 목록의 용어집 서술(glossary.yaml, GUI가 말로 바꿔 보임)과 맞다. 바뀐 것은 GUI 표와 그 문구다.
   src/core/i18n/ko.ts:
-    hash: 373e3b10183f9000ef5e0e76b102a638782cdc61
+    hash: abc41fb30528361e03f43a674980a57dbf83b3b7
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 데이터 목록에 tasks.yaml·explanations.yaml 항목을 더했다(ed332). 바뀐 파일은 그 기능의 어댑터·문구다.
+    note: 데이터 목록의 용어집 서술(glossary.yaml, GUI가 말로 바꿔 보임)과 맞다. 바뀐 것은 GUI 표와 그 문구다.
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -1124,10 +1128,10 @@ TOPIC-001:
     reviewed_by: ai
     note: 데이터 목록에 tasks.yaml·explanations.yaml 항목을 더했다(ed332). 바뀐 파일은 그 기능의 어댑터·문구다.
   src/web/ui/main.tsx:
-    hash: 563042f32486b53a2618dbf1f3c8f00f515fe6b4
+    hash: 6fbdd3e9d2ca2001e29d041a8ac0cf132fbe80c4
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 데이터 목록에 tasks.yaml·explanations.yaml 항목을 더했다(ed332). 바뀐 파일은 그 기능의 어댑터·문구다.
+    note: 데이터 목록의 용어집 서술(glossary.yaml, GUI가 말로 바꿔 보임)과 맞다. 바뀐 것은 GUI 표와 그 문구다.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1234,10 +1238,10 @@ TOPIC-003:
     reviewed_at: 2026-12-19
 TOPIC-004:
   src/core/api.ts:
-    hash: 2ff6c22e7432b14bfb57b0b930d0219ed9208bc5
+    hash: e620d049dcc9f6b7e127280723690db446b6c1a8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: api.ts 변경은 작업 큐 함수 추가이고 연결·stale 판정은 바뀌지 않았다.
+    note: api.ts 변경은 getGlossary의 count뿐이고 연결·stale 판정과 무관하다.
   src/core/link/links.ts#CROWDED_SYMBOL_DOCS:
     hash: 31670589e1a596237c67e0e71fa7d2af8687d7d9
     reviewed_at: 2026-12-19
@@ -1380,11 +1384,10 @@ TOPIC-008:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 563042f32486b53a2618dbf1f3c8f00f515fe6b4
+    hash: 6fbdd3e9d2ca2001e29d041a8ac0cf132fbe80c4
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 작업 탭 행에 AI 작업 큐 서술을 더했다(ed332). watch 지문 추가는 기존 SSE 서술(위키 파일이 바뀌면 change)
-      범위다.
+    note: 문서 탭 행에 용어집 갈래와 표 서술을 더했다(ed337).
   src/web/ui/markdown.tsx:
     hash: a5099ae9fa68ac365472a776369f052c04e8ac19
     reviewed_at: 2026-12-19
@@ -1401,10 +1404,10 @@ TOPIC-009:
     reviewed_by: ai
     note: MCP 표에 도구 3개, CLI에 tasks와 init 모드별 큐 담기, instructions 서술에 작업 큐를 더했다(ed332).
   src/core/api.ts:
-    hash: 2ff6c22e7432b14bfb57b0b930d0219ed9208bc5
+    hash: e620d049dcc9f6b7e127280723690db446b6c1a8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 표에 도구 3개, CLI에 tasks와 init 모드별 큐 담기, instructions 서술에 작업 큐를 더했다(ed332).
+    note: api.ts 변경은 GUI용 getGlossary count뿐이고 MCP·CLI 입구는 바뀌지 않았다.
   src/core/glossary/glossary.ts:
     hash: 6c5b59024cc3bb32bf7032f119f1f59e4afb7921
     reviewed_at: 2026-12-19
@@ -1542,10 +1545,10 @@ TOPIC-016:
     hash: 6d093a27d8b99fe6bddf143b4f1db379781382f8
     reviewed_at: 2026-12-19
   src/web/ui/api.ts:
-    hash: 2917fa444f7eac031055d05cd57ed7c79ea4df8a
+    hash: 6f49b2d488022b295323c18b1a96b26a641a01c6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 앱·허브 기능은 바뀌지 않았다. ui 파일 변경은 코드·작업·검토 탭 추가분이다.
+    note: 앱·허브 기능은 바뀌지 않았다. ui 변경은 문서 탭 용어집 표다.
   src/web/ui/hub.tsx:
     hash: 4121d2a12253bbebe13229feee07fa8cba2b852b
     reviewed_at: 2026-12-19
@@ -1553,7 +1556,7 @@ TOPIC-016:
     note: 고정본 현재 창 허용과 hubCli 서술을 고쳤다.
     confirmed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: 563042f32486b53a2618dbf1f3c8f00f515fe6b4
+    hash: 6fbdd3e9d2ca2001e29d041a8ac0cf132fbe80c4
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 앱·허브 기능은 바뀌지 않았다. ui 파일 변경은 코드·작업·검토 탭 추가분이다.
+    note: 앱·허브 기능은 바뀌지 않았다. ui 변경은 문서 탭 용어집 표다.

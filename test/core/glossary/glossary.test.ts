@@ -34,6 +34,9 @@ test('이름이 여러 심볼에 맞으면 자리를 모두 돌려주고, 좁힌
   assert.deepEqual(wide.locations.map(l => `${l.path}#${l.symbol}`).sort(), ['src/auth/service.ts#AuthService.login', 'src/login.ts#login']);
   const narrow = writeTerm(wiki, { code: 'AuthService.login', term: '로그인', def: '들어가기.' });
   assert.equal(narrow.locations.length, 1);
+  writeTerm(wiki, { code: 'Gone', term: '없음', def: '없는 코드.' });
+  const counts = Object.fromEntries((await getGlossary(wiki)).map(i => [i.code, i.count]));
+  assert.deepEqual(counts, { 'AuthService.login': 1, Gone: 0, login: 2 }, 'GUI 용어집 표가 코드 없음·흔한 이름을 가린다');
 });
 
 test('틀린 항목은 빼고 읽고, 말·다른 말로 코드 이름을 찾는다', () => {

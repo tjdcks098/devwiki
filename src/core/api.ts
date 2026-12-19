@@ -859,13 +859,16 @@ export function proposalOrigin(wiki: Wiki, taskId: string): 'bootstrap' | undefi
 /** GUI용 용어집: 코드 이름마다 말·정의와 그 코드의 자리(코드 보기 링크) */
 export interface GlossaryItem extends TermEntry {
   code: string;
+  /** 맞는 심볼 자리 전체 수 (locations는 앞 5곳만) */
+  count: number;
   locations: TermLocation[];
 }
 
 export function getGlossary(wiki: Wiki): GlossaryItem[] {
   const glossary = loadGlossary(wiki.paths.glossary);
   const locs = termLocations(wiki.db, glossary);
-  return Object.entries(glossary).map(([code, e]) => ({ code, ...e, locations: (locs.get(code) ?? []).slice(0, 5) }));
+  // count: 맞는 심볼 자리 전체 수. 0이면 코드를 못 찾는 용어, 구분자 없는 이름이 여럿이면 흔한 이름이다
+  return Object.entries(glossary).map(([code, e]) => ({ code, ...e, count: locs.get(code)?.length ?? 0, locations: (locs.get(code) ?? []).slice(0, 5) }));
 }
 
 export interface TermInput {

@@ -401,6 +401,8 @@ export interface GlossaryItem {
   term: string;
   def: string;
   aliases?: string[];
+  /** 맞는 심볼 자리 전체 수 (locations는 앞 5곳만) */
+  count: number;
   locations: { path: string; symbol: string; line: number }[];
 }
 
