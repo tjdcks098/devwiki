@@ -102,18 +102,37 @@ async function renewToken(): Promise<boolean> {
 // 서버 푸시: 위키가 바뀌면 서버가 알려 준다. 화면 전체가 연결 하나를 같이 쓴다.
 // 끊겼다가 다시 이어지면 그사이 놓친 변경이 있을 수 있어 그때도 알린다.
 const changeListeners = new Set<() => void>();
+const scanListeners = new Set<(running: boolean) => void>();
 let events: EventSource | undefined;
 
 /** 위키가 바뀔 때마다 fn을 부른다. 구독을 끝내는 함수를 돌려준다. */
 export function onWikiChange(fn: () => void): () => void {
   changeListeners.add(fn);
+  openEvents();
+  return () => changeListeners.delete(fn);
+}
+
+/** 서버가 코드를 다시 확인하기 시작하고 끝낼 때마다 fn을 부른다. 구독을 끝내는 함수를 돌려준다 */
+export function onCodeScan(fn: (running: boolean) => void): () => void {
+  scanListeners.add(fn);
+  openEvents();
+  return () => scanListeners.delete(fn);
+}
+
+function openEvents(): void {
   if (!events) {
     events = new EventSource('/api/events');
     let opened = false;
     const notify = () => {
       for (const l of changeListeners) l();
     };
+    const scan = (running: boolean) => {
+      for (const l of scanListeners) l(running);
+    };
     events.addEventListener('change', notify);
+    events.addEventListener('scan', e => scan((JSON.parse((e as MessageEvent<string>).data) as { running?: boolean }).running === true));
+    // 끊긴 동안 확인이 끝났을 수 있다. 다시 이어지면 서버가 진행 중일 때만 다시 알린다
+    events.addEventListener('error', () => scan(false));
     events.addEventListener('open', () => {
       const again = opened;
       opened = true;
@@ -122,7 +141,6 @@ export function onWikiChange(fn: () => void): () => void {
       });
     });
   }
-  return () => changeListeners.delete(fn);
 }
 
 // 서버(core/api)가 돌려주는 모양. UI는 Node 코드를 불러올 수 없어 여기에 다시 적는다.

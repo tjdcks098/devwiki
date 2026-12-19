@@ -6,7 +6,7 @@ import type { Db } from '../db/adapter.ts';
 import { coverScope, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, type CoverTarget } from '../intent/model.ts';
 import { coversPath, crowdedSymbols, type LinkState } from '../link/links.ts';
 import { sha1 } from '../code/extract.ts';
-import { isExcluded } from '../code/files.ts';
+import { isExcluded, pathsMatcher } from '../code/files.ts';
 import { clipText, summaryOf } from '../render/text.ts';
 import { topicTree, type TreeNode } from './tree.ts';
 
@@ -444,12 +444,31 @@ function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo
   const links = db.all<LinkRowDb & DocBrief>(
     'SELECT l.doc_id, l.target_kind, l.target, l.state, l.source, d.id, d.title, d.type, d.status FROM links l JOIN intent_docs d ON d.id = l.doc_id ORDER BY d.type, d.id',
   );
+  // 파일·심볼·glob 없는 구조 연결은 경로 하나에만 걸리므로 경로로 바로 찾고, glob만 파일마다 대본다.
+  // 파일마다 연결 전체를 훑으면 파일 1만여 개 × 연결 1천여 개에서 코드 탭 루트가 2초 넘게 걸렸다
+  const exact = new Map<string, number[]>();
+  const globs = new Map<string, number[]>();
+  links.forEach((l, i) => {
+    const scope = coverScope(l.target_kind, l.target);
+    const index = scope.isGlob ? globs : exact;
+    index.set(scope.path, [...(index.get(scope.path) ?? []), i]);
+  });
   const out = new Map<string, CodeLinkInfo[]>();
   for (const f of files) {
-    const hits = links
-      .filter(l => coversPath(l.target_kind, l.target, f))
-      .map(l => ({ id: l.id, title: l.title, type: l.type, status: l.status, target: l.target, state: l.state, source: l.source }));
-    if (hits.length) out.set(f, hits);
+    const hit = [...(exact.get(f) ?? [])];
+    if (globs.size) {
+      const matches = pathsMatcher([f]);
+      for (const [pattern, ids] of globs) if (matches(pattern)) hit.push(...ids);
+    }
+    if (!hit.length) continue;
+    // SQL 순서(종류·ID)를 지킨다
+    out.set(
+      f,
+      hit.sort((a, b) => a - b).map(i => {
+        const l = links[i]!;
+        return { id: l.id, title: l.title, type: l.type, status: l.status, target: l.target, state: l.state, source: l.source };
+      }),
+    );
   }
   return out;
 }

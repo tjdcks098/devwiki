@@ -767,6 +767,7 @@ export const ko: Record<MessageKey, string> = {
   'gui.refresh.label': "코드 다시 확인",
   'gui.refresh.hint': "코드 바뀜은 1분마다 뒤에서 확인합니다. 에디터로 고친 것을 바로 보려면 누르세요.",
   'gui.refresh.done': "다시 확인했습니다: 바뀐 파일 {count}개",
+  'gui.scan.running': "최신 코드를 확인하는 중입니다. 지금 보이는 것은 확인 전 데이터이고, 끝나면 내용이 바뀔 수 있습니다.",
   'gui.settings.language': "언어",
   'gui.settings.languageHint': "이 프로젝트의 GUI·CLI·AI에게 보내는 글의 언어입니다(.devwiki/config.yaml의 language, 커밋됨). 자동은 이 컴퓨터의 시스템 언어를 따릅니다. 이미 떠 있는 MCP 서버는 다시 연결해야 바뀝니다.",
   'gui.settings.languageAuto': "자동 (시스템 언어)",

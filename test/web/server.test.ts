@@ -320,7 +320,7 @@ test('서버 푸시: 위키가 바뀌면 열린 /api/events 연결에 change를 
 });
 
 test('위키 화면 API: 결정 섹션과 코드 화면 (경로는 쿼리 문자열)', async () => {
-  const { port, accepted } = await serve();
+  const { port, wiki, accepted } = await serve();
   const decisions = (await call(port, 'GET', '/api/decisions')).json() as unknown as { id: string }[];
   assert.ok(decisions.some(d => d.id === accepted));
   const dir = (await call(port, 'GET', '/api/code?path=src%2Fauth')).json() as { kind: string; entries: { name: string; docs: number }[] };
@@ -330,7 +330,20 @@ test('위키 화면 API: 결정 섹션과 코드 화면 (경로는 쿼리 문자
   assert.equal(file.kind, 'file');
   assert.deepEqual(file.docs.map(d => d.id), [accepted]);
   assert.equal((await call(port, 'GET', '/api/code?path=nope')).status, 404);
-  const source = (await call(port, 'GET', '/api/source?path=src%2Fauth%2Fservice.ts')).json() as { lang: string; text: string };
+
+  // 연결 종류마다 경로로 찾는 길(파일·심볼·구조)과 glob으로 대보는 길(glob·구조 glob)이 모두 잡히고, 문서 순서는 종류·ID 순이다
+  const covers = [['src/types.ts'], ['src/types.ts#User'], ['structure:src/types.ts'], ['structure:src/**']];
+  const ids = covers.map((c, i) => {
+    const doc = writeIntentDoc(wiki, { type: 'decision', title: `Link kind ${i}`, body: '## Decision\n\nx', covers: c });
+    acceptIntentDoc(wiki, doc.id);
+    return doc.id;
+  });
+  const typesFile = (await call(port, 'GET', '/api/code?path=src%2Ftypes.ts')).json() as { docs: { id: string; target: string }[] };
+  assert.deepEqual(typesFile.docs.map(d => d.id), ids);
+  const src = (await call(port, 'GET', '/api/code?path=src')).json() as { entries: { name: string; docs: number }[] };
+  const docsOf = (name: string) => src.entries.find(e => e.name === name)?.docs;
+  assert.deepEqual([docsOf('types.ts'), docsOf('auth'), docsOf('view.tsx')], [4, 2, 1], 'types.ts 4개, auth는 src/auth/** 와 구조 glob, 나머지는 구조 glob만');
+  const source =(await call(port, 'GET', '/api/source?path=src%2Fauth%2Fservice.ts')).json() as { lang: string; text: string };
   assert.equal(source.lang, 'typescript');
   assert.match(source.text, /export/);
   assert.equal((await call(port, 'GET', '/api/source?path=..%2Fpackage.json')).status, 404, '저장소 밖은 주지 않는다');
@@ -528,4 +541,41 @@ test('코드 확인을 미뤄도 GUI 조작(승인)은 바로 반영된다: 새�
   assert.equal((await call(port, 'GET', `/api/docs/${proposal}`)).json()['status'], 'accepted');
   const list = (await call(port, 'GET', '/api/docs')).json() as unknown as { id: string; status: string }[];
   assert.equal(list.find(d => d.id === proposal)?.status, 'accepted', '목록에서도 바로');
+});
+
+test('코드를 확인하는 동안에도 다른 요청은 확인 전 색인으로 바로 답하고, 열린 화면에 확인 시작·끝을 알린다', async () => {
+  const { root, port, write } = await serve();
+  let events = '';
+  const waitFor = (text: string, from: number) =>
+    new Promise<void>((resolve, reject) => {
+      const started = Date.now();
+      const check = () => (events.indexOf(text, from) >= 0 ? resolve() : Date.now() - started > 10_000 ? reject(new Error(`${text} 없음: ${events}`)) : setTimeout(check, 20));
+      check();
+    });
+  const req = request({ host: '127.0.0.1', port, path: '/api/events', headers: { host: `127.0.0.1:${port}` } }, res => {
+    res.setEncoding('utf8');
+    res.on('data', c => (events += c));
+  });
+  req.on('error', () => undefined);
+  req.end();
+  after(() => req.destroy());
+  // 화면이 붙으면 한 번 확인한다. 그 확인이 끝난 뒤부터 본다
+  await waitFor('{"running":false}', 0);
+
+  mkdirSync(join(root, 'src', 'many'));
+  for (let i = 0; i < 1500; i++) writeFileSync(join(root, 'src', 'many', `m${i}.ts`), `export function f${i}(a: number): number {\n  return a + ${i};\n}\n`);
+  const mark = events.length;
+  let refreshed = false;
+  const refresh = write('/api/refresh', {}).then(r => {
+    refreshed = true;
+    return r;
+  });
+  await waitFor('{"running":true}', mark);
+  const overview = await call(port, 'GET', '/api/overview');
+  assert.equal(overview.status, 200);
+  assert.equal(refreshed, false, '확인이 끝나기 전에 답했다');
+  assert.equal((await call(port, 'GET', '/api/code?path=src%2Fmany')).status, 404, '확인 전 색인에는 아직 없다');
+  assert.equal((await refresh).json()['changed'], 1500);
+  await waitFor('{"running":false}', mark);
+  assert.equal((await call(port, 'GET', '/api/code?path=src%2Fmany')).status, 200, '확인이 끝나면 한꺼번에 바뀐다');
 });

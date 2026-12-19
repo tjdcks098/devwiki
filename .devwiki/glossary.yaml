@@ -266,6 +266,9 @@ hubCli:
 importTargets:
   term: import 대상
   def: 파일의 import·use·mod가 가리키는 저장소 안 파일들.
+INDEX_YIELD_MS:
+  term: 색인 갱신 양보 간격
+  def: 파일 확인 반복문이 이만큼(20ms) 실행 줄을 붙잡으면 한 번 양보한다. 그동안 GUI가 확인 전 색인으로 답한다.
 indexedEdges:
   term: import 연결 풀기
   def: 색인 imports 표의 specifier를 지금 해석 규칙으로 풀어 파일→파일 연결 목록을 만든다. 디렉터리 의존과 패키지 의존이
@@ -336,6 +339,9 @@ lineDiff:
 LinkProposals:
   term: 연결 제안 목록
   def: 검토 탭에서 연결 제안의 더함·뺌과 이유를 보고 승인·거절하는 영역.
+linksByFile:
+  term: 파일별 문서 연결
+  def: 파일마다 걸린 문서 연결. 파일·심볼·구조 연결은 경로로 바로 찾고 glob만 파일마다 대본다. 코드 화면과 설명 없는 파일 목록이 쓴다.
 listFiles:
   term: 색인 대상 파일 나열
   def: 색인할 파일 목록을 만든다. git 저장소면 git ls-files로 받아 .gitignore를 따르고, 아니면 폴더를 직접 돌며 설정
@@ -404,6 +410,9 @@ olderVersionNotice:
 onBeforeEdit:
   term: 편집 전 push
   def: 아직 못 본 결정이 걸린 파일의 첫 편집을 한 번 막고 결정을 보여준다.
+onCodeScan:
+  term: 코드 확인 알림 받기
+  def: "서버가 코드 확인을 시작·끝낼 때 보내는 SSE(event: scan)를 화면에서 받는 구독 함수."
 onCommits:
   term: 커밋 push
   def: 세션 중 새 커밋이 생기면 마일스톤 진행을 기록하라고 알린다.
@@ -582,6 +591,10 @@ saveKey:
 saveLlmKey:
   term: API 키 보관
   def: API 키를 OS 암호화 보관소에 사용자 전체로 넣는다.
+ScanBanner:
+  term: 코드 확인 중 알림
+  def: 서버가 코드를 다시 확인하는 동안(400ms 넘게) 상단 막대 아래에 띄우는 경고 색 한 줄. 지금 보이는 것은 확인 전 데이터라고
+    알린다.
 scrollToPageTop:
   term: 맨 위로
   def: 페이지 맨 위로 스크롤한다.
@@ -685,6 +698,9 @@ trackAccess:
 unknownCodeNameWarnings:
   term: 코드에 없는 이름 경고
   def: 대체·거절·폐기되지 않은 문서마다 본문 백틱 이름 중 지금 코드에서 찾지 못한 것을 비슷한 이름과 함께 문서 경고로 만든다.
+updateCodeIndex:
+  term: 코드 색인 갱신
+  def: 위키의 코드 색인을 갱신한다(경로가 없으면 전체). 한 위키의 갱신은 indexQueue로 줄 세워 하나씩 돈다.
 updateFile:
   term: 잠금 안 고치기
   def: 파일 잠금을 잡은 채 다시 읽고 고치고 쓴다. 여러 프로세스가 동시에 고쳐도 변경이 사라지지 않는다.

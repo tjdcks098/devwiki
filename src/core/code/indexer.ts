@@ -25,6 +25,12 @@ import { needsPackageRefresh, readPackages, savePackages } from './packages.ts';
  */
 export const INDEX_MAX_BYTES = 20 * 1024 * 1024;
 
+/**
+ * 파일 확인 반복문이 이만큼 실행 줄을 붙잡으면 한 번 양보한다. GUI 서버가 확인하는 동안에도 옛 색인으로 다른 요청에 답하게 하려는 것이다.
+ * 색인은 반복문이 끝난 뒤 트랜잭션 하나로 바뀌므로, 그 사이 요청은 바뀌기 전 색인을 온전히 본다
+ */
+export const INDEX_YIELD_MS = 20;
+
 export interface IndexContext {
   root: string;
   db: Db;
@@ -100,8 +106,13 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const touched: { path: string; size: number; mtimeMs: number; text: boolean }[] = [];
   let parsers: Parsers | undefined;
   const realDirs = new Map<string, string>();
+  let lastYield = performance.now();
 
   for (const path of candidates) {
+    if (performance.now() - lastYield > INDEX_YIELD_MS) {
+      await new Promise(r => setImmediate(r));
+      lastYield = performance.now();
+    }
     let stat;
     try {
       // 링크(중간 디렉터리의 junction 포함)를 따라 저장소 밖으로 나가는 파일은 없는 파일처럼 다룬다

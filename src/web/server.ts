@@ -639,7 +639,10 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   // 코드 전체 확인: 한 번에 하나만 돈다. 바뀐 파일이 있으면 열린 화면에 알린다(색인 파일만 바뀌면 위키 지문은 그대로라 감시가 못 잡는다)
   let scanning: Promise<RefreshResult> | undefined;
   let lastScan = 0;
+  // 확인하는 동안 화면 상단에 알린다(끝나면 내용이 바뀔 수 있어서). 새로 붙은 화면에도 지금 상태를 보낸다
+  const scanEvent = (running: boolean) => `event: scan\ndata: {"running":${running}}\n\n`;
   const scanCode = (): Promise<RefreshResult> => {
+    if (!scanning) broadcast(scanEvent(true));
     scanning ??= refreshWiki(wiki, { scanCode: true })
       .then(r => {
         lastScan = Date.now();
@@ -648,6 +651,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       })
       .finally(() => {
         scanning = undefined;
+        broadcast(scanEvent(false));
       });
     return scanning;
   };
@@ -675,6 +679,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       'x-content-type-options': 'nosniff',
     });
     res.write('retry: 2000\n\n');
+    if (scanning) res.write(scanEvent(true));
     listeners.add(res);
     clearTimeout(idle);
     // 화면이 없던 동안 확인을 쉬었으면, 붙자마자 한 번 확인한다

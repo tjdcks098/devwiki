@@ -766,6 +766,7 @@ export const en = {
   'gui.refresh.label': "Check code again",
   'gui.refresh.hint': "Code changes are checked in the background every minute. Click to see edits made in your editor right away.",
   'gui.refresh.done': "Checked again: {count} changed files",
+  'gui.scan.running': "Checking the latest code. You are seeing data from before the check; it may change when the check finishes.",
   'gui.settings.language': "Language",
   'gui.settings.languageHint': "Language for this project's GUI, CLI and text sent to AI (language in .devwiki/config.yaml, committed). Auto follows this machine's system language. A running MCP server picks it up after reconnecting.",
   'gui.settings.languageAuto': "Auto (system language)",

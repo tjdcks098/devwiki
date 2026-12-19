@@ -119,6 +119,8 @@ export interface Wiki {
    * 경로를 받지 않은 호출에서 코드 확인을 건너뛰고 문서만 맞춘다. 파일이 많은 저장소에서 페이지마다 몇 초씩 걸렸다
    */
   deferCodeScan?: boolean;
+  /** 이 위키에서 마지막으로 줄 선 색인 갱신. 갱신이 중간에 양보하므로 겹쳐 돌지 않게 줄을 세운다 */
+  indexQueue?: Promise<unknown>;
   close(): void;
 }
 
@@ -178,7 +180,10 @@ export type { IndexStatus, UpdateOptions, UpdateSummary };
 
 /** 코드 인덱스를 갱신한다. paths가 없으면 전체 스캔이다. */
 export function updateCodeIndex(wiki: Wiki, options: UpdateOptions = {}): Promise<UpdateSummary> {
-  return updateIndex({ root: wiki.root, db: wiki.db, exclude: indexExclude(wiki) }, options);
+  // 갱신은 파일을 확인하는 동안 양보한다(INDEX_YIELD_MS). 그 틈에 같은 위키의 다른 갱신이 끼면 처음에 읽은 기록으로 덮어쓸 수 있어, 한 번에 하나씩 돌린다
+  const run = (wiki.indexQueue ?? Promise.resolve()).then(() => updateIndex({ root: wiki.root, db: wiki.db, exclude: indexExclude(wiki) }, options));
+  wiki.indexQueue = run.catch(() => undefined);
+  return run;
 }
 
 /**

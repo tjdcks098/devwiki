@@ -5,6 +5,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'p
 import {
   enc,
   get,
+  onCodeScan,
   onWikiChange,
   post,
   type AiResolution,
@@ -3971,6 +3972,31 @@ const typing = (el: EventTarget | null) =>
  * 코드 다시 확인: 서버는 코드 전체를 1분마다 뒤에서 확인한다. 사람이 에디터로 고친 것을 바로 보고 싶을 때 누른다.
  * 바뀐 파일이 있으면 서버가 변경 알림을 보내 열린 화면이 다시 불러온다
  */
+/** 코드 확인이 이보다 길어질 때만 상단 알림을 띄운다. 1분마다 도는 짧은 확인에 화면이 깜빡이지 않게 */
+const SCAN_BANNER_DELAY_MS = 400;
+
+/**
+ * 서버가 코드를 다시 확인하는 동안 상단에 눈에 띄게 알린다. 그동안 화면은 바뀌기 전 데이터를 보이고, 끝나면 바뀐 것이 있을 때 다시 불러온다
+ */
+function ScanBanner() {
+  const [running, setRunning] = useState(false);
+  const [shown, setShown] = useState(false);
+  useEffect(() => onCodeScan(setRunning), []);
+  useEffect(() => {
+    if (!running) {
+      setShown(false);
+      return;
+    }
+    const timer = setTimeout(() => setShown(true), SCAN_BANNER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [running]);
+  return shown ? (
+    <div class="scan-banner" role="status">
+      {t('gui.scan.running')}
+    </div>
+  ) : null;
+}
+
 function RefreshButton() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -4560,6 +4586,7 @@ function App() {
         <SearchBox />
         <RefreshButton />
         <a href="#/settings" class={current === '#/settings' ? 'nav-settings current' : 'nav-settings'} title={t('gui.settings.open')} aria-label={t('gui.settings.open')}>⚙</a>
+        <ScanBanner />
       </nav>
       <main class={doc ? 'page wide' : 'page'}>{page}</main>
       <PageOutline root={mainEl} label={t('gui.page.toc')} topLabel={t('gui.page.top')} />
