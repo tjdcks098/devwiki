@@ -2100,14 +2100,27 @@ const FRAME_DOC_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 /**
  * AI가 쓴 본문. 가두는 것은 서버가 그 주소에 붙이는 CSP sandbox(출처 없음·바깥 요청 차단)다.
  * iframe의 sandbox 속성은 일부 내장 브라우저(Electron 계열)가 프레임 자체를 막아 쓰지 않는다. 헤더는 어떻게 열든 적용된다.
- * 본문은 높이와 문서 링크만 postMessage로 알리고, 이 창은 그 iframe에서 온 메시지만 받는다.
+ * 본문은 높이와 문서 링크만 postMessage로 알리고, 이 창은 그 iframe의 출처 없는(sandbox) 문서에서 온 메시지만 받는다.
+ * 헤더의 sandbox는 그 응답에만 걸려, 본문이 다른 주소로 넘어가면 새 문서는 갇히지 않는다. 그래서 첫 로드 뒤의 로드는
+ * 넘어간 것으로 보고 곧바로 본문 주소로 되돌린다 (속성 대신 쓰는 막이, 보안 점검 2026-12-19).
  */
 function ReportFrame({ id }: { id: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const loaded = useRef(false);
   const [height, setHeight] = useState(320);
+  const src = `/reports/${enc(id)}`;
+  const onLoad = () => {
+    if (!loaded.current) {
+      loaded.current = true;
+      return;
+    }
+    loaded.current = false;
+    frame.current?.setAttribute('src', src);
+  };
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      // 넘어간 바깥 문서도 같은 contentWindow라, 출처 없는 본문(origin 'null')인지까지 본다
+      if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== 'null') return;
       const data = e.data as { devwiki?: string; h?: unknown; id?: unknown; section?: unknown } | null;
       if (data?.devwiki === 'height' && typeof data.h === 'number' && Number.isFinite(data.h)) {
         setHeight(Math.min(Math.max(Math.ceil(data.h), 120), 40_000));
@@ -2118,7 +2131,7 @@ function ReportFrame({ id }: { id: string }) {
     addEventListener('message', onMessage);
     return () => removeEventListener('message', onMessage);
   }, []);
-  return <iframe ref={frame} class="report-frame" title={t('gui.report.frameTitle')} referrerpolicy="no-referrer" src={`/reports/${enc(id)}`} style={{ height: `${height}px` }} />;
+  return <iframe ref={frame} class="report-frame" title={t('gui.report.frameTitle')} referrerpolicy="no-referrer" src={src} onLoad={onLoad} style={{ height: `${height}px` }} />;
 }
 
 function VerificationBlock({ v }: { v: ReportSummary['verification'] }) {
@@ -2205,7 +2218,7 @@ function ReportPage({ id }: { id: string }) {
       ) : <p class="notice">{t('gui.report.noFacts')}</p>}
 
       <Section title={t('gui.report.body')}>
-        <ReportFrame id={data.id} />
+        <ReportFrame key={data.id} id={data.id} />
       </Section>
 
       {f && (

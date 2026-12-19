@@ -26,9 +26,14 @@ export function realInside(root: string, path: string): string | null {
       realRoot = realpathSync(root);
       realRoots.set(root, realRoot);
     }
-    const real = realpathSync(resolve(realRoot, path));
     // 드라이브 루트(D:\)는 이미 구분자로 끝난다
-    return real.startsWith(realRoot.endsWith(sep) ? realRoot : realRoot + sep) ? real : null;
+    const prefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+    const abs = resolve(realRoot, path);
+    // 실제 경로를 찾기 전에 글자로 먼저 본다. UNC(\\host\share) 같은 바깥 경로를 realpath가 네트워크로 찾아가
+    // 인증 정보를 보내거나 수십 초 멈추지 않게 하기 위해서다. Windows 경로는 대소문자를 가리지 않는다
+    if (!(sep === '\\' ? abs.toLowerCase().startsWith(prefix.toLowerCase()) : abs.startsWith(prefix))) return null;
+    const real = realpathSync(abs);
+    return real.startsWith(prefix) ? real : null;
   } catch {
     return null;
   }

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { getSourceFile, searchCodeLines, updateCodeIndex } from '../../../src/core/api.ts';
 import { realInside, SOURCE_MAX_BYTES } from '../../../src/core/code/source.ts';
 import { DevWikiError } from '../../../src/core/errors.ts';
-import { setupFixtureWiki as setup } from '../../helpers.ts';
+import { setupFixtureWiki as setup, tempDir } from '../../helpers.ts';
 
 const errorKey = (fn: () => unknown) => {
   try {
@@ -77,6 +77,15 @@ test('중간 디렉터리가 저장소 밖을 가리키는 링크(junction)여�
   await updateCodeIndex(wiki, { paths: ['src/ext/secret.ts'] });
   assert.equal(wiki.db.get('SELECT 1 AS x FROM files WHERE path = ?', 'src/ext/secret.ts'), undefined);
   assert.equal(wiki.db.get("SELECT 1 AS x FROM symbols WHERE name = 'leakedSecretFn'"), undefined);
+});
+
+test('UNC·다른 드라이브 경로는 실제 경로를 찾기 전에 글자로 거른다 (네트워크 접속 없이 바로 null)', { skip: process.platform !== 'win32' && 'Windows 전용' }, () => {
+  const root = tempDir();
+  for (const p of ['\\\\192.0.2.1\\s\\x.ts', '//192.0.2.1/s/x.ts', '\\\\?\\UNC\\192.0.2.1\\s\\x.ts']) {
+    const started = Date.now();
+    assert.equal(realInside(root, p), null, p);
+    assert.ok(Date.now() - started < 1000, `${p}: ${Date.now() - started}ms`);
+  }
 });
 
 test('드라이브 루트도 저장소 루트로 쓸 수 있다', { skip: process.platform !== 'win32' && 'Windows 전용' }, () => {

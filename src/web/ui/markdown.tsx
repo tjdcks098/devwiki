@@ -49,6 +49,8 @@ export interface LinkContext {
 
 /** 링크 대상을 저장소 루트 기준 경로로 푼다. '/'로 시작하면 루트 기준, 아니면 문서 위치 기준. URL·루트 밖이면 null */
 function repoPath(href: string, docPath: string | undefined): string | null {
+  // 역슬래시는 경로 구분자로 본다. 그대로 두면 '/\\host\share' 같은 UNC 경로가 저장소 경로처럼 서버로 간다
+  href = href.replace(/\\/g, '/');
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//') || href.startsWith('#')) return null;
   let raw = href.split('#')[0]!;
   try {

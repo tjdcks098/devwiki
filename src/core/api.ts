@@ -1069,7 +1069,8 @@ const pushCtx = (wiki: Wiki, sessionId: string, now: Date): PushContext => ({
  */
 function projectFile(wiki: Wiki, path: string): string | undefined {
   const rel = toRepoRelative(wiki.root, resolve(wiki.root, path));
-  if (!rel || rel.startsWith('../') || /^[A-Za-z]:/.test(rel) || isExcluded(rel, wiki.config.exclude)) return undefined;
+  // '/'로 시작하면 다른 드라이브·UNC(\\host\share) 경로다
+  if (!rel || rel.startsWith('../') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel) || isExcluded(rel, wiki.config.exclude)) return undefined;
   return rel;
 }
 

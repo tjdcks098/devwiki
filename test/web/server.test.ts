@@ -334,6 +334,25 @@ test('/files/는 저장소 안의 이미지만 읽기 전용으로 준다 (SVG·
     assert.equal((await call(port, 'GET', path)).status, 404, path);
   }
   assert.equal((await write('/files/docs/shot.png')).status, 405);
+
+  // UNC 경로는 파일 시스템에 묻지 않고 바로 404다 (묻으면 SMB 접속을 시도해 인증 정보가 나가고 수십 초 멈춘다)
+  for (const unc of ['/files/%5C%5C192.0.2.1%5Cs%5Cx.png', '/files/%2F%2F192.0.2.1%2Fs%2Fx.png', '/files/%5C%5C%3F%5CUNC%5C192.0.2.1%5Cs%5Cx.png']) {
+    const started = Date.now();
+    assert.equal((await call(port, 'GET', unc)).status, 404, unc);
+    assert.ok(Date.now() - started < 2000, `${unc}: ${Date.now() - started}ms`);
+  }
+});
+
+test('다른 사이트의 페이지가 보낸 요청은 읽기도 막고, 화면 이동과 같은 사이트·브라우저 밖 호출은 받는다', async () => {
+  const { port } = await serve();
+  const cross = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors' };
+  assert.equal((await call(port, 'GET', '/api/overview', cross)).status, 403, '이미지·스크립트로 읽기 API');
+  assert.equal((await call(port, 'GET', '/files/docs/shot.png', cross)).status, 403);
+  assert.equal((await call(port, 'GET', '/api/overview', { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' })).status, 403, '바깥에서 API 주소로 이동');
+  assert.notEqual((await call(port, 'GET', '/', { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' })).status, 403, '바깥에서 GUI 화면으로 이동은 받는다');
+  assert.equal((await call(port, 'GET', '/api/overview', { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors' })).status, 200, '허브(같은 호스트의 다른 포트)');
+  assert.equal((await call(port, 'GET', '/api/overview', { 'sec-fetch-site': 'same-origin' })).status, 200);
+  assert.equal((await call(port, 'GET', '/api/overview')).status, 200, '헤더 없는 호출(CLI·시험)');
 });
 
 test('보고서: 목록·상세 API와, 앱과 분리된 CSP로 가둔 본문 페이지', async () => {

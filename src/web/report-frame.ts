@@ -1,7 +1,8 @@
 // 보고서 본문을 격리된 페이지로 만든다 (DEC-048, DEC-020의 보고서 예외).
 // AI가 쓴 HTML은 앱 페이지에 섞지 않는다. 이 페이지는 응답 헤더의 CSP로
 //  - sandbox allow-scripts: 출처가 없는(opaque) 문서가 되어 앱의 저장소·쿠키·토큰에 닿지 못한다 (주소로 바로 열어도 같다)
-//  - default-src 'none': 바깥으로 요청을 보내지 못한다 (GUI의 읽기 API에도)
+//  - default-src 'none': 바깥으로 요청을 보내지 못한다 (GUI의 읽기 API에도). 문서 이동(location=…)은 CSP로 막지 못하고,
+//    헤더 sandbox는 넘어간 새 문서에 이어지지 않는다. 그래서 앱이 iframe의 다음 로드를 보고 본문으로 되돌린다 (main.tsx ReportFrame)
 // 로 가둔다. 앱은 iframe으로 보여주되 iframe의 sandbox 속성에 기대지 않는다 (일부 내장 브라우저가 그런 프레임을 막는다). 문서로 가는 링크와 높이는 postMessage로 바깥에 알린다.
 
 /** 본문 페이지의 응답 헤더 CSP */

@@ -519,7 +519,10 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     const type = IMAGE_TYPES[extname(rel).toLowerCase()];
     const root = realpathSync(wiki.paths.root);
     const file = resolve(root, rel);
-    const real = type && existsSync(file) ? realpathSync(file) : null;
+    // 파일 시스템에 묻기 전에 글자로 루트 안인지 본다. \\host\share 같은 UNC 경로면 existsSync가 SMB로 접속해
+    // 인증 정보(NTLM)를 보내고 그동안 서버가 멈춘다
+    const inside = file.toLowerCase().startsWith((root + sep).toLowerCase());
+    const real = type && inside && existsSync(file) ? realpathSync(file) : null;
     if (!real || !real.startsWith(root + sep) || !statSync(real).isFile()) {
       send(res, 404, 'not found', 'text/plain; charset=utf-8');
       return;
@@ -529,7 +532,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
 
   /**
    * 보고서 본문 (/reports/<ID>): AI가 쓴 HTML을 격리된 페이지로 준다 (DEC-048). 앱 페이지와 달리
-   * CSP sandbox로 출처를 없애고 모든 바깥 요청을 막는다. 앱은 이 주소를 iframe으로만 연다.
+   * CSP sandbox로 출처를 없애고 바깥 요청을 막는다(문서 이동은 CSP로 못 막아 앱이 되돌린다). 앱은 이 주소를 iframe으로만 연다.
    */
   const serveReportFrame = (path: string, res: ServerResponse) => {
     let id: string;
@@ -548,11 +551,19 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     res.end(reportFramePage(body.title, body.html, wiki.lang));
   };
 
+  /** 사람이 여는 화면 주소인지. API·저장소 파일·보고서 본문은 화면이 아니다 */
+  const isPageRoute = (path: string) => !/^\/(api|files|reports)\//.test(path);
+
   const server = createServer(async (req, res) => {
     try {
       // DNS rebinding 방지: 이 서버의 주소로 들어온 요청만 받는다.
       if (!allowedHosts.has(req.headers.host ?? '')) throw new HttpError(403, 'forbidden host');
       const url = new URL(req.url ?? '/', 'http://localhost');
+      // 다른 사이트의 페이지가 보낸 요청은 읽기도 받지 않는다 (이미지·스크립트로 읽기 API·파일을 부르거나 사용 기록을 부풀리지 못하게).
+      // 바깥에서 GUI 화면으로 옮겨 오는 이동만 받는다. 브라우저가 아닌 호출(헤더 없음)과 같은 사이트(허브의 다른 포트)는 그대로 받는다
+      if (req.headers['sec-fetch-site'] === 'cross-site' && !(req.headers['sec-fetch-mode'] === 'navigate' && isPageRoute(url.pathname))) {
+        throw new HttpError(403, 'cross-site request');
+      }
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
         if (url.pathname.startsWith('/files/')) serveRepoImage(url.pathname, res);
