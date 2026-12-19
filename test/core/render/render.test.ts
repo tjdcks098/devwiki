@@ -32,10 +32,11 @@ async function seeded() {
   return { root, wiki, auth, hash };
 }
 
-test('estimateTokens는 한글 1글자를 약 1토큰, 나머지 4글자를 약 1토큰으로 센다', () => {
-  assert.equal(estimateTokens('abcd'), 1);
-  assert.equal(estimateTokens('인증'), 2);
-  assert.equal(estimateTokens('인증 abcd'), 4);
+test('estimateTokens는 한글 1글자를 약 1.4토큰, ASCII 2글자를 약 1토큰, 그 밖의 글자 1글자를 약 1토큰으로 센다', () => {
+  assert.equal(estimateTokens('abcd'), 2);
+  assert.equal(estimateTokens('인증'), 3);
+  assert.equal(estimateTokens('인증 abcd'), 6);
+  assert.equal(estimateTokens('a·b→c'), 4);
 });
 
 test('section은 한국어·영어 절 이름을 모두 찾고, summaryOf는 결정 절을 우선한다', () => {

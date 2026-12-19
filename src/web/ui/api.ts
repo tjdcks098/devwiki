@@ -416,7 +416,7 @@ export interface TaskRunState {
     done: string[];
     partial: string[];
     failed: { id: string; error: string }[];
-    usage: { input: number; output: number };
+    usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
     remaining: number;
   };
   error?: string;

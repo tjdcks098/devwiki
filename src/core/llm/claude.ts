@@ -42,7 +42,21 @@ function wrap(sdk: Sdk, e: unknown): never {
 }
 
 function usageOf(u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }) {
-  return { input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens };
+  const cacheRead = u.cache_read_input_tokens ?? 0;
+  const cacheWrite = u.cache_creation_input_tokens ?? 0;
+  return { input: u.input_tokens + cacheRead + cacheWrite, output: u.output_tokens, cacheRead, cacheWrite };
+}
+
+/**
+ * 참고 자료(용어집)는 시스템 끝에 두고 그 블록에 캐시 표시를 붙인다. 작업마다 달라지는 것은 그 뒤의 작업 글뿐이라
+ * 둘째 작업부터 앞부분을 캐시에서 읽는다(5분). 모델별 최소 길이보다 짧으면 API가 오류 없이 캐시하지 않는다
+ */
+function systemOf(req: ExplainRequest) {
+  if (!req.reference) return req.system;
+  return [
+    { type: 'text' as const, text: req.system },
+    { type: 'text' as const, text: req.reference, cache_control: { type: 'ephemeral' as const } },
+  ];
 }
 
 /** 응답 본문의 JSON을 모양에 맞춰 읽는다 (묶음 결과는 SDK가 대신 읽어 주지 않는다) */
@@ -106,7 +120,7 @@ export function claudeProvider(config: Config['llm']): LlmProvider {
         const r = await client.beta.messages.parse({
           model,
           max_tokens: MAX_TOKENS,
-          system: req.system,
+          system: systemOf(req),
           messages: [{ role: 'user', content: req.prompt }],
           output_config: { effort: config.effort, format: betaZodOutputFormat(ExplainOutput) },
           ...(FALLBACK_MODELS.test(model) && { betas: [FALLBACK_BETA], fallbacks: 'default' as const }),
@@ -128,7 +142,7 @@ export function claudeProvider(config: Config['llm']): LlmProvider {
         const batch = await client.messages.batches.create({
           requests: reqs.map(req => ({
             custom_id: req.id,
-            params: { model, max_tokens: MAX_TOKENS, system: req.system, messages: [{ role: 'user' as const, content: req.prompt }], output_config: { effort: config.effort, format } },
+            params: { model, max_tokens: MAX_TOKENS, system: systemOf(req), messages: [{ role: 'user' as const, content: req.prompt }], output_config: { effort: config.effort, format } },
           })),
         });
         return batch.id;

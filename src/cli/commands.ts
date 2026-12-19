@@ -298,7 +298,7 @@ const tasksCommand: Command = {
         });
         if (r.collected) ctx.out(ctx.t('tasks.run.collected', { n: r.collected }));
         if (r.submitted) ctx.out(ctx.t('tasks.run.submitted', { batch: r.submitted.batch, n: r.submitted.tasks }));
-        ctx.out(ctx.t('tasks.run.result', { saved: r.saved, done: r.done.length, partial: r.partial.length, failed: r.failed.length, input: r.usage.input, output: r.usage.output }));
+        ctx.out(ctx.t('tasks.run.result', { saved: r.saved, done: r.done.length, partial: r.partial.length, failed: r.failed.length, input: r.usage.input, output: r.usage.output, cacheRead: r.usage.cacheRead, cacheWrite: r.usage.cacheWrite }));
         for (const f of r.failed) ctx.err(ctx.t('tasks.run.failed', { id: f.id, error: f.error }));
         if (r.waitingBatches) ctx.out(ctx.t('tasks.run.waiting', { n: r.waitingBatches }));
         if (r.saved) ctx.out(ctx.t('tasks.run.reviewHint'));

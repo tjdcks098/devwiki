@@ -14,7 +14,7 @@ exclude:
 
 # AI 도구에 세션 시작 시 주입하는 brief
 brief:
-  tokens: 2000        # 대략적인 토큰 예산
+  tokens: 3000        # 대략적인 토큰 예산
   staleTop: 5        # 나열할 stale 항목 수
   reconfirmTop: 2    # 나열할 재확인 항목 수
 
@@ -30,6 +30,6 @@ review:
 
 # 작업 큐의 심볼 설명을 LLM API로 직접 처리하는 실행기 (devwiki tasks run, GUI 작업 탭). 코드를 외부로 보내므로 직접 켭니다
 llm:
-  provider: none
+  provider: claude
   model: claude-opus-5-5
   effort: high

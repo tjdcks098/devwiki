@@ -1,0 +1,87 @@
+# DevWiki 심볼 쉬운 말 설명: 경로#심볼 → 설명(text)과 쓸 때의 심볼 내용 해시(hash).
+# hash가 지금 코드와 다르면 GUI가 "낡았을 수 있음"으로 보입니다. AI가 작업 큐(wiki_task_submit)로 씁니다.
+# 실행기(devwiki tasks run)가 쓴 것은 by: runner이고, 사람이 볼 때까지 reviewed: false입니다.
+
+src/core/format.ts#FORMAT:
+  text: 이 프로그램이 따르는 판 번호를 한데 묶은 값으로, 문서 규칙·코드 추출기·저장 구조(schema)의 판이 들어 있습니다. 위키에
+    적힌 판과 비교하는 기준입니다. 이 중 하나라도 위키에 적힌 값보다 낮으면 이 프로그램이 옛 판이라고 봅니다.
+  hash: febb362970c03eb64c559715bab32b21d2c4929b
+  by: runner
+src/core/format.ts#FORMAT_FILE:
+  text: 위키 폴더 안에서 판 번호를 적어 두는 파일의 이름 'format.yaml'입니다. 이 위키를 어느 판의 프로그램이 마지막으로 썼는지
+    기록합니다.
+  hash: f7e9b2721ef050f74e228a17ba0c630c59eba3a5
+  by: runner
+  reviewed: false
+src/core/format.ts#FormatKey:
+  text: 판 묶음(FORMAT)에 들어 있는 항목 이름(intent_rules, extractor, schema) 중 하나를 가리키는
+    타입입니다. 판을 항목별로 다룰 때 이름을 잘못 쓰지 않게 막아 줍니다.
+  hash: 6b9a0b21e2f4ec51e44cf678c2d2f9b0bffefbec
+  by: runner
+  reviewed: false
+src/core/format.ts#FormatVersion:
+  text: 항목 이름별로 판 번호를 담는 타입이며, 일부 항목이 빠져 있어도 됩니다. 위키의 format.yaml에서 읽은 판은 항목이 비어
+    있을 수 있어서 이 타입으로 다룹니다.
+  hash: 8331804eb3fe7266e70c3d6400b2030dd5458128
+  by: runner
+  reviewed: false
+src/core/format.ts#INTENT_RULES_VERSION:
+  text: 문서에서 인덱스를 만드는 규칙(문서 링크·본문 코드 링크 추출, 연결 종류 등)의 판 번호이며, 지금은 9입니다. 이 값이 문서
+    지문에 들어가므로, 규칙을 바꾸고 숫자를 올리면 파일이 그대로여도 문서 인덱스를 새 규칙으로 다시 만들게 됩니다.
+  hash: ddedff891db16176c83c3f052880a5ab07b6e8ac
+  by: runner
+  reviewed: false
+src/core/format.ts#KEYS:
+  text: 판 묶음(FORMAT)의 항목 이름을 모은 목록입니다. 판을 읽거나 비교하거나 글로 바꿀 때 모든 항목을 차례로 훑는 데 씁니다.
+  hash: 6ee98ce6b272b875923c23e829d4b83bed2ae29b
+  by: runner
+  reviewed: false
+src/core/format.ts#LOCAL_DIRS:
+  text: 위키 폴더 안이지만 커밋하지 않고 그 PC에만 남는 하위 폴더 목록입니다(hook 세션 상태 'sessions', 보고서 원본
+    'reports'). 위키 형식과 상관이 없으므로, 이곳에 쓸 때는 판 검사를 하지 않습니다.
+  hash: aad45218855b47b983085d7f25884e7c466558d2
+  by: runner
+  reviewed: false
+src/core/format.ts#WIKI_DIR:
+  text: 위키 폴더의 이름 '.devwiki'입니다. 파일 경로가 위키 안에 있는지 판단할 때 이 이름을 찾습니다.
+  hash: ea58bbad1d535c81b95b7488f929097f3647d4dc
+  by: runner
+  reviewed: false
+src/core/format.ts#describe:
+  text: 판 번호 묶음을 'intent_rules 9 · extractor … · schema …'처럼 사람이 읽을 글로 바꿉니다. 값이 없는
+    항목은 '-'로 씁니다. 판이 맞지 않는다는 안내나 오류 메시지에 씁니다.
+  hash: bf10151b2fe8ed8549358ab37f529203b2a6b331
+  by: runner
+  reviewed: false
+src/core/format.ts#formatFile:
+  text: 위키 폴더 경로를 받아 그 안의 format.yaml 경로를 만들어 줍니다. 판 파일을 읽거나 쓸 때 경로를 한 곳에서 만들기 위해
+    둡니다.
+  hash: 818e3eb45c0fc57bf4ca9eceaea9496adb7c8a28
+  by: runner
+  reviewed: false
+src/core/format.ts#guardWikiWrite:
+  text: 위키 파일을 쓰기 직전에 부르는 검사입니다(fsx.writeFileAtomic에서 호출). 위키에 더 새 판이 적혀 있으면
+    wiki.olderVersion 오류를 내서, 옛 판 프로그램이 위키를 망가뜨리지 못하게 막습니다. 이 프로그램이 더 새 판이면
+    format.yaml에 지금 판을 적습니다. 이때 검사로 되돌아오는 일을 막으려고 writeFileAtomic을 거치지 않고, 임시
+    파일을 쓴 뒤 옮겨 끼웁니다.
+  hash: 56e80be2c22000678a6d473ccbcce4041b668dcb
+  by: runner
+  reviewed: false
+src/core/format.ts#guardedWikiDir:
+  text: 쓰려는 파일이 위키 폴더(.devwiki) 안의 커밋되는 파일이면 그 위키 폴더 경로를 돌려줍니다. 위키 밖의 파일, 로컬 전용
+    폴더(sessions·reports) 안의 파일, format.yaml 자신이면 null을 돌려주어 판 검사 대상에서 뺍니다.
+  hash: 6454832bee82b6ec818ca739bdb86f05b2f8aa8d
+  by: runner
+  reviewed: false
+src/core/format.ts#newerFormat:
+  text: 위키에 이 프로그램보다 새 판이 적혀 있는지 확인합니다. 새 판이 적혀 있으면 위키에 적힌 판과 이 프로그램의 판을 글로 돌려주고,
+    아니면 null을 돌려줍니다. 쓰기 전에 사용자에게 프로그램이 옛 판이라고 미리 알릴 때 씁니다.
+  hash: efa183d284b592a4259aeb936a3e41d861cb410b
+  by: runner
+  reviewed: false
+src/core/format.ts#readFormat:
+  text: 위키의 format.yaml에서 항목별 판 번호를 읽어 옵니다. 파일이 없거나 읽을 수 없으면 빈 값을 돌려주므로, 그때는 지금
+    프로그램의 판으로 새로 적게 됩니다. 숫자가 아닌 값은 무시합니다.
+  hash: fb05085faf49d1c9fee98b8eaa086bcc658c3ae7
+  by: runner
+  reviewed: false

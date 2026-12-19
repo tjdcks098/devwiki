@@ -716,7 +716,7 @@ function TaskRunner({ done }: { done: () => void }) {
     <div class="task-runner">
       {r && (
         <div class="small">
-          {t('gui.tasks.runDone', { saved: r.saved, done: r.done.length, partial: r.partial.length, failed: r.failed.length, input: r.usage.input, output: r.usage.output })}
+          {t('gui.tasks.runDone', { saved: r.saved, done: r.done.length, partial: r.partial.length, failed: r.failed.length, input: r.usage.input, output: r.usage.output, cacheRead: r.usage.cacheRead, cacheWrite: r.usage.cacheWrite })}
           {r.failed.map(f => <div key={f.id} class="error">{f.id}: {f.error}</div>)}
           {r.saved > 0 && <div class="muted"><a href="#/review/explanations">{t('gui.tasks.runReview')}</a></div>}
         </div>

@@ -5,3 +5,4 @@ sessions/
 reports/
 *.lock
 *.tmp
+tasks.yaml

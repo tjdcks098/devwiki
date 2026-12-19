@@ -191,6 +191,7 @@ DEC-021:
     reviewed_by: ai
     note: 옛 판 판단은 core(format.ts)와 api.olderVersionNotice에 두고 MCP·hook은 그 함수만 부른다.
       core/api에 도메인 로직을 두는 구조 그대로다.
+    confirmed_at: 2026-12-20
   structure:src/git/**:
     hash: e785daa541448d7ddcb063dc4f4dd4bc5dc436dc
     reviewed_at: 2026-12-19
@@ -804,11 +805,11 @@ DEC-079:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
     reviewed_at: 2026-12-19
   src/core/config/index.ts:
-    hash: c3030a8c4e4e4fd5a6fdd2c4f0ae943db0a4d405
-    reviewed_at: 2026-12-19
+    hash: 95de301b27a6b6f8f7eced980cb4f44171a14841
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: config/index.ts에 llm 설정(provider·model·effort)만 더했다. describe.exclude와 설명
-      비율 분모는 바뀌지 않았다.
+    note: config/index.ts는 DEFAULT_CONFIG의 brief.tokens 기본값을 2000에서 3000으로 바꾼
+      것뿐이다(DEC-116 제안). 설정 읽기·검증·쓰기 동작은 그대로다.
   src/core/wiki/page.ts#codeGaps:
     hash: 4bb803d3f0ea900169cb8eea4d1795b49c166a3a
     reviewed_at: 2026-12-19
@@ -1018,10 +1019,10 @@ DEC-090:
       바뀌지 않았다.
 DEC-091:
   src/core/config/index.ts:
-    hash: c3030a8c4e4e4fd5a6fdd2c4f0ae943db0a4d405
-    reviewed_at: 2026-12-19
+    hash: 95de301b27a6b6f8f7eced980cb4f44171a14841
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: config/index.ts에 llm 설정만 더했다. review.watch 검사와 기본값은 바뀌지 않았다.
+    note: config/index.ts 변경은 brief.tokens 기본값뿐이고 review.watch의 기본값·의미는 그대로다.
   src/core/intent/sync.ts#aiResolutions:
     hash: 76aa83d25c624adf8e72b9c7170da6038e2b13bd
     reviewed_at: 2026-12-19
@@ -1239,8 +1240,11 @@ DEC-101:
     hash: 2f63f0299b61ce25bd39b07c50516d7070739df1
     reviewed_at: 2026-12-19
   src/core/glossary/glossary.ts:
-    hash: 7c84e1d9e76160f18e0b52bb282b03f53b66cf03
-    reviewed_at: 2026-12-19
+    hash: e5a95bc2817fb4091ffb62cb185486957ef7a6c1
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: glossary.ts에는 용어를 프롬프트 글로 바꾸는 renderTerms·termsIn만 더했다. 알림 길이·git
+      status·문서 ID 규칙과는 무관하다.
   src/core/ids.ts:
     hash: 265caaeb8c74e1be92621618e1527a5c54647969
     reviewed_at: 2026-12-19
@@ -1350,8 +1354,11 @@ DEC-104:
     hash: 0025c17f0f6206e7b976de66948bddcda487a8df
     reviewed_at: 2026-12-19
   src/core/glossary/glossary.ts:
-    hash: 7c84e1d9e76160f18e0b52bb282b03f53b66cf03
-    reviewed_at: 2026-12-19
+    hash: e5a95bc2817fb4091ffb62cb185486957ef7a6c1
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 용어집 원본·쓰기(wiki_term)·GUI 형광펜은 그대로이고, 같은 용어집을 실행기·AI 세션 설명 프롬프트에도 읽어 쓰게 했을
+      뿐이다(DEC-115 제안).
   src/web/ui/josa.ts:
     hash: ceb1380a69660b47b020073777a00cdad58fe814
     reviewed_at: 2026-12-19
@@ -1410,8 +1417,12 @@ DEC-108:
     hash: 0f0ab477f13086ccfc0671ef8889cbbed184ccd3
     reviewed_at: 2026-12-19
   src/core/api.ts#nextTaskFor:
-    hash: e417d8f15d3b0448b1841cd984b852a97d3efe30
-    reviewed_at: 2026-12-19
+    hash: 0e8fc04209c473bb301f7d6b25ca56f4b34eec52
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 큐·처리 주체·미검토 표시는 그대로다. nextTaskFor가 작업 글 끝에 나온 용어를 덧붙이고, TaskRunner는 결과 문구에
+      캐시 토큰을 더 보일 뿐이다.
+    confirmed_at: 2026-12-20
   src/core/api.ts#proposalOrigin:
     hash: c0824905d65ba64e062dd9b2cdd2005db70f5015
     reviewed_at: 2026-12-19
@@ -1440,19 +1451,25 @@ DEC-108:
     hash: ad7bcd15f670984c95788a1a93a40f06f926a7d6
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx#TaskRunner:
-    hash: cfe41f6ee9b752ebbdec4dd76df4efe6ec8d792b
-    reviewed_at: 2026-12-19
+    hash: bd1d5a2ba6fde5bd5603abdd0517f22bfb12d35e
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: TaskRunner는 꺼짐 안내 옆에 설정 화면 링크만 더했다. 큐 처리 주체·미검토 표시는 그대로다.
+    note: 큐·처리 주체·미검토 표시는 그대로다. nextTaskFor가 작업 글 끝에 나온 용어를 덧붙이고, TaskRunner는 결과 문구에
+      캐시 토큰을 더 보일 뿐이다.
 DEC-110:
   src/core/api.ts#runTasks:
-    hash: 630acb473a41bc0c762fa157fc5a6c49970a3fa5
-    reviewed_at: 2026-12-19
-  src/core/llm/claude.ts#claudeProvider:
-    hash: ece05aa81863777ae9535ccc27aacd15e9155b69
-    reviewed_at: 2026-12-19
+    hash: 414e083222ed86c3b42be93a796816903b3152b4
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: claudeProvider에 listModels·knownModels만 더했고 묶음 제출·거두기 흐름은 그대로다.
+    note: 묶음은 여전히 CLI --batch로만 보내고 묶음 ID 표시·다음 실행 거두기도 그대로다. 묶음 요청의 system이 캐시 표시가
+      달린 두 블록이 됐을 뿐이다.
+    confirmed_at: 2026-12-20
+  src/core/llm/claude.ts#claudeProvider:
+    hash: 4b6510d8670af6b41167018f8f73e251d6071d31
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 묶음은 여전히 CLI --batch로만 보내고 묶음 ID 표시·다음 실행 거두기도 그대로다. 묶음 요청의 system이 캐시 표시가
+      달린 두 블록이 됐을 뿐이다.
   src/core/tasks/queue.ts#enqueue:
     hash: 71515c3870eff32db18b2fc2c52274e9bea1d24d
     reviewed_at: 2026-12-19
@@ -1480,20 +1497,31 @@ DEC-112:
     hash: f960cde8682ce80ea221aec126fc5533531b8b19
     reviewed_at: 2026-12-19
   src/core/api.ts#estimateRun:
-    hash: 0ccc47940b61ef5cde328b1b95d843555fb9880b
-    reviewed_at: 2026-12-19
+    hash: 5cbe1b7c0fe44880e2d66faa3f767cd928bc644b
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 제공자 인터페이스로 부르는 구조, provider none이면 안 도는 것, 키 보관, 실행 잠금은 그대로다.
+      ExplainRequest에 reference, LlmUsage에 캐시 토큰을 더하고 Claude가 참고 자료를 캐시
+      표시한다(DEC-115 제안).
+    confirmed_at: 2026-12-20
   src/core/api.ts#getLlmSettings:
     hash: 24ce689513f4389cd48e02e544cf2e98601c4003
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: 모델 목록 조회(listModels, 요금 없음)·인증 없음 오류를 llm.auth로 바꾸기·설정 화면의 모델·effort 선택을
       더했다. 키 보관·인증 순서·켜기 동의는 그대로라 결정과 맞다. 모델 선택은 DEC-113에 따로 제안했다.
+    confirmed_at: 2026-12-20
   src/core/api.ts#removeLlmKey:
     hash: 094a9636b8eb735cd8de4ca2791b3405fb7a6f7f
     reviewed_at: 2026-12-19
   src/core/api.ts#runTasks:
-    hash: 630acb473a41bc0c762fa157fc5a6c49970a3fa5
-    reviewed_at: 2026-12-19
+    hash: 414e083222ed86c3b42be93a796816903b3152b4
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 제공자 인터페이스로 부르는 구조, provider none이면 안 도는 것, 키 보관, 실행 잠금은 그대로다.
+      ExplainRequest에 reference, LlmUsage에 캐시 토큰을 더하고 Claude가 참고 자료를 캐시
+      표시한다(DEC-115 제안).
+    confirmed_at: 2026-12-20
   src/core/api.ts#saveLlmKey:
     hash: 901aebd467fa0508be0ef05273cedfac00ac3934
     reviewed_at: 2026-12-19
@@ -1507,11 +1535,12 @@ DEC-112:
     hash: af5735687ea1ed8c309a8bcb8e1b3869c5e5b91b
     reviewed_at: 2026-12-19
   src/core/llm/claude.ts:
-    hash: 7e2a562cda706d578549a431f75dcd3628bc7dae
-    reviewed_at: 2026-12-19
+    hash: a57cc2fffd66e065eebf282ecade73ce922eae30
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 모델 목록 조회(listModels, 요금 없음)·인증 없음 오류를 llm.auth로 바꾸기·설정 화면의 모델·effort 선택을
-      더했다. 키 보관·인증 순서·켜기 동의는 그대로라 결정과 맞다. 모델 선택은 DEC-113에 따로 제안했다.
+    note: 제공자 인터페이스로 부르는 구조, provider none이면 안 도는 것, 키 보관, 실행 잠금은 그대로다.
+      ExplainRequest에 reference, LlmUsage에 캐시 토큰을 더하고 Claude가 참고 자료를 캐시
+      표시한다(DEC-115 제안).
   src/core/llm/claude.ts#CLAUDE_DEFAULT_MODEL:
     hash: f754067c4772f5881b401c3eaa8d4992b05a7b87
     reviewed_at: 2026-12-19
@@ -1519,14 +1548,18 @@ DEC-112:
     hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
     reviewed_at: 2026-12-19
   src/core/llm/provider.ts:
-    hash: f702486e6aa4ff6e9c18f9c1dd63ae006ce2fbd9
-    reviewed_at: 2026-12-19
+    hash: afacb5cae4ae9622019af7d7ceb8b88bb7016e12
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 모델 목록 조회(listModels, 요금 없음)·인증 없음 오류를 llm.auth로 바꾸기·설정 화면의 모델·effort 선택을
-      더했다. 키 보관·인증 순서·켜기 동의는 그대로라 결정과 맞다. 모델 선택은 DEC-113에 따로 제안했다.
+    note: 제공자 인터페이스로 부르는 구조, provider none이면 안 도는 것, 키 보관, 실행 잠금은 그대로다.
+      ExplainRequest에 reference, LlmUsage에 캐시 토큰을 더하고 Claude가 참고 자료를 캐시
+      표시한다(DEC-115 제안).
   src/core/tasks/run.ts:
-    hash: a9789a143ccf33e123d8db967ae85455327cf937
-    reviewed_at: 2026-12-19
+    hash: 3743d84d4654f286e381d8fe60dda8b6b24ee64a
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: run.ts는 실행기 요청 어림을 공통 estimateTokens와 요청 틀 300토큰으로 바꾼 것뿐이다(DEC-116 제안).
+      제공자 구조·켜기·키 보관·실행 잠금은 그대로다.
   src/web/ui/main.tsx#SettingsPage:
     hash: 1c43797233a0647a7d0eea4d695a1186678ea1b0
     reviewed_at: 2026-12-19
@@ -1574,6 +1607,35 @@ DEC-114:
   src/core/intent/sync.ts#syncIntent:
     hash: 02bb78d8d537658c96e7acc2f65d42a971715501
     reviewed_at: 2026-12-20
+DEC-115:
+  src/core/api.ts#nextTaskFor:
+    hash: 0e8fc04209c473bb301f7d6b25ca56f4b34eec52
+    reviewed_at: 2026-12-20
+  src/core/glossary/glossary.ts#renderTerms:
+    hash: 48c0ecea122c5c6352341915d48373ede66bd368
+    reviewed_at: 2026-12-20
+  src/core/glossary/glossary.ts#termsIn:
+    hash: 6af8e7470c9fc5c5e87234ac7e6a6a3d460db8da
+    reviewed_at: 2026-12-20
+  src/core/llm/claude.ts#systemOf:
+    hash: b95359fb7fb6c38e28cd37793d0ed2213d4e6ae0
+    reviewed_at: 2026-12-20
+  src/core/tasks/run.ts#explainRequest:
+    hash: c3e966b73d2b99dde9343449b777e566bae23bd8
+    reviewed_at: 2026-12-20
+DEC-116:
+  src/core/config/index.ts#DEFAULT_CONFIG:
+    hash: b66cef8c733238bbcfac3eb42e1fd7cc24fd6d25
+    reviewed_at: 2026-12-20
+  src/core/render/text.ts#estimateTokens:
+    hash: 00fb45a8f87c85bd20b0d5d9f136d9642b149361
+    reviewed_at: 2026-12-20
+  src/core/tasks/run.ts#REQUEST_OVERHEAD:
+    hash: 06415a61730c8b8818a2e90585f454b21f999992
+    reviewed_at: 2026-12-20
+  src/core/tasks/run.ts#requestTokens:
+    hash: 447c2ccb9fed2cd7a149f7791550862730a94e18
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
     hash: da36afe12e7128dbcf9f4385361187cbaed9c335
@@ -1584,6 +1646,7 @@ GOAL-004:
     reviewed_at: 2026-12-20
     reviewed_by: ai
     note: 옛 판 알림은 api.olderVersionNotice 하나로 MCP·hook이 같은 판단을 본다.
+    confirmed_at: 2026-12-20
 NOGO-001:
   src/core/search.ts:
     hash: 544918890b8e0c5a17fa67278764aa722dbb56aa
@@ -1614,11 +1677,11 @@ NOTE-002:
     confirmed_at: 2026-12-19
 TOPIC-001:
   src/cli/commands.ts:
-    hash: cef59324f38ddf1715ed682f98d463dfc45fa1d9
-    reviewed_at: 2026-12-19
+    hash: 2226a9d21cabb1f59b67a7747211a7a7ad7aa12c
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands·i18n·server 변경은 llm model/effort 명령과 모델 설정 API 추가로, 전체 구조 서술(키
-      보관·실행기)과 맞다.
+    note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
+      용어집 프롬프트 키뿐이다.
   src/core/format.ts:
     hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
     reviewed_at: 2026-12-20
@@ -1635,23 +1698,23 @@ TOPIC-001:
     hash: 7b2b00630d272fc2e73205ee40f6125071c6f324
     reviewed_at: 2026-12-19
   src/core/glossary/glossary.ts:
-    hash: 7c84e1d9e76160f18e0b52bb282b03f53b66cf03
-    reviewed_at: 2026-12-19
+    hash: e5a95bc2817fb4091ffb62cb185486957ef7a6c1
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
-      범위 안이다.
+    note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
+      용어집 프롬프트 키뿐이다.
   src/core/i18n/en.ts:
-    hash: 8d4409cc385893e5e910eefec20602912ef448d8
+    hash: 585808cb2deb1e5ca35d66980df8cd8bf1f5b8e8
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
-      더했고 hook·MCP 서술은 그대로 맞다.
+    note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
+      용어집 프롬프트 키뿐이다.
   src/core/i18n/ko.ts:
-    hash: 7927cb1dcaf952fe135e4f9ca62496dbb2bbbe72
+    hash: 7e06c5c89adcaec477930368fd4383f18c158ecb
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
-      더했고 hook·MCP 서술은 그대로 맞다.
+    note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
+      용어집 프롬프트 키뿐이다.
   src/core/llm/keystore.ts:
     hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
     reviewed_at: 2026-12-19
@@ -2034,15 +2097,17 @@ TOPIC-009:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: cef59324f38ddf1715ed682f98d463dfc45fa1d9
-    reviewed_at: 2026-12-19
+    hash: 2226a9d21cabb1f59b67a7747211a7a7ad7aa12c
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: llm 명령 목록에 model·effort를 적었다.
+    note: CLI tasks run 결과 문구에 캐시 읽기·쓰기 토큰이 더 보일 뿐 명령·인자는 그대로다. glossary.ts 변경은
+      프롬프트용 함수 추가다.
   src/core/glossary/glossary.ts:
-    hash: 7c84e1d9e76160f18e0b52bb282b03f53b66cf03
-    reviewed_at: 2026-12-19
+    hash: e5a95bc2817fb4091ffb62cb185486957ef7a6c1
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP·CLI 서술은 그대로 맞다. 용어집 저장 형식이 같다.
+    note: CLI tasks run 결과 문구에 캐시 읽기·쓰기 토큰이 더 보일 뿐 명령·인자는 그대로다. glossary.ts 변경은
+      프롬프트용 함수 추가다.
   src/core/intent/linkProposals.ts:
     hash: 608056ef2e2e03f7fce4fca408f39d211ba12c58
     reviewed_at: 2026-12-19

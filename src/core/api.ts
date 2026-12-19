@@ -9,12 +9,12 @@ import { findCalls, type CallResult } from './code/calls.ts';
 import { renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
 import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
 import { acceptExplanations, currentExplanationHash, explanationKey, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
-import { acquireRunLock, estimateTokens, explainRequest } from './tasks/run.ts';
+import { acquireRunLock, explainRequest, requestTokens } from './tasks/run.ts';
 import { effectiveModel, loadProvider, type LlmModel, type LlmProvider, type LlmUsage } from './llm/provider.ts';
 import { newerFormat } from './format.ts';
 import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
-import { loadGlossary, missingTerms, removeTerm, saveGlossary, setTerm, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
+import { loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
 import { dirDeps, dirGraph, fileDeps, type DirDeps, type DirGraph, type FileDeps } from './code/deps.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
@@ -1049,7 +1049,13 @@ export async function nextTaskFor(wiki: Wiki, kind?: TaskKind): Promise<{ task: 
   const tasks = loadTasks(wiki.paths.tasks);
   const task = nextTask(tasks, kind);
   if (!task) return null;
-  const text = task.kind === 'explain' ? renderExplainTask(wiki.db, wiki.root, wiki.t, task) : renderBootstrapTask(wiki.db, wiki.t, wiki.config.describe.exclude, task);
+  let text = task.kind === 'explain' ? renderExplainTask(wiki.db, wiki.root, wiki.t, task) : renderBootstrapTask(wiki.db, wiki.t, wiki.config.describe.exclude, task);
+  if (task.kind === 'explain') {
+    // AI 세션에는 작업 코드에 나온 용어만 붙인다: 용어집 전체는 세션 맥락을 크게 먹는다 (실행기는 전체를 캐시로 넣는다)
+    const glossary = loadGlossary(wiki.paths.glossary);
+    const codes = termsIn(glossary, text);
+    if (codes.length) text += `\n\n${wiki.t('tasks.explain.terms', { terms: renderTerms(glossary, codes) })}`;
+  }
   return { task: taskView(task), text, remaining: tasks.length };
 }
 
@@ -1121,6 +1127,7 @@ export interface RunEstimate {
 export async function estimateRun(wiki: Wiki, now = new Date()): Promise<RunEstimate> {
   await refreshWiki(wiki);
   const tasks = loadTasks(wiki.paths.tasks);
+  const glossary = loadGlossary(wiki.paths.glossary);
   const before = pendingExplain(tasks).reduce((n, x) => n + taskItems(x), 0);
   enqueue(tasks, staleExplainInputs(wiki, 'cli'), now);
   const pending = pendingExplain(tasks);
@@ -1132,7 +1139,7 @@ export async function estimateRun(wiki: Wiki, now = new Date()): Promise<RunEsti
     tasks: pending.length,
     symbols,
     staleSymbols: symbols - before,
-    inputTokens: pending.reduce((n, x) => n + estimateTokens(explainRequest(wiki.db, wiki.root, wiki.t, x).prompt), 0),
+    inputTokens: pending.reduce((n, x) => n + requestTokens(explainRequest(wiki.db, wiki.root, wiki.t, x, glossary)), 0),
     waitingBatches: new Set(tasks.flatMap(x => (x.batch ? [x.batch] : []))).size,
   };
 }
@@ -1162,7 +1169,7 @@ export interface RunTasksResult {
   saved: number;
   submitted?: { batch: string; tasks: number };
   waitingBatches: number;
-  usage: LlmUsage;
+  usage: Required<LlmUsage>;
   /** 남은 설명 작업 수 (묶음으로 기다리는 것 제외) */
   remaining: number;
 }
@@ -1181,11 +1188,15 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
   try {
     await refreshWiki(wiki);
     const fmt = (e: unknown) => (e instanceof DevWikiError ? e.format(wiki.t) : e instanceof Error ? e.message : String(e));
-    const res: RunTasksResult = { provider: provider.name, model: provider.model, collected: 0, staleQueued: 0, done: [], partial: [], failed: [], saved: 0, waitingBatches: 0, usage: { input: 0, output: 0 }, remaining: 0 };
+    const res: RunTasksResult = { provider: provider.name, model: provider.model, collected: 0, staleQueued: 0, done: [], partial: [], failed: [], saved: 0, waitingBatches: 0, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, remaining: 0 };
     const addUsage = (u: LlmUsage) => {
       res.usage.input += u.input;
       res.usage.output += u.output;
+      res.usage.cacheRead += u.cacheRead ?? 0;
+      res.usage.cacheWrite += u.cacheWrite ?? 0;
     };
+    // 실행 중에는 같은 용어집을 쓴다: 작업마다 참고 자료가 같아야 캐시가 맞는다
+    const glossary = loadGlossary(wiki.paths.glossary);
     const save = (id: string, explanations: Record<string, string>) =>
       updateFile(wiki.paths.tasks, () => {
         const tasks = loadTasks(wiki.paths.tasks);
@@ -1240,7 +1251,7 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
     const pick = pendingExplain(loadTasks(wiki.paths.tasks)).slice(0, input.limit ?? Infinity);
     if (input.batch) {
       if (pick.length) {
-        const batchId = await provider.submitBatch!(pick.map(x => explainRequest(wiki.db, wiki.root, wiki.t, x)));
+        const batchId = await provider.submitBatch!(pick.map(x => explainRequest(wiki.db, wiki.root, wiki.t, x, glossary)));
         const ids = new Set(pick.map(x => x.id));
         updateFile(wiki.paths.tasks, () => saveQueue(wiki, loadTasks(wiki.paths.tasks).map(x => (ids.has(x.id) ? { ...x, batch: batchId } : x))));
         res.submitted = { batch: batchId, tasks: pick.length };
@@ -1250,7 +1261,7 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
       for (const [index, task] of pick.entries()) {
         input.onProgress?.({ index, total: pick.length, id: task.id, path: task.path ?? '' });
         try {
-          const reply = await provider.explain(explainRequest(wiki.db, wiki.root, wiki.t, task));
+          const reply = await provider.explain(explainRequest(wiki.db, wiki.root, wiki.t, task, glossary));
           addUsage(reply.usage);
           save(task.id, reply.explanations);
         } catch (e) {
@@ -1271,6 +1282,8 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
       saved: res.saved,
       input: res.usage.input,
       output: res.usage.output,
+      cacheRead: res.usage.cacheRead,
+      cacheWrite: res.usage.cacheWrite,
     });
     return res;
   } finally {

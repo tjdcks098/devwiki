@@ -7,6 +7,7 @@ import {
   estimateRun,
   getCodeView,
   getTodo,
+  writeTerm,
   listTasks,
   listUnreviewedExplanations,
   nextTaskFor,
@@ -65,7 +66,8 @@ test('실행기는 설명 작업을 보내 저장하고, 저장한 설명은 사
   const r = await runTasks(wiki, { source: 'cli', provider });
   assert.equal(r.done.length, 1);
   assert.ok(r.saved > 0);
-  assert.deepEqual(r.usage, { input: 100, output: 10 });
+  assert.deepEqual(r.usage, { input: 100, output: 10, cacheRead: 0, cacheWrite: 0 });
+  assert.equal(provider.seen[0]!.reference, undefined, '용어집이 비어 있으면 참고 자료를 붙이지 않는다');
   assert.equal(listTasks(wiki).length, 0);
   assert.doesNotMatch(provider.seen[0]!.prompt, /wiki_task_submit/, '실행기에는 AI 세션용 제출 안내를 싣지 않는다');
   assert.match(provider.seen[0]!.system, /한국어|English/);
@@ -184,4 +186,42 @@ test('실행기는 꺼져 있으면 돌지 않고, 한 번에 하나만 돈다',
   writeFileSync(wiki.paths.runLock, '999999999');
   const r = await runTasks(wiki, { source: 'cli', provider: fakeProvider() });
   assert.equal(r.failed.length, 0, '죽은 프로세스의 잠금은 넘겨받는다');
+});
+
+test('실행기는 용어집 전체를 모든 작업에 같은 참고 자료로 붙이고, 캐시 사용량을 따로 더한다', async () => {
+  const { wiki } = setup();
+  writeTerm(wiki, { code: 'hashPassword', term: '비밀번호 해시', def: '비밀번호를 저장할 모양으로 바꾼다.' });
+  writeTerm(wiki, { code: 'Zebra', term: '얼룩말', def: '작업 코드에는 나오지 않는 용어.' });
+  await addTasks(wiki, { kind: 'explain', path: 'src/util/helpers.ts', source: 'cli' });
+  await addTasks(wiki, { kind: 'explain', path: 'src/auth/service.ts', source: 'cli' });
+
+  const base = fakeProvider();
+  let calls = 0;
+  const provider: LlmProvider = {
+    ...base,
+    async explain(req) {
+      const reply = await base.explain(req);
+      return { ...reply, usage: { ...reply.usage, cacheRead: calls++ ? 80 : 0, cacheWrite: calls === 1 ? 80 : 0 } };
+    },
+  };
+  const plan = await estimateRun(wiki);
+  const r = await runTasks(wiki, { source: 'cli', provider });
+  assert.equal(base.seen.length, 2);
+  const [a, b] = base.seen;
+  assert.match(a!.reference ?? '', /`hashPassword` → 비밀번호 해시: 비밀번호를 저장할 모양으로 바꾼다\./);
+  assert.match(a!.reference ?? '', /`Zebra` → 얼룩말/, '코드에 이름이 안 나온 용어도 넣는다');
+  assert.equal(a!.reference, b!.reference, '작업이 달라도 참고 자료는 같다(캐시)');
+  assert.doesNotMatch(a!.prompt, /얼룩말/, '용어집은 작업 글에 섞지 않는다');
+  assert.deepEqual([r.usage.cacheRead, r.usage.cacheWrite], [80, 80]);
+  assert.ok(plan.inputTokens > (a!.reference!.length / 3) * 2, '어림에 참고 자료도 센다');
+});
+
+test('AI 세션의 작업 글에는 작업 코드에 나온 용어만 붙인다', async () => {
+  const { wiki } = setup();
+  writeTerm(wiki, { code: 'hashPassword', term: '비밀번호 해시', def: '비밀번호를 저장할 모양으로 바꾼다.' });
+  writeTerm(wiki, { code: 'Zebra', term: '얼룩말', def: '작업 코드에는 나오지 않는 용어.' });
+  await addTasks(wiki, { kind: 'explain', path: 'src/util/helpers.ts#hashPassword', source: 'cli' });
+  const { text } = (await nextTaskFor(wiki, 'explain'))!;
+  assert.match(text, /`hashPassword` → 비밀번호 해시/);
+  assert.doesNotMatch(text, /얼룩말/);
 });

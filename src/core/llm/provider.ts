@@ -10,12 +10,19 @@ import { CLAUDE_DEFAULT_MODEL, claudeProvider } from './claude.ts';
 export interface ExplainRequest {
   id: string;
   system: string;
+  /** 모든 작업에 똑같이 붙는 참고 자료(용어집). 작업 글과 달리 바뀌지 않아 제공자가 캐시할 수 있다 */
+  reference?: string;
   prompt: string;
 }
 
 export interface LlmUsage {
+  /** 입력 토큰 전체 (캐시에서 읽거나 캐시에 쓴 것 포함) */
   input: number;
   output: number;
+  /** 그중 캐시에서 읽은 것 */
+  cacheRead?: number;
+  /** 그중 캐시에 쓴 것 */
+  cacheWrite?: number;
 }
 
 /** 고를 수 있는 모델 하나 */

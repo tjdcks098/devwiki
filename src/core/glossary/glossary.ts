@@ -65,6 +65,25 @@ export function loadGlossary(file: string): Glossary {
   return Object.fromEntries(out);
 }
 
+/**
+ * 용어를 LLM에 줄 글로 바꾼다. codes가 없으면 전부다. 순서는 늘 코드 이름 순이라, 용어집이 그대로면 글도 같다(프롬프트 캐시)
+ */
+export function renderTerms(glossary: Glossary, codes: readonly string[] = Object.keys(glossary)): string {
+  return [...codes]
+    .sort()
+    .flatMap(code => {
+      const e = glossary[code];
+      return e ? [`- \`${code}\` → ${e.term}${e.def ? `: ${e.def}` : ''}`] : [];
+    })
+    .join('\n');
+}
+
+/** 글에 나온 코드 이름. 이름의 마지막 조각(Store::rot의 rot)이 식별자로 나오면 나온 것으로 본다 */
+export function termsIn(glossary: Glossary, text: string): string[] {
+  const words = new Set(text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []);
+  return Object.keys(glossary).filter(code => words.has(code.split(/::|\./).at(-1)!));
+}
+
 /** 코드 이름 순으로 써서 바뀐 줄만 diff에 나오게 한다 */
 export function saveGlossary(file: string, glossary: Glossary, header: string): void {
   const sorted = Object.fromEntries(Object.keys(glossary).sort((a, b) => a.localeCompare(b)).map(k => [k, glossary[k]!]));

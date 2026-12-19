@@ -61,7 +61,8 @@ export const DEFAULT_CONFIG: Config = {
   language: 'auto',
   // '**/'를 붙여 하위 폴더의 같은 이름도 제외한다. git 저장소에서는 .gitignore가 함께 적용된다.
   exclude: ['**/node_modules/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/.git/**', '.devwiki/**'],
-  brief: { tokens: 2000, staleTop: 5, reconfirmTop: 2 },
+  // 3000은 실측에 맞춘 어림 기준이다. 옛 어림(한국어를 약 35% 적게 셈)의 2000과 실제 분량이 비슷하다
+  brief: { tokens: 3000, staleTop: 5, reconfirmTop: 2 },
   lifecycle: { reconfirmDays: 30, changeRatio: 0.3 },
   push: { mode: 'inject' },
   describe: { exclude: ['**/*.lock', '**/package-lock.json', '**/pnpm-lock.yaml', '**/go.sum'] },

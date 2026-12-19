@@ -2,13 +2,17 @@
 
 const WIDE = /[ᄀ-ᇿ⺀-鿿가-힯豈-﫿＀-￯]/g;
 
+const ASCII = /[\x00-\x7f]/g;
+
 /**
- * 토큰 수 추정. 한글·한자·가나는 1글자를 약 1토큰으로, 나머지는 4글자를 약 1토큰으로 센다.
- * 정확한 토크나이저 없이 예산을 지키기 위한 보수적 근사다.
+ * 토큰 수 어림. Claude 토큰 세기 API(claude-opus-5-5)로 잰 값에 맞췄다(2026-12-20): 한글·한자·가나는 1글자에 약 1.4토큰,
+ * ASCII(코드·영어)는 2글자에 약 1토큰, 그 밖의 글자(·, → 등)는 1글자에 약 1토큰. 코드와 한국어가 섞인 글에서 실제와 ±10% 안팎이다.
+ * 정확한 토크나이저 없이 예산·비용을 어림하려는 근사라, 모델의 토크나이저가 바뀌면 다시 잰다
  */
 export function estimateTokens(text: string): number {
   const wide = text.match(WIDE)?.length ?? 0;
-  return Math.ceil(wide + (text.length - wide) / 4);
+  const ascii = text.match(ASCII)?.length ?? 0;
+  return Math.ceil(wide * 1.4 + ascii / 2 + (text.length - wide - ascii));
 }
 
 export function clipText(text: string, maxChars: number): string {

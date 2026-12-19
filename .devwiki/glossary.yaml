@@ -115,6 +115,10 @@ errorLines:
 estimateRun:
   term: 실행 어림
   def: 실행하기 전에 보낼 설명 작업 수·심볼 수·예상 입력 토큰을 세는 함수. 큐는 바꾸지 않는다.
+estimateTokens:
+  term: 토큰 어림
+  def: 글자 종류별 실측 비율(한글 1.4, ASCII 0.5, 그 밖 1토큰/글자)로 센 토큰 수. brief·push 분량과 실행기 비용
+    예상에 쓴다.
 ExplainOutput:
   term: 설명 응답 형식
   def: LLM이 돌려줄 구조화 출력의 모양. 심볼 이름과 설명의 짝 목록이다.
@@ -350,12 +354,18 @@ renderFallback:
 renderFileContext:
   term: 파일 문맥
   def: 파일에 걸린 결정·주제 요약·용어를 AI에게 붙일 글로 만든다.
+renderTerms:
+  term: 용어 목록 글
+  def: 용어집(전체 또는 고른 코드 이름)을 코드 이름 순의 한 줄씩 글로 바꾼다. 순서가 늘 같아 프롬프트 캐시가 맞는다.
 replaceHash:
   term: 주소 바꾸기
   def: 방문 기록을 늘리지 않고 주소(#…)를 바꾼다.
 RequestItem:
   term: 요청
   def: "요청 목록(requests.md)의 항목 하나: ID, 글, 상태, 받은 때, 메모."
+requestTokens:
+  term: 요청 토큰 어림
+  def: 요청 하나의 시스템·참고 자료·작업 글을 모두 센 입력 토큰 어림.
 resolutionDiff:
   term: 해소 근거 diff
   def: 해소하기 전 검토한 판에서 해소한 판까지 바뀐 내용. 사람이 AI 해소를 확인할 때 본다.
@@ -448,6 +458,9 @@ syncIntent:
 syncIntentDocs:
   term: 문서 다시 읽기
   def: 의도 문서만 다시 읽어 색인과 연결을 맞추고, 지시 파일 구역도 함께 맞춘다.
+systemOf:
+  term: 캐시 표시한 시스템
+  def: 참고 자료가 있으면 시스템을 지시와 참고 자료 두 블록으로 나누고 참고 자료에 캐시 표시를 단다.
 takeTriageNag:
   term: 선별 재촉
   def: 재확인 선별을 오래 미뤘으면 7일에 한 번 응답 끝을 막도록 정한다.
@@ -457,6 +470,9 @@ Task:
 TermEntry:
   term: 용어 항목
   def: "용어집 항목 하나: 말, 정의, 다른 말."
+termsIn:
+  term: 글에 나온 용어
+  def: 글에 이름(마지막 조각)이 식별자로 나온 용어의 코드 이름을 고른다. AI 세션 작업 글에 붙일 용어를 고를 때 쓴다.
 topicTreeOf:
   term: 주제 목차
   def: 주제 페이지를 상위 주제로 엮은 목차 트리.
