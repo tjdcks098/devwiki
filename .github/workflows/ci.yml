@@ -1,0 +1,36 @@
+# 세 OS와 두 Node 판에서 타입 검사와 전체 시험을 돌린다. Release 워크플로도 이것을 먼저 부른다(workflow_call).
+# 액션은 태그가 옮겨져도 바뀌지 않게 커밋 SHA로 고정한다.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }}, node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # 24는 package.json engines의 하한, 26은 개발에 쓰는 판
+        node: ['24', '26']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      # npm ci의 prepare가 문법 WASM을 복사하고 dist·web-dist를 빌드한다
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

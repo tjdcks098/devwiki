@@ -36,10 +36,10 @@ DEC-005:
     note: reviews.yaml 형식은 그대로이고 저장만 writeFileAtomic으로 바뀌었다.
 DEC-007:
   package.json:
-    hash: 47a91f87771388abbbcdf6dbef1eb3ff6ae137e2
+    hash: cb11b1948ba243522ed479f44e68addc63bf4b61
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 'package.json에 "license": "MIT" 칸만 더했다. 의존성·문법 복사 방식은 그대로다.'
+    note: package.json은 version을 0.1.0-alpha.1로 바꿨을 뿐이고, 의존성은 그대로다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -1803,6 +1803,16 @@ DEC-126:
   LICENSE:
     hash: 140778c505000a29dc52f5a3fef3a4485c84eacc
     reviewed_at: 2026-12-20
+DEC-127:
+  .github/workflows/ci.yml:
+    hash: 3e6ff5f5d3f4055e396179e44f12edb818ab94ff
+    reviewed_at: 2026-12-20
+  .github/workflows/release.yml:
+    hash: 469db0d1ac8ff3f16865c9403ae5f9cf0c96ae79
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: release.yml은 순서·권한·묶음 이름이 그대로다. 버전에 '-'가 있으면 --prerelease를 붙이도록만 바꿨다. 버전
+      항목(첫 Release 0.1.0)은 사용자 요청으로 알파가 되었고, 이 부분은 DEC-128로 대체를 제안했다.
 GOAL-003:
   structure:src/core/code/**:
     hash: 48aa37465c8c4b3e7587c36492b538a469b8ff42
@@ -1833,10 +1843,10 @@ NOTE-001:
     note: push.ts 행 타입 변경뿐이라 여러 편집 중간 상태 메모와 무관.
 NOTE-002:
   package.json:
-    hash: 47a91f87771388abbbcdf6dbef1eb3ff6ae137e2
+    hash: cb11b1948ba243522ed479f44e68addc63bf4b61
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json에 license 칸만 더했다. prepare 스크립트는 그대로다.
+    note: package.json은 version만 0.1.0-alpha.1로 바꿨다. prepare는 그대로다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -1940,10 +1950,10 @@ TOPIC-002:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
     reviewed_at: 2026-12-18
   package.json:
-    hash: 47a91f87771388abbbcdf6dbef1eb3ff6ae137e2
+    hash: cb11b1948ba243522ed479f44e68addc63bf4b61
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json 변경은 license 칸 추가뿐이라 코드 인덱스 서술과 무관하다.
+    note: package.json은 version 변경뿐이라 코드 인덱스 서술과 무관하다.
   queries/csharp.scm:
     hash: e3cec8ea22cec3d1a65a0dacacecbf5f7afc6e74
     reviewed_at: 2026-12-20
@@ -2403,11 +2413,10 @@ TOPIC-010:
     reviewed_at: 2026-12-18
 TOPIC-011:
   package-lock.json:
-    hash: ea2d033f7146e1f8985eee5a2fc99709618d732c
+    hash: e8ffef772cfb4aa22daca70f60e2ab109059202b
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 쓰인 곳·부르는 것 서술에 같은 패키지 파일을 확인됨으로 넣었다(calls.ts·usages.ts 변경과 맞음).
-      highlight-languages.ts는 C 로더 추가, package-lock은 문법 의존성 설치뿐이다.
+    note: package-lock.json은 루트 version 두 줄 변경뿐이라 코드 화면 서술과 무관하다.
   src/core/api.ts#PARSE_ERROR_LINES:
     hash: 06bb68109a05026a3f7ffa353f7ed8f6198831b7
     reviewed_at: 2026-12-19

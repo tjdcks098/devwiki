@@ -1,0 +1,117 @@
+# 버전 태그(v0.1.0-alpha.1, v0.1.0 등)를 push하면: 세 OS 시험 → 설치 묶음(.tgz)과 체크섬 만들기 → 세 OS에서 묶음을 설치해 실행 확인 → GitHub Release.
+# 묶음 이름은 devwiki-<버전>.tgz, 체크섬은 devwiki-<버전>.tgz.sha256 (업데이트 확인이 이 이름을 찾는다).
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  pack:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+      - id: version
+        name: 태그와 package.json 버전이 같은지 확인
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::태그 $TAG 와 package.json 버전 $version 이 다릅니다"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - name: 묶음과 체크섬 만들기
+        run: |
+          npm pack
+          file="devwiki-${{ steps.version.outputs.version }}.tgz"
+          test -f "$file"
+          sha256sum "$file" > "$file.sha256"
+          cat "$file.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: devwiki-*.tgz*
+          if-no-files-found: error
+
+  smoke:
+    name: smoke (${{ matrix.os }})
+    needs: pack
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+      - name: 체크섬 확인과 전역 설치
+        run: |
+          file="devwiki-${{ needs.pack.outputs.version }}.tgz"
+          if command -v sha256sum >/dev/null; then sha256sum -c "$file.sha256"; else shasum -a 256 -c "$file.sha256"; fi
+          npm install -g "./$file"
+      - name: 설치본으로 위키 만들고 색인하기
+        env:
+          DEVWIKI_HOME: ${{ runner.temp }}/devwiki-home
+        run: |
+          test "$(devwiki --version)" = "${{ needs.pack.outputs.version }}"
+          proj="$RUNNER_TEMP/proj"
+          mkdir -p "$proj/src"
+          cd "$proj"
+          git init -q
+          printf 'export function hello(name: string): string {\n  return name;\n}\n' > src/a.ts
+          printf 'def greet():\n    return 1\n' > src/b.py
+          git add .
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qm init
+          devwiki init --mode code-only
+          devwiki update
+          devwiki status
+          devwiki context src/a.ts
+
+  publish:
+    needs: [pack, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+      - name: GitHub Release 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.pack.outputs.version }}
+        # 0.1.0-alpha.1처럼 '-'가 붙은 버전은 프리릴리스로 올린다 (정식 판이 아님을 Release 화면에 표시)
+        run: |
+          pre=()
+          case "$VERSION" in *-*) pre=(--prerelease) ;; esac
+          gh release create "$TAG" "devwiki-$VERSION.tgz" "devwiki-$VERSION.tgz.sha256" \
+            --repo "$GITHUB_REPOSITORY" --title "DevWiki $VERSION" --generate-notes --verify-tag "${pre[@]}"
