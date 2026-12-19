@@ -19,6 +19,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 | `wiki_context_for` | 파일에 걸린 결정과 주제 요약 |
 | `wiki_page` | 위키 페이지 전문(서술 + 자동 부분) |
 | `wiki_search` | 의도 문서 검색 |
+| `wiki_refs` | 심볼 하나를 누가 부르고(import로 확인된 곳과 이름만 같은 곳을 나눔) 무엇을 부르는지, 그 자리들에 걸린 결정 ID. 대상은 `경로#심볼` 또는 이름(여럿이면 후보 목록). 줄 코드는 싣지 않는다(`src/core/render/symbolRefs.ts`, [[DEC-085]]) |
 | `wiki_propose` | 문서 제안·기록(주제 페이지는 `parent`로 목차 지정, 마일스톤은 `order`·`due`·`progress`). covers 중 지금 코드에 없는 대상은 이유·후보와 고칠 파일 경로를 응답에 덧붙인다 |
 | `wiki_resolve_stale` | stale 해소(메모 필수) |
 | `wiki_request_add` / `wiki_request_update` | 요청 목록(추가할 때 마일스톤을 붙일 수 있음) |
@@ -27,7 +28,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 | `wiki_reconfirm_triage` | 인자 없이 부르면 선별 후보(50개까지)와 최근 흐름 요약, `reviewed`·`picks`를 주면 선별 결과 제출 → [[의도 문서와 승인#수명 관리]] |
 | `wiki_report` | 긴 작업의 보고서 쓰기(제목, 본문 HTML, 검증 칸). 사용자가 보고서를 요청한 세션에서만 쓴다 |
 
-연결할 때 서버가 사용 흐름을 `instructions`로 알린다(문구 키 `mcp.instructions`). 시작할 때 brief, 고치기 전 context_for, 새로 정하면 propose, covers는 심볼로 좁게 적기(기능이 몰린 심볼은 나누기를 사용자에게 제안), 주제 페이지는 목록 항목으로 쓰고 넘치면 하위 주제로 나누기, 결정이 지금 흐름과 맞지 않으면 묻고 답을 `wiki_reconfirm`으로 기록하기·선별 대기가 있으면 `wiki_reconfirm_triage`, 요청 기록과 닫기, 장기 계획은 마일스톤으로 제안하고 저장소의 계획 문서를 옮기기, stale은 확인한 뒤에만 해소, 요청받은 보고서가 그 흐름이다. hook이 없는 도구(Claude Desktop, Cursor 등)에서 MCP만 연결해도 이 흐름을 알게 하려는 것이다. push 모드가 observe여도 이 안내는 나간다. hook 출력이 아니라 MCP 연결의 일부이기 때문이다. 2026-12-18 22시대에 넣었다. 그 전 고정본에는 없다.
+연결할 때 서버가 사용 흐름을 `instructions`로 알린다(문구 키 `mcp.instructions`). 시작할 때 brief, 고치기 전 context_for, 함수·타입의 동작이나 시그니처를 바꾸기 전 refs, 새로 정하면 propose, covers는 심볼로 좁게 적기(기능이 몰린 심볼은 나누기를 사용자에게 제안), 주제 페이지는 목록 항목으로 쓰고 넘치면 하위 주제로 나누기, 결정이 지금 흐름과 맞지 않으면 묻고 답을 `wiki_reconfirm`으로 기록하기·선별 대기가 있으면 `wiki_reconfirm_triage`, 요청 기록과 닫기, 장기 계획은 마일스톤으로 제안하고 저장소의 계획 문서를 옮기기, stale은 확인한 뒤에만 해소, 요청받은 보고서가 그 흐름이다. hook이 없는 도구(Claude Desktop, Cursor 등)에서 MCP만 연결해도 이 흐름을 알게 하려는 것이다. push 모드가 observe여도 이 안내는 나간다. hook 출력이 아니라 MCP 연결의 일부이기 때문이다. 2026-12-18 22시대에 넣었다. 그 전 고정본에는 없다.
 
 읽기 전용 도구는 그렇게 표시한다. 실행 중인 MCP 서버는 시작할 때의 코드를 쓰므로, 고친 뒤에는 다시 띄워야 반영된다.
 

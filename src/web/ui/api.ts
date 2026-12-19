@@ -366,8 +366,14 @@ export interface SourceFile {
 
 export interface UsageResult {
   name: string;
-  usages: { path: string; line: number; text: string; inside: string | null }[];
+  usages: { path: string; line: number; text: string; inside: string | null; confirmed: boolean }[];
   total: number;
+  confirmed: number;
+}
+
+export interface CallResult {
+  supported: boolean;
+  calls: { name: string; lines: number[]; targets: { path: string; symbol: string; line: number }[] }[];
 }
 
 export interface CodeGapsView {

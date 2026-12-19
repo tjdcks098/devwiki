@@ -27,6 +27,7 @@ import {
   type Timeline,
   type TimelineEvent,
   type UsageResult,
+  type CallResult,
   type CodeGapsView,
   type FileDeps,
   type DirDeps,
@@ -2107,6 +2108,9 @@ function UsageList({ path, symbol, showLine }: { path: string; symbol: string; s
       {[...byFile].map(([file, list]) => (
         <div key={file} class="usage-file">
           <a class="code-link" href={codeHref(file)}><code>{file}</code></a> <span class="muted small">{list.length}</span>
+          {list[0]!.confirmed
+            ? <span class="chip" title={t('gui.code.usageConfirmedHint')}>{t('gui.code.usageConfirmed')}</span>
+            : <span class="chip" title={t('gui.code.usageNameOnlyHint')}>{t('gui.code.usageNameOnly')}</span>}
           <ul class="plain">
             {list.map(u => (
               <li key={u.line}>
@@ -2129,6 +2133,44 @@ function UsageList({ path, symbol, showLine }: { path: string; symbol: string; s
         </div>
       ))}
       {data.total > data.usages.length && <p class="muted small">{t('gui.code.usagesMore', { total: data.total, shown: data.usages.length })}</p>}
+    </div>
+  );
+}
+
+/**
+ * 이 심볼이 부르는 것: 본문에 쓰인 이름 중 같은 파일이나 이 파일이 import·use한 파일의 심볼과 이름이 맞는 것.
+ * 줄 번호는 이 파일의 그 줄(아래 소스)로, 대상은 그 심볼 자리로 간다
+ */
+function CallList({ path, symbol, showLine }: { path: string; symbol: string; showLine: (line: number) => void }) {
+  const { data, error, reload } = useLoad(() => get<CallResult>(`calls?path=${enc(path)}&symbol=${enc(symbol)}`), [path, symbol]);
+  if (!data) return error ? <Loading error={error} retry={reload} /> : <p class="muted small">{t('gui.code.usagesLoading')}</p>;
+  if (!data.supported) return <p class="muted">{t('gui.code.callsUnsupported')}</p>;
+  return (
+    <div class="usages">
+      <p class="muted small">{t('gui.code.callsHint')}</p>
+      {data.calls.length === 0 && <p class="muted">{t('gui.code.callsNone')}</p>}
+      <ul class="plain calls">
+        {data.calls.map(c => (
+          <li key={c.name}>
+            <span class="call-targets">
+              {c.targets.map(x => (
+                <a key={`${x.path}#${x.symbol}`} class="code-link" href={codeHref(x.path, x.symbol)} title={`${x.path}:${x.line}`}>
+                  <code>{x.symbol}</code>
+                  {x.path !== path && <span class="muted small"> · {x.path}</span>}
+                </a>
+              ))}
+              {c.targets.length > 1 && <span class="chip" title={t('gui.code.callAmbiguousHint')}>{t('gui.code.callAmbiguous', { n: c.targets.length })}</span>}
+            </span>
+            <span class="call-lines">
+              {c.lines.map(line => (
+                <button key={line} type="button" class="line-jump muted small" title={t('gui.code.gotoSource')} onClick={() => showLine(line)}>
+                  {line}
+                </button>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -2281,6 +2323,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
   const [srcOpen, setSrcOpen] = useViewState('code.source', false);
   const [focus, setFocus] = useState<SourceFocus | null>(null);
   const [usagesOf, setUsagesOf] = useViewState<string | null>('code.usages', null);
+  const [callsOf, setCallsOf] = useViewState<string | null>('code.calls', null);
   const [gapsOnly, setGapsOnly] = useViewState('code.gapsOnly', false);
   const [depsOpen, setDepsOpen] = useViewState('code.deps', false);
   const [historyOpen, setHistoryOpen] = useViewState('code.history', false);
@@ -2501,6 +2544,9 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                     <button class={`usage-toggle${usagesOf === s.qualifiedName ? ' on' : ''}`} aria-expanded={usagesOf === s.qualifiedName} onClick={() => setUsagesOf(u => (u === s.qualifiedName ? null : s.qualifiedName))}>
                       {t('gui.code.usages')}
                     </button>
+                    <button class={`usage-toggle${callsOf === s.qualifiedName ? ' on' : ''}`} aria-expanded={callsOf === s.qualifiedName} onClick={() => setCallsOf(u => (u === s.qualifiedName ? null : s.qualifiedName))}>
+                      {t('gui.code.calls')}
+                    </button>
                     <button class={`usage-toggle${symHistoryOf === s.qualifiedName ? ' on' : ''}`} aria-expanded={symHistoryOf === s.qualifiedName} onClick={() => setSymHistoryOf(u => (u === s.qualifiedName ? null : s.qualifiedName))}>
                       {t('gui.code.symHistory')}
                     </button>
@@ -2517,6 +2563,13 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                   <tr class="usage-row">
                     <td colSpan={4}>
                       <UsageList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} />
+                    </td>
+                  </tr>
+                )}
+                {callsOf === s.qualifiedName && (
+                  <tr class="usage-row">
+                    <td colSpan={4}>
+                      <CallList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} />
                     </td>
                   </tr>
                 )}

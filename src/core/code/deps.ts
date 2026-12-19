@@ -34,6 +34,20 @@ function importsOf(parsers: Parsers, lang: string, deps: DepsSupport, text: stri
   return withTree(parsers, lang, text, root => deps.imports(root));
 }
 
+/** 인덱스에 있는 경로인지 (resolve가 대상 파일을 고를 때 쓴다) */
+export function indexedPaths(db: Db): (path: string) => boolean {
+  const all = new Set(db.all<{ path: string }>('SELECT path FROM files').map(f => f.path));
+  return p => all.has(p);
+}
+
+/** 이 파일의 import·use·mod가 가리키는 저장소 안 파일들 (자기 자신 제외). 의존 관계를 지원하지 않는 언어면 null */
+export function importTargets(parsers: Parsers, lang: string, text: string, from: string, has: (path: string) => boolean): Set<string> | null {
+  const deps = languageById(lang)?.parse?.deps;
+  if (!deps) return null;
+  const targets = importsOf(parsers, lang, deps, text).map(r => deps.resolve(from, r.spec, has));
+  return new Set(targets.filter((p): p is string => p !== null && p !== from));
+}
+
 /** 디렉터리 화면의 의존 요약: 이 디렉터리 밖으로 나가는 연결과 밖에서 들어오는 연결을 상대 디렉터리별로 센다 */
 export interface DirDepEdge {
   dir: string;

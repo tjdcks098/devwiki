@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { readSource, type SourceFile } from './code/source.ts';
 import { findUsages, type UsageResult } from './code/usages.ts';
+import { findCalls, type CallResult } from './code/calls.ts';
+import { renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
 import { dirDeps, dirGraph, fileDeps, type DirDeps, type DirGraph, type FileDeps } from './code/deps.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
@@ -633,6 +635,29 @@ export async function getFileDeps(wiki: Wiki, path: string): Promise<FileDeps> {
 /** 코드 화면의 "이름이 같은 곳": 심볼 이름이 쓰인 줄과 그 줄을 품은 심볼 (이름으로만 맞춘다) */
 export async function getSymbolUsages(wiki: Wiki, path: string, symbol: string): Promise<UsageResult> {
   return findUsages(wiki.db, wiki.paths.root, await loadParsers(), path, symbol);
+}
+
+/** 코드 화면의 "부르는 것": 심볼 본문에 쓰인 이름 중 같은 파일·import한 파일의 심볼과 이름이 맞는 것 */
+export async function getSymbolCalls(wiki: Wiki, path: string, symbol: string): Promise<CallResult> {
+  return findCalls(wiki.db, wiki.paths.root, await loadParsers(), path, symbol);
+}
+
+/**
+ * AI용 wiki_refs: 심볼 하나를 누가 부르고(import로 확인된 곳과 이름만 같은 곳을 나눔) 무엇을 부르는지, 그 자리들에 걸린 결정.
+ * 대상은 '경로#심볼' 또는 심볼 이름이다. 이름이 여러 심볼에 맞으면 후보를 돌려준다.
+ */
+export async function getSymbolRefs(wiki: Wiki, input: string, options: ServeOptions): Promise<string> {
+  if (options.refresh !== false) await refreshWiki(wiki);
+  const hash = input.indexOf('#');
+  const normalized = hash > 0 ? `${toRepoRelative(wiki.root, resolve(wiki.root, input.slice(0, hash).trim()))}#${input.slice(hash + 1).trim()}` : input;
+  const resolved = resolveRefTarget(wiki.db, normalized);
+  if ('candidates' in resolved) return renderCandidates(wiki.t, input, resolved.candidates);
+  const { path, symbol } = resolved.target;
+  const parsers = await loadParsers();
+  const usages = findUsages(wiki.db, wiki.paths.root, parsers, path, symbol);
+  const calls = findCalls(wiki.db, wiki.paths.root, parsers, path, symbol);
+  logUsage(wiki.paths.usageLog, { type: 'refs', source: options.source, target: `${path}#${symbol}` });
+  return renderSymbolRefs(wiki.db, wiki.t, resolved.target, usages, calls);
 }
 
 /** 코드 화면의 소스 보기: 인덱스에 있는 파일의 지금 내용 */

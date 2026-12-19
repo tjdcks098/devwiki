@@ -578,6 +578,9 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 .usage-file { margin: 6px 0 10px; }
 .usage-file ul.plain { margin: 2px 0 0; }
 .usage-file ul.plain > li { padding: 0; border: none; }
+.calls > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 3px 0; border: none; }
+.call-targets { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.call-lines { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
 .usage-line { display: flex; gap: 8px; align-items: baseline; padding: 2px 4px; border-radius: 4px; color: var(--text); text-decoration: none; min-width: 0; }
 .usage-line:hover { background: var(--surface); }
 .usage-line .usage-at { flex: none; width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; }

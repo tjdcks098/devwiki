@@ -8,6 +8,7 @@ import {
   closeUserRequest,
   getBrief,
   getFileContext,
+  getSymbolRefs,
   getWikiPage,
   recordMilestoneProgress,
   recordReconfirm,
@@ -88,6 +89,16 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           ? hits.map(h => `- ${h.id} [${h.type}/${h.status}] ${h.title} — ${h.snippet}`).join('\n')
           : t('mcp.noResults');
       })(),
+  );
+
+  server.registerTool(
+    'wiki_refs',
+    {
+      description: t('mcp.tool.refs'),
+      annotations: READ_ONLY,
+      inputSchema: z.object({ target: z.string().min(1).describe(t('mcp.arg.refTarget')) }),
+    },
+    ({ target }) => run('wiki_refs', () => getSymbolRefs(wiki, target, { source: 'mcp' }))(),
   );
 
   server.registerTool(

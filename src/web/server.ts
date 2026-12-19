@@ -18,6 +18,7 @@ import {
   getCodeView,
   getSourceFile,
   getSymbolUsages,
+  getSymbolCalls,
   getFileDeps,
   getDirDeps,
   getReviewDiff,
@@ -391,6 +392,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'usages') {
       return getSymbolUsages(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
+    }
+    if (resource === 'calls') {
+      return getSymbolCalls(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
     }
     if (resource === 'source') {
       // 소스 보기는 코드 화면을 본 기록(gui.view)에 이미 들어가므로 따로 남기지 않는다
