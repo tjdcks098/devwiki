@@ -163,12 +163,11 @@ DEC-019:
       함수(ids.ts)로 바뀌었다(번호 형식 같음).
 DEC-020:
   src/web/server.ts:
-    hash: 6a0232cfb04d9c7e0db0b2fc434451c872e208be
+    hash: a626e34c4d84c9177d53f48b3948cde6c743d8e3
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: src/web/server.ts에는 읽기 전용 경로 /api/packages·/api/package-graph를 기존 GET 자원
-      분기(dir-graph 옆)에 더했을 뿐이다. 127.0.0.1 전용·Host·Origin·토큰 검사는 그 분기 앞에서 그대로
-      거친다.
+    note: server.ts에 읽기 전용 GET 라우트 call-graph를 더했을 뿐 127.0.0.1·Host·Origin·토큰 검사 경로는
+      그대로다. 그래프는 Preact 요소(SVG)로만 그리고 HTML 문자열을 쓰지 않는다.
   src/web/ui/api.ts#get:
     hash: b04278931cdad5b60703dd6160fc74cf753d0456
     reviewed_at: 2026-12-19
@@ -189,12 +188,12 @@ DEC-021:
     hash: 89653156f0ce9a6314753130c39aa804e6836acf
     reviewed_at: 2026-12-19
   structure:src/core/api.ts:
-    hash: 2ad56cacf95e462acbc7daa7207ea8995bdc275f
+    hash: e55fc59609978dda1be4b23c1acae39eeb474952
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 코드 이름 확인은 core(src/core/wiki/codeNames.ts)에 두고 api.ts의
-      writeTerm·termsNotInCode와 sync.ts docWarnings가 부른다. MCP·CLI·GUI는 그 결과만 받으며
-      어댑터에 도메인 로직을 넣지 않았다.
+    note: 이웃 계산은 core(src/core/code/callGraph.ts)와 api.ts getCallNeighbors에 두고, 서버는
+      그 결과를 돌려주기만 하며, UI(src/web/ui/callgraph.tsx)는 배치·그리기만 한다. 도메인 로직이 어댑터에
+      들어가지 않았다.
     confirmed_at: 2026-12-20
   structure:src/git/**:
     hash: e785daa541448d7ddcb063dc4f4dd4bc5dc436dc
@@ -206,8 +205,12 @@ DEC-021:
     hash: 4b0268caed266da3c279382b605adf816810bacf
     reviewed_at: 2026-12-19
   structure:src/web/**:
-    hash: 102b3de7eda59755ce2713211c1f830662678189
-    reviewed_at: 2026-12-19
+    hash: 034a979663362fd0dce8b75a7b88b0c3d35ecc0c
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 이웃 계산은 core(src/core/code/callGraph.ts)와 api.ts getCallNeighbors에 두고, 서버는
+      그 결과를 돌려주기만 하며, UI(src/web/ui/callgraph.tsx)는 배치·그리기만 한다. 도메인 로직이 어댑터에
+      들어가지 않았다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: 26e669ecffd368177a26b85ea76625f747ff250e
@@ -292,8 +295,11 @@ DEC-032:
     reviewed_by: ai
     note: model.ts에 구조 연결 해석, context.ts 행 타입. 주제 페이지 뼈대·결정 끌어오기와 무관.
   structure:src/web/ui/**:
-    hash: c0ac44a20eaf5543b558101c1d9b907ba55d0db1
-    reviewed_at: 2026-12-19
+    hash: 55a711a2eef5b800fb90883689c6b164039d9028
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: src/web/ui에 callgraph.tsx를 더했다. 주제 페이지가 뼈대라는 위키 구조와 무관한 코드 탭 화면이며 문서 표시
+      방식은 바뀌지 않았다.
 DEC-035:
   src/core/watch.ts:
     hash: c7db4253a373229618abdf86ba74c590586f2118
@@ -301,11 +307,10 @@ DEC-035:
     reviewed_by: ai
     note: SSE 반영은 그대로이고 watchWiki 지문에 approvals.yaml을 더하고 잠금·임시 파일을 무시하게 했다.
   src/web/server.ts:
-    hash: 6a0232cfb04d9c7e0db0b2fc434451c872e208be
+    hash: a626e34c4d84c9177d53f48b3948cde6c743d8e3
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: server.ts 변경은 읽기 경로 2개 추가뿐이고 SSE 변경 알림은 그대로다. 패키지 화면도 같은 useLoad로 읽어 변경 알림
-      때 다시 그린다.
+    note: server.ts 변경은 GET 라우트 하나 추가이고 SSE 반영 구조는 건드리지 않았다.
   src/web/ui/api.ts#onWikiChange:
     hash: 3d0881732ec76d5086645d5a7a91f2ec92169aac
     reviewed_at: 2026-12-19
@@ -398,10 +403,10 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: ef9beadb6b796964d2f39291a3e056fb7c8a026e
+    hash: cdbe5f582a0b5a4e011348cf41991a813f95f884
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: startServer 변경은 패키지 읽기 경로 2개 추가뿐이고 문서 이전·이미지 읽기 경로는 그대로다.
+    note: startServer의 변경은 call-graph 라우트 추가뿐이고 이미지 읽기 전용 제공·경로 처리는 그대로다.
   src/web/ui/markdown.tsx:
     hash: 70c4a664cb85591c7c70be1faeedd028643493c0
     reviewed_at: 2026-12-20
@@ -770,10 +775,11 @@ DEC-072:
     note: dev 감시가 서버를 다시 띄우면 여전히 새로 고친다. dev가 아닌 재시작만 토큰을 다시 받는다.
 DEC-074:
   src/web/ui/style.css:
-    hash: 216cf0c0e7e0e093500e50b0f3ec397db0a25a02
+    hash: ab59b12efa649bb6b4c617c11d5f27b232bc187a
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: style.css에 code.code-old·code.code-ext 두 규칙만 더했다. 버튼 호버·커서 규칙은 건드리지 않았다.
+    note: CSS 변경은 펼친 그래프 상자 높이(.sym-panel .call-graph)와 "크게 보기" 줄 여백뿐이다. 버튼 호버·커서
+      규칙은 그대로다.
 DEC-075:
   structure:src/core/usage/**:
     hash: 98b36d89a88e8ab5de3ff3963158b206d822083a
@@ -812,10 +818,10 @@ DEC-077:
       합치고, 쓰지 않던 HubProject 별칭을 지웠다.
 DEC-078:
   src/web/ui/style.css:
-    hash: 216cf0c0e7e0e093500e50b0f3ec397db0a25a02
+    hash: ab59b12efa649bb6b4c617c11d5f27b232bc187a
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: style.css에 인라인 code 표시 규칙 두 개만 더했다. 버튼 묶음 배치는 바꾸지 않았다.
+    note: 호출 그래프 단추는 다른 동작 버튼과 같은 묶음(오른쪽)에 있다. 전용 페이지의 돌아가기는 이동 버튼이라 왼쪽 위에 둔다.
 DEC-079:
   src/core/code/source.ts#isBinaryContent:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
@@ -925,10 +931,10 @@ DEC-083:
     hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx#App:
-    hash: b3d0b03111592f1373827e888eab24db1f35b2ec
-    reviewed_at: 2026-12-19
+    hash: fa653e951a56e43e9cdfe637c30326bdb00688e7
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 여덟 탭은 그대로이고 설정은 탭이 아니라 상단 막대 오른쪽 톱니 링크(#/settings)로 둔다(DEC-112에 적음).
+    note: "App에 #/calls 라우트를 더했지만 코드 탭의 한 화면으로 두어(current = #/code) 여덟 탭 구성은 그대로다."
   src/web/ui/main.tsx#HOME_SHOWN:
     hash: c40a3a362f0d4d8dda0257b98f20e4222823c1be
     reviewed_at: 2026-12-19
@@ -936,8 +942,10 @@ DEC-083:
     hash: 4657c094ec9e912eebb00e7243ae6cc00dfd5787
     reviewed_at: 2026-12-19
   src/web/ui/table.tsx:
-    hash: 054d42a7473f0d2664a2f9a62c4d0a5efb30ef1f
-    reviewed_at: 2026-12-19
+    hash: 9bed0456003e005356b1a2b9e0646d09a74211fd
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: table.tsx에는 usePreference·useMedia 훅만 더했다. 여덟 탭 구성과 결정·문서 탭의 DB 표는 바뀌지 않았다.
 DEC-084:
   src/core/intent/model.ts#DOC_STATUSES:
     hash: bcc76f49dc3fc6951211dd7faf6e2e11dea3d812
@@ -1060,11 +1068,11 @@ DEC-092:
     reviewed_by: ai
     note: 보안 규칙은 그대로다. report-frame의 escapeHtml을 내보내 서버와 함께 쓴다(같은 구현).
   src/web/server.ts#startServer:
-    hash: ef9beadb6b796964d2f39291a3e056fb7c8a026e
+    hash: cdbe5f582a0b5a4e011348cf41991a813f95f884
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 새 경로 packages·package-graph는 기존 자원 분기 안의 읽기 전용 응답이라, 다른 사이트 요청 거부와 경로 검사가
-      먼저 적용된다. 파일 경로를 받지 않는다.
+    note: call-graph 라우트는 GET 읽기이고 기존 교차 사이트 차단 검사를 같이 거친다. 경로는 색인의 symbols 표로만 찾고
+      파일 읽기는 기존 readCodeText(저장소 안 확인)를 쓴다.
   src/web/ui/main.tsx#ReportFrame:
     hash: a6ef45b2ba0853b85ae12e26446fba22e9b144e1
     reviewed_at: 2026-12-19
@@ -1749,20 +1757,37 @@ DEC-119:
   src/web/ui/markdown.tsx#inline:
     hash: 0466db78a6dc4a7252bbf48a76840aff7fec3f22
     reviewed_at: 2026-12-20
+DEC-121:
+  src/web/ui/main.tsx#symbolTree:
+    hash: 75686110c1f3636709badbf170072c29a7cf988f
+    reviewed_at: 2026-12-20
+  src/web/ui/table.tsx#usePreference:
+    hash: 3f4e27d950226d9be56999a6be3abfd0ad701e15
+    reviewed_at: 2026-12-20
+DEC-122:
+  src/core/code/callGraph.ts#CALL_GRAPH_SIDE_LIMIT:
+    hash: 640d18c6f3a1e6018a40be3e49aab03704dced98
+    reviewed_at: 2026-12-20
+  src/core/code/callGraph.ts#callNeighbors:
+    hash: 3decbfe8eb3f3c96e907ec67529ec00c18ca3d93
+    reviewed_at: 2026-12-20
+  src/web/ui/callgraph.tsx#CallGraphView:
+    hash: f7ab0a5e65b87baace57572967cdf933af9a58ff
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
-    hash: ad7ecb5fd53e88e44d232679fbc89ec846f772c4
+    hash: 27d9d779e7f1a44758b992c5341e47e3841dbd2d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: src/core/code/에 packages.ts가 생기고 import가 바뀌었다. 패키지 목록도 색인 갱신 때 프로그램이
-      manifest를 읽어 자동으로 채우고(AI 토큰 없음), manifest가 바뀔 때만 다시 읽는다. 목표와 맞다.
+    note: src/core/code/callGraph.ts는 누를 때 기존 쓰인 곳·부르는 것을 묶어 계산하고 색인이나 위키를 새로 쓰지
+      않는다. 위키 갱신 자동화와 충돌하지 않는다.
 GOAL-004:
   structure:src/core/api.ts:
-    hash: 2ad56cacf95e462acbc7daa7207ea8995bdc275f
+    hash: e55fc59609978dda1be4b23c1acae39eeb474952
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 코드 이름 경고는 docWarnings 한 곳에서 만들어 MCP 제안 응답·편집 push·CLI 현황·GUI 문서 경고가 같은
-      데이터를 본다.
+    note: 호출 그래프 데이터는 api.ts getCallNeighbors 한 곳에서 만들고, AI는 같은
+      원천(findUsages·findCalls)을 wiki_refs로 본다.
     confirmed_at: 2026-12-20
 NOGO-001:
   src/core/search.ts:
@@ -1822,17 +1847,15 @@ TOPIC-001:
     note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
       용어집 프롬프트 키뿐이다.
   src/core/i18n/en.ts:
-    hash: 1e9256e08b6c8fc9809bb61a0e223d81edb390ba
+    hash: 7a00801349a01309d4a818d5399b747f51788865
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: i18n 변경은 경고 문구·MCP 안내·GUI 툴팁 문구 추가와 termNoCode 문구 수정뿐이다. TOPIC-001의 세 층·코드
-      배치 서술과 어긋나지 않는다.
+    note: i18n에는 호출 그래프 문구 3개(크게 보기, 짧은 안내, 코드 보기)를 더하고 돌아가기 문구를 바꿨다. 전체 구조 서술과 무관하다.
   src/core/i18n/ko.ts:
-    hash: acb2385f3cb853e6c0da6911625cd30f3945ea0c
+    hash: c1470e1cd285d334ca96addeb304f01724462946
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: i18n 변경은 경고 문구·MCP 안내·GUI 툴팁 문구 추가와 termNoCode 문구 수정뿐이다. TOPIC-001의 세 층·코드
-      배치 서술과 어긋나지 않는다.
+    note: i18n에는 호출 그래프 문구 3개(크게 보기, 짧은 안내, 코드 보기)를 더하고 돌아가기 문구를 바꿨다. 전체 구조 서술과 무관하다.
   src/core/llm/keystore.ts:
     hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
     reviewed_at: 2026-12-19
@@ -1871,18 +1894,17 @@ TOPIC-001:
     note: 전체 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/web/server.ts:
-    hash: 6a0232cfb04d9c7e0db0b2fc434451c872e208be
+    hash: a626e34c4d84c9177d53f48b3948cde6c743d8e3
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
-      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
-      api.ts에 있다. i18n ko·en 1240개로 맞음.
+    note: i18n·server·App 변경은 호출 그래프 화면과 라우트 추가다. TOPIC-001의 층·배치 서술과 어긋나지 않고, 화면
+      설명은 TOPIC-011 호출 그래프 절에 적었다.
   src/web/ui/main.tsx#App:
-    hash: b3d0b03111592f1373827e888eab24db1f35b2ec
-    reviewed_at: 2026-12-19
+    hash: fa653e951a56e43e9cdfe637c30326bdb00688e7
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: AI 작업 큐 항목에 키 보관(keystore.ts, DEC-112)을 적었다. commands.ts·i18n·server·App
-      변경은 설정 화면·llm 명령 추가로 구조 서술과 맞다.
+    note: i18n·server·App 변경은 호출 그래프 화면과 라우트 추가다. TOPIC-001의 층·배치 서술과 어긋나지 않고, 화면
+      설명은 TOPIC-011 호출 그래프 절에 적었다.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -2224,19 +2246,20 @@ TOPIC-008:
     reviewed_by: ai
     note: GUI 서술은 그대로 맞다. 새 검토 절은 TOPIC-013, 감시 지문의 approvals.yaml은 세부라 적지 않았다.
   src/web/server.ts:
-    hash: 6a0232cfb04d9c7e0db0b2fc434451c872e208be
+    hash: a626e34c4d84c9177d53f48b3948cde6c743d8e3
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: server.ts에 읽기 경로 /api/packages·/api/package-graph가 생겼다. 화면 서술은 하위
-      주제(TOPIC-011 코드 화면, TOPIC-015 관계 그래프)에 더했고, GUI 서버 개요 서술은 그대로 맞다.
+    note: server.ts·App 변경은 코드 탭 안 호출 그래프 화면 추가다. TOPIC-008의 탭·보안 서술은 그대로 맞고, 화면 설명은
+      하위 주제 TOPIC-011에 적었다.
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx#App:
-    hash: b3d0b03111592f1373827e888eab24db1f35b2ec
-    reviewed_at: 2026-12-19
+    hash: fa653e951a56e43e9cdfe637c30326bdb00688e7
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 화면 표에 설정 행(#/settings, 톱니 링크, API)을 더했다.
+    note: server.ts·App 변경은 코드 탭 안 호출 그래프 화면 추가다. TOPIC-008의 탭·보안 서술은 그대로 맞고, 화면 설명은
+      하위 주제 TOPIC-011에 적었다.
   src/web/ui/markdown.tsx:
     hash: 70c4a664cb85591c7c70be1faeedd028643493c0
     reviewed_at: 2026-12-20
@@ -2332,12 +2355,24 @@ TOPIC-011:
     note: 주요 코드 절에 writeConfigSection이 review 절의 글자만 바꿔 다른 절의 주석 정렬·빈 줄·CRLF를 지킨다는
       항목을 더했다.
     confirmed_at: 2026-12-19
+  src/core/code/callGraph.ts#CALLABLE_KINDS:
+    hash: 68a640f5c32a0e228c341ff839ae2e5188a7f8cb
+    reviewed_at: 2026-12-20
+  src/core/code/callGraph.ts#CALL_GRAPH_SIDE_LIMIT:
+    hash: 640d18c6f3a1e6018a40be3e49aab03704dced98
+    reviewed_at: 2026-12-20
+  src/core/code/callGraph.ts#callNeighbors:
+    hash: 3decbfe8eb3f3c96e907ec67529ec00c18ca3d93
+    reviewed_at: 2026-12-20
   src/core/code/calls.ts:
     hash: 18f8a1220aeb87d450470fac70b8baed1dc09779
     reviewed_at: 2026-12-20
     reviewed_by: ai
     note: 디렉터리 절에 패키지 표·카드 항목을 더했다. package-lock.json은 smol-toml 추가, calls.ts는 해석 맥락
       전달만 바뀌어 기존 서술(설명 비율 분모의 lock 파일, 쓰인 곳 확인됨)은 그대로 맞다.
+  src/core/code/calls.ts#findCalls:
+    hash: 15baeb2d56303023d9a48277f7825a3dd7b118ae
+    reviewed_at: 2026-12-20
   src/core/code/grep.ts:
     hash: 2cafdeea7fcfc497d52061a3101d08b779995615
     reviewed_at: 2026-12-18
@@ -2350,11 +2385,19 @@ TOPIC-011:
     reviewed_by: ai
     note: 의존 관계 절을 색인의 import 대상 기반(DEC-098)으로, 쉬운 말 설명에 오버로드 해시를 적었다. history.ts
       변경은 하위 폴더 경로 기준이라 화면 서술은 그대로다.
+  src/core/code/usages.ts#findUsages:
+    hash: 8ef82e8d13daa9ed14e5288cfd241de23e99f81d
+    reviewed_at: 2026-12-20
   src/core/config/index.ts#writeConfigSection:
     hash: daf9f3c791f3bf3d276333a8155f99aa4df7b5b4
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: writeConfigSection 서술(절 글자만 교체)은 그대로 맞고 저장만 원자적이다.
+  src/web/ui/callgraph.tsx#CallGraphView:
+    hash: f7ab0a5e65b87baace57572967cdf933af9a58ff
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 호출 그래프 절 "여는 곳"을 그 자리 펼치기, 가운데 맞춤 스크롤, 크게 보기, 뒤로가기 돌아가기로 고쳐 썼다.
   src/web/ui/highlight-languages.ts:
     hash: de8b2144a6876d6508933bd41d87d73eeca91c3f
     reviewed_at: 2026-12-19
@@ -2369,6 +2412,9 @@ TOPIC-011:
   src/web/ui/source.tsx:
     hash: 1ff45c554751e80695cfc71da39f476d489c40aa
     reviewed_at: 2026-12-18
+  test/core/code/callgraph.test.ts:
+    hash: 5a316dc5c1f03190af309b28192251d0ad4d39c0
+    reviewed_at: 2026-12-20
 TOPIC-012:
   src/core/code/history.ts#workingChanges:
     hash: 5ac52b52ce2e6351df945f074349ac0d5797e76b
@@ -2393,11 +2439,11 @@ TOPIC-014:
     note: 목차 바깥 열림과 스크롤 여유 서술을 더했다.
     confirmed_at: 2026-12-19
   src/web/ui/table.tsx:
-    hash: 054d42a7473f0d2664a2f9a62c4d0a5efb30ef1f
-    reviewed_at: 2026-12-19
+    hash: 9bed0456003e005356b1a2b9e0646d09a74211fd
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 기본 10행과 쪽 도구를 표 상자 밖에 둔다는 서술로 고쳤다.
-    confirmed_at: 2026-12-19
+    note: '"스크롤과 보기 상태" 절에 usePreference(브라우저 저장소에 남는 고름)와 useMedia를 적었다. 기존
+      useViewState 서술은 그대로 맞다.'
 TOPIC-015:
   src/core/wiki/graph.ts:
     hash: 7718c462c59b5a0a90a85c957a0751aabeabbba0

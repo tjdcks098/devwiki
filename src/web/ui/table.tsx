@@ -231,3 +231,40 @@ function Pager({ page, pages, size, total, go, setSize, text }: {
     </nav>
   );
 }
+
+/**
+ * 브라우저에 남겨 다른 페이지·다음 방문에도 쓰는 사람의 고름(보기 방식 등). 기록 항목마다 다른 useViewState와 달리
+ * 한 번 고르면 계속 간다. 저장소를 쓸 수 없으면(사생활 모드 등) 이번 화면에서만 기억한다
+ */
+export function usePreference<T extends string>(key: string, initial: T, allowed: readonly T[]): [T, (v: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const saved = localStorage.getItem(`devwiki.${key}`);
+      return allowed.includes(saved as T) ? (saved as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  const set = (v: T) => {
+    setValue(v);
+    try {
+      localStorage.setItem(`devwiki.${key}`, v);
+    } catch {
+      // 저장하지 못해도 이번 화면의 값은 바뀐다
+    }
+  };
+  return [value, set];
+}
+
+/** CSS 미디어 쿼리가 맞는지. 창 너비가 바뀌면 다시 그린다 */
+export function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const q = matchMedia(query);
+    const on = () => setMatches(q.matches);
+    on();
+    q.addEventListener('change', on);
+    return () => q.removeEventListener('change', on);
+  }, [query]);
+  return matches;
+}

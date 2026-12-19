@@ -46,6 +46,13 @@ broadCover:
 brokenKeys:
   term: 끊긴 연결 목록
   def: 지금 끊긴 연결들. 갱신 전에 잡아 두어 이번 편집이 끊은 것을 가른다.
+CallGraphView:
+  term: 호출 그래프 화면
+  def: 가운데 심볼 왼쪽에 부르는 쪽, 오른쪽에 불리는 쪽을 SVG로 그리고, 노드마다 그 방향으로 한 단계씩 펼친다.
+callNeighbors:
+  term: 호출 이웃
+  def: 심볼 하나를 부르는 심볼과 그 심볼이 부르는 심볼(한 단계)을 확인 여부·함수 여부와 함께 준다. 쓰인 곳과 부르는 것을 심볼 단위로
+    묶는다.
 cargoPackages:
   term: Cargo 패키지 인식
   def: Cargo.toml의 [package]와 [workspace] 멤버를 읽어 크레이트 이름·진입점·의존 이름 바꾸기를 정하는 패키지 인식
@@ -164,6 +171,10 @@ fileChanges:
 fileDeps:
   term: 파일 의존
   def: 파일 하나가 쓰는 파일과 그 파일을 쓰는 파일.
+findCalls:
+  term: 부르는 것 찾기
+  def: 심볼 본문에 쓰인 이름 가운데 같은 파일이나 import한 파일의 심볼과 이름이 맞는 것을 찾는다. 누를 때 계산하고 색인에 저장하지
+    않는다.
 findUsages:
   term: 쓰인 곳 찾기
   def: 이름으로 그 코드가 쓰인 자리를 찾고, import로 이어진 것은 확인됨으로 표시한다.
@@ -173,6 +184,9 @@ FORMAT:
 fromTop:
   term: 루트 기준 경로로
   def: git이 낸 저장소 최상위 기준 경로를 위키 루트 기준으로 바꾼다. 루트 밖이면 없음.
+getCallNeighbors:
+  term: 호출 이웃 가져오기
+  def: GUI 호출 그래프용으로 호출 이웃을 구하고, 노드마다 용어집 말과 걸린 결정을 붙인다.
 getGlossary:
   term: 용어집 보기
   def: 용어집 항목과 각 코드 이름이 맞는 심볼 자리.
@@ -510,6 +524,9 @@ structureText:
 structureVersion:
   term: 검토 당시 구조
   def: 구조 연결의 구조 글을 가상 파일 하나로 담고 비교하는 판.
+symbolTree:
+  term: 심볼 묶기
+  def: 같은 파일 심볼을 정의한 타입 아래로 묶어 들여쓰기 깊이와 앞부분을 뗀 이름을 준다. 같은 층은 줄 순서다.
 syncFallbackFiles:
   term: 지시 파일 맞추기
   def: 설정한 AI 지시 파일의 관리 구역을 지금 승인 문서로 맞춘다. 같으면 쓰지 않는다.
@@ -552,6 +569,13 @@ updateIndex:
 useLoad:
   term: 불러오기 훅
   def: GUI 화면이 데이터를 불러오고 위키가 바뀌면 다시 불러오는 훅.
+useMedia:
+  term: 화면 너비 조건
+  def: CSS 미디어 쿼리가 맞는지 알려 주고, 창 너비가 바뀌면 다시 그린다.
+usePreference:
+  term: 고른 보기 기억
+  def: 사람이 한 번 고른 보기 방식을 브라우저 저장소(localStorage)에 남겨 다른 페이지와 다음 방문에도 쓴다. 기록 항목마다 다른
+    보기 상태(useViewState)와 다르다.
 useScrollOnce:
   term: 한 번 스크롤
   def: 준비되면 그 요소로 한 번만 스크롤해, 다시 불러와도 읽던 자리를 빼앗지 않는다.

@@ -21,6 +21,7 @@ import {
   getCodeView,
   getSourceFile,
   getSymbolUsages,
+  getCallNeighbors,
   getSymbolCalls,
   getGlossary,
   addTasks,
@@ -508,6 +509,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'glossary') {
       return getGlossary(wiki);
+    }
+    if (resource === 'call-graph') {
+      return getCallNeighbors(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
     }
     if (resource === 'calls') {
       return getSymbolCalls(wiki, params.get('path') ?? '', params.get('symbol') ?? '');

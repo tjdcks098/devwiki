@@ -548,6 +548,33 @@ export interface CallResult {
   calls: { name: string; lines: number[]; targets: { path: string; symbol: string; line: number }[] }[];
 }
 
+export interface CallNode {
+  path: string;
+  symbol: string;
+  line: number;
+  kind: string;
+  callable: boolean;
+  term: string | null;
+  docs: string[];
+}
+
+export interface CallLink {
+  node: CallNode;
+  lines: number[];
+  confirmed: boolean;
+}
+
+export interface CallNeighbors {
+  center: CallNode;
+  supported: boolean;
+  callers: CallLink[];
+  callees: CallLink[];
+  callersMore: { callable: number; other: number };
+  calleesMore: { callable: number; other: number };
+  topLevel: number;
+  truncated: boolean;
+}
+
 export interface CodeGapsView {
   path: string;
   total: number;

@@ -1,7 +1,7 @@
 // DevWiki GUI: 사람이 위키를 훑어보고 제안·요청·stale을 처리하는 화면.
 // 홈(대시보드), 구조(목차·관계 그래프), 결정, 코드, 문서, 검토(제안·AI 해소 확인·stale·경고·완료 확인), 작업(마일스톤·요청) (PLAN.md §13, DEC-082).
 import { Fragment, render, type ComponentChildren } from 'preact';
-import { useCallback, useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   enc,
   get,
@@ -27,6 +27,7 @@ import {
   type Timeline,
   type TimelineEvent,
   type UsageResult,
+  type CallNeighbors,
   type CallResult,
   type GlossaryItem,
   type TaskView,
@@ -60,12 +61,13 @@ import {
   type ProjectItem,
 } from './api.ts';
 import { GraphView } from './graph.tsx';
-import { DataTable, useViewState, writeHistoryState, type Column, type PagerText } from './table.tsx';
+import { DataTable, useMedia, usePreference, useViewState, writeHistoryState, type Column, type PagerText } from './table.tsx';
 import { DocChip } from './chip.tsx';
 import { docHref, GlossaryContext, Markdown, slug, TermText, type GlossaryView } from './markdown.tsx';
 import { PageOutline, scrollToPageTop } from './outline.tsx';
 import { SourceView, type SourceFocus, type SourceMark } from './source.tsx';
 import { DirGraphView } from './dirgraph.tsx';
+import { CallGraphView, type CallGraphLabels } from './callgraph.tsx';
 import { foldDiff, getSeen, lineDiff, markSeen, seenSince, loadChangesSeen, saveChangesSeen } from './seen.ts';
 import './style.css';
 
@@ -232,6 +234,7 @@ function DocLink({ doc }: { doc: { id: string; title: string } }) {
 }
 
 /** symbol을 주면 코드 파일 화면에서 그 심볼 행으로 간다 (문서의 '#절'과 같은 방식) */
+const callsHref = (path: string, symbol: string) => `#/calls/${path.split('/').map(enc).join('/')}#${enc(symbol)}`;
 const codeHref = (path: string, symbol?: string | null) => `#/code/${path.split('/').map(enc).join('/')}${symbol ? `#${enc(symbol)}` : ''}`;
 
 function Section({ title, count, id, children }: { title: string; count?: number; id?: string; children: ComponentChildren }) {
@@ -2483,6 +2486,36 @@ function useScrollOnce(key: string | null, ready: boolean, find: () => Element |
   });
 }
 
+/**
+ * 심볼을 정의한 타입 아래로 묶는다: 이름 앞부분(`Roles::`, `Foo.`)이 같은 파일의 다른 심볼이면 그 아래에 들여 쓰고
+ * 앞부분을 뗀 이름(label)을 준다. 같은 층은 줄 순서다. 그래서 타입과 멀리 떨어진 impl의 메서드도 타입 바로 아래로 온다
+ */
+function symbolTree<S extends { qualifiedName: string; startLine: number }>(symbols: readonly S[]): { s: S; depth: number; label: string }[] {
+  const names = new Set(symbols.map(s => s.qualifiedName));
+  const parentOf = (s: S): string | null => {
+    const m = /^(.+?)(::|\.)([^.:]+)$/.exec(s.qualifiedName);
+    return m && names.has(m[1]!) ? m[1]! : null;
+  };
+  const children = new Map<string | null, S[]>();
+  for (const s of symbols) {
+    const p = parentOf(s);
+    children.set(p, [...(children.get(p) ?? []), s]);
+  }
+  const out: { s: S; depth: number; label: string }[] = [];
+  const walked = new Set<string>();
+  const walk = (parent: string | null, depth: number) => {
+    for (const s of [...(children.get(parent) ?? [])].sort((a, b) => a.startLine - b.startLine)) {
+      out.push({ s, depth, label: parent ? s.qualifiedName.slice(parent.length).replace(/^(::|\.)/, '') : s.qualifiedName });
+      // 같은 이름 심볼이 둘이면(겹치는 정의) 자식은 처음 것 아래에만 붙인다
+      if (walked.has(s.qualifiedName)) continue;
+      walked.add(s.qualifiedName);
+      walk(s.qualifiedName, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
+
 /** 시그니처가 종류와 이름뿐이면(interface Foo 등) 앞 칸과 같은 말이라 보이지 않는다 */
 function usefulSignature(s: { kind: string; name: string; qualifiedName: string; signature: string | null }): string {
   if (!s.signature) return '';
@@ -2803,6 +2836,14 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
   const [byRecent, setByRecent] = useViewState('code.byRecent', false);
   const [onlyWorking, setOnlyWorking] = useViewState('code.onlyWorking', false);
   const [symHistoryOf, setSymHistoryOf] = useViewState<string | null>('code.symHistory', null);
+  const [symView, setSymView] = usePreference<'blocks' | 'split'>('code.symView', 'blocks', ['blocks', 'split']);
+  // 좁은 화면에는 두 칸을 나란히 둘 자리가 없어, 고른 보기와 상관없이 블록으로 보인다
+  const narrow = useMedia('(max-width: 700px)');
+  const view = narrow ? 'blocks' : symView;
+  const [picked, setPicked] = useViewState<string | null>('code.picked', null);
+  const [graphOf, setGraphOf] = useViewState<string | null>('code.graph', null);
+  const [sigOpen, setSigOpen] = useState<ReadonlySet<string>>(new Set());
+  const glossary = useContext(GlossaryContext);
   // git을 읽는 '최근 변경' 열은 표를 먼저 그린 뒤 채운다
   // 파일에 커밋 전 변경이 있으면 바뀐 심볼을 받아 심볼 표에 표시한다 (바뀐 파일 목록에 없으면 묻지 않는다)
   const filePath = data?.kind === 'file' ? data.path : null;
@@ -2941,6 +2982,84 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
     docsOfSymbol.set(name, [...(docsOfSymbol.get(name) ?? []), d]);
   }
   const rules = data.docs.filter(d => d.type !== 'topic' && d.type !== 'reference');
+  // 심볼 표의 두 보기(블록, 목록과 상세)가 같이 쓰는 조각
+  type Sym = (typeof data.symbols)[number];
+  const tree = symbolTree(data.symbols);
+  const pickedSym = data.symbols.find(s => s.qualifiedName === picked) ?? data.symbols.find(s => s.qualifiedName === symbol) ?? tree[0]?.s ?? null;
+  const symHead = (s: Sym, label: string) => (
+    <div class="sym-head">
+      <span class="sym-kind">{s.kind}</span>
+      <SymbolTerm qualifiedName={s.qualifiedName} name={s.name} />
+      <code title={s.qualifiedName}>{label}</code>
+      {s.exported && <span class="muted small">export</span>}
+      {workingTag(s.qualifiedName)}{crowdedTag(s.qualifiedName)}
+      {docsOfSymbol.get(s.qualifiedName)?.map(d => <IdChip key={d.id} id={d.id} />)}
+    </div>
+  );
+  const symBody = (s: Sym, clamp: boolean) => (
+    <>
+      {s.explanation && (
+        <div class={`sym-explain${s.explanation.stale ? ' stale' : ''}`} title={s.explanation.stale ? t('gui.explain.staleHint') : t('gui.explain.hint')}>
+          {s.explanation.text}
+          {s.explanation.stale && <> <Tag tone="warn">{t('gui.explain.stale')}</Tag></>}
+          {s.explanation.unreviewed && (
+            <>
+              {' '}<span title={t('gui.explain.unreviewedHint')}><Tag tone="info">{t('gui.explain.unreviewed')}</Tag></span>{' '}
+              <ExplanationReview explainKey={`${data.path}#${s.qualifiedName}`} text={s.explanation.text} done={reload} />
+            </>
+          )}
+        </div>
+      )}
+      {s.doc && <div class={`sym-doc small muted${clamp ? '' : ' full'}`} title={clamp ? s.doc : undefined}>{s.doc}</div>}
+    </>
+  );
+  // 블록 보기의 시그니처는 한 줄로 줄이고 누르면 펼친다. 상세 칸은 늘 전문
+  const symSig = (s: Sym, full: boolean) => {
+    const sig = usefulSignature(s);
+    if (!sig) return null;
+    if (full) return <code class="sym-sig open">{sig}</code>;
+    const open = sigOpen.has(s.qualifiedName);
+    const toggle = () => setSigOpen(prev => {
+      const next = new Set(prev);
+      if (open) next.delete(s.qualifiedName);
+      else next.add(s.qualifiedName);
+      return next;
+    });
+    return (
+      <button class={`sym-sig${open ? ' open' : ''}`} title={open ? t('gui.code.sigFold') : sig} aria-expanded={open} onClick={toggle}>
+        <code>{sig}</code>
+      </button>
+    );
+  };
+  const symLines = (s: Sym) => (
+    <button class="line-jump small muted" title={t('gui.code.gotoSource')} onClick={() => showLines(s.startLine, s.endLine)}>
+      {t('gui.code.lines', { start: s.startLine, end: s.endLine })}
+    </button>
+  );
+  const symToggle = (s: Sym, on: boolean, set: (f: (u: string | null) => string | null) => void, label: string) => (
+    <button class={`usage-toggle${on ? ' on' : ''}`} aria-expanded={on} onClick={() => set(u => (u === s.qualifiedName ? null : s.qualifiedName))}>{label}</button>
+  );
+  const symMainActions = (s: Sym) => (
+    <>
+      {symToggle(s, usagesOf === s.qualifiedName, setUsagesOf, t('gui.code.usages'))}
+      {symToggle(s, callsOf === s.qualifiedName, setCallsOf, t('gui.code.calls'))}
+      {symToggle(s, graphOf === s.qualifiedName, setGraphOf, t('gui.calls.open'))}
+    </>
+  );
+  const symMoreActions = (s: Sym) => (
+    <>
+      {symToggle(s, symHistoryOf === s.qualifiedName, setSymHistoryOf, t('gui.code.symHistory'))}
+      <ExplainRequest path={`${data.path}#${s.qualifiedName}`} compact />
+    </>
+  );
+  const symPanels = (s: Sym) => (
+    <>
+      {symHistoryOf === s.qualifiedName && <div class="sym-panel"><SymbolHistoryView path={data.path} symbol={s.qualifiedName} /></div>}
+      {usagesOf === s.qualifiedName && <div class="sym-panel"><UsageList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} /></div>}
+      {callsOf === s.qualifiedName && <div class="sym-panel"><CallList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} /></div>}
+      {graphOf === s.qualifiedName && <div class="sym-panel"><CallGraphInline path={data.path} symbol={s.qualifiedName} /></div>}
+    </>
+  );
   const sourceMarks: SourceMark[] = data.symbols.flatMap(s => {
     const docs = docsOfSymbol.get(s.qualifiedName);
     return docs ? [{ start: s.startLine, end: s.endLine, ids: docs.map(d => d.id) }] : [];
@@ -3005,77 +3124,83 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
         {data.symbols.length === 0 ? (
           <p class="muted">{data.parseStatus === 'unsupported' ? t('gui.code.unsupported', { lang: data.lang ?? '-' }) : t('gui.code.noSymbols')}</p>
         ) : (
-          <div class="db-wrap">
+          <>
+          {!narrow && (
+            <p class="toggle sym-view-toggle">
+              <button class={symView === 'blocks' ? 'primary' : ''} aria-pressed={symView === 'blocks'} onClick={() => setSymView('blocks')}>{t('gui.code.symViewBlocks')}</button>{' '}
+              <button class={symView === 'split' ? 'primary' : ''} aria-pressed={symView === 'split'} onClick={() => setSymView('split')}>{t('gui.code.symViewSplit')}</button>
+            </p>
+          )}
           {workingSyms && workingSyms.removed.length > 0 && (
             <p class="small sym-removed">{t('gui.code.symWorkingRemoved')} {workingSyms.removed.map(r => <Fragment key={r.name}><Tag tone="danger">{r.name}</Tag> </Fragment>)}</p>
           )}
-          <table class="code-table sym-table">
-            <tbody>
-              {data.symbols.map(s => (
-                <Fragment key={`${s.qualifiedName}:${s.startLine}`}>
-                <tr data-sym={s.qualifiedName} class={s.qualifiedName === symbol ? 'focused' : ''}>
-                  <td class="muted small">{s.kind}</td>
-                  <td>
-                    <code>{s.qualifiedName}</code><SymbolTerm qualifiedName={s.qualifiedName} name={s.name} />{s.exported && <span class="muted small"> · export</span>}{workingTag(s.qualifiedName)}{crowdedTag(s.qualifiedName)}
-                    {docsOfSymbol.get(s.qualifiedName)?.map(d => <span key={d.id} class="sym-doc-chip"><IdChip id={d.id} /></span>)}
-                    {s.doc && <div class="sym-doc small muted" title={s.doc}>{s.doc}</div>}
-                    {s.explanation && (
-                      <div class={`sym-explain small${s.explanation.stale ? ' stale' : ''}`} title={s.explanation.stale ? t('gui.explain.staleHint') : t('gui.explain.hint')}>
-                        {s.explanation.text}
-                        {s.explanation.stale && <> <Tag tone="warn">{t('gui.explain.stale')}</Tag></>}
-                        {s.explanation.unreviewed && (
-                          <>
-                            {' '}<span title={t('gui.explain.unreviewedHint')}><Tag tone="info">{t('gui.explain.unreviewed')}</Tag></span>{' '}
-                            <ExplanationReview explainKey={`${data.path}#${s.qualifiedName}`} text={s.explanation.text} done={reload} />
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                  <td class="small sig">{usefulSignature(s) && <code>{usefulSignature(s)}</code>}</td>
-                  <td class="muted small lines">
-                    <button class="line-jump" title={t('gui.code.gotoSource')} onClick={() => showLines(s.startLine, s.endLine)}>
-                      {t('gui.code.lines', { start: s.startLine, end: s.endLine })}
-                    </button>
-                    {/* 이름을 고를 수 있는 언어(파싱하는 언어)에서만 심볼이 있으므로 버튼은 늘 쓸 수 있다 */}
-                    <button class={`usage-toggle${usagesOf === s.qualifiedName ? ' on' : ''}`} aria-expanded={usagesOf === s.qualifiedName} onClick={() => setUsagesOf(u => (u === s.qualifiedName ? null : s.qualifiedName))}>
-                      {t('gui.code.usages')}
-                    </button>
-                    <button class={`usage-toggle${callsOf === s.qualifiedName ? ' on' : ''}`} aria-expanded={callsOf === s.qualifiedName} onClick={() => setCallsOf(u => (u === s.qualifiedName ? null : s.qualifiedName))}>
-                      {t('gui.code.calls')}
-                    </button>
-                    <button class={`usage-toggle${symHistoryOf === s.qualifiedName ? ' on' : ''}`} aria-expanded={symHistoryOf === s.qualifiedName} onClick={() => setSymHistoryOf(u => (u === s.qualifiedName ? null : s.qualifiedName))}>
-                      {t('gui.code.symHistory')}
-                    </button>
-                    <ExplainRequest path={`${data.path}#${s.qualifiedName}`} compact />
-                  </td>
-                </tr>
-                {symHistoryOf === s.qualifiedName && (
-                  <tr class="usage-row">
-                    <td colSpan={4}>
-                      <SymbolHistoryView path={data.path} symbol={s.qualifiedName} />
-                    </td>
-                  </tr>
-                )}
-                {usagesOf === s.qualifiedName && (
-                  <tr class="usage-row">
-                    <td colSpan={4}>
-                      <UsageList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} />
-                    </td>
-                  </tr>
-                )}
-                {callsOf === s.qualifiedName && (
-                  <tr class="usage-row">
-                    <td colSpan={4}>
-                      <CallList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} />
-                    </td>
-                  </tr>
-                )}
-                </Fragment>
+          {view === 'blocks' ? (
+            <div class="sym-blocks">
+              {tree.map(({ s, depth, label }) => (
+                <div key={`${s.qualifiedName}:${s.startLine}`} data-sym={s.qualifiedName} class={`sym-block${depth ? ' nested' : ''}${s.qualifiedName === symbol ? ' focused' : ''}`} style={depth ? { '--depth': depth } : undefined}>
+                  <div class="sym-main">
+                    {symHead(s, label)}
+                    {symBody(s, true)}
+                    {symSig(s, false)}
+                  </div>
+                  <div class="sym-side">
+                    {symLines(s)}
+                    <div class="sym-actions">
+                      {symMainActions(s)}
+                      <details class="sym-more">
+                        <summary class="usage-toggle" title={t('gui.code.symMore')} aria-label={t('gui.code.symMore')}>⋯</summary>
+                        <span class="sym-more-menu">{symMoreActions(s)}</span>
+                      </details>
+                    </div>
+                  </div>
+                  {symPanels(s)}
+                </div>
               ))}
-            </tbody>
-          </table>
-          </div>
+            </div>
+          ) : (
+            <div class="sym-split">
+              <ul class="sym-list">
+                {tree.map(({ s, depth, label }) => {
+                  const term = glossary.terms.get(s.qualifiedName) ?? glossary.terms.get(s.name);
+                  const docs = docsOfSymbol.get(s.qualifiedName)?.length ?? 0;
+                  return (
+                    <li key={`${s.qualifiedName}:${s.startLine}`}>
+                      <button
+                        class={`sym-item${s === pickedSym ? ' on' : ''}`}
+                        style={depth ? { '--depth': depth } : undefined}
+                        aria-current={s === pickedSym ? 'true' : undefined}
+                        title={s.qualifiedName}
+                        data-sym={s.qualifiedName}
+                        onClick={() => setPicked(s.qualifiedName)}
+                      >
+                        <span class="sym-kind">{s.kind}</span>
+                        {term ? <span class="sym-item-term">{term.term}</span> : <code>{label}</code>}
+                        {term && <code class="sym-item-code">{label}</code>}
+                        {docs > 0 && <span class="sym-item-docs" title={t('gui.code.symDocsCount', { count: docs })}>{docs}</span>}
+                        {workingTag(s.qualifiedName)}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {pickedSym && (
+                <div class="sym-detail" data-sym={pickedSym.qualifiedName}>
+                  <div class="sym-detail-top">
+                    {symHead(pickedSym, pickedSym.qualifiedName)}
+                    {symLines(pickedSym)}
+                  </div>
+                  {symBody(pickedSym, false)}
+                  {symSig(pickedSym, true)}
+                  <div class="sym-actions sym-actions-start">
+                    {symMainActions(pickedSym)}
+                    {symMoreActions(pickedSym)}
+                  </div>
+                  {symPanels(pickedSym)}
+                </div>
+              )}
+            </div>
+          )}
+          </>
         )}
       </Section>
       {data.parseStatus !== 'unsupported' && (
@@ -4064,6 +4189,67 @@ function grepHref(q: string, o: { path: string; word: boolean; caseSensitive: bo
   return `#/grep/${enc(q)}${rest ? `?${rest}` : ''}`;
 }
 
+/** 심볼 하나 중심의 호출 그래프 페이지. 왼쪽은 부르는 쪽, 오른쪽은 불리는 쪽이고 노드마다 그 방향으로 펼친다 */
+function CallGraphPage({ path, symbol }: { path: string; symbol: string }) {
+  const { data, error, reload } = useLoad(() => get<CallNeighbors>(`call-graph?path=${enc(path)}&symbol=${enc(symbol)}`), [path, symbol]);
+  const title = data?.center.term ?? symbol;
+  return (
+    <>
+      {/* 심볼 자리에서 "크게 보기"로 왔으면 뒤로 가야 보던 심볼·스크롤·고른 보기가 그대로다. 주소로 바로 왔으면 그 심볼의 코드로 간다 */}
+      <p class="small">
+        {navDepth > 0
+          ? <button type="button" class="ghost-link" onClick={() => history.back()}>{t('gui.calls.back')}</button>
+          : <a href={codeHref(path, symbol)}>{t('gui.calls.toCode')}</a>}
+      </p>
+      <h1>{t('gui.calls.title', { name: title })}</h1>
+      <p class="muted small"><code>{path}#{symbol}</code></p>
+      {!data ? (
+        error ? <Loading error={error} retry={reload} /> : <p class="muted small">{t('gui.code.usagesLoading')}</p>
+      ) : (
+        <CallGraphBody data={data} path={path} symbol={symbol} inline={false} />
+      )}
+    </>
+  );
+}
+
+/** 심볼 자리(블록 아래·상세 칸)에 펼치는 호출 그래프. 넓게 보려면 전용 페이지로 간다 */
+function CallGraphInline({ path, symbol }: { path: string; symbol: string }) {
+  const { data, error, reload } = useLoad(() => get<CallNeighbors>(`call-graph?path=${enc(path)}&symbol=${enc(symbol)}`), [path, symbol]);
+  if (!data) return error ? <Loading error={error} retry={reload} /> : <p class="muted small">{t('gui.code.usagesLoading')}</p>;
+  return <CallGraphBody data={data} path={path} symbol={symbol} inline />;
+}
+
+function CallGraphBody({ data, path, symbol, inline }: { data: CallNeighbors; path: string; symbol: string; inline: boolean }) {
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [other, setOther] = useState(false);
+  const filters = useMemo(() => ({ unconfirmed, other }), [unconfirmed, other]);
+  const labels = useMemo<CallGraphLabels>(
+    () => ({
+      expand: t('gui.calls.expand'),
+      collapse: t('gui.calls.collapse'),
+      loading: t('gui.code.usagesLoading'),
+      failed: t('gui.calls.failed'),
+      docs: n => t('gui.calls.docs', { n }),
+      more: n => t('gui.calls.more', { n }),
+      edge: (from, to, lines, confirmed) => t(confirmed ? 'gui.calls.edge' : 'gui.calls.edgeUnconfirmed', { from, to, lines }),
+    }),
+    [],
+  );
+  if (!data.supported) return <p class="muted small">{t('gui.calls.unsupported')}</p>;
+  return (
+    <>
+      {inline ? <p class="small cg-inline-top"><span class="muted">{t('gui.calls.hintShort')}</span> <a href={callsHref(path, symbol)}>{t('gui.calls.enlarge')}</a></p> : <p class="muted small">{t('gui.calls.hint')}</p>}
+      <div class="grep-opts small">
+        <label><input type="checkbox" checked={unconfirmed} onChange={e => setUnconfirmed((e.target as HTMLInputElement).checked)} /> {t('gui.calls.showUnconfirmed')}</label>
+        <label><input type="checkbox" checked={other} onChange={e => setOther((e.target as HTMLInputElement).checked)} /> {t('gui.calls.showOther')}</label>
+      </div>
+      {data.topLevel > 0 && <p class="muted small">{t('gui.calls.topLevel', { n: data.topLevel })}</p>}
+      {data.truncated && <p class="muted small">{t('gui.calls.truncated')}</p>}
+      <CallGraphView key={`${path}#${symbol}`} initial={data} filters={filters} labels={labels} />
+    </>
+  );
+}
+
 function GrepPage({ query, options }: { query: string; options: URLSearchParams }) {
   const [q, setQ] = useState(query);
   const path = options.get('path') ?? '';
@@ -4261,6 +4447,8 @@ function App() {
   const todo = /^#\/review(?:\/(\w+))?$/.exec(hash);
   const recent = /^#\/recent(?:\/(\w+))?$/.exec(hash);
   const grep = /^#\/grep(?:\/([^#]*))?$/.exec(hash);
+  // 호출 그래프: '#/calls/경로#심볼' (코드 탭의 한 화면)
+  const calls = /^#\/calls\/([^#]+)#(.+)$/.exec(hash);
   const report = /^#\/reports\/([^/#]+)$/.exec(hash);
   const work = /^#\/work(?:\/(\w+))?$/.exec(hash);
   const codePath = code ? (code[1] ?? '').split('/').map(decode).join('/') : '';
@@ -4273,6 +4461,7 @@ function App() {
     : todo || legacy ? <TodoPage focus={todo?.[1] ?? legacy} />
     : work ? <WorkPage focus={work[1] ?? null} />
     : recent ? <RecentTab kind={recent[1] ?? 'all'} />
+    : calls ? <CallGraphPage key={hash} path={calls[1]!.split('/').map(decode).join('/')} symbol={decode(calls[2]!)} />
     : grep ? <GrepPage key={grep[1] ?? ''} query={decode((grep[1] ?? '').split('?')[0]!)} options={new URLSearchParams((grep[1] ?? '').split('?')[1] ?? '')} />
     : report ? <ReportPage id={decode(report[1]!)} />
     : hash === '#/docs' ? <Docs />
@@ -4299,7 +4488,7 @@ function App() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/review' : work || report ? '#/work' : recent ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash === '#/glossary' ? '#/docs' : hash;
+  const current = doc ? '#/docs' : code || calls ? '#/code' : todo || legacy ? '#/review' : work || report ? '#/work' : recent ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash === '#/glossary' ? '#/docs' : hash;
   return (
     <GlossaryContext.Provider value={glossary}>
       <nav ref={nav}>

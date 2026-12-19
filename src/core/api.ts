@@ -6,7 +6,8 @@ import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type Up
 import { readSource, type SourceFile } from './code/source.ts';
 import { findUsages, type UsageResult } from './code/usages.ts';
 import { findCalls, type CallResult } from './code/calls.ts';
-import { renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
+import { callNeighbors, type CallNeighbors } from './code/callGraph.ts';
+import { docsAt, renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
 import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
 import { acceptExplanations, currentExplanationHash, explanationKey, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
 import { acquireRunLock, explainRequest, requestTokens } from './tasks/run.ts';
@@ -915,6 +916,15 @@ export async function getSymbolUsages(wiki: Wiki, path: string, symbol: string):
 /** 코드 화면의 "부르는 것": 심볼 본문에 쓰인 이름 중 같은 파일·import한 파일의 심볼과 이름이 맞는 것 */
 export async function getSymbolCalls(wiki: Wiki, path: string, symbol: string): Promise<CallResult> {
   return findCalls(wiki.db, wiki.paths.root, await loadParsers(), path, symbol);
+}
+
+/** 코드 화면의 호출 그래프: 심볼 하나를 부르는 심볼과 그 심볼이 부르는 심볼(한 단계). 노드에 용어집 말과 걸린 결정을 붙인다 */
+export async function getCallNeighbors(wiki: Wiki, path: string, symbol: string): Promise<CallNeighbors> {
+  const docs = docsAt(wiki.db);
+  const glossary = loadGlossary(wiki.paths.glossary);
+  const terms = new Map<string, string>();
+  for (const [code, locs] of termLocations(wiki.db, glossary)) for (const l of locs) if (!terms.has(`${l.path}#${l.symbol}`)) terms.set(`${l.path}#${l.symbol}`, glossary[code]!.term);
+  return callNeighbors(wiki.db, wiki.paths.root, await loadParsers(), path, symbol, { docs, term: (p, s) => terms.get(`${p}#${s}`) ?? null });
 }
 
 /**

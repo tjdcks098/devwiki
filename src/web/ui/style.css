@@ -442,10 +442,51 @@ details.retired li { margin: 4px 0; }
 .link-target { margin-top: 2px; }
 /* 위쪽 .card(섹션 상자)의 아래 여백이 카드 목록의 gap과 겹치지 않게 */
 ul.cards .card { margin-bottom: 0; }
-/* 심볼 표: 긴 시그니처는 줄바꿈해 화면 밖으로 밀지 않는다 */
-.sym-table td.sig { min-width: 12rem; }
-.sym-table td.sig code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.sym-table td.lines { white-space: nowrap; }
+/* 심볼: 블록 보기와 목록·상세 보기가 같은 조각(머리·설명·시그니처·동작)을 쓴다. 타입에 딸린 심볼은 --depth만큼 들여 쓴다 */
+.sym-view-toggle { margin: 0 0 8px; }
+.sym-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.sym-head .sym-term { margin-left: 0; font-size: 0.95rem; }
+.sym-head code { overflow-wrap: anywhere; }
+.sym-kind { color: var(--muted); font-size: 0.75rem; }
+.sym-sig { display: block; max-width: 100%; margin-top: 4px; color: var(--muted); font-size: 0.8rem; }
+button.sym-sig { padding: 0; background: none; border: none; text-align: left; font: inherit; font-size: 0.8rem; }
+button.sym-sig:hover { color: var(--text); }
+code.sym-sig { margin-top: 8px; padding: 4px 6px; }
+.sym-sig code { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sym-sig.open code, code.sym-sig.open { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sym-blocks { border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.sym-block { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 10px 14px 10px calc(14px + var(--depth, 0) * 1.5rem); border-bottom: 1px solid var(--border); }
+.sym-block:last-child { border-bottom: none; }
+.sym-block.nested { background-image: linear-gradient(var(--border), var(--border)); background-size: 1px 100%; background-repeat: no-repeat; background-position: calc(6px + var(--depth) * 1.5rem) 0; }
+.sym-block.focused { background-color: var(--warn-bg); }
+.sym-blocks .sym-doc { max-width: none; }
+.sym-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sym-block > .sym-panel { grid-column: 1 / -1; }
+.sym-panel { min-width: 0; overflow-x: auto; background: var(--code-bg); border-radius: 6px; padding: 8px 12px; margin-top: 6px; }
+.sym-side .line-jump { font-size: 0.8rem; color: var(--muted); }
+.sym-detail-top .line-jump { flex: none; font-size: 0.8rem; color: var(--muted); }
+.sym-more { display: inline-flex; align-items: center; gap: 4px; }
+.sym-more > summary { list-style: none; }
+.sym-more > summary::-webkit-details-marker { display: none; }
+.sym-more[open] > summary { color: var(--accent); border-color: var(--accent); }
+.sym-more-menu { display: inline-flex; gap: 4px; align-items: center; }
+.sym-actions.sym-actions-start { justify-content: flex-start; margin-top: 10px; }
+/* 목록과 상세: 왼쪽은 한 줄씩 훑고, 오른쪽 상세는 목록을 내려도 화면에 남는다 */
+.sym-split { display: grid; grid-template-columns: minmax(14rem, 2fr) minmax(0, 3fr); gap: 16px; align-items: start; }
+.sym-list { list-style: none; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.sym-item { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 2px 8px 2px calc(8px + var(--depth, 0) * 1.25rem); line-height: 1.5; background: none; border: none; border-radius: 6px; text-align: left; font: inherit; color: var(--text); }
+.sym-item:hover { background: var(--code-bg); }
+.sym-item.on { background: var(--code-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.sym-item .sym-kind { flex: none; width: 4.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sym-item > code, .sym-item-term { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sym-item-term { background: var(--term-bg, var(--code-bg)); padding: 0 3px; border-radius: 3px; }
+.sym-item code { background: none; padding: 0; font-size: 0.85rem; }
+.sym-item code.sym-item-code { color: var(--muted); font-size: 0.78rem; }
+.sym-item-docs { margin-left: auto; flex: none; font-size: 0.75rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
+.sym-detail { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.sym-detail-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sym-detail .sym-explain { margin-top: 8px; }
+.sym-doc.full { display: block; -webkit-line-clamp: unset; max-width: none; overflow: visible; margin-top: 6px; }
 .columns > * { min-width: 0; }
 /* 검토 필요: 문서별 묶음 */
 .stale-groups > li { padding: 10px 0; border-bottom: 1px solid var(--border); }
@@ -507,18 +548,15 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 .sym-doc { white-space: normal; max-width: 28rem; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 /* 좁은 화면: 심볼 표의 행을 세로로 쌓는다 (종류·줄 → 이름·설명 → 시그니처) */
 @media (max-width: 700px) {
-  .sym-table, .sym-table tbody { display: block; }
-  .sym-table tr { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-  .sym-table td { display: block; padding: 0; border: none; white-space: normal; }
-  .sym-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
-  .sym-table td.sig { grid-column: 1 / -1; grid-row: 3; min-width: 0; }
-  .sym-table td.lines { grid-column: 2; grid-row: 1; text-align: right; }
+  .sym-block { grid-template-columns: minmax(0, 1fr); padding-left: calc(10px + var(--depth, 0) * 0.75rem); }
+  .sym-block.nested { background-position: calc(4px + var(--depth) * 0.75rem) 0; }
+  .sym-side { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .sym-actions { min-width: 0; justify-content: flex-start; }
 }
 .sym-doc-chip { margin-left: 6px; }
 .search-results li.search-group { cursor: default; padding: 8px 8px 2px; border-top: 1px solid var(--border); margin-top: 4px; }
 .search-results li.search-group:hover { background: none; }
 /* 검색에서 고른 심볼 행 */
-.sym-table tr.focused { background: var(--warn-bg); }
 
 /* 끊긴 연결의 후보: 이름을 바꾸거나 옮긴 곳 */
 .candidates { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 2px 0 0 18px; }
@@ -580,7 +618,12 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 /* 심볼 이름이 쓰인 곳 */
 .usage-toggle { display: block; margin: 2px 0 0 auto; background: none; border: 1px solid var(--border); border-radius: 5px; padding: 0 6px; color: var(--muted); font: inherit; font-size: 0.75rem; }
 .usage-toggle:hover, .usage-toggle.on { color: var(--accent); border-color: var(--accent); }
-.sym-table tr.usage-row td { background: var(--code-bg); padding: 8px 12px; white-space: normal; }
+/* 심볼 행의 동작 버튼: 줄 범위 아래 한 줄로 놓고, 표가 넘칠 만큼 자리가 없으면 두 줄로 접는다(최소 너비가 세로로 다 쌓이는 것을 막는다).
+   링크(호출 그래프)도 버튼과 같은 모양이다 */
+.sym-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; margin-top: 3px; min-width: 14rem; }
+.sym-actions .usage-toggle { display: inline-block; margin: 0; line-height: 1.5; white-space: nowrap; }
+.sym-actions a.usage-toggle { text-decoration: none; }
+.sym-actions .explain-request { display: contents; }
 /* 긴 코드 줄이 표 너비를 늘리지 않게: 내용 너비를 0으로 두고 칸 너비만큼만 차지한다 */
 .usages { width: 0; min-width: 100%; }
 .usage-file { margin: 6px 0 10px; }
@@ -609,7 +652,6 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 .usage-line .usage-in { flex: none; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usage-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) {
-  .sym-table tr.usage-row td { grid-column: 1 / -1; grid-row: auto; }
   .usage-line { flex-wrap: wrap; }
 }
 
@@ -749,3 +791,26 @@ ul.plain.link-change { margin: 6px 0; }
 ul.plain.link-change > li { padding: 2px 0; border: none; }
 .link-change .link-add { color: var(--ok); }
 .link-change .link-remove { color: var(--danger); }
+.call-graph { overflow: auto; border: 1px solid var(--border); border-radius: 8px; max-height: 75vh; }
+.call-graph svg { display: block; }
+.sym-panel .call-graph { max-height: 60vh; background: var(--surface); }
+.cg-inline-top { margin: 0 0 4px; }
+.cg-node rect { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+.cg-node.center rect { stroke: var(--accent); stroke-width: 2.5; }
+.cg-node.on rect, .cg-node rect:hover { stroke: var(--accent); }
+.cg-node.other rect { stroke-dasharray: 4 3; }
+.cg-node.faded { opacity: 0.3; }
+.cg-term { font: 600 13px system-ui, sans-serif; fill: var(--text); }
+.cg-code { font: 600 12px var(--mono, monospace); fill: var(--text); }
+.cg-node a:hover text { fill: var(--accent); text-decoration: underline; }
+.cg-sub { font: 10px var(--mono, monospace); fill: var(--muted); }
+.cg-docs { font-size: 10px; fill: var(--warn); }
+.cg-knob circle { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+.cg-knob:hover circle { fill: var(--accent); }
+.cg-knob text { font: 700 13px system-ui, sans-serif; fill: var(--accent); pointer-events: none; }
+.cg-knob:hover text { fill: var(--surface); }
+.cg-knob.failed circle { stroke: var(--warn); }
+.cg-edge { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: 0.7; }
+.cg-edge.unconfirmed { stroke-dasharray: 5 4; opacity: 0.5; }
+.cg-edge.lit { stroke: var(--accent); opacity: 1; }
+.cg-edge.faded { opacity: 0.1; }
