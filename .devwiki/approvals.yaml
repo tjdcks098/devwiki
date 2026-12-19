@@ -385,6 +385,10 @@ DEC-125:
   hash: 36ec110a45b7c8e5
   at: 2026-12-20
   v: 2
+DEC-126:
+  hash: cf7a5c8e0937dfce
+  at: 2026-12-20
+  v: 2
 GOAL-001:
   hash: 82b6fd5948362ba0
   at: 2026-12-19
@@ -416,6 +420,10 @@ MS-004:
 MS-005:
   hash: 5614e5cde6af2225
   at: 2026-12-19
+  v: 2
+MS-006:
+  hash: 01c315df278cce53
+  at: 2026-12-20
   v: 2
 NOGO-001:
   hash: 70c90d30fd376821

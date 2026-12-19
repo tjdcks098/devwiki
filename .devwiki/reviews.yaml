@@ -36,13 +36,10 @@ DEC-005:
     note: reviews.yaml 형식은 그대로이고 저장만 writeFileAtomic으로 바뀌었다.
 DEC-007:
   package.json:
-    hash: d9b5c4b440c80336d0cd14d7230f6084828f4220
+    hash: 47a91f87771388abbbcdf6dbef1eb3ff6ae137e2
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: REQ-099에서 문법 개발 의존성 셋(tree-sitter-go 0.25.0, tree-sitter-c 0.24.1,
-      @tree-sitter-grammars/tree-sitter-kotlin 1.1.0)을 devDependencies에만 더했고
-      allowScripts는 false다. 런타임 의존성은 그대로이며 copy-grammars.mjs가 .wasm과 tags.scm만
-      grammars/로 복사한다. 결정과 맞다.
+    note: 'package.json에 "license": "MIT" 칸만 더했다. 의존성·문법 복사 방식은 그대로다.'
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -1802,6 +1799,10 @@ DEC-125:
   src/core/render/symbolRefs.ts:
     hash: 1eca9165e9438510fd75a8520b4c6c7216af7d61
     reviewed_at: 2026-12-20
+DEC-126:
+  LICENSE:
+    hash: 140778c505000a29dc52f5a3fef3a4485c84eacc
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
     hash: 48aa37465c8c4b3e7587c36492b538a469b8ff42
@@ -1832,11 +1833,10 @@ NOTE-001:
     note: push.ts 행 타입 변경뿐이라 여러 편집 중간 상태 메모와 무관.
 NOTE-002:
   package.json:
-    hash: d9b5c4b440c80336d0cd14d7230f6084828f4220
+    hash: 47a91f87771388abbbcdf6dbef1eb3ff6ae137e2
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json 변경은 문법 개발 의존성 셋과 allowScripts 항목 추가뿐이다. prepare/prepack 스크립트는
-      바뀌지 않아 이 메모의 내용과 대응은 그대로 맞다.
+    note: package.json에 license 칸만 더했다. prepare 스크립트는 그대로다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -1940,11 +1940,10 @@ TOPIC-002:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
     reviewed_at: 2026-12-18
   package.json:
-    hash: d9b5c4b440c80336d0cd14d7230f6084828f4220
+    hash: 47a91f87771388abbbcdf6dbef1eb3ff6ae137e2
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 언어 지원 절(Go·Kotlin 정식, C 기본, 보충 쿼리), 패키지 단위 import 항목, Go 패키지 훅, 테스트 절을 이번에
-      고쳐 docs.ts·index.ts·query.ts·package.json 변경과 맞췄다.
+    note: package.json 변경은 license 칸 추가뿐이라 코드 인덱스 서술과 무관하다.
   queries/csharp.scm:
     hash: e3cec8ea22cec3d1a65a0dacacecbf5f7afc6e74
     reviewed_at: 2026-12-20

@@ -2,6 +2,7 @@
   "name": "devwiki",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Project wiki for AI-assisted development: keeps intent, decisions and code structure in sync for both AI agents and humans.",
   "type": "module",
   "engines": {
