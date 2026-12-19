@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import type { Node } from 'web-tree-sitter';
 
 export type SymbolKind = 'function' | 'class' | 'method' | 'interface' | 'type' | 'enum' | 'variable' | 'struct' | 'trait' | 'module' | 'macro';
 
@@ -29,16 +28,6 @@ const MAX_DOC = 500;
 
 export function sha1(text: string | Uint8Array): string {
   return createHash('sha1').update(text).digest('hex');
-}
-
-/**
- * 본문 앞까지의 원문을 시그니처로 쓴다. 공백을 하나로 줄이고 길이를 자른다.
- * @param bodyOwner 본문 필드를 가진 노드 (화살표 함수처럼 선언과 다를 때 지정)
- */
-export function signatureBefore(node: Node, bodyField: string, bodyOwner: Node = node): string {
-  const body = bodyOwner.childForFieldName(bodyField);
-  const end = body ? body.startIndex - node.startIndex : node.text.length;
-  return clip(node.text.slice(0, end).replace(/\s*(=>|\{|;)?\s*$/, ''));
 }
 
 export function clip(text: string, max = MAX_SIGNATURE): string {

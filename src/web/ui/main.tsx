@@ -2656,7 +2656,15 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
     <>
       {crumbs}
       <p class="muted small">
-        {data.lang ?? '-'} {data.parseStatus === 'partial' && <span class="badge link-stale">{t('gui.code.partial')}</span>}
+        {data.lang ?? '-'} {data.basicSupport && <span class="badge" title={t('gui.code.basicHint')}>{t('gui.code.basic')}</span>}{' '}
+        {data.parseStatus === 'partial' && <span class="badge link-stale" title={t('gui.code.partialHint')}>{t('gui.code.partial')}</span>}
+        {data.parseErrors && data.parseErrors.total > 0 && (
+          <span class="parse-errors">
+            {' '}{t('gui.code.parseErrorLines')}{' '}
+            {data.parseErrors.lines.map((l, i) => <Fragment key={l}>{i > 0 && ' · '}<a href={`${codeHref(data.path)}#@${l}`}>{l}</a></Fragment>)}
+            {data.parseErrors.total > data.parseErrors.lines.length && <> {t('gui.code.parseErrorMore', { n: data.parseErrors.total - data.parseErrors.lines.length })}</>}
+          </span>
+        )}
         {data.symbols.length > 0 && <> <ExplainRequest path={data.path} /></>}
       </p>
       <WorkingFileNote path={data.path} />

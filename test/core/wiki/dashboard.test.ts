@@ -330,24 +330,24 @@ test('Rust 심볼 연결: Type::fn으로 이어지고, 끊긴 연결에는 같�
 
 test('제안할 때 지금 없는 연결 대상을 이유와 후보로 알리고, 적은 대로 저장한다', async () => {
   const { root, wiki } = setupFixtureWiki();
-  writeFileSync(join(root, 'src/tool.py'), 'def run():\n    pass\n');
+  writeFileSync(join(root, 'src/tool.go'), 'package main\n\nfunc run() {}\n');
   await refreshWiki(wiki);
   const w = writeIntentDoc(wiki, {
     type: 'decision',
     title: 'Mixed targets',
     body: '## Decision\n\nM.',
-    covers: ['src/auth/service.ts', 'src/gone.ts', 'src/none/**', 'src/tool.py#run', 'src/auth/service.ts#AuthService.loginUser'],
+    covers: ['src/auth/service.ts', 'src/gone.ts', 'src/none/**', 'src/tool.go#run', 'src/auth/service.ts#AuthService.loginUser'],
   });
   assert.deepEqual(w.coverIssues.map(i => [i.target, i.reason, i.lang, i.candidates]), [
     ['src/gone.ts', 'noFile', null, []],
     ['src/none/**', 'noMatch', null, []],
-    ['src/tool.py#run', 'unsupported', 'python', ['src/tool.py']],
+    ['src/tool.go#run', 'unsupported', 'go', ['src/tool.go']],
     ['src/auth/service.ts#AuthService.loginUser', 'noSymbol', null, ['src/auth/service.ts#AuthService.login']],
   ], '있는 파일(src/auth/service.ts)은 알리지 않는다');
   assert.equal((await getIntentDoc(wiki, w.id)).links.length, 5, '경고만 하고 적은 대로 저장한다');
 
   acceptIntentDoc(wiki, w.id);
   const reasons = new Map((await getTodo(wiki)).broken.filter(b => b.docId === w.id).map(b => [b.target, b.reason]));
-  assert.equal(reasons.get('src/tool.py#run'), 'unsupported', '할 일 탭의 끊긴 연결도 같은 이유를 준다');
+  assert.equal(reasons.get('src/tool.go#run'), 'unsupported', '할 일 탭의 끊긴 연결도 같은 이유를 준다');
   assert.equal(reasons.get('src/gone.ts'), 'noFile');
 });

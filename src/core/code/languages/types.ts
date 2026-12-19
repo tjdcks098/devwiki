@@ -24,6 +24,11 @@ export interface LanguageModule {
     usage: { group: string; identifierTypes: readonly string[] };
     /** 파일 사이 의존 관계(deps.ts). 없으면 그 언어 파일은 의존 관계를 보이지 않는다 */
     deps?: DepsSupport;
+    /**
+     * 자체 쿼리 없이 문법 패키지의 tags.scm으로 이름과 종류만 뽑는 기본 지원 언어 (DEC-089).
+     * 공개 여부와 문서 주석이 없다. copy-grammars.mjs가 tags.scm을 grammars/로 같이 복사하고, 코드 화면이 표시한다
+     */
+    basic?: true;
   };
 }
 

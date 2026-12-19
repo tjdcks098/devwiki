@@ -5,6 +5,7 @@ import test from 'node:test';
 import { getDirDeps, getDirGraph, getFileDeps, updateCodeIndex } from '../../../src/core/api.ts';
 import { dirAtDepth } from '../../../src/core/code/deps.ts';
 import { expandUseTree, resolveRustPath } from '../../../src/core/code/languages/rust.ts';
+import { resolvePythonModule } from '../../../src/core/code/languages/python.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 
 test('TS: 상대 경로 import를 파일로 풀고, 패키지는 외부로, 이 파일을 쓰는 파일을 줄과 함께 준다', async () => {
@@ -75,4 +76,18 @@ test('디렉터리 의존 그래프: 깊이로 묶고, 같은 묶음 안 연결�
   assert.ok(!one.edges.some(e => e.from === 'src' && e.to === 'src'), '같은 묶음 안은 선이 없다');
   assert.equal((await getDirGraph(wiki, 99)).depth, 4);
   assert.equal((await getDirGraph(wiki, 0)).depth, 2, '잘못된 값은 기본 2');
+});
+
+test('Python: 상대 import와 저장소 안 패키지를 가장 깊은 모듈 파일로 풀고, 바깥 패키지는 null이다', () => {
+  const files = new Set(['app/__init__.py', 'app/main.py', 'app/helpers.py', 'app/models/__init__.py', 'app/models/user.py', 'src/lib/tool.py', 'ns/mod.py']);
+  const has = (p: string) => files.has(p);
+  const r = (spec: string, from = 'app/main.py') => resolvePythonModule(from, spec, has);
+  assert.equal(r('.helpers'), 'app/helpers.py');
+  assert.equal(r('.models.User'), 'app/models/__init__.py', '모듈이 아닌 이름은 그 패키지의 __init__.py');
+  assert.equal(r('.models.user.User'), 'app/models/user.py');
+  assert.equal(r('..up'), null, '저장소 루트 위로는 가지 않는다');
+  assert.equal(r('app.models.user'), 'app/models/user.py');
+  assert.equal(r('lib.tool'), 'src/lib/tool.py', 'src/ 배치');
+  assert.equal(r('ns.mod'), 'ns/mod.py', '__init__.py 없는 namespace 패키지');
+  assert.equal(r('os.path'), null);
 });

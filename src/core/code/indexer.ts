@@ -43,6 +43,7 @@ interface FileRow {
   size: number;
   mtime_ms: number;
   text: number | null;
+  parse_status: string;
 }
 
 interface ChangedFile {
@@ -64,7 +65,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const started = performance.now();
   const now = (options.now ?? new Date()).toISOString();
   const { root, db } = ctx;
-  const existing = new Map(db.all<FileRow>('SELECT path, hash, size, mtime_ms, text FROM files').map(r => [r.path, r]));
+  const existing = new Map(db.all<FileRow>('SELECT path, hash, size, mtime_ms, text, parse_status FROM files').map(r => [r.path, r]));
 
   const full = options.paths === undefined;
   const { candidates, removed } = full ? fullScanTargets(ctx, existing) : pathTargets(ctx, existing, options.paths ?? []);
@@ -89,7 +90,8 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     }
     const prev = existing.get(path);
     const parseLang = parseLangOf(path);
-    const forced = reparseAll && parseLang !== undefined;
+    // 언어 지원이 새로 생긴 파일(전에 파싱하지 않고 기록한 파일)도 내용이 같아도 파싱한다
+    const forced = parseLang !== undefined && (reparseAll || prev?.parse_status === 'unsupported');
     // 크기와 수정 시각이 같으면 내용을 읽지 않는다. 글자 파일 여부를 아직 모르면(v7 이전 행) 한 번 읽어 채운다.
     if (!forced && prev && prev.text !== null && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
     const content = readFileSync(join(root, path));

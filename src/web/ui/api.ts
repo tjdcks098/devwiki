@@ -203,6 +203,10 @@ export type CodeView =
       path: string;
       lang: string | null;
       parseStatus: string;
+      /** 일부만 파싱된 파일에서 파서가 읽지 못한 줄 (앞 몇 개와 전체 수) */
+      parseErrors?: { lines: number[]; total: number };
+      /** 기본 지원 언어: 이름·종류만 읽고 공개 여부·문서 주석이 없다 */
+      basicSupport?: true;
       symbols: {
         name: string;
         qualifiedName: string;

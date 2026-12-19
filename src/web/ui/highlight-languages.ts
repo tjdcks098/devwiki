@@ -19,4 +19,5 @@ export const HIGHLIGHT_LANGUAGES: Record<string, Loader> = {
   java: () => import('highlight.js/lib/languages/java'),
   kotlin: () => import('highlight.js/lib/languages/kotlin'),
   csharp: () => import('highlight.js/lib/languages/csharp'),
+  cpp: () => import('highlight.js/lib/languages/cpp'),
 };

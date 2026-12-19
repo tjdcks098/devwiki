@@ -340,6 +340,10 @@ export interface CodeFileView {
   path: string;
   lang: string | null;
   parseStatus: string;
+  /** 일부만 파싱된 파일에서 파서가 읽지 못한 줄 (앞 PARSE_ERROR_LINES개와 전체 수) */
+  parseErrors?: { lines: number[]; total: number };
+  /** 기본 지원 언어(문법 패키지의 tags로 이름·종류만 읽음): 공개 여부와 문서 주석이 없다 (DEC-089) */
+  basicSupport?: true;
   /** doc은 소스의 문서 주석(JSDoc 등). 모르는 언어의 코드를 사람이 읽을 때 가장 먼저 필요한 설명이다 */
   symbols: {
     name: string;

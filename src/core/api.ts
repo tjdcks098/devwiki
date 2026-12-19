@@ -1,6 +1,6 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { readSource, type SourceFile } from './code/source.ts';
 import { findUsages, type UsageResult } from './code/usages.ts';
@@ -15,7 +15,9 @@ import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
 import { codeActivity, fileBlame, lastCodeChanges, recentInDir, symbolChangesOfTexts, symbolHistory, workingLineChanges, workingSymbolCounts, type LineChanges, type SymbolCommit, symbolChanges, type SymbolChanges, type CodeActivity, type FileBlame, type LastCodeChange } from './code/history.ts';
 import { fileCommitPatch, fileHistory, workingChanges, workingPatch, type FileHistory, type FilePatch, type WorkingChanges } from './code/history.ts';
-import { loadParsers } from './code/parser.ts';
+import { errorLines, loadParsers, withTree } from './code/parser.ts';
+import { parseLangOf } from './code/lang.ts';
+import { languageById } from './code/languages/index.ts';
 import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, type Config, type PushMode } from './config/index.ts';
 import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
@@ -535,7 +537,33 @@ export async function getCodeView(wiki: Wiki, path: string): Promise<CodeDirView
   if (!view) throw new DevWikiError('code.notFound', { path });
   if (view.kind !== 'file') return view;
   const ex = explanationsOfFile(wiki.db, loadExplanations(wiki.paths.explanations), view.path);
-  return ex.size ? { ...view, symbols: view.symbols.map(s => (ex.has(s.qualifiedName) ? { ...s, explanation: ex.get(s.qualifiedName)! } : s)) } : view;
+  const parseErrors = view.parseStatus === 'partial' ? await parseErrorsOf(wiki, view.path) : undefined;
+  return {
+    ...view,
+    ...(parseErrors && { parseErrors }),
+    ...(view.lang && languageById(view.lang)?.parse?.basic && { basicSupport: true as const }),
+    ...(ex.size && { symbols: view.symbols.map(s => (ex.has(s.qualifiedName) ? { ...s, explanation: ex.get(s.qualifiedName)! } : s)) }),
+  };
+}
+
+/** 코드 화면에 보일 못 읽은 줄 수. 문법 하나가 파일 끝까지 번지면 많아지므로 앞만 보인다 */
+const PARSE_ERROR_LINES = 20;
+
+/**
+ * 일부만 파싱된 파일의 못 읽은 줄. 색인에는 저장하지 않고 화면을 열 때 다시 파싱한다
+ * (그런 파일은 드물고, 스키마를 늘리지 않으려고)
+ */
+async function parseErrorsOf(wiki: Wiki, path: string): Promise<{ lines: number[]; total: number } | undefined> {
+  const lang = parseLangOf(path);
+  if (!lang) return undefined;
+  let source: string;
+  try {
+    source = readFileSync(join(wiki.paths.root, path), 'utf8');
+  } catch {
+    return undefined;
+  }
+  const lines = withTree(await loadParsers(), lang, source, errorLines);
+  return { lines: lines.slice(0, PARSE_ERROR_LINES), total: lines.length };
 }
 
 /** 코드 탭 디렉터리 화면의 의존 요약: 이 디렉터리 밖으로·밖에서 오는 연결을 상대 디렉터리별로 */

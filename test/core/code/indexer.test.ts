@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import test from 'node:test';
-import { getIndexStatus, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
+import { getCodeView, getIndexStatus, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
+import { errorLines, loadParsers, withTree } from '../../../src/core/code/parser.ts';
 import { isExcluded, matchesPattern } from '../../../src/core/code/files.ts';
 import { ancestors } from '../../../src/core/code/indexer.ts';
 import { DEFAULT_CONFIG } from '../../../src/core/config/index.ts';
@@ -18,6 +19,24 @@ function rewrite(path: string, content: string, secondsLater = 10) {
   const t = new Date(Date.now() + secondsLater * 1000);
   utimesSync(path, t, t);
 }
+
+test('일부만 파싱된 파일은 코드 화면에 못 읽은 줄을 주고, 정상 파일은 주지 않는다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  const partial = await getCodeView(wiki, 'src/partial.ts');
+  assert.ok(partial.kind === 'file');
+  assert.deepEqual(partial.parseErrors, { lines: [1], total: 1 });
+  const ok = await getCodeView(wiki, 'src/util/helpers.ts');
+  assert.ok(ok.kind === 'file' && ok.parseErrors === undefined);
+
+  // 사용자 타입으로 캐스트한 값의 <= 비교: tree-sitter-rust 0.24가 제네릭 시작으로 잘못 읽는다 (CivilSim에서 찾음)
+  const parsers = await loadParsers();
+  assert.deepEqual(withTree(parsers, 'rust', 'fn f() -> bool {\n    let a = 1;\n    a as SimTime <= b\n}\n', errorLines), [3]);
+  assert.deepEqual(withTree(parsers, 'rust', 'fn f() -> bool { (a as SimTime) <= b }\n', errorLines), []);
+  writeFileSync(join(root, 'src/partial.ts'), 'export function stillFound(): number {\n  return 1;\n}\n');
+  const fixed = await getCodeView(wiki, 'src/partial.ts');
+  assert.ok(fixed.kind === 'file' && fixed.parseStatus === 'ok' && fixed.parseErrors === undefined, '고치면 표시가 사라진다');
+});
 
 test('첫 전체 스캔은 모든 파일을 넣고 TS/JS만 파싱한다', async () => {
   const { wiki } = setup();
@@ -206,4 +225,24 @@ test('Rust 파일도 파싱하고, 옛 추출기가 지원 안 함으로 남긴 
   wiki.db.run("UPDATE files SET parse_status = 'unsupported' WHERE path = 'src/engine/store.rs'");
   await updateCodeIndex(wiki);
   assert.deepEqual(symbolNames(wiki, 'src/engine/store.rs'), ['Store', 'Store::get']);
+});
+
+test('언어 지원이 새로 생긴 파일은 추출기 버전이 같아도 다시 파싱하고, 기본 지원 언어는 코드 화면에 표시한다', async () => {
+  const { root, wiki } = setup();
+  writeFileSync(join(root, 'src/tool.py'), 'def run():\n    pass\n');
+  writeFileSync(join(root, 'src/App.java'), 'public class App { void main() {} }\n');
+  await updateCodeIndex(wiki);
+  assert.deepEqual(symbolNames(wiki, 'src/tool.py'), ['run']);
+  assert.deepEqual(symbolNames(wiki, 'src/App.java'), ['App', 'App.main']);
+
+  // Python을 이름만 기록하던 판이 만든 인덱스를 흉내 낸다. 판 번호는 그대로다
+  wiki.db.run("DELETE FROM symbols WHERE file = 'src/tool.py'");
+  wiki.db.run("UPDATE files SET parse_status = 'unsupported' WHERE path = 'src/tool.py'");
+  await updateCodeIndex(wiki);
+  assert.deepEqual(symbolNames(wiki, 'src/tool.py'), ['run']);
+
+  const java = await getCodeView(wiki, 'src/App.java');
+  const py = await getCodeView(wiki, 'src/tool.py');
+  assert.ok(java.kind === 'file' && java.basicSupport === true);
+  assert.ok(py.kind === 'file' && py.basicSupport === undefined);
 });

@@ -20,10 +20,21 @@ created_at: 2026-12-18
 - 파일 목록은 `src/core/code/files.ts`가 만든다. 설정 `exclude`와 `.gitignore`를 따른다. git 목록에는 링크도 들어오는데, 저장소 밖을 가리키는 링크는 색인하지 않는다(`realInside`). 소스 보기·검색·diff·검토 내용 담기도 같은 확인을 거쳐 저장소 밖 파일을 읽지 않는다.
 - 처음 파일을 색인할 때 그 시각을 `meta.dirs_baseline`에 한 번만 적는다. 결정의 새 영역(결정 이후 생긴 디렉터리)을 가를 때, 이 시각에 이미 있던 디렉터리는 옛 영역으로 본다(스키마 v9가 기존 색인을 `dirs`의 가장 이른 발견 시각으로 채움, [[DEC-084]] 제안).
 - 추출 규칙이 바뀌면 `EXTRACTOR_VERSION`이 올라가고, 다음 전체 스캔에서 코드 파일을 모두 다시 파싱한다.
+- 언어 지원이 새로 생긴 파일(전에 파싱하지 않고 이름만 기록한 파일)은 추출기 버전이 같아도 다시 파싱한다. 새 언어를 더해도 내용이 그대로인 파일에 심볼이 생기게 하려는 것이다.
 
 ## 파싱
 
-언어별 처리는 언어마다 모듈 하나에 모은다(`src/core/code/languages/`, [[DEC-057]] 제안). 모듈은 확장자, tree-sitter 문법(npm 패키지와 wasm 파일), 심볼 추출기, 코드 화면의 "쓰인 곳" 찾기에 쓸 이름 노드 종류와 서로 부를 수 있는 언어 묶음(group, [[DEC-059]]), 파일 사이 의존 관계용 import 읽기·해석(`deps`, [[DEC-060]])을 담고, 목록(`languages/index.ts`)에 한 줄로 올린다. 확장자 판정(`src/core/code/lang.ts`), 파서(WASM, `src/core/code/parser.ts`), 문법 복사(`scripts/copy-grammars.mjs`)는 이 목록만 읽는다. 지금 TypeScript·TSX·JavaScript(`languages/typescript.ts`, 추출기 하나에 문법만 셋)와 Rust(`languages/rust.ts`)를 파싱한다. 문법이 없는 언어(markdown·python 등)는 이름만 올려 언어 이름과 해시를 기록하므로 파일 단위 연결은 되지만 심볼 연결은 안 된다. 심볼(클래스·함수·메서드 등)에는 `Class.method` 같은 정규 이름과 해시를 붙이고, 공통 도구(해시·시그니처 자르기)와 추출 규칙 버전은 `src/core/code/extract.ts`에 있다. Rust는 TypeScript와 같은 기준으로 뽑되 이름은 Rust 표기(`Type::method`, struct·trait·module·macro 종류 포함)를 따른다([[DEC-053]]). tree-sitter-rust는 `x as T <= y`를 오류로 읽어 그런 줄이 있는 파일은 partial로 보이지만, 오류가 함수 본문 안에 갇혀 심볼은 빠지지 않는다. 변수는 export된 것만 뽑되, 문서가 값을 인용할 수 있게 비공개 상수도 넣는다: Rust는 비공개 const·static 모두, TypeScript는 대문자 상수꼴 const(`MAX_SIZE`)만. 공개 여부는 `exported`로 구별한다([[DEC-081]] 제안). 심볼 해시 덕에 파일의 다른 곳이 바뀌어도 그 심볼만 다루는 결정은 stale이 되지 않는다.
+언어별 처리는 언어마다 모듈 하나에 모으고(`src/core/code/languages/`, [[DEC-057]]), 심볼과 import 자리는 tree-sitter 쿼리로 뽑는다([[DEC-089]] 제안). 언어가 늘어도 언어마다 추출 코드를 쓰지 않으려는 것이다. LSP 같은 의미 엔진은 언어마다 설치가 필요하고 처음 색인이 느려, hook마다 색인을 갱신하는 DevWiki와 맞지 않는다.
+
+- **언어 모듈과 목록:** 모듈은 확장자, 문법(npm 패키지와 wasm), 심볼 추출기, "쓰인 곳" 찾기의 이름 노드 종류와 언어 묶음(group, [[DEC-059]]), 의존 관계용 import 읽기·해석(`deps`, [[DEC-060]])을 담고 목록(`src/core/code/languages/index.ts`)에 한 줄로 오른다. 확장자 판정(`src/core/code/lang.ts`), 파서(`src/core/code/parser.ts`), 문법 복사(`scripts/copy-grammars.mjs`)는 이 목록만 읽는다.
+- **쿼리 엔진:** `src/core/code/languages/query.ts`가 쿼리 캡처(`@definition.<종류>`, `@name`, `@owner`, `@exported`·`@private`, `@signature`·`@body`, `@import`)를 심볼과 import로 바꾼다. 같은 이름을 여러 패턴이 잡으면 앞 패턴이 이긴다. 쿼리로 못 하는 예외만 모듈의 짧은 함수로 둔다(Rust `#[macro_export]`·impl 타입 이름, Python `__all__`). 문서 주석 꼴은 `src/core/code/languages/docs.ts`에서 고른다.
+- **정식 지원 (자체 쿼리 `queries/<이름>.scm`):** TypeScript·TSX(`queries/typescript.scm` + `queries/ecmascript.scm`, JS 문법에는 TS 전용 노드가 없어 둘로 나눔), JavaScript(`queries/ecmascript.scm`), Rust(`queries/rust.scm`), Python(`queries/python.scm`). 공개 여부·시그니처·문서 주석까지 뽑는다. 쿼리로 옮길 때 DevWiki·CivilSim 사본의 242개 파일에서 심볼 5,715개와 import 2,936개가 옛 추출기 결과와 같았다.
+- **기본 지원 (문법 패키지의 tags.scm):** Java·C#·C++(`.cpp` `.cc` `.cxx` `.hpp` `.hh` `.hxx` `.h`). 이름과 종류만 뽑는다: 클래스 안 정의는 `Class.name`, 함수 안 정의는 버리고, 공개 여부를 몰라 모두 비공개, 문서 주석 없음. 그래서 디렉터리 단위 설명 요청은 이 언어를 고르지 않는다. tags.scm은 `scripts/copy-grammars.mjs`가 `grammars/<언어>.tags.scm`으로 복사한다. 의존 관계는 보이지 않는다.
+- **이름만 기록:** 문법이 없는 언어(markdown·go 등)는 언어 이름과 해시만 기록해 파일 단위 연결만 된다.
+- **뽑는 기준:** 최상위 선언과 클래스·impl·trait 멤버만 뽑는다. 이름은 `Class.method`, Rust는 `Type::method`다([[DEC-053]]). 심볼 해시 덕에 파일의 다른 곳이 바뀌어도 그 심볼만 다루는 결정은 stale이 되지 않는다.
+- **상수와 데코레이터:** 변수는 export된 것만 뽑되, 문서가 값을 인용할 수 있게 비공개 상수도 넣는다: Rust는 비공개 const·static 모두, TypeScript·Python은 대문자 상수꼴(`MAX_SIZE`)만([[DEC-081]] 제안). Python은 데코레이터가 선언 범위에 들어, 데코레이터가 바뀌어도 stale이 된다.
+- **못 읽는 문법:** tree-sitter-rust(0.24.0, npm 최신)는 `T`가 사용자 타입일 때 `x as T <= y`·`x as T < y`의 `<`를 제네릭 시작으로 읽어 오류로 본다(`u32` 같은 원시 타입이나 `>=`, 괄호로 감싼 `(x as T) <= y`는 정상). 그런 줄이 있는 파일은 partial로 보이지만, 오류가 `<` 한 글자에 갇혀 심볼은 빠지지 않는다(CivilSim `food.rs`·`mod.rs`에서 괄호 판과 심볼 수가 같음을 확인).
+- **못 읽은 줄 찾기:** 못 읽은 줄은 색인에 저장하지 않고, 코드 화면을 열 때 다시 파싱해 `errorLines`(`src/core/code/parser.ts`)로 찾는다.
 
 ## 검색
 

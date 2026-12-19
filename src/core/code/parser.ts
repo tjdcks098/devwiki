@@ -24,6 +24,24 @@ export function withTree<T>(parsers: Parsers, lang: ParseLang, source: string, f
   }
 }
 
+/**
+ * 파서가 읽지 못한 자리(ERROR·MISSING 노드)의 줄 번호(1부터). 오류가 없는 가지는 건너뛴다.
+ * 일부만 파싱된 파일에서 어디를 못 읽었는지 사람이 확인하게 하려는 것이다
+ */
+export function errorLines(root: Tree['rootNode']): number[] {
+  const lines = new Set<number>();
+  const walk = (n: Tree['rootNode']) => {
+    if (n.type === 'ERROR' || n.isMissing) {
+      lines.add(n.startPosition.row + 1);
+      return;
+    }
+    if (!n.hasError) return;
+    for (const c of n.children) if (c) walk(c);
+  };
+  walk(root);
+  return [...lines].sort((a, b) => a - b);
+}
+
 let loading: Promise<Parsers> | undefined;
 
 /** WASM 로드는 비싸므로 프로세스당 한 번만 한다. 이후 파싱은 동기다. */

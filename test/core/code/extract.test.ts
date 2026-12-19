@@ -206,3 +206,67 @@ macro_rules! m { () => {} }
   assert.equal(byName(symbols, 'm').exported, true, '#[macro_export] 매크로는 공개');
   assert.equal(byName(symbols, 'add').startLine, 7, '위치는 속성이 아니라 항목 기준');
 });
+
+test('Python: 최상위 def·class와 메서드, 대문자 상수를 뽑고 __all__·밑줄 이름으로 공개를 가린다', async () => {
+  const { symbols } = await extract(`"""모듈"""
+__all__ = ['run', 'Service', 'MAX_RETRY']
+MAX_RETRY: int = 3
+lower = 1
+
+@decorator
+def run(a: int) -> bool:  # 주석
+    """실행한다.
+
+    둘째 줄.
+    """
+    def local(): pass
+    return True
+
+def helper():
+    pass
+
+class Service(Base):
+    def __init__(self): pass
+    @property
+    def name(self) -> str: return ''
+    def _internal(self): pass
+
+if __name__ == '__main__':
+    def not_top(): pass
+`, 'python');
+  assert.deepEqual(symbols.map(s => [s.qualifiedName, s.kind, s.exported]), [
+    ['MAX_RETRY', 'variable', true],
+    ['run', 'function', true],
+    ['helper', 'function', false],
+    ['Service', 'class', true],
+    ['Service.__init__', 'method', true],
+    ['Service.name', 'method', true],
+    ['Service._internal', 'method', false],
+  ]);
+  const run = byName(symbols, 'run');
+  assert.equal(run.signature, 'def run(a: int) -> bool', '데코레이터와 본문 앞 주석은 시그니처에 넣지 않는다');
+  assert.equal(run.startLine, 6, '데코레이터가 선언 범위에 든다');
+  assert.equal(run.doc, '실행한다.\n\n둘째 줄.');
+  assert.equal(byName(symbols, 'Service').signature, 'class Service(Base)');
+
+  const noAll = (await extract('def pub(): pass\ndef _priv(): pass\nclass _Hidden:\n    def m(self): pass\n', 'python')).symbols;
+  assert.deepEqual(noAll.map(s => [s.qualifiedName, s.exported]), [['pub', true], ['_priv', false], ['_Hidden', false], ['_Hidden.m', false]]);
+});
+
+test('기본 지원 언어(Java·C#·C++)는 패키지 tags로 이름과 종류만, 모두 비공개로 뽑는다', async () => {
+  const java = (await extract(`/** doc */
+public class A {
+  public void f() { class Local { void g() {} } }
+  interface Inner { void i(); }
+}
+`, 'java')).symbols;
+  assert.deepEqual(java.map(s => [s.qualifiedName, s.kind]), [['A', 'class'], ['A.f', 'method'], ['A.Inner', 'interface'], ['Inner.i', 'method']], '함수 안의 지역 클래스 멤버는 버린다');
+  assert.ok(java.every(s => !s.exported && s.doc === null));
+  assert.equal(byName(java, 'A.f').signature, 'public void f()');
+
+  const cs = (await extract('namespace N { public class A { public void F() {} } }', 'csharp')).symbols;
+  assert.deepEqual(cs.map(s => s.qualifiedName), ['N', 'A', 'A.F'], 'namespace는 소속 이름에 넣지 않는다');
+
+  const cpp = (await extract('class A { public: int g() { return 1; } };\nint top() { return 0; }\n', 'cpp')).symbols;
+  assert.deepEqual(cpp.map(s => [s.qualifiedName, s.kind]), [['A', 'class'], ['A.g', 'function'], ['top', 'function']]);
+});
