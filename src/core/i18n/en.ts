@@ -1253,6 +1253,7 @@ export const en = {
   'app.nothingToUninstall': "No DevWiki shortcut to remove.",
   'app.opened': "Opened the hub in an app window: {url}",
   'app.openedInBrowser': "No Chrome or Edge found for an app window, so opened the default browser: {url}",
+  'app.noDisplay': "No display or browser on this machine, so only the hub was started: {url}\nOn a server reached over SSH, connect from your PC with ssh -L {port}:127.0.0.1:{port} <server> and open http://localhost:{port}/ in your PC's browser (use the same port number on both sides). The hub exits after 5 minutes with no page open.",
   'app.projectMissing': "There is no .devwiki in {root}. If it moved or was deleted, remove it from the list.",
   'app.cliMissing': "DevWiki CLI file not found: {cli}",
   'app.startFailed': "The GUI server for {root} did not start on port {port}. Run devwiki serve in that project to see the error.",

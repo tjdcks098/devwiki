@@ -589,7 +589,7 @@ const appCommand: Command = {
     }
     const hub = await ensureHub(SELF_CLI);
     const how = openAppWindow(hub.url);
-    ctx.out(ctx.t(how === 'app' ? 'app.opened' : 'app.openedInBrowser', { url: hub.url }));
+    ctx.out(ctx.t(how === 'app' ? 'app.opened' : how === 'browser' ? 'app.openedInBrowser' : 'app.noDisplay', { url: hub.url, port: new URL(hub.url).port }));
     return EXIT.ok;
   },
 };

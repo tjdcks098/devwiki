@@ -1254,6 +1254,7 @@ export const ko: Record<MessageKey, string> = {
   'app.nothingToUninstall': "지울 DevWiki 바로가기가 없습니다.",
   'app.opened': "허브를 앱 창으로 열었습니다: {url}",
   'app.openedInBrowser': "앱 창을 열 브라우저(Chrome·Edge)를 찾지 못해 기본 브라우저로 열었습니다: {url}",
+  'app.noDisplay': "이 컴퓨터에는 창을 열 화면이나 브라우저가 없어 허브만 띄웠습니다: {url}\nSSH로 붙은 서버라면 내 PC에서 ssh -L {port}:127.0.0.1:{port} <서버>로 연결한 뒤 내 PC 브라우저에서 http://localhost:{port}/ 를 여세요(두 포트 번호를 같게). 5분 동안 보는 화면이 없으면 허브는 끝납니다.",
   'app.projectMissing': "{root}에 .devwiki가 없습니다. 옮겼거나 지웠으면 목록에서 빼세요.",
   'app.cliMissing': "DevWiki CLI 파일이 없습니다: {cli}",
   'app.startFailed': "{root}의 GUI 서버가 포트 {port}에서 뜨지 않았습니다. 그 프로젝트에서 devwiki serve를 실행해 오류를 확인하세요.",

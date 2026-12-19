@@ -212,18 +212,33 @@ function appBrowser(): string | undefined {
   return candidates.find(p => existsSync(p)) ?? (process.platform === 'linux' ? findInPath(['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge']) : undefined);
 }
 
+/** 창을 띄울 화면이 있는가. Linux는 X·Wayland 표시가 없으면(SSH로 붙은 서버 등) 없다고 본다 */
+export function hasDisplay(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+  return platform !== 'linux' || !!(env['DISPLAY'] || env['WAYLAND_DISPLAY']);
+}
+
+/** 떼어 놓고 띄운다. 실행 파일이 없거나 실행하지 못해도 이 프로세스(허브·GUI 서버)가 끝나지 않게 오류를 받아 둔다 */
+export function launchDetached(cmd: string, args: string[]): void {
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+  child.unref();
+}
+
 /**
  * 주소를 앱 창으로 연다. 앱 창을 열 브라우저가 없으면 기본 브라우저 탭으로 연다
  * (Chrome이 명령줄 플래그를 줄여 가는 중이라, --app이 사라져도 GUI는 열리게).
+ * 화면이 없거나 기본 브라우저를 여는 명령(xdg-open)이 없으면 열지 않고 'none'을 돌려준다.
  */
-export function openAppWindow(url: string): 'app' | 'browser' {
+export function openAppWindow(url: string): 'app' | 'browser' | 'none' {
+  if (!hasDisplay()) return 'none';
   const browser = appBrowser();
   if (browser) {
-    spawn(browser, [`--app=${url}`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    launchDetached(browser, [`--app=${url}`]);
     return 'app';
   }
   const [cmd, args] = process.platform === 'win32' ? ['explorer.exe', [url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
-  spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  if (process.platform === 'linux' && !findInPath(['xdg-open'])) return 'none';
+  launchDetached(cmd, args);
   return 'browser';
 }
 

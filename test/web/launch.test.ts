@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { createWikiSkeleton, findProject, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
 import { startHub } from '../../src/web/hub.ts';
-import { ensureProjectServer, isDevCli, probe } from '../../src/web/launch.ts';
+import { ensureProjectServer, hasDisplay, isDevCli, launchDetached, probe } from '../../src/web/launch.ts';
 import { startServer } from '../../src/web/server.ts';
 import { runCli, setupFixtureWiki, tempDir } from '../helpers.ts';
 
@@ -247,4 +247,15 @@ test('dev 판정: 띄울 CLI 옆에 감시 스크립트가 있는 소스 CLI만 
     if (before === undefined) delete process.env['DEVWIKI_DEVWATCH'];
     else process.env['DEVWIKI_DEVWATCH'] = before;
   }
+});
+
+test('화면 없는 Linux(SSH로 붙은 서버)에서는 창을 열지 않고, 띄우지 못한 명령은 프로세스를 끝내지 않는다', async () => {
+  assert.equal(hasDisplay('linux', {}), false);
+  assert.equal(hasDisplay('linux', { DISPLAY: ':0' }), true);
+  assert.equal(hasDisplay('linux', { WAYLAND_DISPLAY: 'wayland-0' }), true);
+  assert.equal(hasDisplay('win32', {}), true);
+  assert.equal(hasDisplay('darwin', {}), true);
+  // 처리하지 않은 'error'는 이 시험 프로세스를 끝내 실패로 보인다
+  launchDetached('devwiki-no-such-command-for-test', ['x']);
+  await new Promise(r => setTimeout(r, 300));
 });
