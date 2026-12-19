@@ -10,6 +10,13 @@ import {
   getFileContext,
   getSymbolRefs,
   untermedCodeNames,
+  addTasks,
+  BOOTSTRAP_PARTS,
+  listTasks,
+  nextTaskFor,
+  proposalOrigin,
+  submitTask,
+  TASK_KINDS,
   writeTerm,
   getWikiPage,
   recordMilestoneProgress,
@@ -120,11 +127,14 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         order: z.number().optional().describe(t('mcp.arg.order')),
         due: z.string().optional().describe(t('mcp.arg.due')),
         progress: z.enum(['planned', 'active']).optional().describe(t('mcp.arg.progress')),
+        task: z.string().optional().describe(t('mcp.arg.proposeTask')),
       }),
     },
     input =>
       run('wiki_propose', () => {
+        const origin = input.task !== undefined ? proposalOrigin(wiki, input.task) : undefined;
         const w = writeIntentDoc(wiki, {
+          ...(origin && { origin }),
           type: input.type,
           title: input.title,
           ...(input.body !== undefined && { body: input.body }),
@@ -147,6 +157,64 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         const untermed = input.body ? untermedCodeNames(wiki, input.body) : [];
         if (untermed.length) parts.push('', t('mcp.untermed', { names: untermed.slice(0, 10).map(n => `\`${n}\``).join(', ') }));
         return parts.join('\n');
+      })(),
+  );
+
+  server.registerTool(
+    'wiki_tasks_add',
+    {
+      description: t('mcp.tool.tasksAdd'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        kind: z.enum(TASK_KINDS),
+        path: z.string().optional().describe(t('mcp.arg.taskPath')),
+        part: z.enum(BOOTSTRAP_PARTS).optional().describe(t('mcp.arg.taskPart')),
+      }),
+    },
+    input =>
+      run('wiki_tasks_add', async () => {
+        const r = await addTasks(wiki, { kind: input.kind, ...(input.path !== undefined && { path: input.path }), ...(input.part && { part: input.part }), source: 'ai' });
+        return t('mcp.tasksAdded', { tasks: r.added.length, items: r.items, total: listTasks(wiki).length });
+      })(),
+  );
+
+  server.registerTool(
+    'wiki_tasks_next',
+    {
+      description: t('mcp.tool.tasksNext'),
+      annotations: READ_ONLY,
+      inputSchema: z.object({ kind: z.enum(TASK_KINDS).optional().describe(t('mcp.arg.taskKind')) }),
+    },
+    input =>
+      run('wiki_tasks_next', async () => {
+        const next = await nextTaskFor(wiki, input.kind);
+        return next ? `${next.text}\n\n${t('mcp.tasksRemaining', { n: next.remaining })}` : t('mcp.tasksEmpty');
+      })(),
+  );
+
+  server.registerTool(
+    'wiki_task_submit',
+    {
+      description: t('mcp.tool.taskSubmit'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        task_id: z.string().min(1),
+        explanations: z.record(z.string(), z.string()).optional().describe(t('mcp.arg.taskExplanations')),
+        note: z.string().optional().describe(t('mcp.arg.taskNote')),
+      }),
+    },
+    input =>
+      run('wiki_task_submit', async () => {
+        const r = await submitTask(wiki, input.task_id, {
+          ...(input.explanations !== undefined && { explanations: input.explanations }),
+          ...(input.note !== undefined && { note: input.note }),
+        });
+        return [
+          t(r.done ? 'mcp.taskDone' : 'mcp.taskPartial', { id: input.task_id, saved: r.saved }),
+          ...(r.missing.length ? [t('mcp.taskMissing', { names: r.missing.join(', ') })] : []),
+          ...(r.unknown.length ? [t('mcp.taskUnknown', { names: r.unknown.join(', ') })] : []),
+          t(r.remaining ? 'mcp.tasksRemaining' : 'mcp.tasksAllDone', { n: r.remaining }),
+        ].join('\n');
       })(),
   );
 

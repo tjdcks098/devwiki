@@ -22,10 +22,13 @@ export interface WikiPaths {
   docs: string;
   proposals: string;
   bootstrap: string;
-  explanations: string;
   reviews: string;
   /** 용어집: 코드 이름 → 사람이 읽는 말 (glossary/glossary.ts) */
   glossary: string;
+  /** 심볼 쉬운 말 설명 (tasks/explain.ts, 커밋) */
+  explanations: string;
+  /** AI 작업 큐 (tasks/queue.ts, 커밋하지 않음) */
+  tasks: string;
   db: string;
   usageLog: string;
   sessions: string;
@@ -41,9 +44,10 @@ export function wikiPaths(root: string): WikiPaths {
     docs: join(dir, 'docs'),
     proposals: join(dir, 'proposals'),
     bootstrap: join(dir, 'proposals', 'bootstrap'),
-    explanations: join(dir, 'explanations'),
     reviews: join(dir, 'reviews.yaml'),
     glossary: join(dir, 'glossary.yaml'),
+    explanations: join(dir, 'explanations.yaml'),
+    tasks: join(dir, 'tasks.yaml'),
     db: join(dir, 'index.db'),
     usageLog: join(dir, 'usage.log'),
     sessions: join(dir, 'sessions'),

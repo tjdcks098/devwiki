@@ -29,6 +29,7 @@ import {
   type UsageResult,
   type CallResult,
   type GlossaryItem,
+  type TaskView,
   type CodeGapsView,
   type FileDeps,
   type DirDeps,
@@ -549,6 +550,7 @@ function WorkPage() {
           </details>
         )}
       </Section>
+      <TaskQueue />
       <Section id="work-requests" title={t(data.milestones.length ? 'gui.work.unlinked' : 'gui.todo.requests')} count={open.length}>
         {open.length ? <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
         {closed.length > 0 && (
@@ -561,6 +563,69 @@ function WorkPage() {
     </>
   );
 }
+
+/**
+ * 쉬운 말 설명 요청: AI 작업 큐에 담기만 한다(GUI는 LLM을 부르지 않는다). 처리는 사용자가 AI에게 요청할 때 한다 (DEC-087).
+ * 디렉터리는 export된 심볼 중 주석이 설명 노릇을 못 하는 것만, 파일·심볼은 고른 그대로 담는다
+ */
+function ExplainRequest({ path, compact = false }: { path: string; compact?: boolean }) {
+  const [state, setState] = useState<{ busy: boolean; text?: string; error?: string }>({ busy: false });
+  const request = () => {
+    setState({ busy: true });
+    post<{ added: TaskView[]; items: number; waiting: number }>('tasks', { kind: 'explain', path }).then(
+      r => setState({ busy: false, text: r.items ? t('gui.explain.queued', { n: r.items }) : r.waiting ? t('gui.explain.waiting', { n: r.waiting }) : t('gui.explain.nothing') }),
+      (e: Error) => setState({ busy: false, error: e.message }),
+    );
+  };
+  return (
+    <span class="explain-request">
+      <button class={compact ? 'usage-toggle' : 'gap-toggle'} disabled={state.busy} title={t('gui.explain.requestHint')} onClick={request}>
+        {t(compact ? 'gui.explain.requestShort' : 'gui.explain.request')}
+      </button>
+      {state.text && <span class="muted small"> {state.text}</span>}
+      {state.error && <span class="error small"> {state.error}</span>}
+    </span>
+  );
+}
+
+/** 작업 탭의 AI 작업 큐 현황: 무엇이 기다리는지와 비우기. 처리 방법을 함께 알린다 */
+function TaskQueue() {
+  const { data, error, reload } = useLoad(() => get<TaskView[]>('tasks'), []);
+  const [busy, setBusy] = useState(false);
+  if (!data) return <Loading error={error} retry={reload} />;
+  const clear = () => {
+    setBusy(true);
+    post('tasks/clear').then(() => (setBusy(false), reload()), () => setBusy(false));
+  };
+  const label = (x: TaskView) => (x.kind === 'bootstrap' ? t(`gui.tasks.bootstrap.${x.part ?? 'intent'}`) : t('gui.tasks.explain'));
+  return (
+    <Section id="work-tasks" title={t('gui.tasks.title')} count={data.length}>
+      {data.length === 0 ? (
+        <p class="muted">{t('gui.tasks.empty')}</p>
+      ) : (
+        <>
+          <p class="muted small">{t('gui.tasks.hint')}</p>
+          <ul class="plain task-list">
+            {data.slice(0, TASKS_SHOWN).map(x => (
+              <li key={x.id}>
+                <span class="doc-id">{x.id}</span> <Tag tone={x.kind === 'bootstrap' ? 'info' : 'muted'}>{label(x)}</Tag>{' '}
+                {x.path !== undefined && x.path !== '' && (x.kind === 'explain' ? <a href={codeHref(x.path)}><code>{x.path}</code></a> : <code>{x.path}</code>)}{' '}
+                {x.kind === 'explain' || x.part === 'topics' ? <span class="muted small">{t(x.kind === 'explain' ? 'gui.tasks.symbols' : 'gui.tasks.files', { n: x.count })}</span> : null}
+              </li>
+            ))}
+          </ul>
+          {data.length > TASKS_SHOWN && <p class="muted small">{t('gui.tasks.more', { n: data.length - TASKS_SHOWN })}</p>}
+          <div class="actions">
+            <button disabled={busy} onClick={clear}>{t('gui.tasks.clear')}</button>
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** 작업 탭에 바로 보이는 작업 수 */
+const TASKS_SHOWN = 30;
 
 // ── 위키 구조 공통 ───────────────────────────────────────────
 
@@ -2394,6 +2459,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
         <button class={`gap-toggle${dirDepsOpen ? ' on' : ''}`} aria-pressed={dirDepsOpen} onClick={() => setDirDepsOpen(v => !v)}>
           {t('gui.code.dirDepsToggle')}
         </button>
+        <ExplainRequest path={data.path} />
         {recent?.available && (
           <button class={`gap-toggle${byRecent ? ' on' : ''}`} aria-pressed={byRecent} onClick={() => setByRecent(v => !v)}>
             {t('gui.code.byRecent')}
@@ -2511,6 +2577,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
       {crumbs}
       <p class="muted small">
         {data.lang ?? '-'} {data.parseStatus === 'partial' && <span class="badge link-stale">{t('gui.code.partial')}</span>}
+        {data.symbols.length > 0 && <> <ExplainRequest path={data.path} /></>}
       </p>
       <WorkingFileNote path={data.path} />
       <div class="columns">
@@ -2535,6 +2602,12 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                     <code>{s.qualifiedName}</code><SymbolTerm qualifiedName={s.qualifiedName} name={s.name} />{s.exported && <span class="muted small"> · export</span>}{workingTag(s.qualifiedName)}{crowdedTag(s.qualifiedName)}
                     {docsOfSymbol.get(s.qualifiedName)?.map(d => <span key={d.id} class="sym-doc-chip"><IdChip id={d.id} /></span>)}
                     {s.doc && <div class="sym-doc small muted" title={s.doc}>{s.doc}</div>}
+                    {s.explanation && (
+                      <div class={`sym-explain small${s.explanation.stale ? ' stale' : ''}`} title={s.explanation.stale ? t('gui.explain.staleHint') : t('gui.explain.hint')}>
+                        {s.explanation.text}
+                        {s.explanation.stale && <> <Tag tone="warn">{t('gui.explain.stale')}</Tag></>}
+                      </div>
+                    )}
                   </td>
                   <td class="small sig">{usefulSignature(s) && <code>{usefulSignature(s)}</code>}</td>
                   <td class="muted small lines">
@@ -2551,6 +2624,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                     <button class={`usage-toggle${symHistoryOf === s.qualifiedName ? ' on' : ''}`} aria-expanded={symHistoryOf === s.qualifiedName} onClick={() => setSymHistoryOf(u => (u === s.qualifiedName ? null : s.qualifiedName))}>
                       {t('gui.code.symHistory')}
                     </button>
+                    <ExplainRequest path={`${data.path}#${s.qualifiedName}`} compact />
                   </td>
                 </tr>
                 {symHistoryOf === s.qualifiedName && (
@@ -2806,7 +2880,8 @@ function BatchBar({ ids, selected, setSelected, done }: { ids: string[]; selecte
 function Proposals({ loaded }: { loaded?: () => void }) {
   const { data, error, reload } = useLoad(async () => {
     const docs = await get<DocSummary[]>('docs');
-    return Promise.all(docs.filter(d => d.status === 'proposed').map(d => get<DocDetail>(`docs/${enc(d.id)}`)));
+    // 출처(origin)는 목록에만 있어 상세에 붙인다
+    return Promise.all(docs.filter(d => d.status === 'proposed').map(async d => ({ ...(await get<DocDetail>(`docs/${enc(d.id)}`)), ...(d.origin && { origin: d.origin }) })));
   }, []);
   // 묶음 처리로 고른 제안. 화면을 떠나면 잊는다 (승인은 그 자리에서 보고 하는 일이다)
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -2829,6 +2904,7 @@ function Proposals({ loaded }: { loaded?: () => void }) {
           <div>
             {data.length > 1 && <input type="checkbox" class="pick" aria-label={t('gui.batch.pick', { id: d.id })} checked={selected.has(d.id)} onChange={() => toggle(d.id)} />}
             <Badge kind="type" value={d.type} /> <span class="doc-id">{d.id}</span>
+            {d.origin === 'bootstrap' && <> <Tag tone="info" title={t('gui.proposal.bootstrapHint')}>{t('gui.proposal.bootstrap')}</Tag></>}
           </div>
           <h2>{d.title}</h2>
           <Supersession doc={d} />

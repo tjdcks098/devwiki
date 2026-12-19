@@ -341,7 +341,18 @@ export interface CodeFileView {
   lang: string | null;
   parseStatus: string;
   /** doc은 소스의 문서 주석(JSDoc 등). 모르는 언어의 코드를 사람이 읽을 때 가장 먼저 필요한 설명이다 */
-  symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; doc: string | null; exported: boolean; startLine: number; endLine: number }[];
+  symbols: {
+    name: string;
+    qualifiedName: string;
+    kind: string;
+    signature: string | null;
+    doc: string | null;
+    exported: boolean;
+    startLine: number;
+    endLine: number;
+    /** 쉬운 말 설명 (tasks/explain.ts). stale은 쓴 뒤 코드가 바뀜 */
+    explanation?: { text: string; stale: boolean };
+  }[];
   docs: CodeLinkInfo[];
   /** 기능이 몰린 심볼(qualifiedName)과 직접 건 문서 수 (crowdedSymbols) */
   crowded: { name: string; docs: number }[];

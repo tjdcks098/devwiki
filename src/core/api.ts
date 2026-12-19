@@ -1,11 +1,14 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { readSource, type SourceFile } from './code/source.ts';
 import { findUsages, type UsageResult } from './code/usages.ts';
 import { findCalls, type CallResult } from './code/calls.ts';
 import { renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
+import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
+import { acceptExplanations, explanationsOfFile, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets } from './tasks/explain.ts';
+import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { loadGlossary, missingTerms, removeTerm, saveGlossary, setTerm, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
 import { dirDeps, dirGraph, fileDeps, type DirDeps, type DirGraph, type FileDeps } from './code/deps.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
@@ -53,7 +56,7 @@ import { searchCode, searchDocs, similarTargets, type CodeHit, type DocHit } fro
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
 import { watchWiki as watchWikiFiles } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
-import { activityFeed, decisionLog, docTimeline, rejectionOf, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
+import { activityFeed, decisionLog, docTimeline, frontmatterOf, rejectionOf, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
 import { bodyHash, codeGaps, codeView, decisionList, docTable, git, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
@@ -96,7 +99,7 @@ export interface Wiki {
 }
 
 /** 대상 프로젝트의 .gitignore와 무관하게 재생성 가능한 산출물이 커밋되지 않도록 .devwiki/ 안에 둔다. */
-const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'sessions/', 'reports/', ''].join('\n');
+const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'sessions/', 'reports/', 'tasks.yaml', ''].join('\n');
 
 export interface SkeletonResult {
   created: string[];
@@ -216,6 +219,8 @@ export interface DocSummary {
   status: string;
   title: string;
   path: string;
+  /** 제안만: 초기 적재 작업이 만든 제안이면 'bootstrap' (머리말 origin) */
+  origin?: string;
 }
 
 export interface DocDetail extends DocSummary {
@@ -241,7 +246,12 @@ export interface DocDetail extends DocSummary {
 }
 
 function docSummaries(wiki: Wiki): DocSummary[] {
-  return wiki.db.all<DocSummary>('SELECT id, type, status, title, path FROM intent_docs ORDER BY type, id');
+  // 출처는 DB에 두지 않고 제안 파일 머리말에서 읽는다. 제안은 몇 개뿐이라 읽는 값이 작다
+  return wiki.db.all<DocSummary>('SELECT id, type, status, title, path FROM intent_docs ORDER BY type, id').map(d => {
+    if (d.status !== 'proposed') return d;
+    const origin = frontmatterOf(wiki.root, d.path)['origin'];
+    return typeof origin === 'string' ? { ...d, origin } : d;
+  });
 }
 
 /** 문서 목록. 화면은 파일이 바뀐 뒤(서버 푸시) 부르므로 인덱스를 먼저 갱신한다 */
@@ -523,7 +533,9 @@ export async function getCodeView(wiki: Wiki, path: string): Promise<CodeDirView
   await refreshWiki(wiki);
   const view = codeView(wiki.db, path, wiki.config.describe.exclude);
   if (!view) throw new DevWikiError('code.notFound', { path });
-  return view;
+  if (view.kind !== 'file') return view;
+  const ex = explanationsOfFile(wiki.db, loadExplanations(wiki.paths.explanations), view.path);
+  return ex.size ? { ...view, symbols: view.symbols.map(s => (ex.has(s.qualifiedName) ? { ...s, explanation: ex.get(s.qualifiedName)! } : s)) } : view;
 }
 
 /** 코드 탭 디렉터리 화면의 의존 요약: 이 디렉터리 밖으로·밖에서 오는 연결을 상대 디렉터리별로 */
@@ -698,7 +710,150 @@ function renderBriefFor(wiki: Wiki): Brief {
     openRequests: loadRequests(wiki.paths).filter(r => r.status === 'open'),
     reconfirm: reconfirmBriefLines(reconfirmStatus(lifeCtx(wiki)), wiki.t, wiki.config.brief.reconfirmTop),
     missingTerms: missingTerms(wiki.db, loadGlossary(wiki.paths.glossary)),
+    ...(taskBriefLine(wiki) && { tasks: taskBriefLine(wiki)! }),
   });
+}
+
+// ── AI 작업 큐 (DEC-087) ───────────────────────────────────
+
+export { BOOTSTRAP_PARTS, TASK_KINDS, type BootstrapPart, type TaskKind, type TaskSource };
+
+export interface TaskView {
+  id: string;
+  kind: TaskKind;
+  part?: BootstrapPart;
+  path?: string;
+  /** 설명은 심볼 수, 주제 적재는 파일 수, 나머지 적재는 1 */
+  count: number;
+  source: TaskSource;
+  createdAt: string;
+}
+
+const taskItems = (x: Pick<Task, 'symbols' | 'files'>) => x.symbols?.length ?? x.files?.length ?? 1;
+const taskView = (x: Task): TaskView => ({
+  id: x.id,
+  kind: x.kind,
+  ...(x.part && { part: x.part }),
+  ...(x.path !== undefined && { path: x.path }),
+  count: taskItems(x),
+  source: x.source,
+  createdAt: x.created_at,
+});
+
+/** 큐 파일은 커밋하지 않는다. 골격을 만든 뒤에 생긴 줄이라, 예전에 만든 위키에도 처음 쓸 때 더한다 */
+function saveQueue(wiki: Wiki, tasks: readonly Task[]): void {
+  const file = wiki.paths.gitignore;
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (!text.split(/\r?\n/).includes('tasks.yaml')) writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}tasks.yaml\n`, 'utf8');
+  saveTasks(wiki.paths.tasks, tasks, wiki.t('tasks.header'));
+}
+
+function taskBriefLine(wiki: Wiki): string | null {
+  const tasks = loadTasks(wiki.paths.tasks);
+  if (!tasks.length) return null;
+  const n = (k: TaskKind) => tasks.filter(x => x.kind === k).length;
+  return wiki.t('brief.tasksLine', { n: tasks.length, bootstrap: n('bootstrap'), explain: n('explain') });
+}
+
+export interface AddTasksInput {
+  kind: TaskKind;
+  /** explain: 파일·디렉터리('' 전체)·'파일#심볼' / bootstrap topics: 디렉터리 */
+  path?: string;
+  /** bootstrap만. 없으면 세 갈래 모두 */
+  part?: BootstrapPart;
+  source: TaskSource;
+}
+
+/**
+ * 큐에 작업을 담는다. 디렉터리(전체 포함)를 담으면 자동 선별(export·주석 기준)이고,
+ * 파일이나 심볼을 집어 담으면 그것이 곧 요청이라 설명이 최신인 것만 뺀다. 이미 담긴 것은 합친다.
+ */
+/** items: 새로 담은 대상 수, waiting: 요청했지만 이미 큐에서 기다리던 대상 수 */
+export async function addTasks(wiki: Wiki, input: AddTasksInput, now = new Date()): Promise<{ added: TaskView[]; items: number; waiting: number }> {
+  if (!TASK_KINDS.includes(input.kind)) throw new DevWikiError('tasks.badKind', { kind: String(input.kind), kinds: TASK_KINDS.join(', ') });
+  if (input.part && !BOOTSTRAP_PARTS.includes(input.part)) throw new DevWikiError('tasks.badPart', { part: String(input.part), parts: BOOTSTRAP_PARTS.join(', ') });
+  await refreshWiki(wiki);
+  const tasks = loadTasks(wiki.paths.tasks);
+  const exclude = wiki.config.describe.exclude;
+  const path = (input.path ?? '').trim().replace(/^\/+|\/+$/g, '');
+  let fresh: Omit<Task, 'id' | 'created_at'>[];
+  if (input.kind === 'explain') {
+    const pinned = path.includes('#') || !!wiki.db.get('SELECT 1 FROM files WHERE path = ?', path);
+    const targets = selectExplainTargets(wiki.db, loadExplanations(wiki.paths.explanations), wiki.lang, exclude, { path, auto: !pinned });
+    fresh = [...targets].map(([file, symbols]) => ({ kind: 'explain' as const, path: file, symbols, source: input.source }));
+  } else {
+    const parts = input.part ? [input.part] : bootstrapParts('all');
+    fresh = parts.flatMap((part): Omit<Task, 'id' | 'created_at'>[] =>
+      part === 'topics'
+        ? topicTaskInputs(wiki.db, exclude, path).map(g => ({ kind: 'bootstrap' as const, part, path: g.path, files: g.files, source: input.source }))
+        : [{ kind: 'bootstrap' as const, part, source: input.source }],
+    );
+  }
+  const before = tasks.reduce((n, x) => n + taskItems(x), 0);
+  const added = enqueue(tasks, fresh, now);
+  saveQueue(wiki, tasks);
+  const items = tasks.reduce((n, x) => n + taskItems(x), 0) - before;
+  return { added: added.map(taskView), items, waiting: fresh.reduce((n, x) => n + taskItems(x), 0) - items };
+}
+
+/** init의 light·full: 초기 적재를 담고, full은 자동 선별한 설명도 담는다. 처리는 사용자가 AI에게 요청할 때 한다 */
+export async function queueInitTasks(wiki: Wiki, mode: 'light' | 'full', now = new Date()): Promise<{ bootstrap: number; explain: number }> {
+  let bootstrap = 0;
+  for (const part of bootstrapParts(mode)) bootstrap += (await addTasks(wiki, { kind: 'bootstrap', part, source: 'init' }, now)).added.length;
+  const explain = mode === 'full' ? (await addTasks(wiki, { kind: 'explain', path: '', source: 'init' }, now)).items : 0;
+  return { bootstrap, explain };
+}
+
+export function listTasks(wiki: Wiki): TaskView[] {
+  return loadTasks(wiki.paths.tasks).map(taskView);
+}
+
+export function clearTasks(wiki: Wiki): number {
+  const n = loadTasks(wiki.paths.tasks).length;
+  saveQueue(wiki, []);
+  return n;
+}
+
+/** 다음 작업과 AI에게 줄 내용. 초기 적재를 먼저 꺼낸다 */
+export async function nextTaskFor(wiki: Wiki, kind?: TaskKind): Promise<{ task: TaskView; text: string; remaining: number } | null> {
+  await refreshWiki(wiki);
+  const tasks = loadTasks(wiki.paths.tasks);
+  const task = nextTask(tasks, kind);
+  if (!task) return null;
+  const text = task.kind === 'explain' ? renderExplainTask(wiki.db, wiki.root, wiki.t, task) : renderBootstrapTask(wiki.db, wiki.t, wiki.config.describe.exclude, task);
+  return { task: taskView(task), text, remaining: tasks.length };
+}
+
+export interface SubmitTaskInput {
+  /** explain: 심볼(qualified_name) → 설명 */
+  explanations?: Record<string, string>;
+  /** bootstrap: 무엇을 제안했는지 한 줄 */
+  note?: string;
+}
+
+/** 작업 결과를 받는다. 설명은 저장하고, 빠진 심볼이 있으면 그것만 남긴 채 작업을 둔다 */
+export async function submitTask(wiki: Wiki, id: string, input: SubmitTaskInput): Promise<{ done: boolean; saved: number; missing: string[]; unknown: string[]; remaining: number }> {
+  await refreshWiki(wiki);
+  const tasks = loadTasks(wiki.paths.tasks);
+  const task = findTask(tasks, id);
+  if (task.kind === 'explain') {
+    if (!input.explanations || !Object.keys(input.explanations).length) throw new DevWikiError('tasks.needExplanations', { id });
+    const r = acceptExplanations(wiki.db, task, input.explanations);
+    const saved = Object.keys(r.entries).length;
+    if (saved) saveExplanations(wiki.paths.explanations, { ...loadExplanations(wiki.paths.explanations), ...r.entries }, wiki.t('explanations.header'));
+    const rest = r.missing.length ? tasks.map(x => (x.id === id ? { ...x, symbols: r.missing } : x)) : tasks.filter(x => x.id !== id);
+    saveQueue(wiki, rest);
+    return { done: !r.missing.length, saved, missing: r.missing, unknown: r.unknown, remaining: rest.length };
+  }
+  if (!input.note?.trim()) throw new DevWikiError('tasks.needNote', { id });
+  const rest = tasks.filter(x => x.id !== id);
+  saveQueue(wiki, rest);
+  return { done: true, saved: 0, missing: [], unknown: [], remaining: rest.length };
+}
+
+/** wiki_propose에 넘긴 작업 ID가 초기 적재 작업이면 제안에 출처 표시를 단다 */
+export function proposalOrigin(wiki: Wiki, taskId: string): 'bootstrap' | undefined {
+  return findTask(loadTasks(wiki.paths.tasks), taskId).kind === 'bootstrap' ? 'bootstrap' : undefined;
 }
 
 /** GUI용 용어집: 코드 이름마다 말·정의와 그 코드의 자리(코드 보기 링크) */

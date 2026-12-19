@@ -586,6 +586,11 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 .term-card code { font-size: 0.78rem; }
 .term-def { display: block; margin: 4px 0; color: var(--text); }
 .sym-term { margin-left: 6px; font-size: 0.85rem; }
+/* 쉬운 말 설명 (DEC-087): 주석과 구분되게 왼쪽 선을 둔다 */
+.sym-explain { margin-top: 3px; padding-left: 6px; border-left: 2px solid var(--accent); color: var(--text); }
+.sym-explain.stale { border-left-color: var(--warn, #c90); opacity: 0.85; }
+.explain-request .error { color: var(--danger, #c33); }
+.task-list li { padding: 2px 0; }
 .calls > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 3px 0; border: none; }
 .call-targets { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .call-lines { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }

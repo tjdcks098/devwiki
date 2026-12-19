@@ -19,6 +19,12 @@ import {
   getIntentStatus,
   INIT_MODES,
   initWiki,
+  addTasks,
+  BOOTSTRAP_PARTS,
+  clearTasks,
+  listTasks,
+  queueInitTasks,
+  type BootstrapPart,
   isWikiRoot,
   listRequests,
   openWiki,
@@ -134,9 +140,49 @@ const initCommand: Command = {
     reportRefresh(ctx, result);
     tryRegister(ctx, ctx.root);
     ctx.out(ctx.t('init.done', { root: ctx.root }));
-    if (mode !== 'code-only') ctx.out(ctx.t('init.modeLater', { mode }));
+    if (mode === 'light' || mode === 'full') {
+      const q = await withWiki(ctx.root, wiki => queueInitTasks(wiki, mode));
+      ctx.out(ctx.t('init.queued', { mode, bootstrap: q.bootstrap, explain: q.explain }));
+      ctx.out(ctx.t('tasks.cli.hint'));
+    }
     return EXIT.ok;
   },
+};
+
+/** AI 작업 큐 (DEC-087): 사람이 담거나 보고 비운다. 처리는 사용자가 AI에게 요청할 때 AI가 한다 */
+const tasksCommand: Command = {
+  name: 'tasks',
+  summary: 'cmd.tasks.summary',
+  positionals: true,
+  optionHelp: ['cmd.tasks.args'],
+  run: (ctx, _values, positionals) =>
+    withWiki(ctx.root, async wiki => {
+      const [action, kind, arg, arg2] = positionals;
+      if (action === 'list' || action === undefined) {
+        const list = listTasks(wiki);
+        if (!list.length) ctx.out(ctx.t('tasks.cli.empty'));
+        for (const x of list) ctx.out(ctx.t('tasks.cli.item', { id: x.id, kind: x.part ? `${x.kind}:${x.part}` : x.kind, target: x.path ?? '', count: x.count }));
+        return EXIT.ok;
+      }
+      if (action === 'clear') {
+        ctx.out(ctx.t('tasks.cli.cleared', { n: clearTasks(wiki) }));
+        return EXIT.ok;
+      }
+      if (action === 'add' && (kind === 'explain' || kind === 'bootstrap')) {
+        const part = kind === 'bootstrap' ? arg : undefined;
+        if (part !== undefined && !BOOTSTRAP_PARTS.includes(part as BootstrapPart)) {
+          ctx.err(ctx.t('tasks.badPart', { part, parts: BOOTSTRAP_PARTS.join(', ') }));
+          return EXIT.usage;
+        }
+        const path = kind === 'explain' ? arg : arg2;
+        const r = await addTasks(wiki, { kind, ...(path !== undefined && { path }), ...(part !== undefined && { part: part as BootstrapPart }), source: 'cli' });
+        ctx.out(ctx.t('tasks.cli.added', { tasks: r.added.length, items: r.items }));
+        ctx.out(ctx.t('tasks.cli.hint'));
+        return EXIT.ok;
+      }
+      ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.tasks.args') }));
+      return EXIT.usage;
+    }),
 };
 
 const updateCommand: Command = {
@@ -609,6 +655,7 @@ export const COMMANDS: readonly Command[] = [
   hubCommand,
   projectsCommand,
   logCommand,
+  tasksCommand,
   reportCommand,
   migrateCommand,
 ];

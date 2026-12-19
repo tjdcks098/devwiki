@@ -167,6 +167,18 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
   assert.deepEqual(await staleOf(two), ['src/auth/**', 'src/util/**']);
 });
 
+test('AI 작업 큐 API: 담기·목록·비우기 (처리는 AI 몫)', async () => {
+  const { port, write } = await serve();
+  const added = (await write('/api/tasks', { kind: 'explain', path: 'src/util/helpers.ts' })).json();
+  assert.ok((added['items'] as number) > 0);
+  const again = (await write('/api/tasks', { kind: 'explain', path: 'src/util/helpers.ts#ids' })).json();
+  assert.deepEqual([again['items'], again['waiting']], [0, 1], '이미 기다리는 것은 따로 알린다');
+  const list = JSON.parse((await call(port, 'GET', '/api/tasks')).body) as { kind: string; path: string }[];
+  assert.deepEqual(list.map(x => [x.kind, x.path]), [['explain', 'src/util/helpers.ts']]);
+  assert.equal((await write('/api/tasks', { kind: 'nope' })).status, 400);
+  assert.equal((await write('/api/tasks/clear')).json()['cleared'], 1);
+});
+
 test('다른 사이트에서 온 요청과 다른 Host로 온 요청은 거부한다', async () => {
   const { port, handle, proposal } = await serve();
   const evil = await call(port, 'POST', `/api/docs/${proposal}/accept`, { origin: 'https://evil.example', 'x-devwiki-token': handle.token });

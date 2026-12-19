@@ -126,14 +126,18 @@ test('serve는 잘못된 포트를 거부한다', () => {
   assert.equal(runCli(['serve', '--port', 'abc', '--root', root]).code, 2);
 });
 
-test('init은 첫 스캔을 하고, code-only가 아니면 초기 적재가 나중이라고 알린다', () => {
+test('init은 첫 스캔을 하고, code-only가 아니면 초기 적재와 설명을 AI 작업 큐에 담는다', () => {
   const root = tempDir();
   writeFileSync(join(root, 'a.ts'), 'export function a() {}\n');
   const r = runCli(['init', '--root', root]);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /Checked 1 files .*1 changed.*1 symbols/);
-  assert.match(r.stdout, /planned for M1b/);
-  assert.doesNotMatch(runCli(['init', '--root', root, '--mode', 'code-only']).stdout, /planned for M1b/);
+  assert.match(r.stdout, /Mode "full": queued 3 bootstrap tasks and 1 symbols to explain/);
+  assert.match(r.stdout, /process the DevWiki task queue/);
+  assert.doesNotMatch(runCli(['init', '--root', root, '--mode', 'code-only']).stdout, /queued/);
+  const empty = tempDir();
+  assert.equal(runCli(['init', '--root', empty]).code, 0, '심볼이 없는 프로젝트도 full로 시작한다');
+  assert.match(runCli(['tasks', 'list', '--root', root]).stdout, /TASK-1  bootstrap:intent/);
 });
 
 test('update와 status는 인덱스를 갱신하고 보여준다', () => {

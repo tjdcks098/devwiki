@@ -43,7 +43,7 @@ const DATE_FIELDS: readonly [string, DocChange][] = [
   ['retired_at', 'retired'],
 ];
 
-function frontmatterOf(root: string, path: string): Record<string, unknown> {
+export function frontmatterOf(root: string, path: string): Record<string, unknown> {
   const file = join(root, path);
   if (!existsSync(file)) return {};
   try {

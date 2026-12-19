@@ -71,6 +71,8 @@ export interface DocSummary {
   status: string;
   title: string;
   path: string;
+  /** 제안만: 초기 적재 작업이 만든 제안이면 'bootstrap' */
+  origin?: string;
 }
 
 export interface DocDetail extends DocSummary {
@@ -201,7 +203,18 @@ export type CodeView =
       path: string;
       lang: string | null;
       parseStatus: string;
-      symbols: { name: string; qualifiedName: string; kind: string; signature: string | null; doc: string | null; exported: boolean; startLine: number; endLine: number }[];
+      symbols: {
+        name: string;
+        qualifiedName: string;
+        kind: string;
+        signature: string | null;
+        doc: string | null;
+        exported: boolean;
+        startLine: number;
+        endLine: number;
+        /** 쉬운 말 설명. stale이면 쓴 뒤 코드가 바뀜 */
+        explanation?: { text: string; stale: boolean };
+      }[];
       docs: CodeLinkInfo[];
       crowded: { name: string; docs: number }[];
     };
@@ -369,6 +382,17 @@ export interface UsageResult {
   usages: { path: string; line: number; text: string; inside: string | null; confirmed: boolean }[];
   total: number;
   confirmed: number;
+}
+
+/** AI 작업 큐의 작업 하나 (서버 TaskView) */
+export interface TaskView {
+  id: string;
+  kind: 'explain' | 'bootstrap';
+  part?: 'intent' | 'decisions' | 'topics';
+  path?: string;
+  count: number;
+  source: string;
+  createdAt: string;
 }
 
 /** 용어집 항목: 코드 이름 → 사람이 읽는 말 (서버 getGlossary) */

@@ -1,0 +1,90 @@
+// AI 작업 큐: 사람이나 init이 쌓아 두고, 사용자가 AI에게 처리를 요청할 때 AI가 하나씩 꺼내 처리한다.
+// GUI는 LLM을 부르지 않으므로(LLM 직접 호출은 MS-003) 큐는 "할 일 목록"일 뿐이다. 평소 작업 중에는 알리지 않는다.
+// 파일은 .devwiki/tasks.yaml이고 커밋하지 않는다(처리하면 지워지는 일시 상태). DB를 다시 만들어도 남게 파일에 둔다.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { parse, stringify } from 'yaml';
+import { DevWikiError } from '../errors.ts';
+
+export const TASK_KINDS = ['explain', 'bootstrap'] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
+/** 초기 적재의 갈래: 비전·목표·비목표 / 과거 결정 / 설명 없는 파일의 주제 페이지 */
+export const BOOTSTRAP_PARTS = ['intent', 'decisions', 'topics'] as const;
+export type BootstrapPart = (typeof BOOTSTRAP_PARTS)[number];
+export type TaskSource = 'init' | 'cli' | 'gui' | 'ai';
+
+export interface Task {
+  id: string;
+  kind: TaskKind;
+  /** bootstrap만 */
+  part?: BootstrapPart;
+  /** explain: 파일 경로 / bootstrap topics: 묶은 디렉터리 */
+  path?: string;
+  /** explain: 설명할 심볼(qualified_name) */
+  symbols?: string[];
+  /** bootstrap topics: 설명할 파일 */
+  files?: string[];
+  source: TaskSource;
+  created_at: string;
+}
+
+/** 작업 하나에 담는 심볼·파일 수. 한 번에 꺼내는 양(토큰)을 묶는 기준이다 */
+export const TASK_BATCH = 30;
+
+export function loadTasks(file: string): Task[] {
+  if (!existsSync(file)) return [];
+  let data: unknown;
+  try {
+    data = parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
+  }
+  return Array.isArray(data) ? data.filter((x): x is Task => !!x && typeof x === 'object' && typeof x.id === 'string' && TASK_KINDS.includes(x.kind)) : [];
+}
+
+export function saveTasks(file: string, tasks: readonly Task[], header: string): void {
+  const comment = header.split('\n').map(line => `# ${line}`).join('\n') + '\n\n';
+  writeFileSync(file, comment + (tasks.length ? stringify(tasks) : ''), 'utf8');
+}
+
+const idNumber = (id: string) => Number(/^TASK-(\d+)$/.exec(id)?.[1] ?? 0);
+
+/** 새 작업에 ID를 붙여 더한다. 같은 일(같은 갈래·경로)이 이미 있으면 합치거나 건너뛴다. 실제로 더한 작업을 돌려준다 */
+export function enqueue(tasks: Task[], fresh: readonly Omit<Task, 'id' | 'created_at'>[], now: Date): Task[] {
+  let next = Math.max(0, ...tasks.map(x => idNumber(x.id))) + 1;
+  const added: Task[] = [];
+  for (const f of fresh) {
+    if (f.kind === 'explain') {
+      // 같은 파일의 설명 작업은 심볼을 합쳐, 한 작업이 넘치면 새 작업으로 나눈다
+      const have = new Set(tasks.filter(x => x.kind === 'explain' && x.path === f.path).flatMap(x => x.symbols ?? []));
+      let rest = (f.symbols ?? []).filter(s => !have.has(s));
+      for (const open of tasks.filter(x => x.kind === 'explain' && x.path === f.path && (x.symbols?.length ?? 0) < TASK_BATCH)) {
+        const room = TASK_BATCH - (open.symbols?.length ?? 0);
+        open.symbols = [...(open.symbols ?? []), ...rest.slice(0, room)];
+        rest = rest.slice(room);
+      }
+      for (let i = 0; i < rest.length; i += TASK_BATCH) {
+        const task: Task = { ...f, id: `TASK-${next++}`, symbols: rest.slice(i, i + TASK_BATCH), created_at: now.toISOString() };
+        tasks.push(task);
+        added.push(task);
+      }
+      continue;
+    }
+    if (tasks.some(x => x.kind === f.kind && x.part === f.part && x.path === f.path)) continue;
+    const task: Task = { ...f, id: `TASK-${next++}`, created_at: now.toISOString() };
+    tasks.push(task);
+    added.push(task);
+  }
+  return added;
+}
+
+/** 다음 작업: 초기 적재(위키의 뼈대)를 먼저, 그 안에서는 쌓인 순서 */
+export function nextTask(tasks: readonly Task[], kind?: TaskKind): Task | undefined {
+  const pool = kind ? tasks.filter(x => x.kind === kind) : tasks;
+  return pool.find(x => x.kind === 'bootstrap') ?? pool[0];
+}
+
+export function findTask(tasks: readonly Task[], id: string): Task {
+  const task = tasks.find(x => x.id === id);
+  if (!task) throw new DevWikiError('tasks.notFound', { id });
+  return task;
+}

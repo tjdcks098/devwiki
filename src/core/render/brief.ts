@@ -25,6 +25,8 @@ export interface BriefOptions {
   reconfirm?: readonly string[];
   /** 색인에서 찾지 못한 용어의 코드 이름 (이름이 바뀌었거나 없어짐) */
   missingTerms?: readonly string[];
+  /** AI 작업 큐 대기 안내 한 줄 (대기가 없으면 없음). 위키가 비어 있어도 보인다: 초기 적재가 그때 필요하다 */
+  tasks?: string;
 }
 
 /** brief에 나열할 열린 요청 수. 나머지는 개수만 알린다 */
@@ -41,7 +43,7 @@ export interface Brief {
   docIds: string[];
 }
 
-type PartKey = 'vision' | 'nonGoals' | 'goals' | 'milestones' | 'topics' | 'open' | 'requests' | 'reconfirm' | 'decisions' | 'stale';
+type PartKey = 'vision' | 'nonGoals' | 'goals' | 'milestones' | 'topics' | 'open' | 'requests' | 'tasks' | 'reconfirm' | 'decisions' | 'stale';
 
 interface Part {
   heading: string;
@@ -78,7 +80,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
 
   const head = [`# ${t('brief.title')}`, '', t('brief.rule')];
   if (!vision && nonGoals.length + goals.length + decisions.length + open.length + requests.length + topics.length + milestones.rows.length === 0) {
-    const text = [...head, '', t('brief.empty')].join('\n');
+    const text = [...head, '', t('brief.empty'), ...(options.tasks ? ['', options.tasks] : [])].join('\n');
     return { text, tokens: estimateTokens(text), omittedDecisions: 0, docIds: [] };
   }
 
@@ -102,6 +104,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
     topics: { heading: `## ${t('brief.topics')}`, lines: [] },
     open: { heading: `## ${t('brief.open')}`, lines: [] },
     requests: { heading: `## ${t('brief.requests')}`, lines: [] },
+    tasks: { heading: `## ${t('brief.tasks')}`, lines: [] },
     reconfirm: { heading: `## ${t('brief.reconfirm')}`, lines: [] },
     decisions: { heading: `## ${t('brief.decisions')}`, lines: [] },
     stale: { heading: `## ${t('brief.stale')}`, lines: [] },
@@ -136,6 +139,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   if (milestones.rows.length > MILESTONES_TOP) add('milestones', `- ${t('cli.andMore', { count: milestones.rows.length - MILESTONES_TOP })}`);
   for (const r of requests.slice(0, REQUESTS_TOP)) add('requests', `- ${r.id} ${clipText(r.text, 100)}`);
   if (requests.length > REQUESTS_TOP) add('requests', `- ${t('cli.andMore', { count: requests.length - REQUESTS_TOP })}`);
+  if (options.tasks) add('tasks', options.tasks);
   // 재확인은 요청 다음이다. 사람이 판단할 것이라 짧게(reconfirmTop개) 넣고 나머지는 검토 탭에서 본다 (DEC-084)
   for (const line of options.reconfirm ?? []) add('reconfirm', line);
   for (const d of goals) add('goals', docLine(d), d.id);
@@ -154,7 +158,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   let shown = 0;
   for (const d of decisions) if (add('decisions', decisionLine(d), d.id)) shown++;
 
-  const body = (['vision', 'nonGoals', 'goals', 'milestones', 'topics', 'open', 'requests', 'reconfirm', 'decisions', 'stale'] as const)
+  const body = (['vision', 'nonGoals', 'goals', 'milestones', 'topics', 'open', 'requests', 'tasks', 'reconfirm', 'decisions', 'stale'] as const)
     .filter(k => parts[k].lines.length)
     .flatMap(k => ['', parts[k].heading, ...parts[k].lines]);
   const text = [...head, ...body, footer(decisions.length - shown)].join('\n');

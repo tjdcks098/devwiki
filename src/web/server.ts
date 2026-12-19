@@ -20,6 +20,11 @@ import {
   getSymbolUsages,
   getSymbolCalls,
   getGlossary,
+  addTasks,
+  clearTasks,
+  listTasks,
+  TASK_KINDS,
+  type TaskKind,
   getFileDeps,
   getDirDeps,
   getReviewDiff,
@@ -218,6 +223,14 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       }
       return { resolved: resolveStaleLinks(wiki, id, { ...base, ...(target ? { coverKey: target } : {}) }) };
     }
+    // AI 작업 큐: 담기(설명 요청 버튼)와 비우기. 처리는 AI가 한다 (DEC-087)
+    if (resource === 'tasks' && !id) {
+      const kind = str(body['kind']);
+      if (!TASK_KINDS.includes(kind as TaskKind)) throw new HttpError(400, 'kind must be explain or bootstrap');
+      const path = str(body['path']);
+      return addTasks(wiki, { kind: kind as TaskKind, ...(path !== undefined && { path }), source: 'gui' });
+    }
+    if (resource === 'tasks' && id === 'clear') return { cleared: clearTasks(wiki) };
     if (resource === 'requests' && id && action === 'close') {
       const status = str(body['status']);
       if (status !== 'done' && status !== 'deferred') throw new HttpError(400, 'status must be done or deferred');
@@ -393,6 +406,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'usages') {
       return getSymbolUsages(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
+    }
+    if (resource === 'tasks') {
+      return listTasks(wiki);
     }
     if (resource === 'glossary') {
       return getGlossary(wiki);

@@ -10,7 +10,7 @@ import { requestsFile } from './requests/requests.ts';
 const IGNORED = /^(usage\.log|sessions[\\/])/;
 
 /**
- * 화면에 보이는 위키 상태의 지문: 의도 문서·제안·검토 기록, 요청 목록, 설정, 용어집, 연결 상태.
+ * 화면에 보이는 위키 상태의 지문: 의도 문서·제안·검토 기록, 요청 목록, 설정, 용어집, 설명, 작업 큐, 연결 상태.
  * 파일 변경 알림은 index.db처럼 내용과 상관없이 바뀌는 파일에서도 오므로, 이 값이 달라졌을 때만 알린다.
  */
 export function wikiSignature(paths: WikiPaths, db: Db): string {
@@ -18,7 +18,7 @@ export function wikiSignature(paths: WikiPaths, db: Db): string {
   const links = db.all<{ doc_id: string; target: string; state: string }>('SELECT doc_id, target, state FROM links ORDER BY doc_id, target');
   return createHash('sha1')
     .update(docsFingerprint(paths))
-    .update(`\n${stat(requestsFile(paths))}\n${stat(paths.config)}\n${stat(paths.glossary)}\n`)
+    .update(`\n${stat(requestsFile(paths))}\n${stat(paths.config)}\n${stat(paths.glossary)}\n${stat(paths.explanations)}\n${stat(paths.tasks)}\n`)
     .update(links.map(l => `${l.doc_id}|${l.target}|${l.state}`).join('\n'))
     .digest('hex');
 }

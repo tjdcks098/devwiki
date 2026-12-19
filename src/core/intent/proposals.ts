@@ -26,6 +26,8 @@ export interface DocInput {
   order?: number;
   due?: string;
   progress?: MilestoneProgress;
+  /** 초기 적재 작업이 만든 제안이면 'bootstrap'. 제안함에 출처 태그로 보인다 (DEC-087) */
+  origin?: 'bootstrap';
 }
 
 export interface WrittenDoc {
@@ -86,6 +88,7 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
       progress: isMilestone ? (input.progress ?? 'planned') : undefined,
       covers: covers.length ? covers.map(coverToYaml) : undefined,
       supersedes: input.supersedes,
+      origin: input.origin,
       strength: info.lifecycle && status !== 'open' ? (input.strength ?? 'should') : undefined,
       [dateField]: today,
     },
