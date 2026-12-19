@@ -1,5 +1,5 @@
 import { sha1 } from '../code/extract.ts';
-import { matchesPattern } from '../code/files.ts';
+import { isExcluded, literalPrefix, matchesPattern } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { similarTargets } from '../search.ts';
@@ -26,6 +26,28 @@ export function coversPath(kind: CoverTarget['kind'], target: string, path: stri
       return target.split('#')[0] === path;
   }
 }
+
+/**
+ * 연결 대상(파일, glob, '파일#심볼')이 주요 코드(review.watch glob들)와 겹치는지 (DEC-091).
+ * 심볼은 그 파일로 본다. glob 대상은 어느 파일이 바뀌었는지 모르므로, 고정 앞부분 디렉터리가 주요 코드와 위아래로 겹치면 겹친다고 본다
+ */
+export function inWatch(target: string, watch: readonly string[]): boolean {
+  const path = target.split('#')[0]!;
+  if (literalPrefix(path) === path) return isExcluded(path, watch);
+  const base = staticDir(path);
+  return watch.some(p => {
+    const w = literalPrefix(p) === p ? p : staticDir(p);
+    return isUnder(w, base) || isUnder(base, w);
+  });
+}
+
+/** glob의 첫 특수 문자 앞에서 마지막 '/'까지 ('src/a/**' → 'src/a', '**' → '') */
+function staticDir(glob: string): string {
+  const prefix = literalPrefix(glob);
+  return prefix.slice(0, Math.max(0, prefix.lastIndexOf('/')));
+}
+
+const isUnder = (path: string, dir: string) => !dir || path === dir || path.startsWith(`${dir}/`);
 
 /**
  * covers 대상의 현재 해시. 대상이 없으면(파일 삭제, glob 결과 0개, 심볼 없음) null이다.

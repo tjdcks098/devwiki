@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
-import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate } from '../../src/core/config/index.ts';
+import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, writeConfigValue } from '../../src/core/config/index.ts';
 import { DevWikiError } from '../../src/core/errors.ts';
 import { createTranslator } from '../../src/core/i18n/index.ts';
 import { tempDir } from '../helpers.ts';
@@ -61,6 +61,21 @@ test('init이 쓰는 템플릿은 기본값과 같은 설정으로 읽힌다', (
     assert.deepEqual(loadConfig(file).config, DEFAULT_CONFIG, lang);
     assert.deepEqual(parse(renderConfigTemplate(createTranslator(lang))), DEFAULT_CONFIG, lang);
   }
+});
+
+test('writeConfigValue는 값 하나만 바꾸고 주석과 다른 값은 그대로 두며, 파일이 없으면 템플릿으로 만든다', () => {
+  const file = write('# 사람이 쓴 주석\nbrief:\n  tokens: 1500   # 줄 주석\n');
+  writeConfigValue(file, ['review', 'watch'], ['src/**'], createTranslator('ko'));
+  const text = readFileSync(file, 'utf8');
+  assert.match(text, /# 사람이 쓴 주석/);
+  assert.match(text, /# 줄 주석/);
+  assert.deepEqual(loadConfig(file).config.review.watch, ['src/**']);
+  assert.equal(loadConfig(file).config.brief.tokens, 1500);
+
+  const fresh = join(tempDir(), 'new.yaml');
+  writeConfigValue(fresh, ['review', 'watch'], ['a.ts'], createTranslator('en'));
+  assert.deepEqual(loadConfig(fresh).config, { ...DEFAULT_CONFIG, review: { watch: ['a.ts'] } });
+  assert.throws(() => loadConfig(write('review:\n  watch: src\n')), /review\.watch/);
 });
 
 test('gui.port는 auto나 1~65535 정수만 받는다', () => {

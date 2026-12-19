@@ -1,7 +1,7 @@
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import type { Translate } from '../i18n/index.ts';
-import { computeLinks, crowdedSymbols, resolveLinks, writeLinks, type CrowdedSymbol } from '../link/links.ts';
+import { computeLinks, crowdedSymbols, inWatch, resolveLinks, writeLinks, type CrowdedSymbol } from '../link/links.ts';
 import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
 import { pruneSnapshots, recordResolution, snapshotReviewed } from '../link/snapshots.ts';
 import type { WikiPaths } from '../paths.ts';
@@ -149,13 +149,17 @@ export interface AiResolution {
   state: string | null;
 }
 
-/** AI가 해소했고 사람이 아직 확인하지 않은 검토 기록. 최근 것부터 */
-export function aiResolutions(ctx: IntentContext): AiResolution[] {
+/**
+ * AI가 해소했고 사람이 아직 확인하지 않은 검토 기록. 최근 것부터.
+ * 주요 코드(watch)를 주면 거기에 걸린 것만 준다. 나머지는 기록만 남고 확인을 기다리지 않는다 (DEC-091)
+ */
+export function aiResolutions(ctx: IntentContext, watch: readonly string[] = []): AiResolution[] {
   const reviews = loadReviews(ctx.paths.reviews);
   const out: AiResolution[] = [];
   for (const [docId, targets] of Object.entries(reviews)) {
     for (const [target, e] of Object.entries(targets)) {
       if (e.reviewed_by !== 'ai' || e.confirmed_at) continue;
+      if (watch.length && !inWatch(target, watch)) continue;
       const state = ctx.db.get<{ state: string }>('SELECT state FROM links WHERE doc_id = ? AND target = ?', docId, target)?.state ?? null;
       out.push({ docId, target, reviewedAt: String(e.reviewed_at), note: e.note ?? null, state });
     }

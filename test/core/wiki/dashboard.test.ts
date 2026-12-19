@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   acceptIntentDoc,
   confirmAiResolutions,
+  getCodeView,
   listDecisions,
   getDocTable,
   getIntentDoc,
@@ -16,8 +17,11 @@ import {
   rejectIntentDoc,
   reopenAiResolution,
   resolveStaleLinks,
+  setReviewWatch,
   writeIntentDoc,
 } from '../../../src/core/api.ts';
+import { loadConfig } from '../../../src/core/config/index.ts';
+import { inWatch } from '../../../src/core/link/links.ts';
 import { extractDocRefs } from '../../../src/core/wiki/refs.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
@@ -174,6 +178,60 @@ test('한번에 확인은 넘긴 항목을 한 번에 기록하고, 하나라도
   assert.equal(confirmAiResolutions(wiki, both), 2);
   assert.deepEqual((await getTodo(wiki)).ai, []);
   assert.equal(confirmAiResolutions(wiki, both), 0, '이미 확인한 것은 다시 세지 않는다');
+});
+
+test('주요 코드 겹침: 파일·심볼은 경로로, glob 대상은 고정 앞부분 디렉터리가 위아래로 겹치면 겹친다', () => {
+  const watch = ['src/auth/**', 'src/util/helpers.ts'];
+  assert.equal(inWatch('src/auth/service.ts', watch), true);
+  assert.equal(inWatch('src/auth/service.ts#AuthService.login', watch), true, '심볼은 그 파일로 본다');
+  assert.equal(inWatch('src/util/helpers.ts#pure', watch), true);
+  assert.equal(inWatch('src/util/other.ts', watch), false);
+  assert.equal(inWatch('src/auth/**', watch), true);
+  assert.equal(inWatch('src/auth/deep/**', watch), true, '주요 코드 안쪽 glob');
+  assert.equal(inWatch('src/**', watch), true, '주요 코드를 품는 glob');
+  assert.equal(inWatch('src/util/**', watch), true, '주요 파일을 품는 glob');
+  assert.equal(inWatch('docs/**', watch), false);
+  assert.equal(inWatch('**/*.md', watch), true, '고정 앞부분이 없는 glob은 어디든 걸칠 수 있다');
+  assert.equal(inWatch('src/authz/x.ts', watch), false, '이름 앞부분만 같은 디렉터리는 겹치지 않는다');
+});
+
+test('주요 코드를 고르면 거기에 걸린 AI 해소만 확인을 기다리고, 나머지는 기록만 남는다 (DEC-091)', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const a = writeIntentDoc(wiki, { type: 'decision', title: 'A', body: 'x', covers: ['src/util/**'] });
+  acceptIntentDoc(wiki, a.id);
+  const b = writeIntentDoc(wiki, { type: 'decision', title: 'B', body: 'y', covers: ['src/auth/**'] });
+  acceptIntentDoc(wiki, b.id);
+  appendFileSync(join(root, 'src', 'util', 'helpers.ts'), '\nexport const a = 1;\n');
+  appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const b = 1;\n');
+  await refreshWiki(wiki);
+  resolveStaleLinks(wiki, a.id, { reviewer: 'ai', note: 'ok a' });
+  resolveStaleLinks(wiki, b.id, { reviewer: 'ai', note: 'ok b' });
+  const shown = async () => (await getTodo(wiki)).ai.map(r => r.docId).sort();
+
+  let todo = await getTodo(wiki);
+  assert.deepEqual([todo.ai.length, todo.aiWatch, todo.aiOutside], [2, [], 0], '고른 것이 없으면 모두 확인받는다');
+
+  assert.deepEqual(setReviewWatch(wiki, 'src/auth', true), ['src/auth/**']);
+  todo = await getTodo(wiki);
+  assert.deepEqual([todo.ai.map(r => r.docId), todo.aiWatch, todo.aiOutside], [[b.id], ['src/auth/**'], 1]);
+  assert.equal((await getOverview(wiki)).aiUnconfirmed, 1, '홈 건수도 주요 코드만 센다');
+  const saved = readFileSync(join(root, '.devwiki', 'config.yaml'), 'utf8');
+  assert.deepEqual(loadConfig(join(root, '.devwiki', 'config.yaml')).config.review.watch, ['src/auth/**'], '설정 파일에 저장한다');
+  assert.match(saved, /^# /m, '설정 파일의 주석은 그대로 둔다');
+
+  assert.deepEqual(setReviewWatch(wiki, 'src/util/helpers.ts', true), ['src/auth/**', 'src/util/helpers.ts']);
+  assert.deepEqual(await shown(), [a.id, b.id].sort(), '주요 파일을 품는 glob 연결도 확인받는다');
+  assert.equal((await getCodeView(wiki, 'src/util/helpers.ts')).watched, 'self');
+  assert.equal((await getCodeView(wiki, 'src/auth/service.ts')).watched, 'ancestor');
+  assert.equal((await getCodeView(wiki, 'src/auth')).watched, 'self');
+  assert.equal((await getCodeView(wiki, 'src')).watched, undefined);
+
+  assert.deepEqual(setReviewWatch(wiki, 'src', true), ['src/**'], '디렉터리를 켜면 그 아래 항목은 지운다');
+  assert.deepEqual(setReviewWatch(wiki, 'src', false), []);
+  assert.deepEqual(await shown(), [a.id, b.id].sort(), '모두 끄면 다시 모두 확인받는다');
+  assert.throws(() => setReviewWatch(wiki, 'src/nope', true), /code\.notFound/);
+  assert.throws(() => setReviewWatch(wiki, '', true), /code\.notFound/, '저장소 루트는 고를 수 없다');
 });
 
 test('활동: 같은 날 같은 문서를 같은 메모로 검토한 기록은 대상들을 묶어 한 건으로 보인다', async () => {

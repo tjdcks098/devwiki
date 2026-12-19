@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { parse } from 'yaml';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { parse, parseDocument } from 'yaml';
 import { DevWikiError, type MessageRef } from '../errors.ts';
 import { LANGS, type LangSetting, type Translate } from '../i18n/index.ts';
 
@@ -23,6 +23,13 @@ export interface Config {
     /** 주제 설명 비율의 분모에서 뺄 파일 (lock 같은 생성물). 인덱스와 연결에는 남는다 */
     exclude: string[];
   };
+  review: {
+    /**
+     * 주요 코드(glob). AI가 해소한 stale 중 여기에 걸린 것만 사람이 확인한다. 비면 모두 확인한다 (DEC-091).
+     * GUI 코드 탭의 '주요 코드' 토글이 고친다
+     */
+    watch: string[];
+  };
   gui: {
     /** GUI 서버 포트. auto면 프로젝트 경로로 정한 고정 포트를 쓴다 (바로가기·북마크 주소가 바뀌지 않게) */
     port: 'auto' | number;
@@ -41,6 +48,7 @@ export const DEFAULT_CONFIG: Config = {
   lifecycle: { reconfirmDays: 30, changeRatio: 0.3 },
   push: { mode: 'inject' },
   describe: { exclude: ['**/*.lock', '**/package-lock.json', '**/pnpm-lock.yaml', '**/go.sum'] },
+  review: { watch: [] },
   gui: { port: 'auto' },
 };
 
@@ -84,6 +92,7 @@ export function loadConfig(file: string): LoadedConfig {
       if (!PUSH_MODES.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: PUSH_MODES.join(', ') } });
     },
     'describe.exclude': (v, k) => { if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' }); },
+    'review.watch': (v, k) => { if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' }); },
     'gui.port': (v, k) => { if (v !== 'auto' && !(isInt(v) && v > 0 && v <= 65535)) fail(k, { key: 'config.expected.port' }); },
   };
 
@@ -143,9 +152,23 @@ export function renderConfigTemplate(t: Translate): string {
     '  exclude:',
     ...d.describe.exclude.map(p => `    - "${p}"`),
     '',
+    `# ${t('config.template.review')}`,
+    'review:',
+    '  watch: []',
+    '',
     `# ${t('config.template.gui')}`,
     'gui:',
     `  port: ${d.gui.port}    # ${t('config.template.guiPort')}`,
     '',
   ].join('\n');
+}
+
+/**
+ * 설정 파일의 값 하나를 바꾼다. 사람이 적은 주석과 다른 값은 그대로 둔다 (GUI가 고치는 설정용).
+ * 파일이 없으면 템플릿으로 만든 뒤 바꾼다
+ */
+export function writeConfigValue(file: string, path: readonly string[], value: unknown, t: Translate): void {
+  const doc = parseDocument(existsSync(file) ? readFileSync(file, 'utf8') : renderConfigTemplate(t));
+  doc.setIn(path, value);
+  writeFileSync(file, doc.toString());
 }

@@ -333,6 +333,8 @@ export interface CodeDirView {
   kind: 'dir';
   path: string;
   entries: CodeEntry[];
+  /** 주요 코드(review.watch)로 골랐는지: self는 스스로, ancestor는 위 디렉터리가 (DEC-091) */
+  watched?: 'self' | 'ancestor';
 }
 
 export interface CodeFileView {
@@ -344,6 +346,8 @@ export interface CodeFileView {
   parseErrors?: { lines: number[]; total: number };
   /** 기본 지원 언어(문법 패키지의 tags로 이름·종류만 읽음): 공개 여부와 문서 주석이 없다 (DEC-089) */
   basicSupport?: true;
+  /** 주요 코드(review.watch)로 골랐는지: self는 스스로, ancestor는 위 디렉터리가 (DEC-091) */
+  watched?: 'self' | 'ancestor';
   /** doc은 소스의 문서 주석(JSDoc 등). 모르는 언어의 코드를 사람이 읽을 때 가장 먼저 필요한 설명이다 */
   symbols: {
     name: string;

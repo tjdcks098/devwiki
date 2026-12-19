@@ -18,7 +18,7 @@ import { fileCommitPatch, fileHistory, workingChanges, workingPatch, type FileHi
 import { errorLines, loadParsers, withTree } from './code/parser.ts';
 import { parseLangOf } from './code/lang.ts';
 import { languageById } from './code/languages/index.ts';
-import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, type Config, type PushMode } from './config/index.ts';
+import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, writeConfigValue, type Config, type PushMode } from './config/index.ts';
 import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
@@ -346,7 +346,12 @@ export interface Overview {
 /** 홈 "할 일" 탭: 사람이 처리할 것을 한곳에 */
 export interface Todo {
   proposals: DocSummary[];
+  /** 사람이 확인할 AI 해소. 주요 코드(aiWatch)가 있으면 거기에 걸린 것만 (DEC-091) */
   ai: (AiResolution & { title: string })[];
+  /** 주요 코드(review.watch). 비었으면 모든 AI 해소를 확인한다 */
+  aiWatch: string[];
+  /** 주요 코드 밖이라 확인을 기다리지 않는 AI 해소 수 */
+  aiOutside: number;
   stale: { docId: string; title: string; target: string }[];
   /** 왜 끊겼는지와 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (CoverIssue) */
   broken: ({ docId: string; title: string; target: string } & Pick<CoverIssue, 'reason' | 'lang' | 'candidates'>)[];
@@ -380,7 +385,7 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     topics: topicTreeOf(wiki.db),
     recent: recentPages(wiki.root, wiki.db),
     topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
-    aiUnconfirmed: aiResolutions(intentCtx(wiki)).length,
+    aiUnconfirmed: aiResolutions(intentCtx(wiki), wiki.config.review.watch).length,
     milestonesReview: milestoneRows(wiki.db).filter(m => m.status === 'accepted' && m.progress === 'review').length,
     reconfirm: (r => r.queue.length + r.ai.length)(getReconfirm(wiki)),
     health: healthOf(wiki),
@@ -444,9 +449,13 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
   const docs = docSummaries(wiki);
   const titles = new Map(docs.map(d => [d.id, d.title]));
   const status = getIntentStatus(wiki);
+  const watch = wiki.config.review.watch;
+  const ai = aiResolutions(intentCtx(wiki), watch);
   return {
     proposals: docs.filter(d => d.status === 'proposed'),
-    ai: aiResolutions(intentCtx(wiki)).map(r => ({ ...r, title: titles.get(r.docId) ?? r.docId })),
+    ai: ai.map(r => ({ ...r, title: titles.get(r.docId) ?? r.docId })),
+    aiWatch: watch,
+    aiOutside: aiResolutions(intentCtx(wiki)).length - ai.length,
     stale: status.stale.map(l => ({ ...l, title: titles.get(l.docId) ?? l.docId })),
     broken: status.broken.map(l => {
       const cover = parseCover(l.target);
@@ -535,15 +544,50 @@ export async function getCodeView(wiki: Wiki, path: string): Promise<CodeDirView
   await refreshWiki(wiki);
   const view = codeView(wiki.db, path, wiki.config.describe.exclude);
   if (!view) throw new DevWikiError('code.notFound', { path });
-  if (view.kind !== 'file') return view;
+  const watched = watchStateOf(wiki, view.kind, view.path);
+  if (view.kind !== 'file') return { ...view, ...(watched && { watched }) };
   const ex = explanationsOfFile(wiki.db, loadExplanations(wiki.paths.explanations), view.path);
   const parseErrors = view.parseStatus === 'partial' ? await parseErrorsOf(wiki, view.path) : undefined;
   return {
     ...view,
     ...(parseErrors && { parseErrors }),
+    ...(watched && { watched }),
     ...(view.lang && languageById(view.lang)?.parse?.basic && { basicSupport: true as const }),
     ...(ex.size && { symbols: view.symbols.map(s => (ex.has(s.qualifiedName) ? { ...s, explanation: ex.get(s.qualifiedName)! } : s)) }),
   };
+}
+
+/** 주요 코드로 저장하는 꼴: 디렉터리는 그 아래 전부, 파일은 경로 그대로 */
+const watchPatternOf = (kind: 'dir' | 'file', path: string) => (kind === 'dir' ? `${path}/**` : path);
+
+/** 코드 화면의 주요 코드 표시: 스스로 골랐는지(self), 위 디렉터리가 골라졌는지(ancestor) */
+function watchStateOf(wiki: Wiki, kind: 'dir' | 'file', path: string): 'self' | 'ancestor' | undefined {
+  if (!path) return undefined;
+  const watch = wiki.config.review.watch;
+  const self = watchPatternOf(kind, path);
+  if (watch.includes(self)) return 'self';
+  return isExcluded(kind === 'dir' ? `${path}/_` : path, watch) ? 'ancestor' : undefined;
+}
+
+/**
+ * 코드 탭에서 디렉터리·파일을 주요 코드로 켜고 끈다 (DEC-091). 설정 파일(review.watch)에 쓰므로 커밋된다.
+ * 디렉터리를 켜면 그 아래에 따로 고른 항목은 지운다 (이미 포함되므로). 저장소 루트는 고를 수 없다
+ * @returns 바뀐 주요 코드 목록
+ */
+export function setReviewWatch(wiki: Wiki, path: string, on: boolean): string[] {
+  const clean = path.replace(/^\/+|\/+$/g, '');
+  if (!clean) throw new DevWikiError('code.notFound', { path });
+  const isFile = !!wiki.db.get('SELECT 1 FROM files WHERE path = ?', clean);
+  if (!isFile && !wiki.db.get('SELECT 1 FROM files WHERE path LIKE ? LIMIT 1', `${clean}/%`)) throw new DevWikiError('code.notFound', { path });
+  const pattern = watchPatternOf(isFile ? 'file' : 'dir', clean);
+  const current = wiki.config.review.watch;
+  const next = on
+    ? [...current.filter(p => isFile || !(p === clean || p.startsWith(`${clean}/`))), pattern]
+    : current.filter(p => p !== pattern);
+  const unique = [...new Set(next)].sort();
+  writeConfigValue(wiki.paths.config, ['review', 'watch'], unique, wiki.t);
+  wiki.config.review.watch = unique;
+  return unique;
 }
 
 /** 코드 화면에 보일 못 읽은 줄 수. 문법 하나가 파일 끝까지 번지면 많아지므로 앞만 보인다 */
@@ -1173,7 +1217,7 @@ export async function getWikiReport(wiki: Wiki, id: string): Promise<ReportView>
   const created = [...proposed].map(id => docs.get(id)).filter((d): d is DocSummary => !!d);
   const pending = created.filter(d => d.status === 'proposed');
   const open = created.filter(d => d.status === 'open');
-  const ai = aiResolutions(intentCtx(wiki))
+  const ai = aiResolutions(intentCtx(wiki), wiki.config.review.watch)
     .filter(r => r.reviewedAt >= fromDay && r.reviewedAt.slice(0, 10) <= toDay)
     .map(r => ({ ...r, title: docs.get(r.docId)?.title ?? r.docId }));
   const files = report.session.files;

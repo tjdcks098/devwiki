@@ -14,11 +14,14 @@ exclude:
 
 # AI 도구에 세션 시작 시 주입하는 brief
 brief:
-  tokens: 2000        # 대략적인 토큰 예산
-  staleTop: 5        # 나열할 stale 항목 수
-  reconfirmTop: 2    # 나열할 재확인 항목 수
+  tokens: 2000 # 대략적인 토큰 예산
+  staleTop: 5 # 나열할 stale 항목 수
+  reconfirmTop: 2 # 나열할 재확인 항목 수
 
 # 결정·목표·비목표의 재확인을 요청하는 기준
 lifecycle:
-  reconfirmDays: 30   # 마지막 확인 후 지난 일수
-  changeRatio: 0.3    # 연결된 코드가 바뀐 비율 (0~1)
+  reconfirmDays: 30 # 마지막 확인 후 지난 일수
+  changeRatio: 0.3 # 연결된 코드가 바뀐 비율 (0~1)
+review:
+  watch:
+    - src/core/api.ts

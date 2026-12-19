@@ -15,6 +15,7 @@ import {
   humanReconfirm,
   type HumanReconfirm,
   confirmAiResolutions,
+  setReviewWatch,
   getCodeView,
   getSourceFile,
   getSymbolUsages,
@@ -259,6 +260,12 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       } else throw new HttpError(404, 'not found');
       humanReconfirm(wiki, id, input);
       return { ok: true };
+    }
+    if (resource === 'reviews' && id === 'watch' && !action) {
+      // 코드 탭의 주요 코드 토글 (DEC-091): {path, on}
+      const path = str(body['path']);
+      if (!path || typeof body['on'] !== 'boolean') throw new HttpError(400, 'path and on are required');
+      return { watch: setReviewWatch(wiki, path, body['on']) };
     }
     if (resource === 'reviews' && (id === 'confirm' || id === 'reopen') && !action) {
       // 한 건은 {docId, target}, 여러 건(한번에 확인·묶음 되돌리기)은 {items: [{docId, target}, ...]}

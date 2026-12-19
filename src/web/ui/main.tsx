@@ -588,6 +588,44 @@ function ExplainRequest({ path, compact = false }: { path: string; compact?: boo
   );
 }
 
+/**
+ * 코드 탭의 주요 코드 토글 (DEC-091). 켠 코드에 걸린 AI 해소만 검토 탭에서 확인받는다.
+ * 위 디렉터리가 골라져 있으면 여기서는 끌 수 없으니 표시만 한다
+ */
+function WatchToggle({ path, watched }: { path: string; watched?: 'self' | 'ancestor' }) {
+  const [on, setOn] = useState(watched === 'self');
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  if (watched === 'ancestor') return <span class="badge" title={t('gui.code.watchAncestorHint')}>{t('gui.code.watchAncestor')}</span>;
+  const toggle = () => {
+    setState({ busy: true });
+    post('reviews/watch', { path, on: !on }).then(
+      () => (setOn(!on), setState({ busy: false })),
+      (e: Error) => setState({ busy: false, error: e.message }),
+    );
+  };
+  return (
+    <span>
+      <button class={`gap-toggle${on ? ' on' : ''}`} aria-pressed={on} disabled={state.busy} title={t('gui.code.watchHint')} onClick={toggle}>
+        {t('gui.code.watch')}
+      </button>
+      {state.error && <span class="error small"> {state.error}</span>}
+    </span>
+  );
+}
+
+/** 검토 탭의 AI 해소 확인 범위 설명: 주요 코드를 골랐는지와, 그 밖이라 기록만 남은 수 */
+function AiWatchNote({ watch, outside }: { watch: string[]; outside: number }) {
+  if (!watch.length) return <p class="muted small">{t('gui.todo.aiWatchNone')}</p>;
+  const href = (p: string) => codeHref(p.endsWith('/**') ? p.slice(0, -3) : p);
+  return (
+    <p class="muted small">
+      {t('gui.todo.aiWatch')}{' '}
+      {watch.map((p, i) => <Fragment key={p}>{i > 0 && ', '}<a href={href(p)}><code>{p}</code></a></Fragment>)}
+      {outside > 0 && <> {t('gui.todo.aiOutside', { count: outside })}</>}
+    </p>
+  );
+}
+
 /** 작업 탭의 AI 작업 큐 현황: 무엇이 기다리는지와 비우기. 처리 방법을 함께 알린다 */
 function TaskQueue() {
   const { data, error, reload } = useLoad(() => get<TaskView[]>('tasks'), []);
@@ -2540,6 +2578,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
           {t('gui.code.dirDepsToggle')}
         </button>
         <ExplainRequest path={data.path} />
+        {data.path && <WatchToggle key={data.path} path={data.path} watched={data.watched} />}
         {recent?.available && (
           <button class={`gap-toggle${byRecent ? ' on' : ''}`} aria-pressed={byRecent} onClick={() => setByRecent(v => !v)}>
             {t('gui.code.byRecent')}
@@ -2665,7 +2704,8 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
             {data.parseErrors.total > data.parseErrors.lines.length && <> {t('gui.code.parseErrorMore', { n: data.parseErrors.total - data.parseErrors.lines.length })}</>}
           </span>
         )}
-        {data.symbols.length > 0 && <> <ExplainRequest path={data.path} /></>}
+        {data.symbols.length > 0 && <> <ExplainRequest path={data.path} /></>}{' '}
+        <WatchToggle key={data.path} path={data.path} watched={data.watched} />
       </p>
       <WorkingFileNote path={data.path} />
       <div class="columns">
@@ -3121,9 +3161,10 @@ function TodoPage({ focus }: { focus: string | null }) {
       </div>
       {nothing && <p class="all-clear">{t('gui.home.allClear')}</p>}
       {counts.proposals > 0 && <Section id="todo-proposals" title={t('gui.todo.proposals')} count={counts.proposals}><Proposals loaded={() => setProposalsLoaded(true)} /></Section>}
-      {counts.ai > 0 && (
+      {(counts.ai > 0 || data.aiOutside > 0) && (
         <Section id="todo-ai" title={t('gui.todo.ai')} count={counts.ai}>
           <p class="muted small">{t('gui.todo.aiHint')}</p>
+          <AiWatchNote watch={data.aiWatch} outside={data.aiOutside} />
           {counts.ai > 1 && <div class="buttons"><ConfirmAll items={data.ai} done={reload} /></div>}
           <AiList items={data.ai} done={reload} />
         </Section>

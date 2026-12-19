@@ -21,7 +21,7 @@ export function matchesPattern(relPath: string, pattern: string): boolean {
 const prefixCache = new Map<string, string>();
 
 /** glob에서 첫 특수 문자 앞까지의 고정 문자열. 이스케이프가 있으면 안전하게 빈 문자열로 둔다. */
-function literalPrefix(pattern: string): string {
+export function literalPrefix(pattern: string): string {
   let prefix = prefixCache.get(pattern);
   if (prefix === undefined) {
     const i = pattern.search(/[*?[\]{}()!+@\\]/);

@@ -197,7 +197,7 @@ export interface CodeLinkInfo extends DocBrief {
 }
 
 export type CodeView =
-  | { kind: 'dir'; path: string; entries: CodeEntry[] }
+  | { kind: 'dir'; path: string; entries: CodeEntry[]; watched?: 'self' | 'ancestor' }
   | {
       kind: 'file';
       path: string;
@@ -207,6 +207,8 @@ export type CodeView =
       parseErrors?: { lines: number[]; total: number };
       /** 기본 지원 언어: 이름·종류만 읽고 공개 여부·문서 주석이 없다 */
       basicSupport?: true;
+      /** 주요 코드로 골랐는지: self는 스스로, ancestor는 위 디렉터리가 */
+      watched?: 'self' | 'ancestor';
       symbols: {
         name: string;
         qualifiedName: string;
@@ -298,7 +300,12 @@ export interface AiResolution {
 
 export interface Todo {
   proposals: DocSummary[];
+  /** 사람이 확인할 AI 해소. 주요 코드(aiWatch)가 있으면 거기에 걸린 것만 */
   ai: AiResolution[];
+  /** 주요 코드(review.watch glob). 비었으면 모든 AI 해소를 확인한다 */
+  aiWatch: string[];
+  /** 주요 코드 밖이라 확인을 기다리지 않는 AI 해소 수 */
+  aiOutside: number;
   stale: LinkIssue[];
   /** candidates: 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (covers 표기) */
   broken: (LinkIssue & { reason: string; lang: string | null; candidates: string[] })[];
