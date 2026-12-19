@@ -240,6 +240,9 @@ indexedEdges:
 indexExclude:
   term: 색인 제외 목록
   def: 설정의 제외에 지시 파일을 더한 것. 색인과 hook이 다루지 않는다.
+installShortcut:
+  term: 바로가기 만들기
+  def: 바탕화면과 시작 메뉴에 "DevWiki" 바로가기를 만든다(Windows만). 누르면 허브를 연다.
 IntentDoc:
   term: 의도 문서
   def: "비전·목표·결정·주제 등 Markdown 문서 하나를 읽은 것: ID, 종류, 상태, 제목, covers, 본문."
@@ -526,6 +529,9 @@ setLlmProvider:
 SettingsPage:
   term: 설정 화면
   def: "GUI의 #/settings 화면. 실행기 켜기·끄기, API 키 보관, 연결 확인을 한다."
+shortcutDirs:
+  term: 바로가기 폴더
+  def: Windows 바탕화면과 시작 메뉴 폴더. OneDrive로 옮긴 바탕화면도 OS에 물어 찾는다.
 similarTargets:
   term: 이동 후보
   def: 끊긴 연결이 지금 가리켜야 할 곳의 후보. 비슷한 이름이나 옮겨 간 같은 이름을 찾는다.
@@ -615,6 +621,10 @@ WatchToggle:
 Wiki:
   term: 위키 핸들
   def: "열린 프로젝트 위키 하나: 경로, 색인 DB, 설정, 번역 함수를 함께 든다. core의 모든 API가 받는다."
+windowsPowerShellEnv:
+  term: Windows PowerShell 환경
+  def: powershell.exe(5.1)에 넘길 환경. 물려받은 PSModulePath를 빼서 PowerShell 7에서 실행해도 5.1이
+    자기 모듈을 불러오게 한다.
 withTree:
   term: 파싱해 쓰기
   def: 파일을 파싱한 트리로 일을 한 뒤 트리를 정리한다.

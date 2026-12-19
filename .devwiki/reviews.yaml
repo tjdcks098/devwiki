@@ -744,11 +744,11 @@ DEC-069:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
   src/web/launch.ts:
-    hash: b61709ca5307af05b54d8b17abdc113760c6ae77
-    reviewed_at: 2026-12-19
+    hash: 6e8fc4472a75d31c46784c74ae07cb16dcb040fc
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: launch.ts에 FROM_SOURCE 상수만 더했다. spawn 방식은 그대로다.
-    confirmed_at: 2026-12-19
+    note: "launch.ts의 PowerShell 두 호출에 windowsPowerShellEnv() 환경을 넘기게만 바꿨다.
+      windowsHide: true는 그대로다."
   src/web/launch.ts#HIDDEN_CONSOLE_RELAY:
     hash: 6d093a27d8b99fe6bddf143b4f1db379781382f8
     reviewed_at: 2026-12-19
@@ -794,11 +794,11 @@ DEC-077:
     note: 허브·프로젝트 메뉴 흐름은 그대로다. 프로젝트 항목 타입(ProjectItem)과 번역 함수(format)를 ui/api.ts로
       합치고, 쓰지 않던 HubProject 별칭을 지웠다.
   src/web/launch.ts:
-    hash: b61709ca5307af05b54d8b17abdc113760c6ae77
-    reviewed_at: 2026-12-19
+    hash: 6e8fc4472a75d31c46784c74ae07cb16dcb040fc
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 목록·허브·메뉴 흐름은 그대로다.
-    confirmed_at: 2026-12-19
+    note: launch.ts는 바로가기 만들기용 PowerShell 환경만 바뀌었다(PSModulePath 제외). 목록·허브·런처 동작은
+      그대로다.
   src/web/ui/hub.tsx:
     hash: 3be8eedd428e62ff7bff7124b30a771fa6a99b25
     reviewed_at: 2026-12-19
@@ -1567,8 +1567,12 @@ DEC-112:
     hash: f754067c4772f5881b401c3eaa8d4992b05a7b87
     reviewed_at: 2026-12-19
   src/core/llm/keystore.ts:
-    hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
-    reviewed_at: 2026-12-19
+    hash: 2b5a6b5b535048583187a4d3fad418d69cb656ef
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: keystore.ts의 DPAPI 호출이 powershell.exe에 PSModulePath를 뺀
+      환경(windowsPowerShellEnv)을 넘기게만 바꿨다. PowerShell 7에서 실행하면 5.1이 7용 보안 모듈을
+      불러오다 키 보관에 실패했다(GitHub Windows 실행기에서 발견). 보관소 선택·키를 표준입력으로 넘기는 방식은 그대로다.
   src/core/llm/provider.ts:
     hash: afacb5cae4ae9622019af7d7ceb8b88bb7016e12
     reviewed_at: 2026-12-20
@@ -1803,16 +1807,13 @@ DEC-126:
   LICENSE:
     hash: 140778c505000a29dc52f5a3fef3a4485c84eacc
     reviewed_at: 2026-12-20
-DEC-127:
+DEC-128:
   .github/workflows/ci.yml:
     hash: 3e6ff5f5d3f4055e396179e44f12edb818ab94ff
     reviewed_at: 2026-12-20
   .github/workflows/release.yml:
     hash: 469db0d1ac8ff3f16865c9403ae5f9cf0c96ae79
     reviewed_at: 2026-12-20
-    reviewed_by: ai
-    note: release.yml은 순서·권한·묶음 이름이 그대로다. 버전에 '-'가 있으면 --prerelease를 붙이도록만 바꿨다. 버전
-      항목(첫 Release 0.1.0)은 사용자 요청으로 알파가 되었고, 이 부분은 DEC-128로 대체를 제안했다.
 GOAL-003:
   structure:src/core/code/**:
     hash: 48aa37465c8c4b3e7587c36492b538a469b8ff42
@@ -1897,8 +1898,10 @@ TOPIC-001:
     note: i18n 변경은 의존·쓰인 곳·호출 그래프·wiki_refs 안내 문구를 새 언어(#include, 패키지 단위 import, 같은
       패키지 확인)에 맞춘 것이다. 전체 구조 서술과 무관하다.
   src/core/llm/keystore.ts:
-    hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
-    reviewed_at: 2026-12-19
+    hash: 2b5a6b5b535048583187a4d3fad418d69cb656ef
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: keystore.ts·launch.ts의 PowerShell 환경 처리만 바뀌었다. 전체 구조 서술과는 무관하다.
   src/core/wiki/page.ts#git:
     hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
     reviewed_at: 2026-12-19
@@ -1928,11 +1931,10 @@ TOPIC-001:
     note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
       범위 안이다.
   src/web/launch.ts:
-    hash: b61709ca5307af05b54d8b17abdc113760c6ae77
-    reviewed_at: 2026-12-19
+    hash: 6e8fc4472a75d31c46784c74ae07cb16dcb040fc
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 전체 구조 서술에 영향 없다.
-    confirmed_at: 2026-12-19
+    note: keystore.ts·launch.ts의 PowerShell 환경 처리만 바뀌었다. 전체 구조 서술과는 무관하다.
   src/web/server.ts:
     hash: a626e34c4d84c9177d53f48b3948cde6c743d8e3
     reviewed_at: 2026-12-20
@@ -2556,11 +2558,10 @@ TOPIC-016:
     note: dev 재시작 문단에 dev가 아닌 재시작은 토큰만 다시 받고 다른 프로젝트면 새로 고친다는 것을 적었다. 허브 화면은 공통
       format·ProjectItem을 쓸 뿐 동작이 같다.
   src/web/launch.ts:
-    hash: b61709ca5307af05b54d8b17abdc113760c6ae77
-    reviewed_at: 2026-12-19
+    hash: 6e8fc4472a75d31c46784c74ae07cb16dcb040fc
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 프로젝트 메뉴 절에 판 구별 로고 항목을 더했다.
-    confirmed_at: 2026-12-19
+    note: 바로가기 만들기의 PowerShell 환경만 바뀌었고, 앱·허브 서술은 그대로 맞다.
   src/web/launch.ts#FROM_SOURCE:
     hash: 4c8bf552134ddc1854fc7d5e32298d8851f9000b
     reviewed_at: 2026-12-19

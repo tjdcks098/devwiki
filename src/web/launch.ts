@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DevWikiError } from '../core/errors.ts';
-import { GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, listProjects, projectGuiPort, rootKey, type RegisteredProject } from '../core/api.ts';
+import { GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, listProjects, projectGuiPort, rootKey, windowsPowerShellEnv, type RegisteredProject } from '../core/api.ts';
 
 /** 런처가 띄운 서버는 보는 창이 없으면 이만큼 뒤에 스스로 끝난다 */
 export const IDLE_EXIT_SECONDS = 300;
@@ -233,7 +233,7 @@ const SHORTCUT_NAME = 'DevWiki.lnk';
 function shortcutDirs(): string[] {
   // Windows PowerShell은 콘솔 코드 페이지(한국어 Windows는 CP949)로 출력한다. '바탕 화면' 같은 경로가 깨지지 않게 UTF-8로 내보내게 한다
   const script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('Desktop'); [Environment]::GetFolderPath('Programs')";
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, env: windowsPowerShellEnv() });
   if (r.status !== 0) throw new DevWikiError('app.shortcutFailed', { detail: r.stderr.trim() });
   return r.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 }
@@ -263,14 +263,13 @@ export function installShortcut(selfCli: string): string[] {
   const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
     windowsHide: true,
-    env: {
-      ...process.env,
+    env: windowsPowerShellEnv({
       DW_FILES: files.join('\n'),
       // fnm 같은 버전 관리자는 셸마다 임시 링크로 node를 잡는다. 실제 경로로 풀어야 셸이 닫혀도 바로가기가 산다
       DW_NODE: realpathSync(process.execPath),
       DW_ARGS: `"${selfCli}" app`,
       DW_ICON: existsSync(ICON) ? ICON : '',
-    },
+    }),
   });
   // 실패해도 PowerShell이 0으로 끝나는 경우가 있어, 만들었다고 말하기 전에 파일을 직접 확인한다
   const missing = files.filter(f => !existsSync(f));

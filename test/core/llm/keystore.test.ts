@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { checkLlm, getLlmSettings, listLlmModels, setLlmModel, setLlmProvider } from '../../../src/core/api.ts';
 import { DevWikiError } from '../../../src/core/errors.ts';
-import { keyStatus, loadKey, removeKey, saveKey, type Exec } from '../../../src/core/llm/keystore.ts';
+import { keyStatus, loadKey, removeKey, saveKey, windowsPowerShellEnv, type Exec } from '../../../src/core/llm/keystore.ts';
 import { devwikiHome } from '../../../src/core/registry.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 
@@ -128,6 +128,21 @@ test('실제 DPAPI로 암호화하고 되읽는다 (Windows만)', { skip: proces
   assert.ok(!readFileSync(join(devwikiHome(), 'credentials.json'), 'utf8').includes(KEY));
   assert.equal(await loadKey('claude'), KEY);
   await removeKey('claude');
+});
+
+test('Windows PowerShell 환경은 물려받은 PSModulePath(대소문자 무관)를 빼고 덧붙인 값은 넣는다', () => {
+  const saved = { ...process.env };
+  try {
+    process.env['PSModulePath'] = 'C:\\Program Files\\PowerShell\\7\\Modules';
+    process.env['psmodulepath_extra_not'] = 'keep';
+    const env = windowsPowerShellEnv({ DW_FILES: 'a' });
+    assert.ok(!Object.keys(env).some(k => k.toLowerCase() === 'psmodulepath'), 'PowerShell 7의 모듈 경로를 넘기지 않는다');
+    assert.equal(env['psmodulepath_extra_not'], 'keep');
+    assert.equal(env['DW_FILES'], 'a');
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
 });
 
 test('실행기 켜기·끄기는 이 프로젝트 설정에 쓰고, 연결 확인은 제공자의 check만 부른다', async () => {

@@ -37,10 +37,19 @@ export interface KeyStoreOptions {
   platform?: NodeJS.Platform;
 }
 
+/**
+ * Windows PowerShell 5.1에 넘길 환경. PowerShell 7(pwsh)에서 실행하면 PSModulePath에 7용 모듈 경로가 들어 있어,
+ * 5.1이 그 Microsoft.PowerShell.Security를 불러오다 실패한다. 빼면 5.1이 자기 기본 경로를 다시 만든다.
+ */
+export function windowsPowerShellEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== 'psmodulepath')), ...extra };
+}
+
 /** 키 값을 명령줄에 넣지 않고 표준입력으로 넘긴다 (다른 프로세스가 명령줄을 볼 수 있다). 없는 명령은 code -1 */
 const defaultExec: Exec = (cmd, args, input) =>
   new Promise(resolve => {
-    const child = execFile(cmd, args, { windowsHide: true, timeout: 30_000 }, (err, stdout, stderr) => {
+    const env = cmd === 'powershell.exe' ? windowsPowerShellEnv() : process.env;
+    const child = execFile(cmd, args, { windowsHide: true, timeout: 30_000, env }, (err, stdout, stderr) => {
       const code = err ? ((err as NodeJS.ErrnoException).code === 'ENOENT' ? -1 : typeof err.code === 'number' ? err.code : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) });
     });
