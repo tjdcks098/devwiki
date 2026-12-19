@@ -3,7 +3,7 @@ import { isExcluded, literalPrefix, matchesPattern } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { similarTargets } from '../search.ts';
-import { ACTIVE_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
+import { ACTIVE_STATUSES, coverScope, STRUCTURE_PREFIX, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import { bodyConstRefs, bodyCovers } from '../wiki/refs.ts';
 import type { Reviewer, Reviews } from './reviews.ts';
 
@@ -24,6 +24,10 @@ export function coversPath(kind: CoverTarget['kind'], target: string, path: stri
       return matchesPattern(path, target);
     case 'symbol':
       return target.split('#')[0] === path;
+    case 'structure': {
+      const scope = coverScope(kind, target);
+      return scope.isGlob ? matchesPattern(path, scope.path) : scope.path === path;
+    }
   }
 }
 
@@ -32,7 +36,7 @@ export function coversPath(kind: CoverTarget['kind'], target: string, path: stri
  * 심볼은 그 파일로 본다. glob 대상은 어느 파일이 바뀌었는지 모르므로, 고정 앞부분 디렉터리가 주요 코드와 위아래로 겹치면 겹친다고 본다
  */
 export function inWatch(target: string, watch: readonly string[]): boolean {
-  const path = target.split('#')[0]!;
+  const path = (target.startsWith(STRUCTURE_PREFIX) ? target.slice(STRUCTURE_PREFIX.length) : target).split('#')[0]!;
   if (literalPrefix(path) === path) return isExcluded(path, watch);
   const base = staticDir(path);
   return watch.some(p => {
@@ -49,11 +53,33 @@ function staticDir(glob: string): string {
 
 const isUnder = (path: string, dir: string) => !dir || path === dir || path.startsWith(`${dir}/`);
 
+type FileRow = { path: string; hash: string };
+
+/**
+ * 구조 연결이 보는 구조: 맞는 파일 경로와 파일마다 import 대상(해석한 파일, 못 하면 적힌 그대로)을 줄로 쓴 글.
+ * import한 이름은 넣지 않는다. 같은 파일에서 함수 하나를 더 가져오는 것은 구조가 바뀐 것이 아니기 때문이다.
+ * import를 뽑지 않는 언어의 파일은 경로 줄만 있다. 맞는 파일이 없으면 null
+ */
+export function structureText(db: Db, key: string, files?: readonly FileRow[]): string | null {
+  const scope = coverScope('structure', key);
+  const matched = scope.isGlob
+    ? (files ?? db.all<FileRow>('SELECT path, hash FROM files ORDER BY path')).filter(f => matchesPattern(f.path, scope.path)).map(f => f.path)
+    : db.all<{ path: string }>('SELECT path FROM files WHERE path = ?', scope.path).map(f => f.path);
+  if (matched.length === 0) return null;
+  const lines: string[] = [];
+  for (const path of matched) {
+    lines.push(path);
+    const deps = db.all<{ resolved_file: string | null; specifier: string }>('SELECT resolved_file, specifier FROM imports WHERE from_file = ?', path);
+    for (const dep of [...new Set(deps.map(d => d.resolved_file ?? d.specifier))].sort()) lines.push(`  → ${dep}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
 /**
  * covers 대상의 현재 해시. 대상이 없으면(파일 삭제, glob 결과 0개, 심볼 없음) null이다.
  * glob은 맞는 파일들의 (경로, 해시)를 합쳐 해시한다. 파일이 추가·삭제돼도 바뀌게 하기 위해서다.
  */
-export function targetHash(db: Db, cover: CoverTarget, files?: readonly { path: string; hash: string }[]): string | null {
+export function targetHash(db: Db, cover: CoverTarget, files?: readonly FileRow[]): string | null {
   switch (cover.kind) {
     case 'file':
       return db.get<{ hash: string }>('SELECT hash FROM files WHERE path = ?', cover.key)?.hash ?? null;
@@ -68,7 +94,45 @@ export function targetHash(db: Db, cover: CoverTarget, files?: readonly { path: 
       const hashes = db.all<{ hash: string }>('SELECT hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', file, name);
       return hashes.length ? sha1(hashes.map(h => h.hash).join('\n')) : null;
     }
+    case 'structure': {
+      const text = structureText(db, cover.key, files);
+      return text === null ? null : sha1(text);
+    }
   }
+}
+
+/**
+ * 넓은 연결의 기준: 이만큼 이상의 심볼을 통째로 다루는 파일·glob 연결은 그 안의 어떤 수정에도 stale이 되어
+ * "그 부분은 바뀌지 않았다"는 내용 없는 해소를 낳는다(2026-12-19, api.ts 155개·main.tsx 170개 파일 연결에서 확인)
+ */
+export const BROAD_COVER_SYMBOLS = 40;
+
+export interface BroadCover {
+  target: string;
+  kind: 'file' | 'glob';
+  /** 덮는 심볼 수 */
+  symbols: number;
+}
+
+/**
+ * 넓은 연결. 파일 연결은 모든 문서에서, glob 연결은 결정 같은 규칙 문서에서만 본다:
+ * 주제·자료 페이지는 테스트·문서 묶음을 glob으로 설명하라고 안내하고 있고, 그 서술은 파일이 바뀔 때 다시 볼 만하다.
+ * 심볼·구조 연결은 넓지 않다
+ */
+export function broadCover(db: Db, cover: CoverTarget, narrative: boolean): BroadCover | null {
+  if (cover.kind === 'file') {
+    const n = db.get<{ n: number }>('SELECT count(*) AS n FROM symbols WHERE file = ?', cover.key)?.n ?? 0;
+    return n >= BROAD_COVER_SYMBOLS ? { target: cover.key, kind: 'file', symbols: n } : null;
+  }
+  if (cover.kind !== 'glob' || narrative) return null;
+  let n = 0;
+  for (const r of db.all<{ file: string; n: number }>('SELECT file, count(*) AS n FROM symbols GROUP BY file')) if (matchesPattern(r.file, cover.key)) n += r.n;
+  return n >= BROAD_COVER_SYMBOLS ? { target: cover.key, kind: 'glob', symbols: n } : null;
+}
+
+/** 넓은 연결 하나를 고칠 방법과 함께 한 줄로 */
+export function describeBroadCover(t: Translate, b: BroadCover): string {
+  return t(b.kind === 'file' ? 'mcp.broadCover.file' : 'mcp.broadCover.glob', { target: b.target, n: b.symbols });
 }
 
 /** 연결 대상이 지금 없는 이유. 무엇을 고쳐야 하는지 사람과 AI에게 알리는 데 쓴다 */
@@ -78,6 +142,7 @@ export type MissingReason = 'noFile' | 'noMatch' | 'unsupported' | 'noSymbol';
 export function missingReason(db: Db, cover: CoverTarget): { reason: MissingReason; lang: string | null } | null {
   if (targetHash(db, cover) !== null) return null;
   if (cover.kind === 'glob') return { reason: 'noMatch', lang: null };
+  if (cover.kind === 'structure') return { reason: coverScope(cover.kind, cover.key).isGlob ? 'noMatch' : 'noFile', lang: null };
   const file = cover.kind === 'symbol' ? cover.key.split('#')[0]! : cover.key;
   const row = db.get<{ lang: string | null; parse_status: string }>('SELECT lang, parse_status FROM files WHERE path = ?', file);
   if (!row) return { reason: 'noFile', lang: null };
@@ -99,7 +164,10 @@ export interface CoverIssue {
 export function coverIssue(db: Db, cover: CoverTarget): CoverIssue | null {
   const miss = missingReason(db, cover);
   if (!miss) return null;
-  const candidates = miss.reason === 'unsupported' ? [cover.key.split('#')[0]!] : similarTargets(db, cover.key);
+  const candidates =
+    miss.reason === 'unsupported' ? [cover.key.split('#')[0]!]
+    : cover.kind === 'structure' ? similarTargets(db, coverScope(cover.kind, cover.key).path).filter(c => !c.includes('#')).map(c => STRUCTURE_PREFIX + c)
+    : similarTargets(db, cover.key);
   return { target: cover.key, ...miss, candidates };
 }
 

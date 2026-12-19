@@ -9,7 +9,7 @@ created_at: 2026-12-18
 
 # MCP·CLI·설치
 
-AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.ts`만 부른다.
+AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 core의 api 모듈(api.ts)만 부른다([[DEC-021]]).
 
 ## MCP 도구 (`src/mcp/server.ts`)
 

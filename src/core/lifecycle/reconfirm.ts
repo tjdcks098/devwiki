@@ -14,7 +14,7 @@ import { DevWikiError } from '../errors.ts';
 import type { Translate } from '../i18n/index.ts';
 import { updateDocFile } from '../intent/doclog.ts';
 import { currentMilestones } from '../intent/milestones.ts';
-import { TYPE_INFO, type Applicability, type CoverTarget, type DocType } from '../intent/model.ts';
+import { coverScope, TYPE_INFO, type Applicability, type CoverTarget, type DocType } from '../intent/model.ts';
 import { coversPath } from '../link/links.ts';
 import type { WikiPaths } from '../paths.ts';
 import { clipText, summaryOf } from '../render/text.ts';
@@ -164,11 +164,12 @@ export function usedDocIds(ctx: LifecycleCtx): Set<string> {
     const anyChanged = pathsMatcher(changed);
     const globHit = new Map<string, boolean>();
     const hit = (kind: CoverTarget['kind'], target: string): boolean => {
-      if (kind !== 'glob') return changed.has(target.split('#')[0]!);
-      let found = globHit.get(target);
+      const scope = coverScope(kind, target);
+      if (!scope.isGlob) return changed.has(scope.path);
+      let found = globHit.get(scope.path);
       if (found === undefined) {
-        found = anyChanged(target);
-        globHit.set(target, found);
+        found = anyChanged(scope.path);
+        globHit.set(scope.path, found);
       }
       return found;
     };
@@ -206,14 +207,14 @@ export interface AreaNote {
 
 /** 파일 문맥용: 이 파일들이 glob으로 걸린 수명 관리 결정의 새 영역에 있는지 */
 export function newAreaNotes(db: Db, paths: readonly string[]): AreaNote[] {
-  const rows = db.all<{ doc_id: string; target: string; strength: string | null; decided_at: string | null; applicability: string | null }>(
-    `SELECT l.doc_id, l.target, d.strength, d.decided_at, d.applicability FROM links l JOIN intent_docs d ON d.id = l.doc_id
-     WHERE l.target_kind = 'glob' AND l.source = 'covers' AND d.status = 'accepted' AND d.type IN (${LIFECYCLE_SQL})`,
+  const rows = db.all<{ doc_id: string; target_kind: CoverTarget['kind']; target: string; strength: string | null; decided_at: string | null; applicability: string | null }>(
+    `SELECT l.doc_id, l.target_kind, l.target, d.strength, d.decided_at, d.applicability FROM links l JOIN intent_docs d ON d.id = l.doc_id
+     WHERE l.target_kind IN ('glob', 'structure') AND l.source = 'covers' AND d.status = 'accepted' AND d.type IN (${LIFECYCLE_SQL})`,
   );
   const out: AreaNote[] = [];
   for (const r of rows) {
     for (const p of paths) {
-      if (!coversPath('glob', r.target, p)) continue;
+      if (!coversPath(r.target_kind, r.target, p)) continue;
       const area = areaFor(db, r, p);
       if (area && !out.some(o => o.doc === r.doc_id && o.area === area)) out.push({ doc: r.doc_id, strength: r.strength ?? 'should', area });
     }
@@ -223,9 +224,9 @@ export function newAreaNotes(db: Db, paths: readonly string[]): AreaNote[] {
 
 /** must 결정의 새 영역 전부 (재확인함에 계산해 넣는다) */
 function mustAreas(db: Db): { doc: string; area: string; since: string }[] {
-  const rows = db.all<{ doc_id: string; target: string; decided_at: string | null; applicability: string | null }>(
-    `SELECT l.doc_id, l.target, d.decided_at, d.applicability FROM links l JOIN intent_docs d ON d.id = l.doc_id
-     WHERE l.target_kind = 'glob' AND l.source = 'covers' AND d.status = 'accepted' AND d.strength = 'must' AND d.type IN (${LIFECYCLE_SQL})`,
+  const rows = db.all<{ doc_id: string; target_kind: CoverTarget['kind']; target: string; decided_at: string | null; applicability: string | null }>(
+    `SELECT l.doc_id, l.target_kind, l.target, d.decided_at, d.applicability FROM links l JOIN intent_docs d ON d.id = l.doc_id
+     WHERE l.target_kind IN ('glob', 'structure') AND l.source = 'covers' AND d.status = 'accepted' AND d.strength = 'must' AND d.type IN (${LIFECYCLE_SQL})`,
   );
   const files = db.all<{ path: string }>('SELECT path FROM files').map(f => f.path);
   const out: { doc: string; area: string; since: string }[] = [];
@@ -233,7 +234,7 @@ function mustAreas(db: Db): { doc: string; area: string; since: string }[] {
     const dirs = newDirs(db, r.decided_at);
     if (!dirs.size) continue;
     for (const f of files) {
-      if (!coversPath('glob', r.target, f)) continue;
+      if (!coversPath(r.target_kind, r.target, f)) continue;
       const area = areaFor(db, r, f, dirs);
       if (area && !out.some(o => o.doc === r.doc_id && o.area === area)) out.push({ doc: r.doc_id, area, since: dirs.get(area)! });
     }

@@ -1,0 +1,204 @@
+# AI가 제안해 사람의 승인을 기다리는 연결 변경(covers 더하기·빼기)입니다. DevWiki가 관리합니다.
+# GUI 검토 탭의 "연결 제안"이나 devwiki accept/reject LINK-NNN으로 처리합니다.
+
+- id: LINK-001
+  doc: DEC-001
+  add:
+    - structure:src/core/push/**
+    - structure:src/hooks/**
+  remove:
+    - src/core/push/**
+    - src/hooks/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. hook과 파일로 주입하는 방식은 구조(어디서 무엇을
+    부르나) 규칙이다.
+  at: 2026-12-19
+- id: LINK-002
+  doc: DEC-004
+  add:
+    - structure:src/core/intent/**
+  remove:
+    - src/core/intent/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. Markdown 원본·DB 캐시라는 배치 규칙이다.
+  at: 2026-12-19
+- id: LINK-003
+  doc: DEC-010
+  add:
+    - structure:src/core/i18n/**
+  remove:
+    - src/core/i18n/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 문구는 카탈로그 파일에 모은다는 배치 규칙이다.
+  at: 2026-12-19
+- id: LINK-004
+  doc: DEC-020
+  add:
+    - src/web/ui/api.ts#get
+    - src/web/ui/api.ts#post
+    - src/web/ui/api.ts#reloadIfServerRestarted
+  remove:
+    - src/web/ui/api.ts
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 화면 쪽에서 이 결정이 다루는 것은 토큰을 붙여 요청하는
+    get·post와 서버 재시작 때 토큰을 다시 받는 함수뿐이다.
+  at: 2026-12-19
+- id: LINK-005
+  doc: DEC-021
+  add:
+    - structure:src/core/api.ts
+    - structure:src/cli/**
+    - structure:src/git/**
+    - structure:src/hooks/**
+    - structure:src/mcp/**
+    - structure:src/web/**
+  remove:
+    - src/core/api.ts
+    - src/cli/**
+    - src/git/**
+    - src/hooks/**
+    - src/mcp/**
+    - src/web/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 도메인 로직은 core/api에만, 어댑터는 어댑터
+    모듈에 둔다는 레이어 경계 규칙이라, 파일 배치와 import가 바뀔 때만 볼 일이다.
+  at: 2026-12-19
+- id: LINK-006
+  doc: DEC-032
+  add:
+    - structure:src/web/ui/**
+  remove:
+    - src/web/ui/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 주제 페이지를 뼈대로 보이는 화면 구성 규칙이다. 화면
+    전체 내용이 아니라 구성(파일·import)만 본다.
+  at: 2026-12-19
+- id: LINK-007
+  doc: DEC-035
+  add:
+    - src/web/ui/api.ts#onWikiChange
+  remove:
+    - src/web/ui/api.ts
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 화면 쪽 SSE 구독은 onWikiChange 하나다.
+  at: 2026-12-19
+- id: LINK-008
+  doc: DEC-037
+  add:
+    - structure:src/core/wiki/**
+  remove:
+    - src/core/wiki/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 위키 기능은 src/core/wiki/에 모은다는 배치 규칙이다.
+  at: 2026-12-19
+- id: LINK-009
+  doc: DEC-049
+  add:
+    - structure:src/core/report/**
+  remove:
+    - src/core/report/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 보고서 조립을 report 모듈에 두는 배치 규칙이다.
+    본문 가두기는 report-frame.ts 파일 연결이 그대로 본다.
+  at: 2026-12-19
+- id: LINK-010
+  doc: DEC-057
+  add:
+    - structure:src/core/code/languages/**
+  remove:
+    - src/core/code/languages/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 언어마다 모듈 하나에 모은다는 배치 규칙이다.
+  at: 2026-12-19
+- id: LINK-011
+  doc: DEC-069
+  add:
+    - src/core/code/history.ts#gitBlobs
+  remove:
+    - src/core/code/history.ts
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. history.ts에서 spawn을 직접 부르는 곳은
+    gitBlobs뿐이고, 나머지 git 호출은 page.ts의 git(파일 연결)을 거친다.
+  at: 2026-12-19
+- id: LINK-012
+  doc: DEC-075
+  add:
+    - structure:src/core/usage/**
+  remove:
+    - src/core/usage/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 효과 검증 모듈을 남기거나 빼는 배치의 일이다.
+  at: 2026-12-19
+- id: LINK-013
+  doc: DEC-083
+  add:
+    - src/web/ui/main.tsx#NAV
+    - src/web/ui/main.tsx#App
+  remove:
+    - src/web/ui/main.tsx
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 여덟 탭 구성은 NAV(탭 목록)와 App(주소→탭)이 정한다.
+  at: 2026-12-19
+- id: LINK-014
+  doc: DEC-084
+  add:
+    - structure:src/core/lifecycle/**
+  remove:
+    - src/core/lifecycle/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 수명 관리를 lifecycle 모듈에 두는 배치
+    규칙이다. 세부 동작은 이미 심볼 연결이 본다.
+  at: 2026-12-19
+- id: LINK-015
+  doc: DEC-087
+  add:
+    - structure:src/core/tasks/**
+  remove:
+    - src/core/tasks/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. AI 작업 큐를 tasks 모듈에 두는 배치 규칙이다.
+  at: 2026-12-19
+- id: LINK-016
+  doc: DEC-089
+  add:
+    - structure:queries/**
+    - structure:src/core/code/languages/**
+  remove:
+    - queries/**
+    - src/core/code/languages/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 언어마다 쿼리 파일과 공통 엔진을 두는 배치 규칙이다.
+  at: 2026-12-19
+- id: LINK-017
+  doc: DEC-092
+  add:
+    - src/web/ui/main.tsx#ReportFrame
+  remove:
+    - src/web/ui/main.tsx
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. main.tsx에서 이 결정이 다루는 것은 보고서
+    iframe을 되돌리는 ReportFrame뿐이다.
+  at: 2026-12-19
+- id: LINK-018
+  doc: DEC-093
+  add:
+    - src/core/lifecycle/reconfirm.ts#locked
+    - src/core/lifecycle/reconfirm.ts#saveState
+  remove:
+    - src/core/lifecycle/reconfirm.ts
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. reconfirm.ts에서 잠금 안 읽고 쓰기는
+    locked와 saveState가 맡는다.
+  at: 2026-12-19
+- id: LINK-019
+  doc: DEC-099
+  add:
+    - src/core/code/history.ts#fileHistory
+    - src/core/code/history.ts#workingChanges
+    - src/core/code/history.ts#codeActivity
+    - src/core/code/history.ts#latestChanges
+    - src/core/code/history.ts#symbolChanges
+  remove:
+    - src/core/code/history.ts
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. history.ts에서 git 경로를 루트
+    기준(--relative)으로 받는 함수들이다.
+  at: 2026-12-19
+- id: LINK-020
+  doc: GOAL-003
+  add:
+    - structure:src/core/code/**
+  remove:
+    - src/core/code/**
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. 자동 갱신을 맡는 code 모듈 전체의 구성만 본다.
+  at: 2026-12-19
+- id: LINK-021
+  doc: GOAL-004
+  add:
+    - structure:src/core/api.ts
+  remove:
+    - src/core/api.ts
+  reason: 넓은 연결이라 작은 수정마다 stale이 되어 내용 없는 해소를 낳았다. AI와 GUI가 같은 api를 부른다는 것은
+    구조(import) 규칙이다.
+  at: 2026-12-19

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
-import { NARRATIVE_TYPES, NARRATIVE_TYPES_SQL } from '../intent/model.ts';
+import { coverScope, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, type CoverTarget } from '../intent/model.ts';
 import { coversPath, crowdedSymbols, type LinkState } from '../link/links.ts';
 import { sha1 } from '../code/extract.ts';
 import { isExcluded } from '../code/files.ts';
@@ -51,7 +51,7 @@ const supersederOf = (db: Db, id: string): DocBrief | null =>
 
 interface LinkRowDb {
   doc_id: string;
-  target_kind: 'file' | 'glob' | 'symbol';
+  target_kind: CoverTarget['kind'];
   target: string;
   state: LinkState;
   source: string;
@@ -72,10 +72,11 @@ function filesOf(db: Db, links: readonly Pick<LinkRowDb, 'target_kind' | 'target
   const all = db.all<{ path: string }>('SELECT path FROM files').map(f => f.path);
   const out = new Set<string>();
   for (const l of links) {
-    if (l.target_kind === 'glob') {
-      for (const f of all) if (coversPath('glob', l.target, f)) out.add(f);
+    const scope = coverScope(l.target_kind, l.target);
+    if (scope.isGlob) {
+      for (const f of all) if (coversPath('glob', scope.path, f)) out.add(f);
     } else {
-      out.add(l.target_kind === 'symbol' ? l.target.split('#')[0]! : l.target);
+      out.add(scope.path);
     }
   }
   return out;

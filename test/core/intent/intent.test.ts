@@ -52,13 +52,13 @@ test('결정은 제안으로, 스펙은 바로 기록한다', async () => {
   const { root, wiki } = setupFixtureWiki();
   const dec = writeIntentDoc(wiki, { type: 'decision', title: '결정', covers: ['src/**'] }, NOW);
   // 코드 인덱스를 만들기 전이라 src/**에 맞는 파일이 없다고 알린다 (경고만, 저장은 그대로)
-  assert.deepEqual(dec, { id: 'DEC-001', path: '.devwiki/proposals/DEC-001.md', status: 'proposed', coverIssues: [{ target: 'src/**', reason: 'noMatch', lang: null, candidates: [] }], warnings: [] });
+  assert.deepEqual(dec, { id: 'DEC-001', path: '.devwiki/proposals/DEC-001.md', status: 'proposed', coverIssues: [{ target: 'src/**', reason: 'noMatch', lang: null, candidates: [] }], broadCovers: [], warnings: [] });
   assert.deepEqual(frontmatter(root, dec.path), {
     id: 'DEC-001', type: 'decision', status: 'proposed', title: '결정', covers: ['src/**'], strength: 'should', proposed_at: '2026-12-17',
   });
 
   const spec = writeIntentDoc(wiki, { type: 'spec', title: '스펙', covers: [{ symbol: 'src/types.ts#User' }] }, NOW);
-  assert.deepEqual(spec, { id: 'SPEC-001', path: '.devwiki/docs/specs/SPEC-001.md', status: 'accepted', coverIssues: [{ target: 'src/types.ts#User', reason: 'noFile', lang: null, candidates: [] }], warnings: [] });
+  assert.deepEqual(spec, { id: 'SPEC-001', path: '.devwiki/docs/specs/SPEC-001.md', status: 'accepted', coverIssues: [{ target: 'src/types.ts#User', reason: 'noFile', lang: null, candidates: [] }], broadCovers: [], warnings: [] });
   assert.deepEqual(frontmatter(root, spec.path)['covers'], [{ symbol: 'src/types.ts#User' }]);
   assert.equal(frontmatter(root, spec.path)['strength'], undefined, '수명 관리 대상이 아니면 strength를 쓰지 않는다');
 
@@ -150,7 +150,7 @@ test('미결 결정은 승인 없이 docs/에 기록되고, 그것을 대체하�
   const { root, wiki } = setupFixtureWiki();
   await refreshWiki(wiki, { now: NOW });
   const open = writeIntentDoc(wiki, { type: 'decision', open: true, title: '캐시를 쓸까', covers: ['src/util/**'] }, NOW);
-  assert.deepEqual(open, { id: 'DEC-001', path: '.devwiki/docs/decisions/DEC-001.md', status: 'open', coverIssues: [], warnings: [] });
+  assert.deepEqual(open, { id: 'DEC-001', path: '.devwiki/docs/decisions/DEC-001.md', status: 'open', coverIssues: [], broadCovers: [], warnings: [] });
   const fm = frontmatter(root, open.path);
   assert.equal(fm['deferred_at'], '2026-12-17');
   assert.equal(fm['strength'], undefined, '미결에는 강도가 없다');

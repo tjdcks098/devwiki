@@ -2,7 +2,7 @@
 import type { PushMode } from '../config/index.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
-import { NARRATIVE_TYPES_SQL, parseCover } from '../intent/model.ts';
+import { NARRATIVE_TYPES_SQL, parseCover, type CoverTarget } from '../intent/model.ts';
 import { coverIssue, coversPath, describeCoverIssue, type CoverIssue } from '../link/links.ts';
 import type { WikiPaths } from '../paths.ts';
 import { renderFileContext } from '../render/context.ts';
@@ -295,7 +295,7 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
 
 interface LinkRow {
   doc_id: string;
-  target_kind: 'file' | 'glob' | 'symbol';
+  target_kind: CoverTarget['kind'];
   target: string;
   state: string;
   reviewed_hash: string | null;

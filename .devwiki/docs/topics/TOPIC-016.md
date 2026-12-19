@@ -25,7 +25,7 @@ GUI를 보려고 서버를 손으로 켜지 않게 하는 편의 기능이다. �
 
 ## 프로젝트 메뉴
 
-- **프로젝트 메뉴**(`ProjectMenu`, `src/web/ui/main.tsx`): 프로젝트 GUI 상단의 프로젝트 이름이 드롭다운 메뉴다.
+- **프로젝트 메뉴**(`src/web/ui/main.tsx#ProjectMenu`): 프로젝트 GUI 상단의 프로젝트 이름이 드롭다운 메뉴다.
   - 등록된 프로젝트를 실행 상태와 함께 보이고, 누르면 현재 창에서, 옆의 "새 창"은 새 앱 창으로 그 프로젝트를 연다.
   - 맨 아래 "프로젝트 허브로 이동"이 허브로 간다(꺼졌으면 띄운다). 예전의 "← DevWiki" 링크는 뒤로 가기와 헷갈려 없앴다.
   - 목록과 이동은 그 프로젝트 서버가 맡는다(`GET /api/projects`, `POST /api/switch`). 허브와 같은 `describeProjects`·`openProject`(`src/web/launch.ts`)를 쓴다. 허브 API는 주소가 달라 브라우저가 막고 허브 토큰이 필요해 쓰지 않는다.
@@ -39,7 +39,7 @@ GUI를 보려고 서버를 손으로 켜지 않게 하는 편의 기능이다. �
 - **dev 감시**: CLI를 소스(`.ts`)로 실행하면 런처가 서버·허브를 `src/web/devwatch.ts` 아래에서 띄운다(`isDevCli`). 감시 스크립트는 띄울 CLI 옆(`<cli>/../../web/devwatch.ts`)에서 찾는다. 고정본 서버가 프로젝트 메뉴로 앱 CLI(dev)를 띄울 때도 감시가 붙게 하기 위해서다(전에는 띄우는 쪽 위치로 찾아, 고정본 안에 없는 .ts를 못 찾고 감시 없이 떴다. 그러면 화면은 새로 빌드되고 서버는 옛 코드라 어긋난다).
   - 서버 코드(`src/**/*.ts`, 화면 제외)나 빌드한 화면(`web-dist/assets`의 해시 이름)이 바뀌면 서버를 다시 띄운다.
   - dev 허브는 `vite build --watch`도 함께 돌린다.
-  - 페이지는 SSE가 다시 이어질 때 `/api/hello`의 pid가 바뀌었고 `dev`이면 스스로 새로 고친다(`reloadIfServerRestarted`, `src/web/ui/api.ts`). dev가 아닌 재시작은 새로 고치지 않고 새 쓰기 토큰만 다시 받아 쓰던 입력을 지킨다. 같은 포트에 다른 프로젝트의 서버가 떴으면(`root`가 다름) 새로 고친다([[DEC-101]] 제안).
+  - 페이지는 SSE가 다시 이어질 때 `/api/hello`의 pid가 바뀌었고 `dev`이면 스스로 새로 고친다(`src/web/ui/api.ts#reloadIfServerRestarted`). dev가 아닌 재시작은 새로 고치지 않고 새 쓰기 토큰만 다시 받아 쓰던 입력을 지킨다. 같은 포트에 다른 프로젝트의 서버가 떴으면(`root`가 다름) 새로 고친다([[DEC-101]] 제안).
   - 서버가 정상 종료(유휴 종료)하면 감시도 끝난다. 오류로 끝나면 5분 동안 다음 변경을 기다린다.
   - `node --watch`는 서버가 끝나도 남아 유휴 종료가 무너져 쓰지 않는다. 테스트는 `DEVWIKI_DEVWATCH=0`으로 끈다.
   - dev 허브가 떠 있으면 그 `vite build --watch`가 빌드를 맡는다. 이때 손으로 `vite build`를 돌리면 "Found another Vite build process"로 실패한다. 감시가 만든 결과(`web-dist`)를 쓰면 된다.

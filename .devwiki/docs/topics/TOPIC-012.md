@@ -9,7 +9,7 @@ created_at: 2026-12-18
 
 # 커밋 전 변경 검토
 
-최근 탭의 "커밋 전 변경"(`#/recent/changes`, `GET /api/changes`, `src/core/code/history.ts`의 `workingChanges`)은 커밋하기 전에 AI 작업을 한곳에서 훑는 화면이다. 홈의 마지막 숫자 카드 "안 본 커밋 전 변경"도 여기로 온다.
+최근 탭의 "커밋 전 변경"(`#/recent/changes`, `GET /api/changes`, `src/core/code/history.ts#workingChanges`)은 커밋하기 전에 AI 작업을 한곳에서 훑는 화면이다. 홈의 마지막 숫자 카드 "안 본 커밋 전 변경"도 여기로 온다.
 
 ## 목록
 

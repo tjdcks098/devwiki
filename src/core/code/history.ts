@@ -7,7 +7,7 @@ import { DevWikiError } from '../errors.ts';
 import type { Db } from '../db/adapter.ts';
 import { git, lit, revPath } from '../wiki/page.ts';
 import { coversPath } from '../link/links.ts';
-import { ENDED_STATUSES_SQL, type CoverTarget } from '../intent/model.ts';
+import { coverScope, ENDED_STATUSES_SQL, type CoverTarget } from '../intent/model.ts';
 import { readCodeText, realInside } from './source.ts';
 import { gitStatus, isExcluded } from './files.ts';
 import type { ExtractedSymbol } from './extract.ts';
@@ -330,7 +330,10 @@ export function codeActivity(db: Db, root: string, docId: string): CodeActivity 
     ...docs,
   );
   if (links.length === 0) return { available: true, docs, commits: [], more: false };
-  const specs = [...new Set(links.map(l => (l.target_kind === 'glob' ? `:(glob)${l.target}` : l.target.split('#')[0]!)))];
+  const specs = [...new Set(links.map(l => {
+    const scope = coverScope(l.target_kind, l.target);
+    return scope.isGlob ? `:(glob)${scope.path}` : scope.path;
+  }))];
   const out = git(root, ['log', '--no-merges', '--relative', `-n${ACTIVITY_LIMIT + 1}`, '--format=%x1e%H%x1f%an%x1f%aI%x1f%s', '--name-only', '--', ...specs]);
   if (out === undefined) return { available: false, docs, commits: [], more: false };
   const commits: ActivityCommit[] = [];
@@ -416,7 +419,8 @@ export function lastCodeChanges(db: Db, root: string): { available: boolean; doc
   };
   for (const l of db.all<{ doc_id: string; target_kind: CoverTarget['kind']; target: string }>('SELECT doc_id, target_kind, target FROM links')) {
     const entry = (docs[l.doc_id] ??= { at: null, uncommitted: false });
-    const paths = l.target_kind === 'glob' ? hitsOf(l.target) : [l.target.split('#')[0]!];
+    const scope = coverScope(l.target_kind, l.target);
+    const paths = scope.isGlob ? hitsOf(scope.path) : [scope.path];
     for (const path of paths) {
       const at = latest.get(path);
       if (at && (!entry.at || at > entry.at)) entry.at = at;

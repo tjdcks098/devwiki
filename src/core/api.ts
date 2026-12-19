@@ -34,7 +34,7 @@ import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
 import { gitChangedFiles, isExcluded } from './code/files.ts';
-import { coverIssue, coversPath, targetHash, type CoverIssue } from './link/links.ts';
+import { broadCover, coverIssue, coversPath, targetHash, type BroadCover, type CoverIssue } from './link/links.ts';
 export {
   devwikiHome,
   findProject,
@@ -51,8 +51,8 @@ export {
   unregisterProject,
   type RegisteredProject,
 } from './registry.ts';
-export { CROWDED_SYMBOL_DOCS, describeCoverIssue, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
-import { ENDED_STATUSES, NARRATIVE_TYPES_SQL, parseCover, type CoverTarget, type DocStatus } from './intent/model.ts';
+export { CROWDED_SYMBOL_DOCS, describeBroadCover, describeCoverIssue, type BroadCover, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
+import { ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchCode, searchDocs, similarTargets, type CodeHit, type DocHit } from './search.ts';
@@ -234,6 +234,8 @@ export interface LinkChangeResult {
   skipped: string[];
   /** 더한 대상 중 지금 코드에서 찾지 못한 것 */
   coverIssues: CoverIssue[];
+  /** 더한 대상 중 넓은 연결 */
+  broadCovers: BroadCover[];
 }
 
 /**
@@ -252,6 +254,7 @@ export function proposeLinkChange(wiki: Wiki, input: LinkChangeInput, now = new 
     removed: change.remove.map(c => c.key),
     skipped: change.skipped,
     coverIssues: change.add.flatMap(c => coverIssue(wiki.db, c) ?? []),
+    broadCovers: change.add.flatMap(c => broadCover(wiki.db, c, NARRATIVE_TYPES.includes(change.doc.type)) ?? []),
   };
 }
 
@@ -303,14 +306,19 @@ function warningsFor(wiki: Wiki, docPath: string): DocWarning[] {
   return docWarnings(wiki.db, wiki.root, loadDocs(wiki.paths)).filter(w => w.path === docPath);
 }
 
-export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), source = 'api'): WrittenDoc & { coverIssues: CoverIssue[]; warnings: DocWarning[] } {
+export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), source = 'api'): WrittenDoc & { coverIssues: CoverIssue[]; broadCovers: BroadCover[]; warnings: DocWarning[] } {
   const written = createDoc(wiki.paths, input, now);
   syncIntentDocs(wiki, now);
   // 제안 시각은 "제안 처리 지연"(축적 지표)을 재는 데 쓴다.
   logUsage(wiki.paths.usageLog, { type: 'intent', action: written.status === 'proposed' ? 'propose' : written.status === 'open' ? 'open' : 'record', id: written.id, docType: input.type, source }, now);
   const covers = (input.covers ?? []).flatMap(raw => parseCover(raw) ?? []);
   // 적은 대로 저장하되(앞으로 만들 코드일 수 있다) 고칠 수 있게 이유와 후보를 알린다 (DEC-054)
-  return { ...written, coverIssues: covers.flatMap(c => coverIssue(wiki.db, c) ?? []), warnings: warningsFor(wiki, written.path) };
+  return {
+    ...written,
+    coverIssues: covers.flatMap(c => coverIssue(wiki.db, c) ?? []),
+    broadCovers: covers.flatMap(c => broadCover(wiki.db, c, NARRATIVE_TYPES.includes(input.type)) ?? []),
+    warnings: warningsFor(wiki, written.path),
+  };
 }
 
 /** 승인·거절은 사람의 사용 지표(M1-PLAN.md §3.1 "사람 사용")라 기록한다. source는 cli·gui 등이다. */
@@ -845,6 +853,8 @@ async function withSymbols(diff: ReviewDiff): Promise<ReviewDiff> {
   if (diff.files.length === 0) return diff;
   const parsers = await loadParsers();
   for (const f of diff.files) {
+    // 구조 연결의 가상 파일(구조 글)은 코드가 아니다
+    if (f.path.startsWith(STRUCTURE_PREFIX)) continue;
     if ((f.before === null && f.change !== 'added') || (f.after === null && f.change !== 'removed')) continue;
     f.symbols = symbolChangesOfTexts(parsers, f.path, f.before ?? '', f.after ?? '');
   }
@@ -1367,7 +1377,7 @@ export async function getWikiReport(wiki: Wiki, id: string): Promise<ReportView>
     .map(r => ({ ...r, title: docs.get(r.docId)?.title ?? r.docId }));
   const files = report.session.files;
   const stale = wiki.db
-    .all<{ doc_id: string; title: string; target_kind: 'file' | 'glob' | 'symbol'; target: string }>(
+    .all<{ doc_id: string; title: string; target_kind: CoverTarget['kind']; target: string }>(
       "SELECT l.doc_id, d.title, l.target_kind, l.target FROM links l JOIN intent_docs d ON d.id = l.doc_id WHERE l.state = 'stale' ORDER BY l.doc_id, l.target",
     )
     .filter(l => files.some(f => coversPath(l.target_kind, l.target, f)))

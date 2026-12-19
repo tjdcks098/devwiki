@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import type { Db } from '../db/adapter.ts';
-import { NARRATIVE_TYPES, type CoverTarget } from '../intent/model.ts';
+import { coverScope, NARRATIVE_TYPES, type CoverTarget } from '../intent/model.ts';
 import { splitFrontmatter } from '../intent/parse.ts';
 import { coversPath } from '../link/links.ts';
 import { loadReviews, type Reviews } from '../link/reviews.ts';
@@ -123,8 +123,8 @@ interface LinkTarget {
 
 /** git pathspec. glob은 펼치지 않고 git의 glob 매직으로 넘겨 인자 수를 작게 유지한다 */
 function pathspecOf(l: Pick<LinkTarget, 'kind' | 'target'>): string {
-  if (l.kind === 'glob') return `:(glob)${l.target}`;
-  return `:(literal)${l.kind === 'symbol' ? l.target.split('#')[0]! : l.target}`;
+  const scope = coverScope(l.kind, l.target);
+  return scope.isGlob ? `:(glob)${scope.path}` : `:(literal)${scope.path}`;
 }
 
 function gitEvents(
@@ -150,7 +150,7 @@ function gitEvents(
     files.filter(f =>
       stale.some(l => {
         const reviewed = reviews[l.docId]?.[l.target]?.reviewed_at;
-        return coversPath(l.kind, l.kind === 'symbol' ? l.target.split('#')[0]! : l.target, f) && (day === null || !reviewed || day > reviewed);
+        return coversPath(l.kind, l.target, f) && (day === null || !reviewed || day > reviewed);
       }),
     );
   const split = (files: string[], day: string | null) => {

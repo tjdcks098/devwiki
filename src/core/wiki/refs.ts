@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import type { Db } from '../db/adapter.ts';
-import { coversPath } from '../link/links.ts';
+import { BROAD_COVER_SYMBOLS, coversPath } from '../link/links.ts';
 import { ACTIVE_STATUSES, ENDED_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import type { DocWarning } from '../intent/parse.ts';
 import { dirOf, stemOf } from '../code/languages/paths.ts';
@@ -271,6 +271,23 @@ const UNKNOWN_CONST_KEYS: ReadonlySet<string> = new Set(['intent.warn.unknownCon
  * 색인에 없는 이름이라도 코드 본문에 나오면(환경 변수 이름 등) 실제로 있는 이름이라 경고하지 않는다.
  * 파일을 읽으므로 hook마다 도는 동기화가 아니라 현황·제안·문서 편집 때만 부른다.
  */
+/**
+ * 주제 본문의 넓은 파일 링크. 본문에 쓴 파일 경로는 그 파일 전체 연결이 되어(DEC-033), 심볼이 많은 파일이면
+ * 작은 수정마다 주제가 stale이 된다. 설명하는 심볼로 고치라고 알린다 (DEC-106의 넓은 연결과 같은 기준)
+ */
+export function broadBodyLinkWarnings(db: Db, docs: readonly IntentDoc[]): DocWarning[] {
+  const out: DocWarning[] = [];
+  for (const doc of docs) {
+    if (doc.type !== 'topic' || ENDED_STATUSES.includes(doc.status)) continue;
+    for (const c of bodyCovers(db, doc)) {
+      if (c.kind !== 'file') continue;
+      const n = db.get<{ n: number }>('SELECT count(*) AS n FROM symbols WHERE file = ?', c.key)?.n ?? 0;
+      if (n >= BROAD_COVER_SYMBOLS) out.push({ path: doc.path, key: 'intent.warn.broadBodyLink', params: { path: doc.path, target: c.key, n } });
+    }
+  }
+  return out;
+}
+
 export function constRefWarnings(db: Db, root: string, docs: readonly IntentDoc[]): DocWarning[] {
   const warnings = docs.filter(d => !ENDED_STATUSES.includes(d.status)).flatMap(d => bodyConstRefs(db, d).warnings);
   const unknown = new Set(warnings.filter(w => UNKNOWN_CONST_KEYS.has(w.key)).map(w => String(w.params['name'])));

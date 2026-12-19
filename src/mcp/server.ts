@@ -30,6 +30,7 @@ import {
   proposeLinkChange,
   writeWikiReport,
   type Wiki,
+  describeBroadCover,
   describeCoverIssue,
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
@@ -153,6 +154,8 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         // 찾지 못한 연결과 문서 경고(틀린 상수 이름 등)는 그대로 저장되므로, 이 자리에서 알려야 AI가 바로 고친다
         const parts = [head];
         if (w.coverIssues.length) parts.push('', t('mcp.coverIssues', { path: w.path }), ...w.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`));
+        // 넓은 연결은 작은 수정마다 stale이 되어 내용 없는 해소를 낳는다. 저장은 하되 좁히게 알린다
+        if (w.broadCovers.length) parts.push('', ...w.broadCovers.map(b => `- ${describeBroadCover(t, b)}`));
         if (w.warnings.length) parts.push('', t('push.docWarnings', { items: w.warnings.map(x => `- ${t(x.key, x.params)}`).join('\n') }));
         // 본문에 쓴 코드 이름 중 용어가 없는 것: 등록해야 GUI가 사람이 읽는 말로 보인다
         const untermed = input.body ? untermedCodeNames(wiki, input.body) : [];
@@ -181,6 +184,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         if (r.skipped.length) parts.push(t('mcp.linkSkipped', { items: r.skipped.join(', ') }));
         // 찾지 못한 대상도 적은 대로 둔다(앞으로 만들 코드일 수 있다). 고칠 수 있게 이유와 후보를 알린다
         if (r.coverIssues.length) parts.push('', ...r.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`));
+        if (r.broadCovers.length) parts.push('', ...r.broadCovers.map(b => `- ${describeBroadCover(t, b)}`));
         return parts.join('\n');
       })(),
   );

@@ -41,7 +41,7 @@ created_at: 2026-12-18
 
 ## 수명 관리
 
-결정·목표·비목표가 지금도 맞는지 다시 묻는 시점과 기록이다(`src/core/lifecycle/reconfirm.ts`, [[DEC-084]] 제안, 설계는 PLAN.md §7).
+결정·목표·비목표가 지금도 맞는지 다시 묻는 시점과 기록이다(`src/core/lifecycle/reconfirm.ts#reconfirmStatus`, [[DEC-084]] 제안, 설계는 PLAN.md §7).
 
 - **쓰인 결정**(최근 30일 안에 파일 문맥으로 붙었거나 연결 코드가 git에서 바뀜)은 주기적으로 묻지 않는다. 확인일이 주기보다 오래됐으면 파일 문맥에 "지금 흐름과 맞는지 보라"를 붙인다.
 - **안 쓰인 결정**은 확인일 후 주기(`lifecycle.reconfirmDays`, 기본 30일)가 지나면 AI 선별 후보가 된다. AI가 `wiki_reconfirm_triage`로 후보와 흐름 요약을 받아 어긋나 보이는 것만 재확인함에 올린다. must를 세 번 연속 고르지 않으면 사람에게 올린다.

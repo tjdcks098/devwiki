@@ -1249,7 +1249,7 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
   const refMap = new Map(refs.map(r => [r.target, r.doc]));
   const codeFiles = new Set(
     // untracked(대체·거절 문서)는 대상이 있는지 따지지 않으므로 코드 링크를 달지 않는다
-    data.links.filter(l => l.state !== 'broken' && l.state !== 'missing' && l.state !== 'untracked' && l.kind !== 'glob').map(l => l.target.split('#')[0]!),
+    data.links.filter(l => l.state !== 'broken' && l.state !== 'missing' && l.state !== 'untracked' && l.kind !== 'glob' && l.kind !== 'structure').map(l => l.target.split('#')[0]!),
   );
   const linkCount = (state: string) => data.links.filter(l => l.state === state).length;
   // 위에는 개수만 둔다. 목록은 아래 섹션에 있고, 개수를 누르면 그 섹션으로 간다 (주소는 바꾸지 않는다)
@@ -1355,6 +1355,7 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
             {data.links.map(l => (
               <li key={l.target}>
                 {l.state === 'ok' ? <Dot tone="ok" title={t('gui.link.ok')} /> : <Badge kind="link" value={l.state} />} {l.source !== 'covers' && <Badge kind="source" value={l.source} />}{' '}
+                {l.kind === 'structure' && <span class="tag" title={t('gui.link.structureHint')}>{t('gui.link.structure')}</span>}{' '}
                 {codeFiles.has(l.target.split('#')[0]!) ? <a class="code-link" href={codeHref(l.target.split('#')[0]!, l.kind === 'symbol' ? l.target.slice(l.target.indexOf('#') + 1) : null)}><code>{l.target}</code></a> : <code>{l.target}</code>}
                 {codeFiles.has(l.target.split('#')[0]!) && (
                   <button class={`usage-toggle inline${codeOpen === l.target ? ' on' : ''}`} aria-expanded={codeOpen === l.target} onClick={() => setCodeOpen(o => (o === l.target ? null : l.target))}>

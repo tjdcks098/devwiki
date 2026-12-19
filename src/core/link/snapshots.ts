@@ -11,6 +11,7 @@ import { matchesPattern } from '../code/files.ts';
 import { sha1 } from '../code/extract.ts';
 import { lit } from '../wiki/page.ts';
 import { realInside } from '../code/source.ts';
+import { structureText } from './links.ts';
 import { loadReviews } from './reviews.ts';
 
 /** 이보다 큰 파일은 내용을 담지 않는다 (소스 보기와 같은 한도) */
@@ -19,6 +20,15 @@ const MAX_TEXT = 2 * 1024 * 1024;
 const DIFF_FILES = 30;
 /** git 기록에서 검토 당시 판을 찾을 때 거슬러 올라갈 커밋 수 */
 const GIT_SEARCH = 100;
+
+/**
+ * 구조 연결은 파일 내용 대신 구조 글(structureText) 하나를 가상 파일로 담는다. 경로는 연결 키, 해시는 그 글의 해시다.
+ * 그러면 담기·비교·화면이 파일 diff와 같은 길로 "생기고 없어진 파일·import"를 보인다
+ */
+function structureVersion(db: Db, key: string): { path: string; hash: string; text: string } | null {
+  const text = structureText(db, key);
+  return text === null ? null : { path: key, hash: sha1(text), text };
+}
 
 const filesOf = (db: Db, kind: string, key: string): { path: string; hash: string }[] => {
   if (kind === 'glob') return db.all<{ path: string; hash: string }>('SELECT path, hash FROM files ORDER BY path').filter(f => matchesPattern(f.path, key));
@@ -47,6 +57,13 @@ export function snapshotReviewed(db: Db, root: string): void {
   );
   if (missing.length === 0) return;
   for (const r of missing) {
+    if (r.target_kind === 'structure') {
+      const v = structureVersion(db, r.target);
+      if (!v || v.hash !== r.reviewed_hash) continue;
+      db.run('INSERT OR IGNORE INTO review_snapshots (target, target_hash, path, file_hash) VALUES (?, ?, ?, ?)', r.target, r.reviewed_hash, v.path, v.hash);
+      db.run('INSERT OR IGNORE INTO snapshot_texts (hash, text) VALUES (?, ?)', v.hash, v.text);
+      continue;
+    }
     const files = filesOf(db, r.target_kind, r.target);
     const texts: { path: string; hash: string; text: string | null }[] = [];
     let drifted = false;
@@ -164,6 +181,10 @@ function versionAt(db: Db, root: string, kind: string, target: string, hash: str
 
 /** 지금 파일들 */
 function currentVersion(db: Db, root: string, kind: string, target: string): Version[] {
+  if (kind === 'structure') {
+    const v = structureVersion(db, target);
+    return v ? [{ path: v.path, hash: v.hash, text: () => v.text }] : [];
+  }
   return filesOf(db, kind, target).map(f => ({
     path: f.path,
     hash: f.hash,

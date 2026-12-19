@@ -20,11 +20,11 @@ DevWiki는 바이브코딩에서 AI가 프로젝트의 방향을 잃지 않게 �
 
 ## 코드 배치
 
-모든 도메인 로직은 `src/core/`에 있고, 바깥에서는 `src/core/api.ts`만 부른다. 인터페이스별 어댑터는 따로 둔다.
+모든 도메인 로직은 `src/core/`에 있고, 바깥에서는 core의 api 모듈(api.ts)만 부른다([[DEC-021]]). 인터페이스별 어댑터는 따로 둔다.
 
 - Claude Code hook: `src/hooks/main.ts` → [[AI에게 밀어 넣기 (push)]]
 - MCP 서버, CLI, 설치: `src/mcp/server.ts`, `src/cli/commands.ts` → [[MCP·CLI·설치]]
-- 사람용 GUI: `src/web/server.ts`, `src/web/ui/main.tsx`, 프로젝트를 고르는 허브와 런처 `src/web/hub.ts`·`src/web/launch.ts` → [[GUI]]
+- 사람용 GUI: `src/web/server.ts`, `src/web/ui/main.tsx#App`, 프로젝트를 고르는 허브와 런처 `src/web/hub.ts`·`src/web/launch.ts` → [[GUI]]
 - git post-commit: `src/git/install.ts`
 
 AI와 사람은 같은 인덱스를 본다. GUI의 주제 페이지와 AI의 `wiki_page`가 같은 합성 결과를 쓰는 식이다.

@@ -1,5 +1,5 @@
 import type { Db } from '../db/adapter.ts';
-import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
+import { NARRATIVE_TYPES_SQL, type CoverTarget } from '../intent/model.ts';
 import { coversPath } from '../link/links.ts';
 import type { Translate } from '../i18n/index.ts';
 import { termsForFiles, type Glossary } from '../glossary/glossary.ts';
@@ -9,7 +9,7 @@ import { clipText, section, summaryOf } from './text.ts';
 
 interface LinkRow {
   doc_id: string;
-  target_kind: 'file' | 'glob' | 'symbol';
+  target_kind: CoverTarget['kind'];
   target: string;
   state: 'ok' | 'stale' | 'broken';
 }

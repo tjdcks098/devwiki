@@ -84,7 +84,8 @@ export interface Applicability {
   at: string | null;
 }
 
-export type CoverKind = 'file' | 'glob' | 'symbol';
+/** structure: 구조 연결. 파일 내용이 아니라 파일 목록과 import 관계가 바뀔 때만 stale이 된다 (레이어·경계 결정용) */
+export type CoverKind = 'file' | 'glob' | 'symbol' | 'structure';
 
 export interface CoverTarget {
   kind: CoverKind;
@@ -119,21 +120,40 @@ export interface IntentDoc {
 
 const GLOB_CHARS = /[*?[\]{}]/;
 
+/** 구조 연결의 문자열 표기와 키 접두어 ('structure:src/web/**') */
+export const STRUCTURE_PREFIX = 'structure:';
+
+/** 연결 대상이 다루는 경로: 심볼은 그 파일, 구조 연결은 접두어를 뗀 경로·glob. isGlob이면 path는 glob이다 */
+export function coverScope(kind: string, key: string): { path: string; isGlob: boolean } {
+  if (kind === 'symbol') return { path: key.slice(0, key.indexOf('#')), isGlob: false };
+  const path = kind === 'structure' ? key.slice(STRUCTURE_PREFIX.length) : key;
+  return { path, isGlob: kind === 'glob' || (kind === 'structure' && GLOB_CHARS.test(path)) };
+}
+
 /**
- * covers 항목 하나를 해석한다. 문자열이면 경로나 glob, '#'가 있으면 심볼이다.
- * { symbol: 'path#Name' } 형태도 받는다 (PLAN.md §4.1 예시 형식).
+ * covers 항목 하나를 해석한다. 문자열이면 경로나 glob, '#'가 있으면 심볼, 'structure:'로 시작하면 구조 연결이다.
+ * { symbol: 'path#Name' }, { structure: 'src/web/**' } 형태도 받는다 (PLAN.md §4.1 예시 형식).
  */
 export function parseCover(raw: unknown): CoverTarget | undefined {
   let text: string | undefined;
   let forceSymbol = false;
+  let structure = false;
   if (typeof raw === 'string') text = raw;
   else if (raw && typeof raw === 'object' && typeof (raw as { symbol?: unknown }).symbol === 'string') {
     text = (raw as { symbol: string }).symbol;
     forceSymbol = true;
+  } else if (raw && typeof raw === 'object' && typeof (raw as { structure?: unknown }).structure === 'string') {
+    text = (raw as { structure: string }).structure;
+    structure = true;
   }
   if (text === undefined) return undefined;
+  if (!structure && text.trim().startsWith(STRUCTURE_PREFIX)) {
+    text = text.trim().slice(STRUCTURE_PREFIX.length);
+    structure = true;
+  }
   const key = text.trim().replaceAll('\\', '/').replace(/^\.\//, '');
   if (!key) return undefined;
+  if (structure) return key.includes('#') ? undefined : { kind: 'structure', key: STRUCTURE_PREFIX + key };
   if (forceSymbol || key.includes('#')) {
     const [file, name] = key.split('#');
     return file && name ? { kind: 'symbol', key } : undefined;
@@ -142,6 +162,7 @@ export function parseCover(raw: unknown): CoverTarget | undefined {
 }
 
 /** 파일에 쓸 때의 covers 항목 형태. 심볼은 객체로 써서 사람이 읽을 때 구분되게 한다. */
-export function coverToYaml(cover: CoverTarget): string | { symbol: string } {
+export function coverToYaml(cover: CoverTarget): string | { symbol: string } | { structure: string } {
+  if (cover.kind === 'structure') return { structure: cover.key.slice(STRUCTURE_PREFIX.length) };
   return cover.kind === 'symbol' ? { symbol: cover.key } : cover.key;
 }

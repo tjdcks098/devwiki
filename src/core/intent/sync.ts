@@ -8,7 +8,7 @@ import { computeLinks, crowdedSymbols, inWatch, resolveLinks, writeLinks, type C
 import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
 import { pruneSnapshots, recordResolution, snapshotReviewed } from '../link/snapshots.ts';
 import type { WikiPaths } from '../paths.ts';
-import { constRefWarnings, extractDocRefs, resolveRef } from '../wiki/refs.ts';
+import { broadBodyLinkWarnings, constRefWarnings, extractDocRefs, resolveRef } from '../wiki/refs.ts';
 import { localDate } from '../time.ts';
 import { DOC_STATUSES, type DocStatus, type IntentDoc } from './model.ts';
 import type { DocWarning } from './parse.ts';
@@ -64,7 +64,7 @@ function readCache(db: Db): DocsCache | undefined {
  * 문서에서 인덱스를 만드는 규칙(문서 링크·본문 코드 링크 추출 등)이 바뀌면 올린다.
  * 지문에 섞여 있어, 파일이 그대로여도 새 규칙으로 다시 만든다 (코드 쪽 EXTRACTOR_VERSION과 같은 역할, DEC-011).
  */
-const INTENT_RULES_VERSION = 7;
+const INTENT_RULES_VERSION = 8;
 
 const fingerprintOf = (paths: WikiPaths) => `r${INTENT_RULES_VERSION}:${docsFingerprint(paths)}`;
 
@@ -281,7 +281,7 @@ export interface IntentStatus {
  * 동기화 결과(SyncResult)의 경고에는 넣지 않는다. 동기화는 편집마다 hook에서 돌아 코드 파일을 읽을 여유가 없다.
  */
 export function docWarnings(db: Db, root: string, loaded: LoadedDocs): DocWarning[] {
-  return [...loaded.warnings, ...constRefWarnings(db, root, loaded.docs)];
+  return [...loaded.warnings, ...constRefWarnings(db, root, loaded.docs), ...broadBodyLinkWarnings(db, loaded.docs)];
 }
 
 /** 인덱스 기준의 현황. 경고는 문서를 다시 읽어 구한다 (읽기만 하고 아무것도 쓰지 않는다). */
