@@ -18,7 +18,7 @@ import { fileCommitPatch, fileHistory, workingChanges, workingPatch, type FileHi
 import { errorLines, loadParsers, withTree } from './code/parser.ts';
 import { parseLangOf } from './code/lang.ts';
 import { languageById } from './code/languages/index.ts';
-import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, writeConfigValue, type Config, type PushMode } from './config/index.ts';
+import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, writeConfigSection, type Config, type PushMode } from './config/index.ts';
 import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
@@ -585,8 +585,8 @@ export function setReviewWatch(wiki: Wiki, path: string, on: boolean): string[] 
     ? [...current.filter(p => isFile || !(p === clean || p.startsWith(`${clean}/`))), pattern]
     : current.filter(p => p !== pattern);
   const unique = [...new Set(next)].sort();
-  writeConfigValue(wiki.paths.config, ['review', 'watch'], unique, wiki.t);
   wiki.config.review.watch = unique;
+  writeConfigSection(wiki.paths.config, 'review', wiki.config.review, wiki.t);
   return unique;
 }
 

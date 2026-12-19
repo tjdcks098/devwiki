@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { parse, parseDocument } from 'yaml';
+import { isMap, isScalar, parse, parseDocument, stringify } from 'yaml';
 import { DevWikiError, type MessageRef } from '../errors.ts';
 import { LANGS, type LangSetting, type Translate } from '../i18n/index.ts';
 
@@ -164,11 +164,26 @@ export function renderConfigTemplate(t: Translate): string {
 }
 
 /**
- * 설정 파일의 값 하나를 바꾼다. 사람이 적은 주석과 다른 값은 그대로 둔다 (GUI가 고치는 설정용).
- * 파일이 없으면 템플릿으로 만든 뒤 바꾼다
+ * 설정 파일의 최상위 절 하나를 바꾼다 (GUI가 고치는 설정용). 그 절의 글자만 갈아 끼워,
+ * 다른 절의 줄 끝 주석 정렬과 빈 줄은 사람이 쓴 그대로 둔다 (yaml로 통째로 다시 쓰면 정렬이 무너진다).
+ * 절이 없으면 템플릿처럼 빈 줄과 설명 주석을 붙여 끝에 더하고, 파일이 없으면 템플릿으로 만든 뒤 바꾼다
  */
-export function writeConfigValue(file: string, path: readonly string[], value: unknown, t: Translate): void {
-  const doc = parseDocument(existsSync(file) ? readFileSync(file, 'utf8') : renderConfigTemplate(t));
-  doc.setIn(path, value);
-  writeFileSync(file, doc.toString());
+export function writeConfigSection(file: string, section: keyof Config, value: unknown, t: Translate): void {
+  const raw = existsSync(file) ? readFileSync(file, 'utf8') : renderConfigTemplate(t);
+  const text = raw.replace(/\r\n/g, '\n');
+  // 원래 줄바꿈(CRLF)을 지킨다. 한 절 때문에 파일 전체가 diff에 오르지 않게
+  const save = (out: string) => writeFileSync(file, raw.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
+  const rendered = stringify({ [section]: value });
+  const doc = parseDocument(text);
+  const pair = isMap(doc.contents) ? doc.contents.items.find(p => isScalar(p.key) && p.key.value === section) : undefined;
+  const start = isScalar(pair?.key) ? pair.key.range?.[0] : undefined;
+  let end = (pair?.value as { range?: [number, number, number] } | null | undefined)?.range?.[1] ?? (isScalar(pair?.key) ? pair.key.range?.[2] : undefined);
+  if (start === undefined || end === undefined) {
+    const base = text === '' || text.endsWith('\n') ? text : `${text}\n`;
+    save(`${base}\n# ${t(`config.template.${section}`)}\n${rendered}`);
+    return;
+  }
+  // 값 끝이 줄 가운데면(스칼라 값 등) 그 줄 끝까지 바꾼다
+  if (end > 0 && text[end - 1] !== '\n') end = text.indexOf('\n', end) < 0 ? text.length : text.indexOf('\n', end) + 1;
+  save(text.slice(0, start) + rendered + text.slice(end));
 }

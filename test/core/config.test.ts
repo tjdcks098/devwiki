@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
-import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, writeConfigValue } from '../../src/core/config/index.ts';
+import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, writeConfigSection } from '../../src/core/config/index.ts';
 import { DevWikiError } from '../../src/core/errors.ts';
 import { createTranslator } from '../../src/core/i18n/index.ts';
 import { tempDir } from '../helpers.ts';
@@ -63,17 +63,29 @@ test('init이 쓰는 템플릿은 기본값과 같은 설정으로 읽힌다', (
   }
 });
 
-test('writeConfigValue는 값 하나만 바꾸고 주석과 다른 값은 그대로 두며, 파일이 없으면 템플릿으로 만든다', () => {
-  const file = write('# 사람이 쓴 주석\nbrief:\n  tokens: 1500   # 줄 주석\n');
-  writeConfigValue(file, ['review', 'watch'], ['src/**'], createTranslator('ko'));
-  const text = readFileSync(file, 'utf8');
-  assert.match(text, /# 사람이 쓴 주석/);
-  assert.match(text, /# 줄 주석/);
+test('writeConfigSection은 그 절의 글자만 바꿔 다른 절의 주석 정렬·빈 줄을 그대로 두고, 절이 없으면 설명 주석과 함께 끝에 더한다', () => {
+  const ko = createTranslator('ko');
+  const head = '# 사람이 쓴 주석\nbrief:\n  tokens: 1500        # 줄 주석\n  staleTop: 5        # 정렬\n';
+  const file = write(head);
+  writeConfigSection(file, 'review', { watch: ['src/**'] }, ko);
+  assert.equal(readFileSync(file, 'utf8'), `${head}\n# ${ko('config.template.review')}\nreview:\n  watch:\n    - src/**\n`);
   assert.deepEqual(loadConfig(file).config.review.watch, ['src/**']);
-  assert.equal(loadConfig(file).config.brief.tokens, 1500);
 
+  const tail = '\n# 다음 절\ngui:\n  port: auto    # 포트\n';
+  const mid = write(`${head}\n# 검토\nreview:\n  watch:\n    - a   # 지울 항목\n    - b\n${tail}`);
+  writeConfigSection(mid, 'review', { watch: [] }, ko);
+  assert.equal(readFileSync(mid, 'utf8'), `${head}\n# 검토\nreview:\n  watch: []\n${tail}`, '가운데 절도 그 절만 바뀐다');
+  writeConfigSection(mid, 'review', { watch: ['x.ts'] }, ko);
+  assert.equal(readFileSync(mid, 'utf8'), `${head}\n# 검토\nreview:\n  watch:\n    - x.ts\n${tail}`);
+
+  const crlf = write('brief:\r\n  tokens: 1500   # 주석\r\n');
+  writeConfigSection(crlf, 'review', { watch: ['a'] }, ko);
+  assert.equal(readFileSync(crlf, 'utf8'), `brief:\r\n  tokens: 1500   # 주석\r\n\r\n# ${ko('config.template.review')}\r\nreview:\r\n  watch:\r\n    - a\r\n`, 'CRLF 파일은 CRLF로 남는다');
+
+  const template = renderConfigTemplate(createTranslator('en'));
   const fresh = join(tempDir(), 'new.yaml');
-  writeConfigValue(fresh, ['review', 'watch'], ['a.ts'], createTranslator('en'));
+  writeConfigSection(fresh, 'review', { watch: ['a.ts'] }, createTranslator('en'));
+  assert.equal(readFileSync(fresh, 'utf8'), template.replace('review:\n  watch: []\n', 'review:\n  watch:\n    - a.ts\n'), '파일이 없으면 템플릿에서 그 절만 바꾼다');
   assert.deepEqual(loadConfig(fresh).config, { ...DEFAULT_CONFIG, review: { watch: ['a.ts'] } });
   assert.throws(() => loadConfig(write('review:\n  watch: src\n')), /review\.watch/);
 });

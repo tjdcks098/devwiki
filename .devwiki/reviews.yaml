@@ -222,12 +222,11 @@ DEC-021:
       있고, CLI tasks 명령·MCP 도구 3개·웹 엔드포인트·GUI 버튼은 api만 부르는 어댑터다.
     confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 64a57f2b72b06be489b7879c4764831062cd5c95
+    hash: 2fdecdee8216cb624bfb140f2ec693dd26fa59ad
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주요 코드 저장·정리 로직은 core/api.ts의 setReviewWatch에 있고, 웹 서버는 인자 검사 뒤 부르기만 한다.
-      GUI는 화면 컴포넌트만 더했다.
-    confirmed_at: 2026-12-19
+    note: setReviewWatch는 그대로 core/api.ts에 있고, 설정 쓰기 함수 이름만 writeConfigSection으로 바꿔
+      부른다. 어댑터에는 로직이 없다.
   src/git/**:
     hash: 0b8ac6da70b1fa976d64b9077dec21d851277c6c
     reviewed_at: 2026-12-19
@@ -907,12 +906,11 @@ DEC-079:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
     reviewed_at: 2026-12-19
   src/core/config/index.ts:
-    hash: 3508fa11d92990643f43f9f890e80fc3e924c2d1
+    hash: 0e70bf279551840a6b565d21f5b28be7dfd161ee
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: config에 review.watch 키와 값 하나를 고치는 writeConfigValue를 더했다. describe.exclude와
-      설명 비율 분모 규칙은 그대로다.
-    confirmed_at: 2026-12-19
+    note: config에서 바뀐 것은 GUI용 설정 쓰기(writeConfigSection)가 절의 글자만 바꾸게 된 것뿐이다.
+      describe.exclude와 설명 비율 분모 규칙은 그대로다.
   src/core/wiki/page.ts#codeGaps:
     hash: 4bb803d3f0ea900169cb8eea4d1795b49c166a3a
     reviewed_at: 2026-12-19
@@ -1157,8 +1155,11 @@ DEC-090:
     reviewed_at: 2026-12-19
 DEC-091:
   src/core/config/index.ts:
-    hash: 3508fa11d92990643f43f9f890e80fc3e924c2d1
+    hash: 0e70bf279551840a6b565d21f5b28be7dfd161ee
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 주요 코드는 여전히 config.yaml review.watch에 저장되고 커밋된다. 저장할 때 다른 절의 주석 정렬이 무너지지 않게
+      절 글자만 바꾸도록 고쳤을 뿐 범위·거르기 규칙은 그대로다.
   src/core/intent/sync.ts#aiResolutions:
     hash: 76aa83d25c624adf8e72b9c7170da6038e2b13bd
     reviewed_at: 2026-12-19
@@ -1171,12 +1172,11 @@ GOAL-003:
     confirmed_at: 2026-12-19
 GOAL-004:
   src/core/api.ts:
-    hash: 64a57f2b72b06be489b7879c4764831062cd5c95
+    hash: 2fdecdee8216cb624bfb140f2ec693dd26fa59ad
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주요 코드는 커밋되는 config.yaml 한 곳에 두고, GUI와 CLI·MCP가 같은 core 함수(aiResolutions)로
-      같은 범위를 본다.
-    confirmed_at: 2026-12-19
+    note: 주요 코드는 커밋되는 config.yaml 한 곳에 있고, GUI와 CLI·MCP가 같은 core 함수로 같은 범위를 본다. 쓰는
+      방식만 바꿨다.
 NOGO-001:
   src/core/search.ts:
     hash: 544918890b8e0c5a17fa67278764aa722dbb56aa
@@ -1216,11 +1216,10 @@ TOPIC-001:
     note: 데이터 목록에 tasks.yaml·explanations.yaml 항목을 더했다(ed332). 바뀐 파일은 그 기능의 어댑터·문구다.
     confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 64a57f2b72b06be489b7879c4764831062cd5c95
+    hash: 2fdecdee8216cb624bfb140f2ec693dd26fa59ad
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: api·i18n·server·main의 역할 서술은 그대로 맞다. 주요 코드 기능은 TOPIC-004·011·013에 적었다.
-    confirmed_at: 2026-12-19
+    note: api.ts의 역할 서술은 그대로 맞다. 설정 쓰기 방식은 TOPIC-011에 적었다.
   src/core/glossary/glossary.ts:
     hash: 6c5b59024cc3bb32bf7032f119f1f59e4afb7921
     reviewed_at: 2026-12-19
@@ -1409,12 +1408,10 @@ TOPIC-003:
     reviewed_at: 2026-12-19
 TOPIC-004:
   src/core/api.ts:
-    hash: 64a57f2b72b06be489b7879c4764831062cd5c95
+    hash: 2fdecdee8216cb624bfb140f2ec693dd26fa59ad
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 검토 기록과 해소 절에 주요 코드(review.watch)로 확인 범위를 좁히는 서술을 더했다.
-      getTodo·getOverview·보고서가 같은 범위를 쓴다.
-    confirmed_at: 2026-12-19
+    note: 검토 기록과 해소 절의 주요 코드 서술은 그대로 맞다. DEC-091 승인에 맞춰 '제안' 표기만 뺐다.
   src/core/link/links.ts#CROWDED_SYMBOL_DOCS:
     hash: 31670589e1a596237c67e0e71fa7d2af8687d7d9
     reviewed_at: 2026-12-19
@@ -1591,11 +1588,10 @@ TOPIC-009:
     note: MCP 표에 도구 3개, CLI에 tasks와 init 모드별 큐 담기, instructions 서술에 작업 큐를 더했다(ed332).
     confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 64a57f2b72b06be489b7879c4764831062cd5c95
+    hash: 2fdecdee8216cb624bfb140f2ec693dd26fa59ad
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: api.ts 변경은 GUI용 setReviewWatch와 목록 거르기이고, MCP·CLI 입구 서술은 그대로 맞다.
-    confirmed_at: 2026-12-19
+    note: api.ts 변경은 설정 쓰기 함수 이름뿐이고, MCP·CLI 입구 서술은 그대로 맞다.
   src/core/glossary/glossary.ts:
     hash: 6c5b59024cc3bb32bf7032f119f1f59e4afb7921
     reviewed_at: 2026-12-19
@@ -1652,8 +1648,11 @@ TOPIC-011:
     hash: 06bb68109a05026a3f7ffa353f7ed8f6198831b7
     reviewed_at: 2026-12-19
   src/core/api.ts#setReviewWatch:
-    hash: fc7f5715a7dcebfedace589eb8dfa4bd2bc3deed
+    hash: 6d914119590c11ca688ac44fa2edbf0454da2427
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 주요 코드 절에 writeConfigSection이 review 절의 글자만 바꿔 다른 절의 주석 정렬·빈 줄·CRLF를 지킨다는
+      항목을 더했다.
   src/core/code/calls.ts:
     hash: 917fc445670c7ff6e72aa8eca48d98c184612e38
     reviewed_at: 2026-12-19
@@ -1668,6 +1667,9 @@ TOPIC-011:
     confirmed_at: 2026-12-19
   src/core/code/usages.ts:
     hash: 31aba0f66a3d4589e0f41140d536964c7bab14ba
+    reviewed_at: 2026-12-19
+  src/core/config/index.ts#writeConfigSection:
+    hash: f73ec9329a971fd49002359e40ca0e898baa5369
     reviewed_at: 2026-12-19
   src/web/ui/highlight-languages.ts:
     hash: de8b2144a6876d6508933bd41d87d73eeca91c3f
