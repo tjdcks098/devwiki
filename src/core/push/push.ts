@@ -6,6 +6,7 @@ import { NARRATIVE_TYPES_SQL, parseCover } from '../intent/model.ts';
 import { coverIssue, coversPath, describeCoverIssue, type CoverIssue } from '../link/links.ts';
 import type { WikiPaths } from '../paths.ts';
 import { renderFileContext } from '../render/context.ts';
+import { loadGlossary } from '../glossary/glossary.ts';
 import { estimateTokens } from '../render/text.ts';
 import { loadRequests } from '../requests/requests.ts';
 import { logUsage } from '../usage/log.ts';
@@ -87,13 +88,14 @@ export function onPrompt(ctx: PushContext, prompt = ''): PushAction {
 const REPORT_REQUEST = /보고서|리포트|\breports?\b/i;
 
 /** 파일을 읽었을 때: 걸린 결정을 붙인다. 같은 내용은 세션당 한 번만. */
-const contextFor = (ctx: PushContext, file: string) => renderFileContext(ctx.db, ctx.t, [file], { reconfirmDays: ctx.reconfirmDays, now: ctx.now });
+const contextFor = (ctx: PushContext, file: string) =>
+  renderFileContext(ctx.db, ctx.t, [file], { reconfirmDays: ctx.reconfirmDays, now: ctx.now, glossary: loadGlossary(ctx.paths.glossary) });
 
 export function onRead(ctx: PushContext, file: string): PushAction {
   const context = contextFor(ctx, file);
   if (!context.text) return decide(ctx, 'read', NONE, { file });
   return withSession(ctx, state => {
-    if (!markShown(state, [...context.docs, ...context.topics])) return decide(ctx, 'read', NONE, { file, reason: 'already-shown' });
+    if (!markShown(state, [...context.docs, ...context.topics, ...context.terms])) return decide(ctx, 'read', NONE, { file, reason: 'already-shown' });
     return decide(ctx, 'read', { kind: 'attach', text: context.text! }, { file, docs: context.docIds });
   });
 }

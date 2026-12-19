@@ -24,6 +24,8 @@ export interface WikiPaths {
   bootstrap: string;
   explanations: string;
   reviews: string;
+  /** 용어집: 코드 이름 → 사람이 읽는 말 (glossary/glossary.ts) */
+  glossary: string;
   db: string;
   usageLog: string;
   sessions: string;
@@ -41,6 +43,7 @@ export function wikiPaths(root: string): WikiPaths {
     bootstrap: join(dir, 'proposals', 'bootstrap'),
     explanations: join(dir, 'explanations'),
     reviews: join(dir, 'reviews.yaml'),
+    glossary: join(dir, 'glossary.yaml'),
     db: join(dir, 'index.db'),
     usageLog: join(dir, 'usage.log'),
     sessions: join(dir, 'sessions'),

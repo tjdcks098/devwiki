@@ -1,7 +1,37 @@
 // 의도 문서용 작은 Markdown 렌더러: 제목, 문단, 목록, 인용, 코드 블록, 인라인 코드·굵게·링크, 위키 링크([[..]]).
+// 인라인 코드가 용어집에 있는 코드 이름이면 사람이 읽는 말로 바꿔 보이고(점선 밑줄, 호버하면 정의), 뒤 조사를 그 말에 맞춘다.
 // HTML 문자열을 만들지 않고 Preact 요소를 직접 만든다. 그래서 문서에 어떤 글자가 들어 있어도 스크립트로 실행되지 않는다.
-import type { ComponentChildren, VNode } from 'preact';
+import { createContext, type ComponentChildren, type VNode } from 'preact';
+import { useContext } from 'preact/hooks';
+import type { GlossaryItem } from './api.ts';
 import { DocChip } from './chip.tsx';
+import { fixJosa } from './josa.ts';
+
+/** 용어집 (App이 불러와 넣는다). 없으면 코드 이름을 그대로 보인다 */
+export interface GlossaryView {
+  terms: ReadonlyMap<string, GlossaryItem>;
+  /** 호버 카드의 "코드 보기" 글자 (markdown.tsx는 문구 카탈로그를 모른다) */
+  gotoLabel: string;
+}
+export const GlossaryContext = createContext<GlossaryView>({ terms: new Map(), gotoLabel: '' });
+
+/**
+ * 용어: 말을 점선 밑줄로 보이고, 호버·초점을 받으면 정의·코드 이름·코드 보기 링크를 띄운다.
+ * 원문은 코드 이름이라 복사하거나 검색할 때를 위해 title에 코드 이름을 둔다
+ */
+export function TermText({ item, gotoLabel }: { item: GlossaryItem; gotoLabel: string }) {
+  const loc = item.locations[0];
+  return (
+    <span class="term" tabIndex={0}>
+      {item.term}
+      <span class="term-card" role="tooltip">
+        <strong>{item.term}</strong> <code>{item.code}</code>
+        <span class="term-def">{item.def}</span>
+        {loc && <a class="code-link small" href={`#/code/${encPath(loc.path)}#${encodeURIComponent(loc.symbol)}`}>{gotoLabel}</a>}
+      </span>
+    </span>
+  );
+}
 
 const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^[\]\n]+\]\])|(!\[[^\]]*\]\([^)\s]+\))|(\[[^\]]+\]\([^)\s]+\))/g;
 /** 서버가 내주는 이미지 종류 (src/web/server.ts IMAGE_TYPES와 같게). SVG는 스크립트를 품을 수 있어 뺀다 */
@@ -50,13 +80,24 @@ export function slug(text: string): string {
 
 const encPath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
-function inline(text: string, ctx: LinkContext): ComponentChildren[] {
+function inline(text: string, ctx: LinkContext, glossary: GlossaryView): ComponentChildren[] {
   const out: ComponentChildren[] = [];
   let last = 0;
+  // 바로 앞이 용어로 바꾼 코드 이름이면, 이어지는 글의 첫 조사를 그 말에 맞춘다
+  let termBefore: string | null = null;
+  const plain = (s: string) => {
+    out.push(termBefore ? fixJosa(termBefore, s) : s);
+    termBefore = null;
+  };
   for (const m of text.matchAll(INLINE)) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) plain(text.slice(last, m.index));
+    termBefore = null;
     const token = m[0];
-    if (m[1]) {
+    const termItem = m[1] ? glossary.terms.get(token.slice(1, -1)) : undefined;
+    if (termItem) {
+      out.push(<TermText item={termItem} gotoLabel={glossary.gotoLabel} />);
+      termBefore = termItem.term;
+    } else if (m[1]) {
       const code = token.slice(1, -1);
       const file = code.split('#')[0]!.replace(/^\.\//, '');
       out.push(ctx.codeFiles?.has(file) ? <a class="code-link" href={`#/code/${encPath(file)}`}><code>{code}</code></a> : <code>{code}</code>);
@@ -92,7 +133,7 @@ function inline(text: string, ctx: LinkContext): ComponentChildren[] {
     }
     last = m.index + token.length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) plain(text.slice(last));
   return out;
 }
 
@@ -106,7 +147,8 @@ function cells(line: string): string[] {
 export function Markdown({ source, links = {} }: { source: string; links?: LinkContext }): VNode {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
   const blocks: VNode[] = [];
-  const il = (text: string) => inline(text, links);
+  const glossary = useContext(GlossaryContext);
+  const il = (text: string) => inline(text, links, glossary);
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;

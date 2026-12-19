@@ -23,6 +23,8 @@ export interface BriefOptions {
   openRequests?: readonly { id: string; text: string }[];
   /** 재확인 줄 (재확인함과 선별 대기, lifecycle/reconfirm.ts가 만든다) */
   reconfirm?: readonly string[];
+  /** 색인에서 찾지 못한 용어의 코드 이름 (이름이 바뀌었거나 없어짐) */
+  missingTerms?: readonly string[];
 }
 
 /** brief에 나열할 열린 요청 수. 나머지는 개수만 알린다 */
@@ -138,6 +140,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   for (const line of options.reconfirm ?? []) add('reconfirm', line);
   for (const d of goals) add('goals', docLine(d), d.id);
   for (const s of stale.slice(0, options.staleTop)) add('stale', `- ${s.doc_id} → ${s.target}`);
+  if (options.missingTerms?.length) add('stale', t('brief.termsMissing', { n: options.missingTerms.length, names: options.missingTerms.slice(0, 10).map(c => `\`${c}\``).join(', ') }));
   // 목차는 결정보다 먼저 채운다. 결정이 많으면 예산이 결정으로 다 차서 목차가 아예 빠졌다(W5에서 DevWiki 결정 40개로 확인).
   // 목차는 주제 수만큼의 짧은 줄이라 작고, 어디를 읽을지 알려주는 길잡이라 빠지면 wiki_page를 쓸 단서가 없다.
   const walk = (nodes: TreeNode[], depth: number) => {

@@ -371,6 +371,15 @@ export interface UsageResult {
   confirmed: number;
 }
 
+/** 용어집 항목: 코드 이름 → 사람이 읽는 말 (서버 getGlossary) */
+export interface GlossaryItem {
+  code: string;
+  term: string;
+  def: string;
+  aliases?: string[];
+  locations: { path: string; symbol: string; line: number }[];
+}
+
 export interface CallResult {
   supported: boolean;
   calls: { name: string; lines: number[]; targets: { path: string; symbol: string; line: number }[] }[];

@@ -1,7 +1,7 @@
 // DevWiki GUI: 사람이 위키를 훑어보고 제안·요청·stale을 처리하는 화면.
 // 홈(대시보드), 구조(목차·관계 그래프), 결정, 코드, 문서, 검토(제안·AI 해소 확인·stale·경고·완료 확인), 작업(마일스톤·요청) (PLAN.md §13, DEC-082).
 import { Fragment, render, type ComponentChildren } from 'preact';
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useContext, useEffect, useRef, useState } from 'preact/hooks';
 import {
   enc,
   get,
@@ -28,6 +28,7 @@ import {
   type TimelineEvent,
   type UsageResult,
   type CallResult,
+  type GlossaryItem,
   type CodeGapsView,
   type FileDeps,
   type DirDeps,
@@ -49,7 +50,7 @@ import {
 import { GraphView } from './graph.tsx';
 import { DataTable, useViewState, writeHistoryState, type Column, type PagerText } from './table.tsx';
 import { DocChip } from './chip.tsx';
-import { docHref, Markdown, slug } from './markdown.tsx';
+import { docHref, GlossaryContext, Markdown, slug, TermText, type GlossaryView } from './markdown.tsx';
 import { PageOutline, scrollToPageTop } from './outline.tsx';
 import { SourceView, type SourceFocus, type SourceMark } from './source.tsx';
 import { DirGraphView } from './dirgraph.tsx';
@@ -2531,7 +2532,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                 <tr data-sym={s.qualifiedName} class={s.qualifiedName === symbol ? 'focused' : ''}>
                   <td class="muted small">{s.kind}</td>
                   <td>
-                    <code>{s.qualifiedName}</code>{s.exported && <span class="muted small"> · export</span>}{workingTag(s.qualifiedName)}{crowdedTag(s.qualifiedName)}
+                    <code>{s.qualifiedName}</code><SymbolTerm qualifiedName={s.qualifiedName} name={s.name} />{s.exported && <span class="muted small"> · export</span>}{workingTag(s.qualifiedName)}{crowdedTag(s.qualifiedName)}
                     {docsOfSymbol.get(s.qualifiedName)?.map(d => <span key={d.id} class="sym-doc-chip"><IdChip id={d.id} /></span>)}
                     {s.doc && <div class="sym-doc small muted" title={s.doc}>{s.doc}</div>}
                   </td>
@@ -3544,7 +3545,25 @@ const decode = (part: string): string => {
   }
 };
 
+/** 용어집을 불러와 모든 Markdown과 코드 화면에 넣는다. 위키가 바뀌면(wiki_term) 다시 불러온다 */
+function useGlossary(): GlossaryView {
+  const { data } = useLoad(() => get<GlossaryItem[]>('glossary'), []);
+  const [view, setView] = useState<GlossaryView>({ terms: new Map(), gotoLabel: '' });
+  useEffect(() => {
+    if (data) setView({ terms: new Map(data.map(i => [i.code, i])), gotoLabel: t('gui.term.gotoCode') });
+  }, [data]);
+  return view;
+}
+
+/** 코드 이름 옆에 붙이는 용어 (코드 탭 심볼 행). 완전한 이름이 같거나, 구분자 없는 용어는 마지막 이름이 같으면 붙인다 */
+function SymbolTerm({ qualifiedName, name }: { qualifiedName: string; name: string }) {
+  const glossary = useContext(GlossaryContext);
+  const item = glossary.terms.get(qualifiedName) ?? glossary.terms.get(name);
+  return item ? <span class="sym-term"><TermText item={item} gotoLabel={glossary.gotoLabel} /></span> : null;
+}
+
 function App() {
+  const glossary = useGlossary();
   const hash = useHash();
   // 문서 주소 뒤의 '#절'은 [[ID#절]] 링크가 붙인다 (docHref)
   const doc = /^#\/docs\/([^#]+)(?:#(.*))?$/.exec(hash);
@@ -3589,7 +3608,7 @@ function App() {
   }, []);
   const current = doc ? '#/docs' : code ? '#/code' : todo || legacy ? '#/review' : recent || report ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash;
   return (
-    <>
+    <GlossaryContext.Provider value={glossary}>
       <nav ref={nav}>
         <span class="brand" title={t(devBuild ? 'gui.brand.dev' : 'gui.brand.release')}>
           <span class={devBuild ? 'brand-dev' : 'brand-release'}>Dev</span>Wiki
@@ -3609,7 +3628,7 @@ function App() {
       </nav>
       <main class={doc ? 'page wide' : 'page'}>{page}</main>
       <PageOutline root={mainEl} label={t('gui.page.toc')} topLabel={t('gui.page.top')} />
-    </>
+    </GlossaryContext.Provider>
   );
 }
 

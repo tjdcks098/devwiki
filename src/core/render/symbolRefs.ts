@@ -6,6 +6,7 @@ import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import type { Translate } from '../i18n/index.ts';
 import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
+import { codeForTerm, type Glossary } from '../glossary/glossary.ts';
 
 /** 부르는 쪽을 이만큼만 적고 나머지는 수로 줄인다 */
 export const REFS_CALLERS_SHOWN = 40;
@@ -21,9 +22,9 @@ export interface RefTarget {
 
 /**
  * '경로#심볼' 또는 심볼 이름을 심볼 하나로 푼다. 이름이 여러 심볼에 맞으면 후보를 돌려준다.
- * 경로만 주면 어느 심볼인지 모르므로 오류다.
+ * 경로만 주면 어느 심볼인지 모르므로 오류다. 심볼 이름에 없으면 용어집의 말·다른 말로 찾는다.
  */
-export function resolveRefTarget(db: Db, input: string): { target: RefTarget } | { candidates: RefTarget[] } {
+export function resolveRefTarget(db: Db, input: string, glossary: Glossary = {}): { target: RefTarget } | { candidates: RefTarget[] } {
   const raw = input.trim();
   const hash = raw.indexOf('#');
   if (hash >= 0) {
@@ -39,7 +40,12 @@ export function resolveRefTarget(db: Db, input: string): { target: RefTarget } |
     raw,
     CANDIDATES_SHOWN + 1,
   );
-  if (!rows.length) throw new DevWikiError('code.notFound', { path: raw });
+  if (!rows.length) {
+    // 용어집의 말이나 다른 말로 찾았으면 그 코드 이름으로 다시 푼다 (창고 → Depot)
+    const code = codeForTerm(glossary, raw);
+    if (code && code !== raw) return resolveRefTarget(db, code);
+    throw new DevWikiError('code.notFound', { path: raw });
+  }
   const list = rows.map(r => ({ path: r.file, symbol: r.qualified_name }));
   return list.length === 1 ? { target: list[0]! } : { candidates: list };
 }

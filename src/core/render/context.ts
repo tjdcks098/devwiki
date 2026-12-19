@@ -2,6 +2,7 @@ import type { Db } from '../db/adapter.ts';
 import { NARRATIVE_TYPES_SQL } from '../intent/model.ts';
 import { coversPath } from '../link/links.ts';
 import type { Translate } from '../i18n/index.ts';
+import { termsForFiles, type Glossary } from '../glossary/glossary.ts';
 import { newAreaNotes } from '../lifecycle/reconfirm.ts';
 import { localDate } from '../time.ts';
 import { clipText, section, summaryOf } from './text.ts';
@@ -39,6 +40,8 @@ export interface FileContext {
    * 편집을 막는 판단과 측정(docIds)에는 넣지 않고, 이미 보여줬는지만 같은 방식으로 기억한다.
    */
   topics: { id: string; hash: string }[];
+  /** 이 파일들에 정의된 코드의 용어. 같은 용어는 세션에 한 번만 보이도록 같은 방식으로 기억한다 */
+  terms: { id: string; hash: string }[];
 }
 
 /**
@@ -51,6 +54,8 @@ export interface ContextOptions {
   /** 마지막 확인이 이 일수보다 오래된 결정에 "지금 흐름과 맞는지 보라"를 붙인다 (lifecycle.reconfirmDays, DEC-084) */
   reconfirmDays?: number;
   now?: Date;
+  /** 용어집. 주면 그 파일들에 정의된 코드의 말을 붙여, AI가 사용자에게 설명할 때 같은 말을 쓰게 한다 */
+  glossary?: Glossary;
 }
 
 export function renderFileContext(db: Db, t: Translate, paths: readonly string[], options: ContextOptions = {}): FileContext {
@@ -70,7 +75,9 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
     }
   }
   const topics = topicsFor(db, paths);
-  if (byDoc.size === 0 && topics.length === 0) return { text: null, docIds: [], docs: [], topics: [] };
+  const terms = options.glossary ? termsForFiles(db, options.glossary, paths) : [];
+  const termIds = terms.map(x => ({ id: `term:${x.code}`, hash: `${x.entry.term}|${x.entry.def}` }));
+  if (byDoc.size === 0 && topics.length === 0 && terms.length === 0) return { text: null, docIds: [], docs: [], topics: [], terms: [] };
 
   const ids = [...byDoc.keys()];
   // 미결 결정을 가장 먼저 보여준다. "임의로 정하지 말라"가 가장 먼저 지켜야 할 제약이기 때문이다.
@@ -125,12 +132,16 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
     }
     lines.push('', t('context.topicsHint'));
   }
-  if (!lines.length) return { text: null, docIds: [], docs: [], topics: [] };
+  if (terms.length) {
+    lines.push(...(lines.length ? [''] : []), `# ${t('context.terms')}`, ...terms.map(x => `- \`${x.code}\` = ${x.entry.term}: ${x.entry.def}`));
+  }
+  if (!lines.length) return { text: null, docIds: [], docs: [], topics: [], terms: [] };
   return {
     text: lines.join('\n'),
     docIds: docs.map(d => d.id),
     docs: docs.map(d => ({ id: d.id, hash: d.file_hash })),
     topics: topics.map(tp => ({ id: tp.id, hash: tp.hash })),
+    terms: termIds,
   };
 }
 

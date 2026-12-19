@@ -4,12 +4,11 @@
 
 DEC-001:
   src/core/push/**:
-    hash: 5f15c1d2b18988fce4f428f968a09c3ed7e9ce7e
+    hash: 6b60ea0dee5b41acfa4ed797d65e1f860a7668c7
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: push.ts는 재확인 안내를 파일 문맥(read·before_edit)과 응답 끝 막기로 hook 주입한다. AI 호출을 기다리지
-      않는 push 방식 그대로다.
-    confirmed_at: 2026-12-19
+    note: 용어집 추가로 push.ts는 파일 읽은 뒤 문맥에 용어를 붙이고 markShown에 term 항목을 더했을 뿐, hook과 파일로
+      주입하는 방식은 그대로다.
   src/hooks/**:
     hash: 861965bba837865e4f7410dba3564749eac847c4
     reviewed_at: 2026-12-18
@@ -76,11 +75,10 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 8297b4f76dcf94467b21f35c28fc2e26331e5d9c
+    hash: 6791b427c3212ad55b3b30a273afcefb3df2dc44
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 문구(refs.*, gui.code.calls*, gui.code.usageConfirmed·NameOnly,
-      mcp.tool.refs, mcp.arg.refTarget)는 ko·en 카탈로그 키로 넣었고 core는 키만 쓴다. 짝 검사 정상.
+    note: 새 문구 mcp.termAmbiguous를 ko·en에 짝으로 넣었고 server.ts는 키만 쓴다. i18n 짝 검사 통과.
 DEC-011:
   src/core/code/extract.ts:
     hash: 707b980665984293f14856dfec110af9bde824d7
@@ -104,17 +102,15 @@ DEC-012:
     confirmed_at: 2026-12-19
 DEC-015:
   src/core/render/brief.ts:
-    hash: 666d9df917268bf90007e774ceeb08e320b1dd1a
+    hash: 4755ea5a89517aae10fad1f38b22286cbd6af111
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: brief와 파일 문맥은 미결 결정을 그대로 먼저 넣는다. 재확인 절은 요청 다음에 더했을 뿐 미결 결정 주입은 바뀌지 않았다.
-    confirmed_at: 2026-12-19
+    note: brief와 파일 문맥에 용어 줄을 더했을 뿐 미결 결정 주입 경로는 바뀌지 않았다.
   src/core/render/context.ts:
-    hash: 51e1736fe13234cba7ed38b743314ab734a5592d
+    hash: 22156420e66ced1aca38cce70bbe217386262e0a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: brief와 파일 문맥은 미결 결정을 그대로 먼저 넣는다. 재확인 절은 요청 다음에 더했을 뿐 미결 결정 주입은 바뀌지 않았다.
-    confirmed_at: 2026-12-19
+    note: brief와 파일 문맥에 용어 줄을 더했을 뿐 미결 결정 주입 경로는 바뀌지 않았다.
 DEC-016:
   src/core/intent/sync.ts#resolveStale:
     hash: 154db32639fa5b8723d17e9356c34fcfb2d07af7
@@ -130,17 +126,17 @@ DEC-016:
     note: resolveLinks가 drift도 해소하게 됐고, AI 해소는 여전히 note 필수·주체 기록
     confirmed_at: 2026-12-19
   src/mcp/server.ts:
-    hash: 47202de3780437b457739498aef3be71c8564cc8
+    hash: c02590c9849e0ec4903594ce7d16fa143dab8bf6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: wiki_refs는 읽기 도구를 더한 것이고 stale 해소(wiki_resolve_stale)의 사유 필수 동작은 그대로다.
+    note: server.ts의 wiki_term 응답에 흔한 이름 경고만 더했고 stale 해소 규칙은 그대로다.
 DEC-018:
   src/core/push/push.ts:
-    hash: d537e521305a2f8d51b38a11fa9569f6297ec5ab
+    hash: 6b11022a08bbd259a4230266c15bf3ec1a333691
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 편집 전 1회 차단과 결정 단위 '본 것'(문서 해시)은 그대로다. 확인일 안내 줄은 text에만 붙고 docs 해시에는 영향이 없다.
-    confirmed_at: 2026-12-19
+    note: renderFileContext가 terms를 돌려주고 onRead만 markShown에 넣는다. onBeforeEdit는 여전히
+      docs(결정)만 보고 첫 편집 1회 차단 규칙은 그대로다.
   src/core/push/session.ts:
     hash: 6628dcead047b9e90c4ef9a000b179aaae613702
     reviewed_at: 2026-12-19
@@ -148,11 +144,11 @@ DEC-018:
     note: 편집 전 1회 차단·결정 단위 본 것 판단은 그대로다. session.ts에는 커밋 알림용 head·headAt만 더했다.
     confirmed_at: 2026-12-19
   src/core/render/context.ts#renderFileContext:
-    hash: 320ec01e8ffe002901b2fa23f07987c28de65c93
+    hash: 573c4fe9f4e5b50457a4249c1fc861261c18e690
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 편집 전 1회 차단과 결정 단위 '본 것'(문서 해시)은 그대로다. 확인일 안내 줄은 text에만 붙고 docs 해시에는 영향이 없다.
-    confirmed_at: 2026-12-19
+    note: renderFileContext가 terms를 돌려주고 onRead만 markShown에 넣는다. onBeforeEdit는 여전히
+      docs(결정)만 보고 첫 편집 1회 차단 규칙은 그대로다.
 DEC-019:
   src/core/api.ts#closeUserRequest:
     hash: cde9052a6b9f869b4ee7d5f1b084449072b818b9
@@ -178,24 +174,23 @@ DEC-019:
     confirmed_at: 2026-12-19
 DEC-020:
   src/web/server.ts:
-    hash: 1501750e0fdfdf2a53b6b2d8035c0b0f53b5d229
+    hash: 12f33d43dac9129a9aa50a14b192a934cb14ca07
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 경로 GET /api/calls는 기존 읽기 API와 같은 처리(127.0.0.1·Host 검사)를 지나고 쓰기가 아니다. 화면은
-      HTML 문자열 없이 JSX로 그린다.
+    note: GET /api/glossary는 읽기 전용 GET이고 Host 검사 등 기존 경로를 탄다. 용어 카드는 Preact 요소로 그리며
+      HTML 문자열을 쓰지 않는다.
   src/web/ui/api.ts:
-    hash: 9591a21c61025233bdb7d02a4c7cb3f870eecc62
+    hash: da689db92dc4cc7e6056767e890729ed12d063ce
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 경로 GET /api/calls는 기존 읽기 API와 같은 처리(127.0.0.1·Host 검사)를 지나고 쓰기가 아니다. 화면은
-      HTML 문자열 없이 JSX로 그린다.
+    note: GET /api/glossary는 읽기 전용 GET이고 Host 검사 등 기존 경로를 탄다. 용어 카드는 Preact 요소로 그리며
+      HTML 문자열을 쓰지 않는다.
   src/web/ui/markdown.tsx:
-    hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
-    reviewed_at: 2026-12-18
+    hash: a5099ae9fa68ac365472a776369f052c04e8ac19
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 최근 활동을 카드(FeedCard)로, 문서 안 코드 링크를 밑줄 없는 코드 칩(a.code-link)으로 바꾼 화면 변경만. 본문은
-      여전히 Preact 요소로 그리고 HTML 문자열 없음. 링크 대상 판정(연결한 코드 파일만)은 그대로.
-    confirmed_at: 2026-12-18
+    note: GET /api/glossary는 읽기 전용 GET이고 Host 검사 등 기존 경로를 탄다. 용어 카드는 Preact 요소로 그리며
+      HTML 문자열을 쓰지 않는다.
 DEC-021:
   src/cli/**:
     hash: c5c546dc96e3eb84b9dd83884d82f41192e8ae04
@@ -204,11 +199,10 @@ DEC-021:
     note: hubCli·setHubCli는 core/registry에 두고 api로 내보냈다. CLI·웹 어댑터는 그것만 부른다.
     confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 6b26377d8a5bf8c231eb8f34d0a4919d11537a4a
+    hash: 21c91c3962ca29527846f28c2f61f6c813441315
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 참조 계산은 core(code/usages.ts·calls.ts, render/symbolRefs.ts, api.ts
-      getSymbolRefs·getSymbolCalls)에 두고 MCP·웹 서버는 api 함수만 부른다.
+    note: writeTerm(api.ts)이 자리 목록을 돌려주고, 경고 문구 조립만 MCP 어댑터가 한다.
   src/git/**:
     hash: 0b8ac6da70b1fa976d64b9077dec21d851277c6c
     reviewed_at: 2026-12-19
@@ -223,17 +217,17 @@ DEC-021:
       부른다.
     confirmed_at: 2026-12-18
   src/mcp/**:
-    hash: 00d353561f2058ae9193d2cd8907658e82de87b0
+    hash: 087b6e0ffd2c7781c9b4ba9fbba5d85fa4abc71f
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 참조 계산은 core(code/usages.ts·calls.ts, render/symbolRefs.ts, api.ts
-      getSymbolRefs·getSymbolCalls)에 두고 MCP·웹 서버는 api 함수만 부른다.
+    note: writeTerm(api.ts)이 자리 목록을 돌려주고, 경고 문구 조립만 MCP 어댑터가 한다.
   src/web/**:
-    hash: a2db2a45bb3a1efdd935a1dfe237e4c321efc584
+    hash: f2f78fb42312a74ad62316646647d04d66808195
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 참조 계산은 core(code/usages.ts·calls.ts, render/symbolRefs.ts, api.ts
-      getSymbolRefs·getSymbolCalls)에 두고 MCP·웹 서버는 api 함수만 부른다.
+    note: 용어집 로직은 src/core/glossary와 api.ts(getGlossary, writeTerm,
+      untermedCodeNames)에 있고 MCP·웹 서버는 api만 부른다. 조사 맞추기는 화면 표시 전용이라
+      web/ui/josa.ts에 뒀다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: fa97b2c906da1a1fde0cc84ec4f9af45d0ee3dda
@@ -305,36 +299,39 @@ DEC-032:
     note: 주제 페이지 구조와 결정 원본 분리는 그대로다. brief·파일 문맥·화면에 재확인 표시만 더했다.
     confirmed_at: 2026-12-19
   src/core/render/brief.ts:
-    hash: 666d9df917268bf90007e774ceeb08e320b1dd1a
+    hash: 4755ea5a89517aae10fad1f38b22286cbd6af111
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주제 페이지 구조와 결정 원본 분리는 그대로다. brief·파일 문맥·화면에 재확인 표시만 더했다.
-    confirmed_at: 2026-12-19
+    note: 주제 페이지 구조는 그대로이고, Markdown 렌더러가 용어집에 있는 인라인 코드를 말로 바꿔 보일 뿐이다.
   src/core/render/context.ts:
-    hash: 51e1736fe13234cba7ed38b743314ab734a5592d
+    hash: 22156420e66ced1aca38cce70bbe217386262e0a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주제 페이지 구조와 결정 원본 분리는 그대로다. brief·파일 문맥·화면에 재확인 표시만 더했다.
-    confirmed_at: 2026-12-19
+    note: 주제 페이지 구조는 그대로이고, Markdown 렌더러가 용어집에 있는 인라인 코드를 말로 바꿔 보일 뿐이다.
   src/web/ui/**:
-    hash: 37b5d5e4f9326ad792cf99970b067beae9ceff0b
+    hash: 17cb173cded5fdd0ab1aed0c9f99da139b6d23bd
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 코드 화면 심볼 행에 버튼과 패널을 더한 것이라 주제 페이지 뼈대 구조와 무관하다.
+    note: 주제 페이지 구조는 그대로이고, Markdown 렌더러가 용어집에 있는 인라인 코드를 말로 바꿔 보일 뿐이다.
 DEC-035:
   src/core/watch.ts:
-    hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
-    reviewed_at: 2026-12-18
+    hash: 0572a0615ed7fcd5bb0af202618457d20b2f25b9
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: watch.ts wikiSignature에 glossary.yaml stat을 더해 용어가 바뀌면 SSE로 열린 화면이 다시
+      읽는다(civilcopy 미리보기에서 확인).
   src/web/server.ts:
-    hash: 1501750e0fdfdf2a53b6b2d8035c0b0f53b5d229
+    hash: 12f33d43dac9129a9aa50a14b192a934cb14ca07
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 읽기 경로는 누를 때 불러오며 SSE 반영 구조를 바꾸지 않았다.
+    note: watch.ts wikiSignature에 glossary.yaml stat을 더해 용어가 바뀌면 SSE로 열린 화면이 다시
+      읽는다(civilcopy 미리보기에서 확인).
   src/web/ui/api.ts:
-    hash: 9591a21c61025233bdb7d02a4c7cb3f870eecc62
+    hash: da689db92dc4cc7e6056767e890729ed12d063ce
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 읽기 경로는 누를 때 불러오며 SSE 반영 구조를 바꾸지 않았다.
+    note: watch.ts wikiSignature에 glossary.yaml stat을 더해 용어가 바뀌면 SSE로 열린 화면이 다시
+      읽는다(civilcopy 미리보기에서 확인).
 DEC-037:
   src/core/db/schema.ts:
     hash: 73465e57e000f260bf782b912773f7e8a9daf102
@@ -384,23 +381,23 @@ DEC-041:
     hash: 8d09164952de3a4efb778772414fdd3d9e0f0512
     reviewed_at: 2026-12-18
   src/core/push/push.ts:
-    hash: d537e521305a2f8d51b38a11fa9569f6297ec5ab
+    hash: 6b11022a08bbd259a4230266c15bf3ec1a333691
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주제 페이지는 막지 않고 알리는 그대로이고, brief에서 목차를 결정보다 먼저 채우는 순서도 그대로다.
-    confirmed_at: 2026-12-19
+    note: brief 주제 목차를 결정보다 먼저 채우는 순서는 그대로이고, 찾지 못한 용어 알림은 stale 절에 붙는다. 주제 페이지는 여전히
+      막지 않고 알린다.
   src/core/render/brief.ts:
-    hash: 666d9df917268bf90007e774ceeb08e320b1dd1a
+    hash: 4755ea5a89517aae10fad1f38b22286cbd6af111
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주제 페이지는 막지 않고 알리는 그대로이고, brief에서 목차를 결정보다 먼저 채우는 순서도 그대로다.
-    confirmed_at: 2026-12-19
+    note: brief 주제 목차를 결정보다 먼저 채우는 순서는 그대로이고, 찾지 못한 용어 알림은 stale 절에 붙는다. 주제 페이지는 여전히
+      막지 않고 알린다.
   src/core/render/context.ts#renderFileContext:
-    hash: 320ec01e8ffe002901b2fa23f07987c28de65c93
+    hash: 573c4fe9f4e5b50457a4249c1fc861261c18e690
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주제 페이지는 막지 않고 알리는 그대로이고, brief에서 목차를 결정보다 먼저 채우는 순서도 그대로다.
-    confirmed_at: 2026-12-19
+    note: brief 주제 목차를 결정보다 먼저 채우는 순서는 그대로이고, 찾지 못한 용어 알림은 stale 절에 붙는다. 주제 페이지는 여전히
+      막지 않고 알린다.
   src/core/render/page.ts:
     hash: 6a79487a7dcabd60685c71da3d8d8dba29deec02
     reviewed_at: 2026-12-18
@@ -426,17 +423,17 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: 368ed1753ec394f70f95fa263efd84ad8457164a
+    hash: 0f7b25fcf474a8e912a891ab2272e49dbad21a69
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: startServer는 바뀌지 않았고 같은 파일의 읽기 경로 분기에 calls만 더했다.
+    note: startServer에 glossary 자원만 더했고 이미지 읽기·링크 규칙은 그대로다. markdown.tsx의 위키 링크·경로
+      링크 처리는 바뀌지 않았다.
   src/web/ui/markdown.tsx:
-    hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
-    reviewed_at: 2026-12-18
+    hash: a5099ae9fa68ac365472a776369f052c04e8ac19
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 최근 활동을 카드(FeedCard)로, 문서 안 코드 링크를 밑줄 없는 코드 칩(a.code-link)으로 바꾼 화면 변경만. 루트
-      기준 경로 해석·이미지 처리는 그대로이고 코드 파일 링크 모양만 바뀜.
-    confirmed_at: 2026-12-18
+    note: startServer에 glossary 자원만 더했고 이미지 읽기·링크 규칙은 그대로다. markdown.tsx의 위키 링크·경로
+      링크 처리는 바뀌지 않았다.
 DEC-045:
   src/core/code/extract.ts#EXTRACTOR_VERSION:
     hash: 171f4b72b6058820474ae0f7db8c7f5e38fde7c2
@@ -580,10 +577,10 @@ DEC-054:
     hash: c971f812584743705283aa1870a1440b4a15e84c
     reviewed_at: 2026-12-18
   src/mcp/server.ts:
-    hash: 47202de3780437b457739498aef3be71c8564cc8
+    hash: c02590c9849e0ec4903594ce7d16fa143dab8bf6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: wiki_propose의 없는 대상 처리 부분은 건드리지 않았다. 도구 등록을 하나 더했다.
+    note: 흔한 이름도 거부하지 않고 자리를 보여 주며 경고하되 적은 대로 저장해 같은 원칙을 따른다.
 DEC-055:
   src/core/link/links.ts#coverIssue:
     hash: 9cb9c61e51088f082455c6be1a942657034f1c3d
@@ -729,10 +726,10 @@ DEC-064:
     confirmed_at: 2026-12-19
 DEC-065:
   src/mcp/server.ts:
-    hash: 47202de3780437b457739498aef3be71c8564cc8
+    hash: c02590c9849e0ec4903594ce7d16fa143dab8bf6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: instructions는 push 모드와 상관없이 보내는 그대로이고, wiki_refs 안내 한 줄을 더했다.
+    note: instructions는 바뀌지 않았다.
 DEC-066:
   src/core/link/links.ts#CROWDED_SYMBOL_DOCS:
     hash: 31670589e1a596237c67e0e71fa7d2af8687d7d9
@@ -791,10 +788,10 @@ DEC-072:
     reviewed_at: 2026-12-19
 DEC-074:
   src/web/ui/style.css:
-    hash: d13c7de77b97252972a702987d53fe6470f1ae2a
+    hash: 3fa0a8dff6415ca4e2ae5a4a87025c57a2c20514
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 줄 번호 버튼은 기존 line-jump 스타일(호버 효과, cursor 지정 없음)을 쓴다.
+    note: 새 CSS(.term, .term-card, .sym-term)는 버튼이 아니고 손가락 커서를 쓰지 않는다.
 DEC-075:
   src/core/usage/**:
     hash: aacad182dc19dc45dd61cfed7b16aec878edcf00
@@ -824,10 +821,10 @@ DEC-077:
     reviewed_at: 2026-12-19
 DEC-078:
   src/web/ui/style.css:
-    hash: d13c7de77b97252972a702987d53fe6470f1ae2a
+    hash: 3fa0a8dff6415ca4e2ae5a4a87025c57a2c20514
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 부르는 것 버튼은 기존 쓰인 곳·이력 토글과 같은 자리(심볼 행 오른쪽 칸)에 둔 보기 펼침이다.
+    note: 용어 표시는 동작 버튼 묶음이 아니라 배치 규칙과 무관하다.
 DEC-079:
   src/core/code/source.ts#isBinaryContent:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
@@ -885,12 +882,10 @@ DEC-082:
     hash: 7e0b05e8e36c4085faf6eed0952f676b7f3e84c6
     reviewed_at: 2026-12-19
   src/core/render/brief.ts#renderBrief:
-    hash: cf474655f6945348112c47567dac93e20a438999
+    hash: b0a9ffb895b99546382fef05ba7fac83b160398c
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: milestones.ts는 진행 기록 함수를 doclog.ts의 appendLog·updateDocFile로 옮겨 쓴다. 동작은 같고
-      마일스톤 시험 통과. brief의 마일스톤 순서도 그대로다.
-    confirmed_at: 2026-12-19
+    note: renderBrief에 missingTerms 줄을 stale 절에 더했을 뿐 마일스톤 순서·자리는 그대로다.
   src/web/ui/main.tsx#WorkPage:
     hash: f7e2b84939cc22679cfb969b9db4b5e78cfadb70
     reviewed_at: 2026-12-19
@@ -914,10 +909,10 @@ DEC-083:
     hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: e623e0850a6c2963d472ecf718cdb41bbf6713d1
+    hash: 481236bdcab1b5cca29e7fd467c6d6d5e4461efc
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 탭 구성은 그대로이고 코드 탭 심볼 행만 바뀌었다.
+    note: main.tsx에 GlossaryContext 제공과 심볼 행 용어만 더했고 탭 구성은 그대로다.
   src/web/ui/main.tsx#HOME_SHOWN:
     hash: c40a3a362f0d4d8dda0257b98f20e4222823c1be
     reviewed_at: 2026-12-19
@@ -932,15 +927,22 @@ DEC-084:
     hash: a7dbc3eaaef84165189c9f6e4d8768d64ff57438
     reviewed_at: 2026-12-19
   src/core/render/brief.ts#renderBrief:
-    hash: cf474655f6945348112c47567dac93e20a438999
+    hash: b0a9ffb895b99546382fef05ba7fac83b160398c
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: renderBrief·renderFileContext의 재확인 줄은 그대로이고 용어 줄만 더했다.
   src/core/render/context.ts#renderFileContext:
-    hash: 320ec01e8ffe002901b2fa23f07987c28de65c93
+    hash: 573c4fe9f4e5b50457a4249c1fc861261c18e690
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: renderBrief·renderFileContext의 재확인 줄은 그대로이고 용어 줄만 더했다.
 DEC-085:
   src/core/api.ts#getSymbolRefs:
-    hash: 372cde54ce5a46e8225d4115230ee3ef6e0efe13
+    hash: 1c7587a562292c4e5a415195c2f5ef1dc943c0e7
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: getSymbolRefs는 resolveRefTarget에 용어집을 넘겨, 심볼 이름에 없을 때만 말·다른 말로 코드 이름을 찾아
+      다시 푼다. 쓰인 곳·부르는 것 계산과 요약 형식은 그대로다.
   src/core/code/calls.ts:
     hash: 917fc445670c7ff6e72aa8eca48d98c184612e38
     reviewed_at: 2026-12-19
@@ -954,7 +956,32 @@ DEC-085:
     hash: 31aba0f66a3d4589e0f41140d536964c7bab14ba
     reviewed_at: 2026-12-19
   src/core/render/symbolRefs.ts:
-    hash: 155eef2483ce0184b384ac864b7d2375033c4ed3
+    hash: 1eca9165e9438510fd75a8520b4c6c7216af7d61
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: getSymbolRefs는 resolveRefTarget에 용어집을 넘겨, 심볼 이름에 없을 때만 말·다른 말로 코드 이름을 찾아
+      다시 푼다. 쓰인 곳·부르는 것 계산과 요약 형식은 그대로다.
+DEC-086:
+  src/core/api.ts#getGlossary:
+    hash: 8099eb07017705da0fc482a778f6ac54fa36b7f1
+    reviewed_at: 2026-12-19
+  src/core/api.ts#untermedCodeNames:
+    hash: 6a168a5fd02557560addcc2377cc1ddb89e0c2f2
+    reviewed_at: 2026-12-19
+  src/core/api.ts#writeTerm:
+    hash: d04b9ad8750f9785a453a5a75070893c8fd39f76
+    reviewed_at: 2026-12-19
+  src/core/glossary/glossary.ts:
+    hash: 6c5b59024cc3bb32bf7032f119f1f59e4afb7921
+    reviewed_at: 2026-12-19
+  src/web/ui/josa.ts:
+    hash: ceb1380a69660b47b020073777a00cdad58fe814
+    reviewed_at: 2026-12-19
+  src/web/ui/markdown.tsx#GlossaryContext:
+    hash: f521eb8f716cc5657334fef853a02589238b7621
+    reviewed_at: 2026-12-19
+  src/web/ui/markdown.tsx#TermText:
+    hash: 6bbcf4ded3077ee1a21c8da906d6fff60a440e3f
     reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
@@ -964,10 +991,10 @@ GOAL-003:
     note: 참조는 색인에 저장하지 않고 누를 때 계산하며, AI에게는 줄 코드 없이 묶음과 결정 ID만 줘 토큰을 아낀다.
 GOAL-004:
   src/core/api.ts:
-    hash: 6b26377d8a5bf8c231eb8f34d0a4919d11537a4a
+    hash: 21c91c3962ca29527846f28c2f61f6c813441315
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: GUI(쓰인 곳·부르는 것)와 wiki_refs가 같은 core 함수(findUsages·findCalls)를 쓴다.
+    note: GUI 심볼 행과 AI 경고가 같은 맞추기 규칙(구분자 없는 키는 이름이 같은 심볼 모두)을 쓰게 맞췄다.
 NOGO-001:
   src/core/search.ts:
     hash: 544918890b8e0c5a17fa67278764aa722dbb56aa
@@ -977,11 +1004,10 @@ NOGO-001:
     confirmed_at: 2026-12-19
 NOTE-001:
   src/core/push/push.ts:
-    hash: d537e521305a2f8d51b38a11fa9569f6297ec5ab
+    hash: 6b11022a08bbd259a4230266c15bf3ec1a333691
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 편집 전 1회 차단의 묶음 편집 한계는 그대로다. 이번 변경은 막는 조건을 바꾸지 않았다.
-    confirmed_at: 2026-12-19
+    note: push.ts 편집 전 차단 로직은 바뀌지 않아 이 메모의 상황도 그대로다.
 NOTE-002:
   package.json:
     hash: 0f453366a4aca59d623645f4e7f696d2078fb08c
@@ -1004,20 +1030,25 @@ TOPIC-001:
     note: 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 6b26377d8a5bf8c231eb8f34d0a4919d11537a4a
+    hash: 21c91c3962ca29527846f28c2f61f6c813441315
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(어댑터는 api만 부름, MCP·GUI 구성)과 맞다. 도구 목록은 TOPIC-009에 적었다.
+    note: 용어집 항목 서술은 그대로 맞다. 바뀐 것은 흔한 이름 경고와 맞추기 규칙 세부다.
+  src/core/glossary/glossary.ts:
+    hash: 6c5b59024cc3bb32bf7032f119f1f59e4afb7921
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 용어집 항목 서술은 그대로 맞다. 바뀐 것은 흔한 이름 경고와 맞추기 규칙 세부다.
   src/core/i18n/en.ts:
-    hash: d6a10e2e8062d6715a4da2e58762c821930b5d9a
+    hash: c0922e211fe9ef9fbfccddc2e40999cb02a7be00
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(어댑터는 api만 부름, MCP·GUI 구성)과 맞다. 도구 목록은 TOPIC-009에 적었다.
+    note: 용어집 항목 서술은 그대로 맞다. 바뀐 것은 흔한 이름 경고와 맞추기 규칙 세부다.
   src/core/i18n/ko.ts:
-    hash: 0f8aaceb54e2f4b1a39b747cef0716817944278a
+    hash: 3c4f57982ccffbe8d2f5356453926f5bb6ae7e9b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(어댑터는 api만 부름, MCP·GUI 구성)과 맞다. 도구 목록은 TOPIC-009에 적었다.
+    note: 용어집 항목 서술은 그대로 맞다. 바뀐 것은 흔한 이름 경고와 맞추기 규칙 세부다.
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -1032,10 +1063,10 @@ TOPIC-001:
       적었다.
     confirmed_at: 2026-12-18
   src/mcp/server.ts:
-    hash: 47202de3780437b457739498aef3be71c8564cc8
+    hash: c02590c9849e0ec4903594ce7d16fa143dab8bf6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(어댑터는 api만 부름, MCP·GUI 구성)과 맞다. 도구 목록은 TOPIC-009에 적었다.
+    note: 용어집 항목 서술은 그대로 맞다. 바뀐 것은 흔한 이름 경고와 맞추기 규칙 세부다.
   src/web/hub.ts:
     hash: bdbd8a1d97161867454eabace101a8d44f72c8f4
     reviewed_at: 2026-12-19
@@ -1049,15 +1080,15 @@ TOPIC-001:
     note: 전체 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/web/server.ts:
-    hash: 1501750e0fdfdf2a53b6b2d8035c0b0f53b5d229
+    hash: 12f33d43dac9129a9aa50a14b192a934cb14ca07
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(어댑터는 api만 부름, MCP·GUI 구성)과 맞다. 도구 목록은 TOPIC-009에 적었다.
+    note: 데이터 목록에 용어집 항목을 더했다. 코드 배치 설명은 그대로 맞다.
   src/web/ui/main.tsx:
-    hash: e623e0850a6c2963d472ecf718cdb41bbf6713d1
+    hash: 481236bdcab1b5cca29e7fd467c6d6d5e4461efc
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 전체 구조 서술(어댑터는 api만 부름, MCP·GUI 구성)과 맞다. 도구 목록은 TOPIC-009에 적었다.
+    note: 데이터 목록에 용어집 항목을 더했다. 코드 배치 설명은 그대로 맞다.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1165,10 +1196,10 @@ TOPIC-003:
     reviewed_at: 2026-12-19
 TOPIC-004:
   src/core/api.ts:
-    hash: 6b26377d8a5bf8c231eb8f34d0a4919d11537a4a
+    hash: 21c91c3962ca29527846f28c2f61f6c813441315
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 연결·stale 동작은 바뀌지 않았다. api.ts에 참조 함수가 더해졌을 뿐이다.
+    note: 연결·stale과 무관한 api 변경이다.
   src/core/link/links.ts#CROWDED_SYMBOL_DOCS:
     hash: 31670589e1a596237c67e0e71fa7d2af8687d7d9
     reviewed_at: 2026-12-19
@@ -1219,11 +1250,10 @@ TOPIC-005:
     hash: eb7df33506f7627560f0d032c60cfd053d5e65f1
     reviewed_at: 2026-12-19
   src/core/push/push.ts:
-    hash: d537e521305a2f8d51b38a11fa9569f6297ec5ab
+    hash: 6b11022a08bbd259a4230266c15bf3ec1a333691
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: TOPIC-005 표에 brief 재확인 절, 파일 문맥의 확인일·새 영역 안내, 응답 끝 선별 막기를 더했다.
-    confirmed_at: 2026-12-19
+    note: 파일 읽은 뒤 줄에 용어 주입과 term 기억을 적었다.
   src/core/push/push.ts#onCommits:
     hash: 7e0b05e8e36c4085faf6eed0952f676b7f3e84c6
     reviewed_at: 2026-12-19
@@ -1234,17 +1264,15 @@ TOPIC-005:
     note: brief에 마일스톤 줄과 세션 시작 HEAD 기록, 셸 뒤 커밋 알림을 표에 더했다.
     confirmed_at: 2026-12-19
   src/core/render/brief.ts:
-    hash: 666d9df917268bf90007e774ceeb08e320b1dd1a
+    hash: 4755ea5a89517aae10fad1f38b22286cbd6af111
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: TOPIC-005 표에 brief 재확인 절, 파일 문맥의 확인일·새 영역 안내, 응답 끝 선별 막기를 더했다.
-    confirmed_at: 2026-12-19
+    note: 파일 읽은 뒤 줄에 용어 주입과 term 기억을 적었다.
   src/core/render/context.ts#renderFileContext:
-    hash: 320ec01e8ffe002901b2fa23f07987c28de65c93
+    hash: 573c4fe9f4e5b50457a4249c1fc861261c18e690
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: TOPIC-005 표에 brief 재확인 절, 파일 문맥의 확인일·새 영역 안내, 응답 끝 선별 막기를 더했다.
-    confirmed_at: 2026-12-19
+    note: 파일 읽은 뒤 줄에 용어 주입과 term 기억을 적었다.
   src/core/report/report.ts:
     hash: 387687a082efdc3dfb7cc04bb400282693b081c8
     reviewed_at: 2026-12-18
@@ -1300,27 +1328,32 @@ TOPIC-007:
     confirmed_at: 2026-12-18
 TOPIC-008:
   src/core/watch.ts:
-    hash: a3cb49fba8d4cfb116ceefbf8a244dc9a22c6f4b
-    reviewed_at: 2026-12-18
-  src/web/server.ts:
-    hash: 1501750e0fdfdf2a53b6b2d8035c0b0f53b5d229
+    hash: 0572a0615ed7fcd5bb0af202618457d20b2f25b9
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: GUI 서버·화면 구성 서술과 맞다. 코드 화면 세부는 TOPIC-011에 반영했다.
+    note: watch·server·main·markdown 변경은 용어집 표시이고, 세부는 TOPIC-013(문서 페이지 용어)과
+      TOPIC-011(심볼 행 용어)에 적었다.
+  src/web/server.ts:
+    hash: 12f33d43dac9129a9aa50a14b192a934cb14ca07
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: watch·server·main·markdown 변경은 용어집 표시이고, 세부는 TOPIC-013(문서 페이지 용어)과
+      TOPIC-011(심볼 행 용어)에 적었다.
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: e623e0850a6c2963d472ecf718cdb41bbf6713d1
+    hash: 481236bdcab1b5cca29e7fd467c6d6d5e4461efc
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: GUI 서버·화면 구성 서술과 맞다. 코드 화면 세부는 TOPIC-011에 반영했다.
+    note: watch·server·main·markdown 변경은 용어집 표시이고, 세부는 TOPIC-013(문서 페이지 용어)과
+      TOPIC-011(심볼 행 용어)에 적었다.
   src/web/ui/markdown.tsx:
-    hash: 2b7d33693781d29997c8e905ad281eef29f2b73f
-    reviewed_at: 2026-12-18
+    hash: a5099ae9fa68ac365472a776369f052c04e8ac19
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 화면 절에 코드 칩과 활동 카드(FeedCard) 설명을 더함.
-    confirmed_at: 2026-12-18
+    note: watch·server·main·markdown 변경은 용어집 표시이고, 세부는 TOPIC-013(문서 페이지 용어)과
+      TOPIC-011(심볼 행 용어)에 적었다.
 TOPIC-009:
   scripts/prepare.mjs:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
@@ -1332,13 +1365,20 @@ TOPIC-009:
     note: app 명령의 자세한 동작은 TOPIC-016에 적었다.
     confirmed_at: 2026-12-19
   src/core/api.ts:
-    hash: 6b26377d8a5bf8c231eb8f34d0a4919d11537a4a
+    hash: 21c91c3962ca29527846f28c2f61f6c813441315
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 도구 표에 wiki_refs를 더하고 instructions 흐름 문장을 고쳤다.
-  src/core/render/symbolRefs.ts:
-    hash: 155eef2483ce0184b384ac864b7d2375033c4ed3
+    note: wiki_term 줄에 흔한 이름 경고를 적었다.
+  src/core/glossary/glossary.ts:
+    hash: 6c5b59024cc3bb32bf7032f119f1f59e4afb7921
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: wiki_term 줄에 흔한 이름 경고를 적었다.
+  src/core/render/symbolRefs.ts:
+    hash: 1eca9165e9438510fd75a8520b4c6c7216af7d61
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: MCP 표에 wiki_term을 더하고 wiki_refs 말로 찾기, propose 용어 권유, instructions 줄을 적었다.
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -1349,10 +1389,10 @@ TOPIC-009:
     hash: f3ad880c67840cd6e141722402460254686df533
     reviewed_at: 2026-12-18
   src/mcp/server.ts:
-    hash: 47202de3780437b457739498aef3be71c8564cc8
+    hash: c02590c9849e0ec4903594ce7d16fa143dab8bf6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 도구 표에 wiki_refs를 더하고 instructions 흐름 문장을 고쳤다.
+    note: wiki_term 줄에 흔한 이름 경고를 적었다.
 TOPIC-010:
   scripts/freeze.ts:
     hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
@@ -1405,6 +1445,9 @@ TOPIC-013:
   src/web/report-frame.ts:
     hash: 3e18fe5238231ce59a9d339fadcb9a12a5d7443d
     reviewed_at: 2026-12-18
+  src/web/ui/josa.ts:
+    hash: ceb1380a69660b47b020073777a00cdad58fe814
+    reviewed_at: 2026-12-19
 TOPIC-014:
   src/web/ui/main.tsx#TopicTree:
     hash: f034f99331ace63852988cb50ac264b978195a89
@@ -1463,10 +1506,10 @@ TOPIC-016:
     hash: 6d093a27d8b99fe6bddf143b4f1db379781382f8
     reviewed_at: 2026-12-19
   src/web/ui/api.ts:
-    hash: 9591a21c61025233bdb7d02a4c7cb3f870eecc62
+    hash: da689db92dc4cc7e6056767e890729ed12d063ce
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 앱·허브 서술과 무관한 코드 화면 변경이다.
+    note: 앱·허브와 무관한 변경(용어집 화면 데이터)이다.
   src/web/ui/hub.tsx:
     hash: 4121d2a12253bbebe13229feee07fa8cba2b852b
     reviewed_at: 2026-12-19
@@ -1474,7 +1517,7 @@ TOPIC-016:
     note: 고정본 현재 창 허용과 hubCli 서술을 고쳤다.
     confirmed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: e623e0850a6c2963d472ecf718cdb41bbf6713d1
+    hash: 481236bdcab1b5cca29e7fd467c6d6d5e4461efc
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 앱·허브 서술과 무관한 코드 화면 변경이다.
+    note: 앱·허브와 무관한 변경(용어집 화면 데이터)이다.

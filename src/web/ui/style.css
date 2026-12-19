@@ -578,6 +578,14 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 .usage-file { margin: 6px 0 10px; }
 .usage-file ul.plain { margin: 2px 0 0; }
 .usage-file ul.plain > li { padding: 0; border: none; }
+/* 용어: 원문의 코드 이름을 말로 바꿔 보인다. 칩보다 가볍게 점선 밑줄만, 정의는 호버·초점 카드 */
+.term { position: relative; border-bottom: 1px dotted var(--muted); outline: none; }
+.term:hover, .term:focus-visible { border-bottom-color: var(--accent); }
+.term-card { display: none; position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; width: max-content; max-width: 22rem; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); font-size: 0.85rem; font-weight: normal; line-height: 1.45; white-space: normal; }
+.term:hover > .term-card, .term:focus-within > .term-card { display: block; }
+.term-card code { font-size: 0.78rem; }
+.term-def { display: block; margin: 4px 0; color: var(--text); }
+.sym-term { margin-left: 6px; font-size: 0.85rem; }
 .calls > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 3px 0; border: none; }
 .call-targets { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .call-lines { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }

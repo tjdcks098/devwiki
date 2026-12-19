@@ -13,6 +13,7 @@ DevWiki는 바이브코딩에서 AI가 프로젝트의 방향을 잃지 않게 �
 ## 세 층
 
 - **의도 문서**: `.devwiki/docs/`(승인된 것)와 `.devwiki/proposals/`(제안)의 Markdown이 원본이다. 비전·목표·비목표·결정·스펙·용어·메모, 그리고 이 페이지 같은 주제 페이지와 자료. → [[의도 문서와 승인]]
+- **용어집**: 코드 이름 → 사람이 읽는 말·정의를 `.devwiki/glossary.yaml`에 담는다(커밋한다). 문서 본문은 코드 이름을 백틱으로 쓰고 GUI가 말로 바꿔 보인다. AI는 `wiki_term`으로만 고친다([[DEC-086]], `src/core/glossary/glossary.ts`).
 - **코드 인덱스**: 파일·심볼·import를 `.devwiki/index.db`(SQLite)에 담는다. 언제든 다시 만들 수 있는 캐시다. → [[코드 인덱스]]
 - **연결**: 문서가 다루는 코드(covers, 주제 페이지 본문의 코드 링크)와 그 코드를 마지막으로 검토한 시점. 코드가 바뀌면 stale이 된다. 검토 기록 `.devwiki/reviews.yaml`은 커밋한다. → [[연결과 stale]]
 

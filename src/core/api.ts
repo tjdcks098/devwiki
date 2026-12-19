@@ -6,6 +6,7 @@ import { readSource, type SourceFile } from './code/source.ts';
 import { findUsages, type UsageResult } from './code/usages.ts';
 import { findCalls, type CallResult } from './code/calls.ts';
 import { renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
+import { loadGlossary, missingTerms, removeTerm, saveGlossary, setTerm, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
 import { dirDeps, dirGraph, fileDeps, type DirDeps, type DirGraph, type FileDeps } from './code/deps.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
@@ -650,7 +651,7 @@ export async function getSymbolRefs(wiki: Wiki, input: string, options: ServeOpt
   if (options.refresh !== false) await refreshWiki(wiki);
   const hash = input.indexOf('#');
   const normalized = hash > 0 ? `${toRepoRelative(wiki.root, resolve(wiki.root, input.slice(0, hash).trim()))}#${input.slice(hash + 1).trim()}` : input;
-  const resolved = resolveRefTarget(wiki.db, normalized);
+  const resolved = resolveRefTarget(wiki.db, normalized, loadGlossary(wiki.paths.glossary));
   if ('candidates' in resolved) return renderCandidates(wiki.t, input, resolved.candidates);
   const { path, symbol } = resolved.target;
   const parsers = await loadParsers();
@@ -696,7 +697,48 @@ function renderBriefFor(wiki: Wiki): Brief {
     staleTop: wiki.config.brief.staleTop,
     openRequests: loadRequests(wiki.paths).filter(r => r.status === 'open'),
     reconfirm: reconfirmBriefLines(reconfirmStatus(lifeCtx(wiki)), wiki.t, wiki.config.brief.reconfirmTop),
+    missingTerms: missingTerms(wiki.db, loadGlossary(wiki.paths.glossary)),
   });
+}
+
+/** GUI용 용어집: 코드 이름마다 말·정의와 그 코드의 자리(코드 보기 링크) */
+export interface GlossaryItem extends TermEntry {
+  code: string;
+  locations: TermLocation[];
+}
+
+export function getGlossary(wiki: Wiki): GlossaryItem[] {
+  const glossary = loadGlossary(wiki.paths.glossary);
+  const locs = termLocations(wiki.db, glossary);
+  return Object.entries(glossary).map(([code, e]) => ({ code, ...e, locations: (locs.get(code) ?? []).slice(0, 5) }));
+}
+
+export interface TermInput {
+  code: string;
+  term?: string;
+  def?: string;
+  aliases?: string[];
+  remove?: boolean;
+}
+
+/**
+ * 용어 하나를 넣거나 고치거나 지운다. locations는 그 코드 이름이 가리키는 심볼 자리다.
+ * 없으면(색인에 없음) 경고하되 적은 대로 저장하고, 여럿이면(흔한 이름) 다른 코드를 가리킨 백틱까지 같은 말로 바뀌므로 좁히라고 경고한다
+ */
+export function writeTerm(wiki: Wiki, input: TermInput): { code: string; found: boolean; removed: boolean; locations: TermLocation[] } {
+  const glossary = loadGlossary(wiki.paths.glossary);
+  const code = input.code.trim();
+  const next = input.remove
+    ? removeTerm(glossary, code)
+    : setTerm(glossary, code, { term: input.term ?? '', def: input.def ?? '', ...(input.aliases && { aliases: input.aliases }) });
+  saveGlossary(wiki.paths.glossary, next, wiki.t('glossary.header'));
+  const locations = input.remove ? [] : (termLocations(wiki.db, { [code]: next[code]! }).get(code) ?? []);
+  return { code, found: input.remove ? true : locations.length > 0, removed: !!input.remove, locations };
+}
+
+/** 문서 본문의 코드 이름 중 색인에 있는데 용어가 없는 것 (wiki_propose가 AI에게 등록을 권한다) */
+export function untermedCodeNames(wiki: Wiki, body: string): string[] {
+  return untermedNames(wiki.db, loadGlossary(wiki.paths.glossary), body);
 }
 
 /** 세션 시작 brief. 갱신 → 렌더링 → 사용 기록. */
@@ -711,7 +753,7 @@ export async function getBrief(wiki: Wiki, options: ServeOptions): Promise<Brief
 export async function getFileContext(wiki: Wiki, paths: readonly string[], options: ServeOptions): Promise<FileContext> {
   const rel = paths.map(p => toRepoRelative(wiki.root, resolve(wiki.root, p)));
   if (options.refresh !== false) await refreshWiki(wiki, { paths: rel });
-  const context = renderFileContext(wiki.db, wiki.t, rel, { reconfirmDays: wiki.config.lifecycle.reconfirmDays });
+  const context = renderFileContext(wiki.db, wiki.t, rel, { reconfirmDays: wiki.config.lifecycle.reconfirmDays, glossary: loadGlossary(wiki.paths.glossary) });
   logUsage(wiki.paths.usageLog, { type: 'context', source: options.source, files: rel, docs: context.docIds });
   return context;
 }

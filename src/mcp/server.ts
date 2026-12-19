@@ -9,6 +9,8 @@ import {
   getBrief,
   getFileContext,
   getSymbolRefs,
+  untermedCodeNames,
+  writeTerm,
   getWikiPage,
   recordMilestoneProgress,
   recordReconfirm,
@@ -141,7 +143,42 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         const parts = [head];
         if (w.coverIssues.length) parts.push('', t('mcp.coverIssues', { path: w.path }), ...w.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`));
         if (w.warnings.length) parts.push('', t('push.docWarnings', { items: w.warnings.map(x => `- ${t(x.key, x.params)}`).join('\n') }));
+        // 본문에 쓴 코드 이름 중 용어가 없는 것: 등록해야 GUI가 사람이 읽는 말로 보인다
+        const untermed = input.body ? untermedCodeNames(wiki, input.body) : [];
+        if (untermed.length) parts.push('', t('mcp.untermed', { names: untermed.slice(0, 10).map(n => `\`${n}\``).join(', ') }));
         return parts.join('\n');
+      })(),
+  );
+
+  server.registerTool(
+    'wiki_term',
+    {
+      description: t('mcp.tool.term'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        code: z.string().min(1).describe(t('mcp.arg.termCode')),
+        term: z.string().optional().describe(t('mcp.arg.term')),
+        def: z.string().optional().describe(t('mcp.arg.termDef')),
+        aliases: z.array(z.string()).optional().describe(t('mcp.arg.termAliases')),
+        remove: z.boolean().optional().describe(t('mcp.arg.termRemove')),
+      }),
+    },
+    input =>
+      run('wiki_term', () => {
+        const r = writeTerm(wiki, {
+          code: input.code,
+          ...(input.term !== undefined && { term: input.term }),
+          ...(input.def !== undefined && { def: input.def }),
+          ...(input.aliases !== undefined && { aliases: input.aliases }),
+          ...(input.remove !== undefined && { remove: input.remove }),
+        });
+        if (r.removed) return t('mcp.termRemoved', { code: r.code });
+        const warn = !r.found
+          ? [t('mcp.termNoCode', { code: r.code })]
+          : r.locations.length > 1
+            ? [t('mcp.termAmbiguous', { code: r.code, n: r.locations.length, items: r.locations.slice(0, 5).map(l => `- ${l.path}#${l.symbol}`).join('\n') })]
+            : [];
+        return [t('mcp.termSet', { code: r.code, term: input.term ?? '' }), ...warn].join('\n');
       })(),
   );
 

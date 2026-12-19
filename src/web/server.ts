@@ -19,6 +19,7 @@ import {
   getSourceFile,
   getSymbolUsages,
   getSymbolCalls,
+  getGlossary,
   getFileDeps,
   getDirDeps,
   getReviewDiff,
@@ -392,6 +393,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'usages') {
       return getSymbolUsages(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
+    }
+    if (resource === 'glossary') {
+      return getGlossary(wiki);
     }
     if (resource === 'calls') {
       return getSymbolCalls(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
