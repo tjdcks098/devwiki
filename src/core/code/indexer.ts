@@ -42,6 +42,8 @@ export interface UpdateOptions {
   paths?: readonly string[];
   /** 테스트에서 시각을 고정하기 위해 둔다 */
   now?: Date;
+  /** 양보 간격. 기본은 INDEX_YIELD_MS. 테스트가 0으로 두어 파일마다 양보하게 한다 */
+  yieldMs?: number;
 }
 
 export interface UpdateSummary {
@@ -106,10 +108,11 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const touched: { path: string; size: number; mtimeMs: number; text: boolean }[] = [];
   let parsers: Parsers | undefined;
   const realDirs = new Map<string, string>();
+  const yieldMs = options.yieldMs ?? INDEX_YIELD_MS;
   let lastYield = performance.now();
 
   for (const path of candidates) {
-    if (performance.now() - lastYield > INDEX_YIELD_MS) {
+    if (performance.now() - lastYield >= yieldMs) {
       await new Promise(r => setImmediate(r));
       lastYield = performance.now();
     }

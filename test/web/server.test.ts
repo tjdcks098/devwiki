@@ -543,7 +543,7 @@ test('코드 확인을 미뤄도 GUI 조작(승인)은 바로 반영된다: 새�
   assert.equal(list.find(d => d.id === proposal)?.status, 'accepted', '목록에서도 바로');
 });
 
-test('코드를 확인하는 동안에도 다른 요청은 확인 전 색인으로 바로 답하고, 열린 화면에 확인 시작·끝을 알린다', async () => {
+test('코드 확인을 시작하고 끝낼 때 열린 화면에 알리고(SSE scan), 끝나면 새 색인을 준다', async () => {
   const { root, port, write } = await serve();
   let events = '';
   const waitFor = (text: string, from: number) =>
@@ -565,17 +565,9 @@ test('코드를 확인하는 동안에도 다른 요청은 확인 전 색인으�
   mkdirSync(join(root, 'src', 'many'));
   for (let i = 0; i < 1500; i++) writeFileSync(join(root, 'src', 'many', `m${i}.ts`), `export function f${i}(a: number): number {\n  return a + ${i};\n}\n`);
   const mark = events.length;
-  let refreshed = false;
-  const refresh = write('/api/refresh', {}).then(r => {
-    refreshed = true;
-    return r;
-  });
-  await waitFor('{"running":true}', mark);
-  const overview = await call(port, 'GET', '/api/overview');
-  assert.equal(overview.status, 200);
-  assert.equal(refreshed, false, '확인이 끝나기 전에 답했다');
   assert.equal((await call(port, 'GET', '/api/code?path=src%2Fmany')).status, 404, '확인 전 색인에는 아직 없다');
-  assert.equal((await refresh).json()['changed'], 1500);
-  await waitFor('{"running":false}', mark);
-  assert.equal((await call(port, 'GET', '/api/code?path=src%2Fmany')).status, 200, '확인이 끝나면 한꺼번에 바뀐다');
+  assert.equal((await write('/api/refresh', {})).json()['changed'], 1500);
+  await waitFor('{"running":true}', mark);
+  await waitFor('{"running":false}', events.indexOf('{"running":true}', mark));
+  assert.equal((await call(port, 'GET', '/api/code?path=src%2Fmany')).status, 200, '확인이 끝나면 새 색인');
 });

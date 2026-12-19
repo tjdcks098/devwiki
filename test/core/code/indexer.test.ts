@@ -20,6 +20,30 @@ function rewrite(path: string, content: string, secondsLater = 10) {
   utimesSync(path, t, t);
 }
 
+test('색인 갱신은 확인하는 동안 양보하고, 그동안은 확인 전 색인이 보이며, 결과는 끝에 한꺼번에 바뀐다. 한 위키의 갱신은 줄 서서 하나씩 돈다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  const countUnder = () => wiki.db.get<{ n: number }>("SELECT count(*) AS n FROM files WHERE path LIKE 'src/many/%'")!.n;
+  mkdirSync(join(root, 'src', 'many'));
+  for (let i = 0; i < 30; i++) writeFileSync(join(root, 'src', 'many', `m${i}.ts`), `export const v${i} = ${i};\n`);
+  let done = false;
+  const full = updateCodeIndex(wiki, { yieldMs: 0 }).then(r => ((done = true), r));
+  const seen: number[] = [];
+  // 파일마다 양보하므로, 갱신이 끝나기 전에 이 콜백들이 돈다
+  for (let i = 0; i < 3; i++) {
+    await new Promise(r => setImmediate(r));
+    if (!done) seen.push(countUnder());
+  }
+  assert.deepEqual(seen, [0, 0, 0], '확인하는 동안은 확인 전 색인');
+  // 그사이 들어온 경로 갱신은 전체 갱신이 끝난 뒤에 돈다
+  rewrite(join(root, 'src', 'many', 'm0.ts'), 'export const changed = 1;\n');
+  const one = updateCodeIndex(wiki, { paths: ['src/many/m0.ts'] }).then(r => (assert.ok(done, '줄 서서 뒤에 돈다'), r));
+  assert.ok((await full).changed >= 30);
+  assert.equal(countUnder(), 30, '끝나면 한꺼번에');
+  await one;
+  assert.deepEqual(symbolNames(wiki, 'src/many/m0.ts'), ['changed']);
+});
+
 test('일부만 파싱된 파일은 코드 화면에 못 읽은 줄을 주고, 정상 파일은 주지 않는다', async () => {
   const { root, wiki } = setup();
   await updateCodeIndex(wiki);

@@ -39,10 +39,10 @@ DEC-005:
     note: reviews.yaml 형식은 그대로이고 저장만 writeFileAtomic으로 바뀌었다.
 DEC-007:
   package.json:
-    hash: e08b3c803c65555a22d6428c9aaa007dc9ccf190
+    hash: d2e3c013022b24e0b58c921332725c2bc4a85dd8
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json은 alpha.4 버전 번호만 바뀌었다.
+    note: package.json은 alpha.5 버전 번호만 바뀌었다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -1019,11 +1019,10 @@ DEC-090:
     reviewed_by: ai
     note: updateIndex에는 realInside 기억 Map만 더했다. unsupported 재파싱 조건은 그대로다.
   src/core/code/indexer.ts#updateIndex:
-    hash: 047f6173d09f3c1f559e91323c793cbff704debd
+    hash: ae407f9064c07de8d5b23e5498fd633703105323
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: updateIndex 반복문 머리에 양보(INDEX_YIELD_MS)만 더했다. 언어 지원이 새로 생긴 파일을 다시 파싱하는
-      판정(forced)은 그대로다.
+    note: 양보 간격을 옵션(yieldMs)으로 받게만 했다. 다시 파싱하는 판정은 그대로다.
 DEC-091:
   src/core/config/index.ts:
     hash: 95de301b27a6b6f8f7eced980cb4f44171a14841
@@ -1141,10 +1140,10 @@ DEC-097:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: 047f6173d09f3c1f559e91323c793cbff704debd
+    hash: ae407f9064c07de8d5b23e5498fd633703105323
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 디렉터리 건너뛰기, 20MiB 크기·시각 처리, 읽기 실패 기록은 그대로다. 반복문에 양보만 더했다.
+    note: 양보 간격을 옵션(yieldMs)으로 받게만 했다. 건너뛰기·큰 파일·읽기 실패 처리는 그대로다.
   src/core/db/schema.ts#migrate:
     hash: 602d16e841797092b7371a4c022580f82421c945
     reviewed_at: 2026-12-19
@@ -1164,10 +1163,10 @@ DEC-098:
       것(resolveTargets)과 같은 패키지 확인은 DEC-124·DEC-125로 제안했다. 표만 쓰는 곳·줄 번호 파싱 규칙은
       바뀌지 않았다.
   src/core/code/indexer.ts#updateIndex:
-    hash: 047f6173d09f3c1f559e91323c793cbff704debd
+    hash: ae407f9064c07de8d5b23e5498fd633703105323
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 파싱한 트리에서 imports를 담는 부분은 그대로다. 반복문에 양보만 더했다.
+    note: 양보 간격을 옵션(yieldMs)으로 받게만 했다. imports를 담는 부분은 그대로다.
   src/core/code/languages/types.ts:
     hash: 606b7ef3f5dc27657fbe0f9e95114e9e54e3fbc6
     reviewed_at: 2026-12-20
@@ -1924,10 +1923,10 @@ DEC-135:
     reviewed_at: 2026-12-20
 DEC-136:
   src/core/code/indexer.ts#updateIndex:
-    hash: 047f6173d09f3c1f559e91323c793cbff704debd
+    hash: ae407f9064c07de8d5b23e5498fd633703105323
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: realDirs 기억 모드는 그대로다. 같은 반복문 머리에 양보만 더했다.
+    note: 양보 간격을 옵션(yieldMs)으로 받게만 했다. realDirs 기억 모드는 그대로다.
   src/core/code/source.ts#realInside:
     hash: 3fb390182efdfde19da21f7e13d8ce490d0e031f
     reviewed_at: 2026-12-20
@@ -2000,10 +1999,10 @@ NOTE-001:
     note: push.ts 행 타입 변경뿐이라 여러 편집 중간 상태 메모와 무관.
 NOTE-002:
   package.json:
-    hash: e08b3c803c65555a22d6428c9aaa007dc9ccf190
+    hash: d2e3c013022b24e0b58c921332725c2bc4a85dd8
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json은 alpha.4 버전 번호만 바뀌었다.
+    note: package.json은 alpha.5 버전 번호만 바뀌었다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -2100,10 +2099,10 @@ TOPIC-002:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
     reviewed_at: 2026-12-18
   package.json:
-    hash: e08b3c803c65555a22d6428c9aaa007dc9ccf190
+    hash: d2e3c013022b24e0b58c921332725c2bc4a85dd8
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json은 alpha.4 버전 번호만 바뀌었다. 색인 서술은 그대로 맞다.
+    note: 버전 번호와, updateIndex 양보 간격을 옵션 yieldMs로 받게 한 것만 바뀌었다. 색인 서술은 그대로 맞다.
   queries/csharp.scm:
     hash: e3cec8ea22cec3d1a65a0dacacecbf5f7afc6e74
     reviewed_at: 2026-12-20
@@ -2154,10 +2153,10 @@ TOPIC-002:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: 047f6173d09f3c1f559e91323c793cbff704debd
+    hash: ae407f9064c07de8d5b23e5498fd633703105323
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: updateIndex에 양보만 더했다. 갱신 결과와 색인 구조 서술은 그대로 맞다. 양보와 줄 세우기는 DEC-139 제안에 적었다.
+    note: 버전 번호와, updateIndex 양보 간격을 옵션 yieldMs로 받게 한 것만 바뀌었다. 색인 서술은 그대로 맞다.
   src/core/code/lang.ts:
     hash: 0e97b835b2f207c7fdcd4b1c3406abff9d1ae53d
     reviewed_at: 2026-12-18
@@ -2571,10 +2570,10 @@ TOPIC-010:
     reviewed_at: 2026-12-18
 TOPIC-011:
   package-lock.json:
-    hash: 8832a5f6488c2569adf4dbac810a45e474fd9ead
+    hash: c4e2448e5b8b34cae3d97adde8092aae5e23f6d4
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package-lock.json은 alpha.4 버전 번호만 바뀌었다.
+    note: package-lock.json은 alpha.5 버전 번호만 바뀌었다.
   src/core/api.ts#PARSE_ERROR_LINES:
     hash: 06bb68109a05026a3f7ffa353f7ed8f6198831b7
     reviewed_at: 2026-12-19
