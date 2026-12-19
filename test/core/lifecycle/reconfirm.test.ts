@@ -175,3 +175,21 @@ test('새 영역: 결정 이후 생긴 디렉터리는 must면 재확인함에, 
   humanReconfirm(wiki, should, { action: 'revertAi', record: 'excepts', area: 'src/billing' });
   assert.match((await getFileContext(wiki, ['src/billing/stripe/pay.ts'], { source: 'test' })).text!, /Treat it as reference only/);
 });
+
+test('AI 기록을 되돌리면 AI가 여러 번 기록했어도 그 전의 사람 판단으로 돌아간다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const now = new Date();
+  const id = decision(root, wiki, 'All src code is strict', '2026-09-01', { strength: 'must', covers: ['src/**'] });
+  humanReconfirm(wiki, id, { action: 'applies', area: 'src/billing', reason: 'billing is strict too' }, now);
+  recordReconfirm(wiki, id, 'excepts', 'generated code', 'src/billing', now);
+  recordReconfirm(wiki, id, 'excepts', 'still generated', 'src/billing', now);
+  assert.match(fileOf(root, wiki, id), /area: src\/billing\n\s+applies: false/);
+  humanReconfirm(wiki, id, { action: 'revertAi', record: 'excepts', area: 'src/billing' }, now);
+  assert.match(fileOf(root, wiki, id), /area: src\/billing\n\s+applies: true\n\s+reason: billing is strict too/, '사람이 정한 적용으로 돌아간다');
+
+  recordReconfirm(wiki, id, 'keep', 'first', undefined, now);
+  recordReconfirm(wiki, id, 'keep', 'second', undefined, now);
+  humanReconfirm(wiki, id, { action: 'revertAi', record: 'keep' }, now);
+  assert.match(fileOf(root, wiki, id), /last_confirmed: 2026-09-01/, 'AI가 두 번 유지해도 처음 확인일로 돌아간다');
+});

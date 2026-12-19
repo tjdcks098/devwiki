@@ -46,7 +46,11 @@ let loading: Promise<Parsers> | undefined;
 
 /** WASM 로드는 비싸므로 프로세스당 한 번만 한다. 이후 파싱은 동기다. */
 export function loadParsers(): Promise<Parsers> {
-  loading ??= load();
+  // 실패는 기억하지 않는다: 문법 파일을 되살리면 서버를 다시 켜지 않아도 다음 갱신이 다시 시도한다
+  loading ??= load().catch((error: unknown) => {
+    loading = undefined;
+    throw error;
+  });
   return loading;
 }
 

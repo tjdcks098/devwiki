@@ -16,7 +16,9 @@ import {
   submitTask,
   writeIntentDoc,
 } from '../../../src/core/api.ts';
-import { docServesAsExplanation, loadExplanations } from '../../../src/core/tasks/explain.ts';
+import { DatabaseSync } from 'node:sqlite';
+import type { Db } from '../../../src/core/db/adapter.ts';
+import { acceptExplanations, docServesAsExplanation, explanationsOfFile, loadExplanations, selectExplainTargets } from '../../../src/core/tasks/explain.ts';
 import { enqueue, TASK_BATCH, type Task } from '../../../src/core/tasks/queue.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 
@@ -128,4 +130,22 @@ test('한국어 설정에서는 한글이 없는 주석을 설명으로 보지 �
   assert.equal(docServesAsExplanation('Authenticates the user.', 'en'), true);
   assert.equal(docServesAsExplanation('  ', 'en'), false);
   assert.equal(docServesAsExplanation(null, 'ko'), false);
+});
+
+test('오버로드는 이름 하나로 설명하고, 설명한 뒤에는 다시 담지 않으며 하나가 바뀌면 낡은 것으로 본다', () => {
+  const s = new DatabaseSync(':memory:');
+  s.exec('CREATE TABLE symbols (file, name, qualified_name, kind, exported, signature, doc, start_line, end_line, hash); CREATE TABLE files (path)');
+  s.exec("INSERT INTO files VALUES ('A.java')");
+  s.exec("INSERT INTO symbols VALUES ('A.java','foo','A.foo','method',1,null,null,3,5,'h1'), ('A.java','foo','A.foo','method',1,null,null,7,9,'h2'), ('A.java','bar','A.bar','method',1,null,null,11,12,'h3')");
+  const db = { all: (q: string, ...p: never[]) => s.prepare(q).all(...p), get: (q: string, ...p: never[]) => s.prepare(q).get(...p) } as unknown as Db;
+  const scope = { path: '', auto: true };
+  assert.deepEqual([...selectExplainTargets(db, {}, 'en', [], scope)], [['A.java', ['A.foo', 'A.bar']]]);
+  const task = { id: 'T', kind: 'explain', path: 'A.java', symbols: ['A.foo', 'A.bar'], source: 'ai', created_at: '' } as Task;
+  const { entries } = acceptExplanations(db, task, { 'A.foo': 'does foo', 'A.bar': 'does bar' });
+  assert.equal(entries['A.java#A.bar']!.hash, 'h3', '오버로드가 없으면 그 심볼 해시 그대로다');
+  assert.deepEqual([...selectExplainTargets(db, entries, 'en', [], scope)], [], '설명한 오버로드를 다시 담지 않는다');
+  assert.deepEqual([...explanationsOfFile(db, entries, 'A.java')].map(([n, e]) => [n, e.stale]), [['A.foo', false], ['A.bar', false]]);
+  s.exec("UPDATE symbols SET hash = 'h2b' WHERE hash = 'h2'");
+  assert.equal(explanationsOfFile(db, entries, 'A.java').get('A.foo')!.stale, true, '오버로드 하나가 바뀌면 낡았다');
+  assert.deepEqual([...selectExplainTargets(db, entries, 'en', [], scope)], [['A.java', ['A.foo']]]);
 });

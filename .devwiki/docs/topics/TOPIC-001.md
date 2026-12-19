@@ -31,6 +31,8 @@ AI와 사람은 같은 인덱스를 본다. GUI의 주제 페이지와 AI의 `wi
 
 사용자에게 보이는 문구는 `src/core/i18n/en.ts`·`src/core/i18n/ko.ts` 카탈로그에 모으고, core는 메시지 키만 다룬다. 언어는 설정 `language`나 `DEVWIKI_LANG`으로 고른다.
 
+git은 `src/core/wiki/page.ts#git`으로 부른다. 위키 루트가 저장소의 하위 폴더(모노레포 패키지)일 수 있어, 파일 이름을 받는 log·diff·show에는 `--relative`를 붙이고, 최상위 기준으로만 나오는 status 출력은 `fromTop`으로 루트 기준으로 바꾸며, 커밋 시점 내용은 `revPath`(`<rev>:./<path>`)로 집는다. 루트 밖 파일은 모두 뺀다([[DEC-099]] 제안).
+
 `.devwiki`의 파일은 `src/core/fsx.ts`로 쓴다. GUI 서버·MCP·hook이 각자 프로세스로 같은 파일을 고치기 때문이다. 쓰기는 같은 폴더의 임시 파일을 바꿔 끼워(`writeFileAtomic`) 읽는 쪽이 반쯤 쓴 파일을 보지 않게 하고, 여러 프로세스가 고치는 상태 파일(검토·요청·큐·설명·용어·재확인·세션·승인 기준점)은 잠금(`updateFile`) 안에서 다시 읽고 고친다. 잠금은 3초(`LOCK_WAIT_MS`) 기다리고, 10초(`LOCK_STALE_MS`) 넘은 것은 죽은 프로세스의 것으로 보고 회수한다([[DEC-093]] 제안).
 
 ## 정한 것

@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { updateFile, writeFileAtomic } from '../fsx.ts';
 import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
+import { pathsMatcher } from '../code/files.ts';
 import { ancestors } from '../code/indexer.ts';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
@@ -55,6 +56,8 @@ export interface AiRecord {
   /** keep: 되돌릴 때 쓸 이전 확인일 */
   prev?: string | null;
   area?: string;
+  /** applies/excepts: 되돌릴 때 되살릴, AI 기록 전의 그 영역 판단(없었으면 null) */
+  prevArea?: Applicability | null;
 }
 
 interface State {
@@ -149,13 +152,27 @@ export function usedDocIds(ctx: LifecycleCtx): Set<string> {
       }
     }
   }
-  const log = git(ctx.paths.root, ['log', `--since=@${Math.floor(since / 1000)}`, '--name-only', '--format=']);
-  const changed = (log ?? '').split('\n').map(l => l.trim()).filter(Boolean);
-  if (changed.length) {
+  const log = git(ctx.paths.root, ['log', `--since=@${Math.floor(since / 1000)}`, '--relative', '--name-only', '--format=']);
+  // 커밋마다 같은 파일이 거듭 나오므로 한 번씩만 본다. 파일·심볼 대상(coversPath와 같은 규칙)은 집합에서 바로 찾고,
+  // glob은 후보를 한 번 만든 매처로 대조한다(같은 glob은 한 번).
+  // 연결 수 × 바뀐 경로 수로 늘면 연결 1,500개·경로 5,000개에서 1.7초가 걸렸다
+  const changed = new Set((log ?? '').split('\n').map(l => l.trim()).filter(Boolean));
+  if (changed.size) {
     const links = ctx.db.all<{ doc_id: string; target_kind: CoverTarget['kind']; target: string }>(
       "SELECT doc_id, target_kind, target FROM links WHERE source = 'covers'",
     );
-    for (const l of links) if (!used.has(l.doc_id) && changed.some(p => coversPath(l.target_kind, l.target, p))) used.add(l.doc_id);
+    const anyChanged = pathsMatcher(changed);
+    const globHit = new Map<string, boolean>();
+    const hit = (kind: CoverTarget['kind'], target: string): boolean => {
+      if (kind !== 'glob') return changed.has(target.split('#')[0]!);
+      let found = globHit.get(target);
+      if (found === undefined) {
+        found = anyChanged(target);
+        globHit.set(target, found);
+      }
+      return found;
+    };
+    for (const l of links) if (!used.has(l.doc_id) && hit(l.target_kind, l.target)) used.add(l.doc_id);
   }
   return used;
 }
@@ -394,15 +411,19 @@ export function aiReconfirm(ctx: LifecycleCtx, id: string, action: 'keep' | 'rai
     if (action === 'raise') {
       if (!state.queue.some(q => q.doc === id && q.trigger !== 'new_area')) state.queue.push({ doc: id, trigger: 'use', reason: text, at: today, by: 'ai' });
     } else if (action === 'keep') {
-      state.ai = state.ai.filter(a => !(a.doc === id && a.action === 'keep'));
-      state.ai.push({ doc: id, action, note: text, at: today, prev: d.last_confirmed });
+      // AI가 거듭 기록해도 되돌리면 AI 기록 전(사람이 정한 것)으로 가게, 처음 기록의 이전 값을 이어받는다
+      const old = state.ai.find(a => a.doc === id && a.action === 'keep');
+      state.ai = state.ai.filter(a => a !== old);
+      state.ai.push({ doc: id, action, note: text, at: today, prev: old ? (old.prev ?? null) : d.last_confirmed });
       confirmKeep(ctx, state, d, text, 'ai');
     } else {
       if (!area?.trim()) throw new DevWikiError('reconfirm.areaRequired');
       const clean = area.trim().replace(/\/+$/, '');
+      const old = state.ai.find(a => a.doc === id && a.area === clean);
+      const prevArea = old ? (old.prevArea ?? null) : (applicabilityOf(d).find(a => a.area === clean) ?? null);
       recordArea(ctx, d, clean, action === 'applies', text, 'ai');
-      state.ai = state.ai.filter(a => !(a.doc === id && a.area === clean));
-      state.ai.push({ doc: id, action, note: text, at: today, area: clean });
+      state.ai = state.ai.filter(a => a !== old);
+      state.ai.push({ doc: id, action, note: text, at: today, area: clean, prevArea });
     }
     saveState(ctx, state);
   });
@@ -472,7 +493,9 @@ export function reviewAiRecord(ctx: LifecycleCtx, id: string, action: AiAction, 
         updateDocFile(ctx.paths.root, d.path, { last_confirmed: rec.prev ?? undefined }, logLine(ctx, 'reconfirm.logRevertKeep'));
         state.queue.push({ doc: id, trigger: 'use', reason: rec.note, at: today, by: 'ai' });
       } else {
+        // AI 기록 전에 사람이 그 영역을 정해 두었으면 그 판단으로 되돌린다
         const rest = applicabilityOf(d).filter(a => a.area !== rec.area);
+        if (rec.prevArea) rest.push(rec.prevArea);
         updateDocFile(ctx.paths.root, d.path, { applicability: rest.length ? rest : undefined }, logLine(ctx, 'reconfirm.logRevertArea', { area: rec.area ?? '' }));
       }
     }

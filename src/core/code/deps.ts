@@ -64,31 +64,45 @@ export interface DirDeps {
   scanned: number;
 }
 
-/** 저장소에서 의존 관계를 지원하는 파일 전부의 연결(쓰는 파일 → 쓰이는 파일). 디렉터리 요약이 쓴다 */
-function allEdges(db: Db, root: string, parsers: Parsers): { edges: { from: string; to: string }[]; scanned: number } {
-  const all = db.all<{ path: string; lang: string | null }>('SELECT path, lang FROM files ORDER BY path');
-  const indexed = new Set(all.map(f => f.path));
+/**
+ * 색인이 담아 둔 import 대상(imports 표)을 파일별로 푼 연결. 파싱하지 않는다 (DEC-098).
+ * from을 주면 그 파일만, 없으면 의존 관계를 지원하는 파일 전부다
+ */
+function indexedEdges(db: Db, from?: string): Map<string, Set<string>> {
+  const indexed = new Set(db.all<{ path: string }>('SELECT path FROM files').map(f => f.path));
   const has = (p: string) => indexed.has(p);
-  const edges: { from: string; to: string }[] = [];
-  let scanned = 0;
-  for (const f of all) {
-    const deps = f.lang ? languageById(f.lang)?.parse?.deps : undefined;
-    if (!deps) continue;
-    const text = readCodeText(root, f.path);
-    if (text === null) continue;
-    scanned++;
-    const targets = new Set(importsOf(parsers, f.lang!, deps, text).map(r => deps.resolve(f.path, r.spec, has)));
-    for (const to of targets) if (to && to !== f.path) edges.push({ from: f.path, to });
+  const rows = db.all<{ from_file: string; specifier: string; lang: string | null }>(
+    `SELECT i.from_file, i.specifier, f.lang FROM imports i JOIN files f ON f.path = i.from_file${from === undefined ? '' : ' WHERE i.from_file = ?'}`,
+    ...(from === undefined ? [] : [from]),
+  );
+  const out = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const deps = r.lang ? languageById(r.lang)?.parse?.deps : undefined;
+    const to = deps?.resolve(r.from_file, r.specifier, has);
+    if (!to || to === r.from_file) continue;
+    out.set(r.from_file, (out.get(r.from_file) ?? new Set()).add(to));
   }
+  return out;
+}
+
+/** 저장소에서 의존 관계를 지원하는 파일 전부의 연결(쓰는 파일 → 쓰이는 파일). 디렉터리 요약이 쓴다 */
+function allEdges(db: Db): { edges: { from: string; to: string }[]; scanned: number } {
+  const edges = [...indexedEdges(db)].flatMap(([from, targets]) => [...targets].map(to => ({ from, to })));
+  const scanned = db.all<{ lang: string | null }>('SELECT lang FROM files').filter(f => f.lang && languageById(f.lang)?.parse?.deps).length;
   return { edges, scanned };
 }
 
-export function dirDeps(db: Db, root: string, parsers: Parsers, path: string): DirDeps {
+/** 색인 기준으로 이 파일이 import하는 저장소 안 파일들 (자기 자신 제외) */
+export function indexedImportTargets(db: Db, path: string): Set<string> {
+  return indexedEdges(db, path).get(path) ?? new Set();
+}
+
+export function dirDeps(db: Db, path: string): DirDeps {
   const clean = path.replace(/^\/+|\/+$/g, '');
   const prefix = clean ? `${clean}/` : '';
   if (!db.all<{ path: string }>('SELECT path FROM files').some(f => f.path.startsWith(prefix))) throw new DevWikiError('code.notFound', { path });
   const inside = (p: string) => p.startsWith(prefix);
-  const { edges, scanned } = allEdges(db, root, parsers);
+  const { edges, scanned } = allEdges(db);
   const tally = (pairs: { key: string; file: string; pair: string }[]): DirDepEdge[] => {
     const by = new Map<string, { files: Set<string>; links: Set<string> }>();
     for (const p of pairs) {
@@ -121,15 +135,15 @@ export function fileDeps(db: Db, root: string, parsers: Parsers, path: string): 
   const uses = group(resolved.filter(r => r.target && r.target !== path).map(r => ({ key: r.target!, line: r.line }))).map(g => ({ path: g.key, lines: g.lines }));
   const external = group(resolved.filter(r => !r.target).map(r => ({ key: r.spec, line: r.line }))).map(g => ({ spec: g.key, lines: g.lines }));
 
-  // 서로 부를 수 있는 언어(같은 group)의 파일 중, 이 파일을 가리키는 낱말이 든 것만 파싱한다
-  const needles = deps.needles(path);
+  // 색인의 import 대상으로 이 파일을 쓰는 파일을 고르고, 줄 번호를 보일 그 파일들만 파싱한다 (DEC-098)
+  const users = new Set([...indexedEdges(db)].filter(([from, targets]) => from !== path && targets.has(path)).map(([from]) => from));
   const usedBy: DepLink[] = [];
   for (const f of all) {
-    if (f.path === path || !f.lang) continue;
+    if (!users.has(f.path) || !f.lang) continue;
     const other = languageById(f.lang)?.parse;
     if (!other?.deps || other.usage.group !== parse.usage.group) continue;
     const src = readCodeText(root, f.path);
-    if (src === null || !needles.some(n => src.includes(n))) continue;
+    if (src === null) continue;
     const lines = importsOf(parsers, f.lang, other.deps, src)
       .filter(r => other.deps!.resolve(f.path, r.spec, has) === path)
       .map(r => r.line);
@@ -154,9 +168,9 @@ export function dirAtDepth(path: string, depth: number): string {
   return dirOf(path).split('/').filter(Boolean).slice(0, depth).join('/');
 }
 
-export function dirGraph(db: Db, root: string, parsers: Parsers, depth: number): DirGraph {
+export function dirGraph(db: Db, depth: number): DirGraph {
   const d = Math.min(DIR_GRAPH_MAX_DEPTH, Math.max(1, Math.floor(depth) || 2));
-  const { edges, scanned } = allEdges(db, root, parsers);
+  const { edges, scanned } = allEdges(db);
   const sizes = new Map<string, number>();
   for (const f of db.all<{ path: string; lang: string | null }>('SELECT path, lang FROM files')) {
     if (!f.lang || !languageById(f.lang)?.parse?.deps) continue;

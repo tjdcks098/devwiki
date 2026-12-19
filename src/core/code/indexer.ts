@@ -1,9 +1,9 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { toRepoRelative } from '../paths.ts';
 import { EXTRACTOR_VERSION, sha1, type ExtractedSymbol } from './extract.ts';
-import { extractSymbols } from './languages/index.ts';
+import { extractSymbols, languageById } from './languages/index.ts';
 import { gitIgnored, isExcluded, listFiles } from './files.ts';
 import { langOf, parseLangOf } from './lang.ts';
 import { isBinaryContent, realInside } from './source.ts';
@@ -63,6 +63,8 @@ interface ChangedFile {
   lang: string | null;
   parseStatus: 'ok' | 'partial' | 'unsupported';
   symbols: ExtractedSymbol[];
+  /** import·use·mod에 적힌 대상(소스 그대로). 의존 관계를 지원하지 않는 언어면 빈 배열 */
+  imports: string[];
 }
 
 /**
@@ -109,7 +111,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
       const hash = `size:${stat.size}:${stat.mtimeMs}`;
       // 파싱하지 않으므로 추출 규칙이 바뀌어도 다시 쓸 것이 없다
       if (prev?.hash === hash) continue;
-      changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text: false, lang: langOf(path), parseStatus: 'unsupported', symbols: [] });
+      changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text: false, lang: langOf(path), parseStatus: 'unsupported', symbols: [], imports: [] });
       continue;
     }
     let content: Buffer;
@@ -127,19 +129,23 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
       continue;
     }
     let symbols: ExtractedSymbol[] = [];
+    let imports: string[] = [];
     let parseStatus: ChangedFile['parseStatus'] = 'unsupported';
     if (parseLang) {
       parsers ??= await loadParsers();
       const tree = parsers.parse(parseLang, content.toString('utf8').replace(/^﻿/, ''));
       try {
         symbols = extractSymbols(tree.rootNode, parseLang);
+        // 의존 그래프·쓰인 곳이 누를 때마다 저장소 전체를 파싱하지 않게, 이미 만든 트리에서 import 대상도 담는다 (DEC-098)
+        const deps = languageById(parseLang)?.parse?.deps;
+        if (deps) imports = [...new Set(deps.imports(tree.rootNode).map(r => r.spec))];
         parseStatus = tree.rootNode.hasError ? 'partial' : 'ok';
       } finally {
         // WASM 메모리는 GC가 회수하지 않는다.
         tree.delete();
       }
     }
-    changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text, lang: langOf(path), parseStatus, symbols });
+    changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text, lang: langOf(path), parseStatus, symbols, imports });
   }
 
   db.transaction(() => {
@@ -178,7 +184,7 @@ function fullScanTargets(ctx: IndexContext, existing: Map<string, FileRow>) {
 }
 
 function pathTargets(ctx: IndexContext, existing: Map<string, FileRow>, paths: readonly string[]) {
-  const rels = [...new Set(paths.map(p => toRepoRelative(ctx.root, resolve(ctx.root, p))))].filter(
+  const rels = [...new Set(paths.map(p => onDiskCase(ctx.root, toRepoRelative(ctx.root, resolve(ctx.root, p)))))].filter(
     p => p !== '' && !p.startsWith('../') && !isExcluded(p, ctx.exclude),
   );
   const present = rels.filter(p => isFile(join(ctx.root, p)));
@@ -186,6 +192,19 @@ function pathTargets(ctx: IndexContext, existing: Map<string, FileRow>, paths: r
   // 처음 보는 파일만 git 무시 여부를 확인한다. 전체 스캔과 결과가 어긋나지 않게 하기 위해서다.
   const ignored = gitIgnored(ctx.root, present.filter(p => !existing.has(p)));
   return { candidates: present.filter(p => !ignored.has(p)), removed };
+}
+
+/**
+ * 받은 경로를 디스크에 적힌 대소문자로 바꾼다. 대소문자를 가리지 않는 파일 시스템(Windows 등)에서 AI가 다른 대소문자로
+ * 부른 경로가 같은 파일의 두 번째 행으로 색인되지 않게 한다. 대소문자 말고도 다르면(링크) 받은 그대로 둔다
+ */
+function onDiskCase(root: string, rel: string): string {
+  try {
+    const real = toRepoRelative(realpathSync.native(root), realpathSync.native(join(root, rel)));
+    return real !== rel && real.toLowerCase() === rel.toLowerCase() ? real : rel;
+  } catch {
+    return rel;
+  }
 }
 
 function isFile(path: string): boolean {
@@ -212,6 +231,10 @@ function writeFile(db: Db, f: ChangedFile, now: string): void {
       f.path, s.name, s.qualifiedName, s.kind, s.exported ? 1 : 0, s.signature, s.doc, s.startLine, s.endLine, s.hash,
     );
   }
+  // 대상 파일(resolved_file)은 담지 않는다: 어느 파일로 풀리는지는 저장소의 파일 목록에 달려, 다른 파일이 생기거나 지워지면 바뀐다.
+  // 조회할 때 언어 모듈의 resolve로 푼다 (문자열 처리라 싸다)
+  db.run('DELETE FROM imports WHERE from_file = ?', f.path);
+  for (const spec of f.imports) db.run('INSERT INTO imports (from_file, specifier) VALUES (?, ?)', f.path, spec);
 }
 
 /** 'src/a/b.ts' → ['src', 'src/a'] */

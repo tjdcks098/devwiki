@@ -637,13 +637,13 @@ async function parseErrorsOf(wiki: Wiki, path: string): Promise<{ lines: number[
 
 /** 코드 탭 디렉터리 화면의 의존 요약: 이 디렉터리 밖으로·밖에서 오는 연결을 상대 디렉터리별로 */
 export async function getDirDeps(wiki: Wiki, path: string): Promise<DirDeps> {
-  return dirDeps(wiki.db, wiki.paths.root, await loadParsers(), path);
+  return dirDeps(wiki.db, path);
 }
 
 /** 코드 화면의 의존 관계: 이 파일이 쓰는 파일(import·use·mod)과 이 파일을 쓰는 파일 */
 /** 구조 탭의 디렉터리 의존 그래프 (경로 앞 depth 단계로 묶음) */
 export async function getDirGraph(wiki: Wiki, depth: number): Promise<DirGraph> {
-  return dirGraph(wiki.db, wiki.paths.root, await loadParsers(), depth);
+  return dirGraph(wiki.db, depth);
 }
 
 /** 코드 본문 검색: 낱말이 든 줄을 파일·줄 번호로 (대소문자 무시, 정규식 아님). path로 범위를 좁힌다 */
@@ -1123,7 +1123,7 @@ function gitHead(wiki: Wiki): string | undefined {
 
 /** from 이후(그 커밋 제외), since 시각 이후에 만든 커밋. 브랜치만 옮긴 경우는 예전 커밋이라 빠진다 */
 function commitsSince(wiki: Wiki, from: string, since: string): string[] {
-  const out = git(wiki.root, ['log', '--format=%h %s', `--since=@${Math.floor(Date.parse(since) / 1000)}`, '-n', '10', `${from}..HEAD`]);
+  const out = git(wiki.root, ['log', '--format=%h %s', `--since=@${Math.floor(Date.parse(since) / 1000)}`, '-n', '10', `${from}..HEAD`, '--', '.']);
   return (out ?? '').split('\n').map(l => l.trim()).filter(Boolean);
 }
 
@@ -1237,7 +1237,7 @@ export async function getWikiReport(wiki: Wiki, id: string): Promise<ReportView>
     .filter(r => inRange(r.at) || inRange(r.closedAt))
     .sort((a, b) => a.at.localeCompare(b.at));
   const indexed = new Set(wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path));
-  const commits = (git(wiki.root, ['log', `--since=@${Math.floor(Date.parse(from) / 1000)}`, `--until=@${Math.ceil(Date.parse(to) / 1000)}`, '--format=%H%x09%an%x09%aI%x09%s']) ?? '')
+  const commits = (git(wiki.root, ['log', `--since=@${Math.floor(Date.parse(from) / 1000)}`, `--until=@${Math.ceil(Date.parse(to) / 1000)}`, '--format=%H%x09%an%x09%aI%x09%s', '--', '.']) ?? '')
     .split('\n')
     .filter(Boolean)
     .map(line => {

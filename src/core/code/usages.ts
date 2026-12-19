@@ -3,7 +3,7 @@
 // 정의 파일 자신이거나 정의 파일을 import·use한 파일의 줄은 confirmed로 표시하고 먼저 보인다.
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
-import { importTargets, indexedPaths } from './deps.ts';
+import { indexedImportTargets } from './deps.ts';
 import { languageById } from './languages/index.ts';
 import { withTree, type Parsers } from './parser.ts';
 import { readCodeText } from './source.ts';
@@ -49,7 +49,6 @@ export function findUsages(db: Db, root: string, parsers: Parsers, path: string,
   // 서로 부를 수 있는 언어(같은 group)의 파일만 본다
   const langs = new Set(db.all<{ lang: string }>('SELECT DISTINCT lang FROM files WHERE lang IS NOT NULL').map(r => r.lang).filter(l => languageById(l)?.parse?.usage.group === usage.group));
   const files = db.all<{ path: string; lang: string }>('SELECT path, lang FROM files WHERE lang IS NOT NULL ORDER BY path').filter(f => langs.has(f.lang));
-  const has = indexedPaths(db);
   const matched: { path: string; text: string; rows: number[]; confirmed: boolean }[] = [];
   for (const f of files) {
     const text = readCodeText(root, f.path);
@@ -65,7 +64,8 @@ export function findUsages(db: Db, root: string, parsers: Parsers, path: string,
     );
     rows = rows.filter(r => !defLines.has(r));
     if (!rows.length) continue;
-    const confirmed = f.path === path || (importTargets(parsers, f.lang, text, f.path, has)?.has(path) ?? false);
+    // import로 이 파일을 가리키는지는 색인에 담아 둔 import 대상으로 본다 (다시 파싱하지 않음)
+    const confirmed = f.path === path || indexedImportTargets(db, f.path).has(path);
     matched.push({ path: f.path, text, rows, confirmed });
   }
   // 확인된 파일을 먼저: 한도에 걸려 잘려도 확실한 쪽이 남게

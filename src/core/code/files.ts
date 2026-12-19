@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { fromTop } from '../wiki/page.ts';
 
 /**
  * 경로가 glob과 맞으면 true. 경로는 루트 기준 '/' 표기여야 한다.
@@ -9,13 +10,33 @@ import { join, posix } from 'node:path';
  * 제외 규칙과 의도 문서의 covers가 같은 규칙을 쓴다.
  */
 export function matchesPattern(relPath: string, pattern: string): boolean {
+  return matchesAny(patternCandidates(relPath), pattern);
+}
+
+/** 경로 자신과 상위 디렉터리마다의 가상 파일('dir/_') */
+function patternCandidates(relPath: string): string[] {
   const parts = relPath.split('/');
   const candidates = [relPath];
   for (let i = 1; i < parts.length; i++) candidates.push(`${parts.slice(0, i).join('/')}/_`);
+  return candidates;
+}
+
+function matchesAny(candidates: Iterable<string>, pattern: string): boolean {
   // 빠른 길: glob의 고정 앞부분으로 시작하지 않는 후보는 절대 맞지 않는다. 비싼 glob 대조를 대부분 건너뛴다.
   // (파일 1만 개에서 의도 문서 동기화가 290ms 걸리던 주원인이 이 대조였다.)
   const prefix = literalPrefix(pattern);
-  return candidates.some(c => c.startsWith(prefix) && posix.matchesGlob(c, pattern));
+  for (const c of candidates) if (c.startsWith(prefix) && posix.matchesGlob(c, pattern)) return true;
+  return false;
+}
+
+/**
+ * 경로 여럿 중 하나라도 glob에 맞는지 묻는 함수. 같은 경로 묶음에 glob을 여럿 대볼 때 쓴다:
+ * 후보(상위 디렉터리 가상 파일 포함)를 한 번만 만들고 겹치는 것은 합친다. 결과는 경로마다 matchesPattern을 부른 것과 같다
+ */
+export function pathsMatcher(paths: Iterable<string>): (pattern: string) => boolean {
+  const candidates = new Set<string>();
+  for (const p of paths) for (const c of patternCandidates(p)) candidates.add(c);
+  return pattern => matchesAny(candidates, pattern);
 }
 
 const prefixCache = new Map<string, string>();
@@ -97,7 +118,8 @@ export function gitChangedFiles(root: string): string[] | undefined {
     // 이름 바꾸기·복사는 다음 토큰이 원래 경로다. 원래 경로도 지워진 것으로 확인해야 한다.
     if (entry[0] === 'R' || entry[0] === 'C') out.push(tokens[++i] ?? '');
   }
-  return out.filter(Boolean);
+  // status는 저장소 최상위 기준으로 낸다. 루트가 하위 폴더면 루트 기준으로 바꾸고 바깥 파일은 뺀다
+  return out.filter(Boolean).map(p => fromTop(root, p)).filter((p): p is string => p !== null);
 }
 
 /**

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
+import { sha1 } from '../code/extract.ts';
 import { isExcluded } from '../code/files.ts';
 import type { Lang, Translate } from '../i18n/index.ts';
 import type { Task } from './queue.ts';
@@ -71,7 +72,18 @@ interface SymbolRow {
 const SYMBOL_COLUMNS = 'file, qualified_name, kind, exported, signature, doc, start_line, end_line, hash';
 
 /** 설명이 없거나, 쓴 뒤 코드가 바뀐 심볼 */
-const needsText = (s: SymbolRow, ex: Explanations) => ex[explanationKey(s.file, s.qualified_name)]?.hash !== s.hash;
+/**
+ * 설명은 이름 하나에 하나라, 같은 이름의 심볼(오버로드)을 모두 합친 해시와 비교한다. 하나뿐이면 그 해시 그대로다.
+ * 첫 오버로드 해시로 저장하고 오버로드마다 비교하면 나머지가 늘 낡아 보여 끝없이 다시 담긴다
+ */
+function nameHashes(rows: readonly { file: string; qualified_name: string; hash: string }[]): Map<string, string> {
+  const parts = new Map<string, string[]>();
+  for (const r of rows) {
+    const key = explanationKey(r.file, r.qualified_name);
+    parts.set(key, [...(parts.get(key) ?? []), r.hash]);
+  }
+  return new Map([...parts].map(([k, hs]) => [k, hs.length === 1 ? hs[0]! : sha1(hs.join('\n'))]));
+}
 
 export interface ExplainScope {
   /** 경로(파일·디렉터리, ''는 전체) 또는 '파일#심볼' */
@@ -91,6 +103,7 @@ export function selectExplainTargets(db: Db, explanations: Explanations, lang: L
     ? db.all<SymbolRow>(`SELECT ${SYMBOL_COLUMNS} FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line`, clean, symbol)
     : db.all<SymbolRow>(`SELECT ${SYMBOL_COLUMNS} FROM symbols ORDER BY file, start_line`).filter(s => !clean || s.file === clean || s.file.startsWith(`${clean}/`));
   const out = new Map<string, string[]>();
+  const hashes = nameHashes(rows);
   if (!rows.length) {
     // 심볼이 없는 곳(문서 파일, 빈 프로젝트)은 담을 것이 없을 뿐이다. 없는 경로·심볼만 오류다
     const exists = !symbol && (!clean || !!db.get('SELECT 1 FROM files WHERE path = ? OR path LIKE ? LIMIT 1', clean, `${clean}/%`));
@@ -98,7 +111,8 @@ export function selectExplainTargets(db: Db, explanations: Explanations, lang: L
     return out;
   }
   for (const s of rows) {
-    if (isExcluded(s.file, exclude) || !needsText(s, explanations)) continue;
+    const key = explanationKey(s.file, s.qualified_name);
+    if (isExcluded(s.file, exclude) || explanations[key]?.hash === hashes.get(key)) continue;
     if (scope.auto && (!s.exported || docServesAsExplanation(s.doc, lang))) continue;
     const list = out.get(s.file) ?? [];
     if (!list.includes(s.qualified_name)) list.push(s.qualified_name);
@@ -149,14 +163,15 @@ export function acceptExplanations(db: Db, task: Task, submitted: Record<string,
       unknown.push(name);
       continue;
     }
-    const s = db.get<{ hash: string }>('SELECT hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', path, name);
+    const rows = db.all<{ file: string; qualified_name: string; hash: string }>('SELECT file, qualified_name, hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', path, name);
     // 그 사이 사라진 심볼은 설명할 대상이 없으니 처리한 것으로 본다
-    if (!s) {
+    if (!rows.length) {
       wanted.delete(name);
       continue;
     }
     if (!text) continue;
-    entries[explanationKey(path, name)] = { text, hash: s.hash };
+    const key = explanationKey(path, name);
+    entries[key] = { text, hash: nameHashes(rows).get(key)! };
     wanted.delete(name);
   }
   // 작업에 있었지만 이제 색인에 없는 심볼도 처리한 것으로 본다
@@ -172,11 +187,11 @@ export function explanationsOfFile(db: Db, explanations: Explanations, path: str
   const prefix = `${path}#`;
   const keys = Object.keys(explanations).filter(k => k.startsWith(prefix));
   if (!keys.length) return out;
-  const hashes = new Map(db.all<{ qualified_name: string; hash: string }>('SELECT qualified_name, hash FROM symbols WHERE file = ? ORDER BY start_line DESC', path).map(r => [r.qualified_name, r.hash]));
+  const hashes = nameHashes(db.all<{ file: string; qualified_name: string; hash: string }>('SELECT file, qualified_name, hash FROM symbols WHERE file = ? ORDER BY start_line', path));
   for (const k of keys) {
     const name = k.slice(prefix.length);
     const e = explanations[k]!;
-    out.set(name, { text: e.text, stale: hashes.has(name) && hashes.get(name) !== e.hash });
+    out.set(name, { text: e.text, stale: hashes.has(k) && hashes.get(k) !== e.hash });
   }
   return out;
 }

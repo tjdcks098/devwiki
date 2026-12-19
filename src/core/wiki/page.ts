@@ -182,6 +182,37 @@ export function git(root: string, args: string[]): string | undefined {
   return r.status === 0 ? r.stdout : undefined;
 }
 
+/*
+ * 위키 루트가 저장소 최상위가 아닐 수 있다(모노레포의 하위 폴더). git은 경로를 명령마다 다른 기준으로 낸다:
+ * ls-files·check-ignore·pathspec은 루트(-C) 기준이지만, status와 log·diff·show의 파일 이름은 최상위 기준이다.
+ * 그래서 이름을 받는 log·diff·show에는 --relative를 붙이고(루트 밖 파일은 빠진다), status 출력은 fromTop으로 바꾸며,
+ * 커밋의 파일 내용은 revPath(`<rev>:./<path>`)로 루트 기준으로 집는다.
+ */
+const prefixes = new Map<string, string>();
+
+/** 저장소 최상위에서 루트까지의 접두(예: 'apps/web/'). 최상위면 ''다 */
+export function gitPrefix(root: string): string {
+  let prefix = prefixes.get(root);
+  if (prefix === undefined) {
+    const out = git(root, ['rev-parse', '--show-prefix']);
+    // git 저장소가 아니면 기억하지 않는다 (나중에 git init할 수 있다)
+    if (out === undefined) return '';
+    prefix = out.trim();
+    prefixes.set(root, prefix);
+  }
+  return prefix;
+}
+
+/** status가 낸 최상위 기준 경로를 루트 기준으로. 루트 밖이면 null */
+export function fromTop(root: string, path: string): string | null {
+  const prefix = gitPrefix(root);
+  if (!prefix) return path;
+  return path.startsWith(prefix) ? path.slice(prefix.length) : null;
+}
+
+/** 커밋(rev)의 파일 내용 지정. './'가 경로를 최상위가 아니라 루트(-C) 기준으로 읽게 한다 */
+export const revPath = (rev: string, path: string): string => `${rev}:./${path}`;
+
 /**
  * 서술 문서(주제·자료) 중 최근에 바뀐 것. AI가 승인 없이 고친 서술을 사람이 확인하는 입구다 (DEC-033).
  * git 호출은 두 번(log, status)으로 끝낸다.
@@ -199,7 +230,7 @@ interface FileChange {
 function fileChanges(root: string, paths: readonly string[]): Map<string, FileChange> {
   const dirs = ['.devwiki/docs', '.devwiki/proposals'];
   const lastCommit = new Map<string, { author: string; at: string }>();
-  const log = git(root, ['log', '-n', '500', '--format=%x00%an%x09%aI', '--name-only', '--', ...dirs]);
+  const log = git(root, ['log', '-n', '500', '--relative', '--format=%x00%an%x09%aI', '--name-only', '--', ...dirs]);
   if (log) {
     for (const entry of log.split('\0').slice(1)) {
       const [head, ...files] = entry.split('\n');
@@ -213,7 +244,7 @@ function fileChanges(root: string, paths: readonly string[]): Map<string, FileCh
     (git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...dirs]) ?? '')
       .split('\0')
       .filter(Boolean)
-      .map(line => line.slice(3)),
+      .map(line => fromTop(root, line.slice(3))),
   );
   const out = new Map<string, FileChange>();
   for (const path of paths) {

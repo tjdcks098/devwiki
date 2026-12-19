@@ -12,12 +12,13 @@ const ENTRY = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './main.ts
 
 interface HookCommand {
   type: string;
-  command: string;
+  /** command 형식만 있다. prompt·agent·http 형식 hook에는 없다 */
+  command?: string;
   timeout?: number;
 }
 interface HookGroup {
   matcher?: string;
-  hooks: HookCommand[];
+  hooks?: HookCommand[];
 }
 type HookMap = Record<string, HookGroup[]>;
 
@@ -49,13 +50,16 @@ function readSettings(file: string): Record<string, unknown> {
   return text ? (JSON.parse(text) as Record<string, unknown>) : {};
 }
 
+const isDevwikiHook = (h: HookCommand) => typeof h?.command === 'string' && h.command.includes(MARKER);
+
 /** DevWiki 항목을 모두 뺀 hook 설정. 비게 된 그룹과 이벤트는 지운다. */
 function withoutDevwiki(hooks: HookMap): HookMap {
   const out: HookMap = {};
   for (const [event, groups] of Object.entries(hooks)) {
+    // 형식을 모르는 그룹·hook은 사용자 것이니 손대지 않고 둔다
     const kept = groups
-      .map(g => ({ ...g, hooks: g.hooks.filter(h => !h.command.includes(MARKER)) }))
-      .filter(g => g.hooks.length > 0);
+      .map(g => (Array.isArray(g.hooks) ? { ...g, hooks: g.hooks.filter(h => !isDevwikiHook(h)) } : g))
+      .filter(g => !Array.isArray(g.hooks) || g.hooks.length > 0);
     if (kept.length) out[event] = kept;
   }
   return out;

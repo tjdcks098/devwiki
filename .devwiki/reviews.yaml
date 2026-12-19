@@ -10,12 +10,11 @@ DEC-001:
     note: push 동작은 그대로이고, 세션 상태를 updateSession(잠금 안 읽기-고치기-쓰기)으로 저장하게만 바뀌었다(DEC-093
       제안).
   src/hooks/**:
-    hash: 861965bba837865e4f7410dba3564749eac847c4
-    reviewed_at: 2026-12-18
+    hash: 33228062ff5d8acc05891db10a8f6ce967af5bf9
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 보고서 요청 감지(onPrompt)와 보고서 요구(onStop)를 hook 주입·Stop 차단으로 넣었다. AI가 부르기를 기다리지
-      않고 hook으로 밀어 넣는 방식 그대로다.
-    confirmed_at: 2026-12-18
+    note: hook 주입 방식은 그대로다. install.ts는 command 없는 형식의 hook을 건드리지 않게만 바뀌었다(DEC-100
+      제안).
 DEC-004:
   src/core/db/schema.ts:
     hash: 86d123595473c84fecf93887bc42a7232a232f2b
@@ -83,13 +82,10 @@ DEC-010:
       문구는 CLI가 키로 낸다.
 DEC-011:
   src/core/code/extract.ts:
-    hash: a4eb8dbb94765a74531b05489c550986db197cec
+    hash: db2e80f59332638749493c7c5d41583c9d13e7f2
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "src/core/code/extract.ts: 안 쓰게 된 signatureBefore만 지웠다. Rust·TS 추출 결과가 옛
-      추출기와 같아(242개 파일, 심볼 5,715개 차이 0) 버전을 올리지 않았다. 새 언어 파일은 parse_status가
-      unsupported이면 다시 파싱하는 규칙으로 채운다"
-    confirmed_at: 2026-12-19
+    note: import 대상을 새로 담는 추출 규칙 변경이라 EXTRACTOR_VERSION을 3에서 4로 올렸다. 결정 그대로다.
 DEC-012:
   src/core/intent/store.ts#loadDocs:
     hash: 7742b96ea90f7e7089084d5f322feee39f6263d6
@@ -206,11 +202,11 @@ DEC-021:
     reviewed_by: ai
     note: commands.ts는 core 요약의 unreadable을 키로 출력만 한다. 판단은 core indexer에 있다.
   src/core/api.ts:
-    hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
+    hash: 99c87e01e121cdc2f7e5cfb8f705512e28dfd6fa
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 기준점 로직은 core(intent/approvals.ts, api.ts)에 있고 server.ts는 경로만, main.tsx는
-      그리기만 한다.
+    note: 새 로직(git 경로 기준 fromTop·revPath, imports 조회, 재확인 되돌리기)은 core에 있고 api.ts는
+      dirGraph·dirDeps 인자만 줄었다. hook 설치 어댑터와 UI(useLoad 다시 그리기 생략)는 어댑터 안의 변경이다.
     confirmed_at: 2026-12-19
   src/git/**:
     hash: 0b8ac6da70b1fa976d64b9077dec21d851277c6c
@@ -219,12 +215,11 @@ DEC-021:
     note: git·브라우저 등 자식 프로세스 호출에 창 숨김 옵션만 더했다. 모듈 경계는 그대로다.
     confirmed_at: 2026-12-19
   src/hooks/**:
-    hash: 861965bba837865e4f7410dba3564749eac847c4
-    reviewed_at: 2026-12-18
+    hash: 33228062ff5d8acc05891db10a8f6ce967af5bf9
+    reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 보고서 로직(저장·세션 연결·사실 조립)은 core(report.ts, api.ts)에 있고 MCP·hook·서버·GUI는 api만
-      부른다.
-    confirmed_at: 2026-12-18
+    note: 새 로직(git 경로 기준 fromTop·revPath, imports 조회, 재확인 되돌리기)은 core에 있고 api.ts는
+      dirGraph·dirDeps 인자만 줄었다. hook 설치 어댑터와 UI(useLoad 다시 그리기 생략)는 어댑터 안의 변경이다.
   src/mcp/**:
     hash: 8226013f55f1dea8a7f1877287b8dc3360973ae2
     reviewed_at: 2026-12-19
@@ -234,11 +229,11 @@ DEC-021:
       있고, CLI tasks 명령·MCP 도구 3개·웹 엔드포인트·GUI 버튼은 api만 부르는 어댑터다.
     confirmed_at: 2026-12-19
   src/web/**:
-    hash: 9c59b27c29d2b90be801906f0740e9cbf23e6e13
+    hash: a64b40cdffb864ce772d37644781def9ef6e4e3e
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 기준점 로직은 core(intent/approvals.ts, api.ts)에 있고 server.ts는 경로만, main.tsx는
-      그리기만 한다.
+    note: 새 로직(git 경로 기준 fromTop·revPath, imports 조회, 재확인 되돌리기)은 core에 있고 api.ts는
+      dirGraph·dirDeps 인자만 줄었다. hook 설치 어댑터와 UI(useLoad 다시 그리기 생략)는 어댑터 안의 변경이다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: fa97b2c906da1a1fde0cc84ec4f9af45d0ee3dda
@@ -247,11 +242,11 @@ DEC-022:
     note: pushAfterShell은 그대로 사후 감지·사각지대 기록을 하고, 커밋 알림을 같은 알림에 합칠 뿐이다.
     confirmed_at: 2026-12-19
   src/core/code/files.ts#gitChangedFiles:
-    hash: 80b25d24dfa67188c7cf879378f2d42207fcb7f5
+    hash: 88ac3d08006b68357e742876fe57409613398e68
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: gitChangedFiles의 git status 호출에 windowsHide만 더했다. 셸 변경 감지 동작은 그대로다.
-    confirmed_at: 2026-12-19
+    note: 셸 변경 사후 감지는 그대로이고, gitChangedFiles가 하위 폴더 루트에서 최상위 기준 경로를 루트 기준으로 바꾸고 바깥
+      파일을 빼게 됐다(DEC-099 제안).
   src/core/push/push.ts#onFilesChanged:
     hash: 21247f237b590dec13dc4fc9fd1cf381650ad749
     reviewed_at: 2026-12-19
@@ -274,8 +269,11 @@ DEC-024:
     hash: 8aa51765ba1524bde541f781222a630bb09dd806
     reviewed_at: 2026-12-17
   src/core/code/files.ts#matchesPattern:
-    hash: 1a68f265a9c7d989edc81d4aacc15be7870e85d6
-    reviewed_at: 2026-12-17
+    hash: 5d3e075aa86f929421bdb1e21b56e0a9ba6fc299
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: matchesPattern의 결과는 같고 후보 만들기·대조를 함수로 나눠 pathsMatcher와 함께 쓴다. 동기화 지문 방식과
+      무관하다.
   src/core/intent/store.ts#docsFingerprint:
     hash: c5827b0d74e1811498707064feddd4b4d39859a6
     reviewed_at: 2026-12-17
@@ -321,10 +319,10 @@ DEC-032:
     note: 주제 페이지 구조는 그대로이고, Markdown 렌더러가 용어집에 있는 인라인 코드를 말로 바꿔 보일 뿐이다.
     confirmed_at: 2026-12-19
   src/web/ui/**:
-    hash: 2bd1bb64bea96627efc077ade9958ed6665daf52
+    hash: 0e0b1c4bddaf6c9f680ffac2556dc953b9f28522
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 주제 페이지 뼈대와 무관하다. 검토 탭 절과 작업 탭 보고서 절을 더했다.
+    note: UI 변경은 useLoad가 같은 데이터면 상태를 바꾸지 않는 것뿐이라 주제 페이지 뼈대와 무관하다.
 DEC-035:
   src/core/watch.ts:
     hash: c7db4253a373229618abdf86ba74c590586f2118
@@ -355,10 +353,11 @@ DEC-037:
       더했다. refs.ts는 효력 끝난 상태 목록을 ENDED_STATUSES로 바꿨다.
     confirmed_at: 2026-12-19
   src/core/wiki/**:
-    hash: 0a8d192590f14a474e454b1f7eb5744c4824840f
+    hash: d390620122d482029bcce26ae3ff29689b490cc7
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: migrate의 요청 병합을 잠금 안에서 하고 쓰기를 원자적으로 바꿨을 뿐 위키 기능 배치·스키마는 그대로다.
+    note: wiki/page.ts에 git 경로 공통 함수(gitPrefix·fromTop·revPath)를, timeline.ts에
+      status 경로 변환을 더했다. 위키 기능 배치·스키마는 그대로다.
 DEC-038:
   src/core/wiki/page.ts#recentPages:
     hash: a52007345078479b6ab1cd88dfdf5066dcd526b9
@@ -375,12 +374,10 @@ DEC-038:
     confirmed_at: 2026-12-18
 DEC-039:
   src/core/wiki/timeline.ts:
-    hash: 66faadeeb4cdd7f185b0e2f8f52f01ec1876b8c5
+    hash: ebb09ab4aba1b9ccdfca369c22e2fa0cd2eb188f
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: timeline.ts의 frontmatterOf를 export해 api가 제안 머리말 origin을 읽게 했다. 타임라인 합성 방식은
-      바뀌지 않았다.
-    confirmed_at: 2026-12-19
+    note: 타임라인 합성 방식은 그대로이고 커밋 전 변경 경로를 루트 기준으로 바꾸고 바깥 파일을 뺄 뿐이다.
 DEC-041:
   src/core/intent/model.ts#NARRATIVE_TYPES:
     hash: 8d09164952de3a4efb778772414fdd3d9e0f0512
@@ -478,11 +475,10 @@ DEC-046:
     confirmed_at: 2026-12-19
 DEC-049:
   src/core/api.ts#getWikiReport:
-    hash: 750ad2ad2b71a52f15cb4fe6bd8f0cb1ff047ccd
+    hash: 5488f38bd725ad46a6a43a352f9586b09ccab9e8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: getWikiReport의 꼬리에 넣는 AI 해소를 주요 코드 범위로 거르게 했을 뿐(DEC-091), 사실 조립과 본문 격리는
-      그대로다.
+    note: 보고서 조립은 그대로이고 기간 커밋 목록이 루트 폴더 안 커밋만 보게(-- .) 됐다.
     confirmed_at: 2026-12-19
   src/core/push/push.ts#onPrompt:
     hash: 0957552a22047d8d902e36e685a33cf05a9bae65
@@ -567,11 +563,10 @@ DEC-053:
       Type::method 이름과 최상위·impl·trait 함수 기준이 옛 추출기와 같다(CivilSim 사본 포함 차이 0)"
     confirmed_at: 2026-12-19
   src/core/code/parser.ts:
-    hash: 7a5b3064be32b83f1b2e348a77296896e16d4bf9
+    hash: 5aa3a053874a6884d77b1488e6ce7cf8610b77a6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: parser.ts에 오류 노드 줄 번호를 모으는 errorLines를 더했을 뿐 Rust 심볼 이름 짓기·추출 기준은 바뀌지 않았다.
-    confirmed_at: 2026-12-19
+    note: parser.ts는 로드 실패를 기억하지 않게만 바뀌었다. Rust 심볼 이름 규칙과 무관하다.
 DEC-054:
   src/core/api.ts#writeIntentDoc:
     hash: ed47a9a81f4b3a364af95bcad6e4b888c9757ce6
@@ -624,8 +619,11 @@ DEC-057:
       더했다"
     confirmed_at: 2026-12-19
   src/core/code/extract.ts#EXTRACTOR_VERSION:
-    hash: 171f4b72b6058820474ae0f7db8c7f5e38fde7c2
+    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: parser.ts 변경은 로드 실패 캐시뿐이고 언어 모듈 목록 구조는 그대로다. 색인이 언어 모듈의 deps.imports를 쓰는
+      것도 목록을 읽는 방식 그대로다.
   src/core/code/lang.ts:
     hash: 0e97b835b2f207c7fdcd4b1c3406abff9d1ae53d
     reviewed_at: 2026-12-18
@@ -641,12 +639,11 @@ DEC-057:
       더했다"
     confirmed_at: 2026-12-19
   src/core/code/parser.ts:
-    hash: 7a5b3064be32b83f1b2e348a77296896e16d4bf9
+    hash: 5aa3a053874a6884d77b1488e6ce7cf8610b77a6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: errorLines는 언어와 무관하게 트리만 읽는다. 언어별 처리는 여전히 languages 목록에서 오고, 파서 언어는
-      parseLangOf로 정한다.
-    confirmed_at: 2026-12-19
+    note: parser.ts 변경은 로드 실패 캐시뿐이고 언어 모듈 목록 구조는 그대로다. 색인이 언어 모듈의 deps.imports를 쓰는
+      것도 목록을 읽는 방식 그대로다.
   src/web/ui/highlight-languages.ts:
     hash: de8b2144a6876d6508933bd41d87d73eeca91c3f
     reviewed_at: 2026-12-19
@@ -685,22 +682,6 @@ DEC-058:
     note: 소스 보기는 인덱스·저장소 안 글자 파일만 읽는다. 저장소 밖 확인을 realInside로 공통화했고 드라이브 루트를 고쳤다. 강조
       워커는 문법 로드 실패 시 색 없이 글자만 보인다.
     confirmed_at: 2026-12-18
-DEC-060:
-  src/core/code/deps.ts:
-    hash: c5428dab2149ed9cc47c4e1d1c5a38bd4a4df1ad
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 의존 관계 계산은 그대로이고 같은 규칙을 쓰는 importTargets·indexedPaths를 공용으로 꺼냈다(참조 확인 표시가
-      재사용).
-    confirmed_at: 2026-12-19
-  src/core/code/languages/types.ts:
-    hash: 18e3082746b5c5885a5154137ad49262ce83cbcd
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: "src/core/code/languages/types.ts: 의존 관계는 여전히 누를 때 import 자리로 계산한다.
-      types.ts에는 basic 필드만 더했고, Python은 상대 import와 저장소 안 패키지만 파일로 풀고 나머지는 외부로
-      둔다"
-    confirmed_at: 2026-12-19
 DEC-061:
   src/web/ui/main.tsx#BatchBar:
     hash: 2d74503ea4759d8b571e79dde04caa5bebd0e29b
@@ -782,29 +763,26 @@ DEC-066:
     reviewed_at: 2026-12-18
 DEC-069:
   src/core/code/files.ts:
-    hash: c761e5554188722b6874883b40131ccca3a6e1a0
+    hash: c40aeb9a8563a181dc73cbc34a00672e74441f63
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: files.ts는 literalPrefix를 export만 했고 page.ts는 타입 필드만 더했다. 자식 프로세스 호출은 바뀌지
-      않았다.
-    confirmed_at: 2026-12-19
+    note: 새로 부르는 git(rev-parse --show-prefix)도 공통 git 함수(windowsHide)를 거친다.
+      files.ts의 spawnSync도 그대로 windowsHide다.
   src/core/code/history.ts:
-    hash: 3065fb6c666037ec5f9c8fe70ed4636925b36a60
+    hash: a3c036da2519ffa1346483b787d6273e0dd81f1c
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: history.ts는 상태 목록 SQL만 ENDED_STATUSES_SQL로 바꿨다. 자식 프로세스 호출(windowsHide)은
-      그대로다.
-    confirmed_at: 2026-12-19
+    note: 새로 부르는 git(rev-parse --show-prefix)도 공통 git 함수(windowsHide)를 거친다.
+      files.ts의 spawnSync도 그대로 windowsHide다.
   src/core/link/snapshots.ts:
     hash: 6c3164e0e1c14823e2f6fd8fb027e9dbd3f976f9
     reviewed_at: 2026-12-19
   src/core/wiki/page.ts:
-    hash: cfec00433cabe45cb805853fed794e925b5e7620
+    hash: 2d6cd3b6b0ebd80c1358b83867015af6f0ce11b8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: files.ts는 literalPrefix를 export만 했고 page.ts는 타입 필드만 더했다. 자식 프로세스 호출은 바뀌지
-      않았다.
-    confirmed_at: 2026-12-19
+    note: 새로 부르는 git(rev-parse --show-prefix)도 공통 git 함수(windowsHide)를 거친다.
+      files.ts의 spawnSync도 그대로 windowsHide다.
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -982,10 +960,10 @@ DEC-083:
     hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: 440c34edd6431e1392cea23fbece83a260c81460
+    hash: 1132b5b3ee26817fe7903140967952f72279ca04
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 여덟 탭 구성은 그대로다. 검토 탭에 '승인 뒤 바뀐 문서'를 더했고 reopenResolutions는 잠금 안에서 쓴다.
+    note: 탭 구성은 그대로다. useLoad가 같은 데이터면 다시 그리지 않게만 바뀌었다.
   src/web/ui/main.tsx#HOME_SHOWN:
     hash: c40a3a362f0d4d8dda0257b98f20e4222823c1be
     reviewed_at: 2026-12-19
@@ -997,10 +975,11 @@ DEC-084:
     hash: bcc76f49dc3fc6951211dd7faf6e2e11dea3d812
     reviewed_at: 2026-12-19
   src/core/lifecycle/**:
-    hash: 2afff2f47b492997dcf1ff505a6cb793791111a4
+    hash: 6024477e5e0cf27289cca3fde50d4f0d3f10e32f
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 재확인 규칙은 그대로이고 상태 파일 읽기-쓰기를 잠금 안으로 옮겼다. 재확인 기록 절은 승인 기준점 비교에서 빠진다.
+    note: 재확인 규칙은 그대로이고, AI 기록을 되돌리면 AI 전의 사람 판단으로 돌아가게(prevArea·처음 prev 이어받기), 최근
+      쓰인 결정 계산을 집합·매처로 빠르게 바꿨다(DEC-100 제안).
   src/core/render/brief.ts#renderBrief:
     hash: 90cbcf62da288a931ed5b46aa9f828a777f4e382
     reviewed_at: 2026-12-19
@@ -1035,8 +1014,11 @@ DEC-085:
       usage(group·identifierTypes)를 갖는다"
     confirmed_at: 2026-12-19
   src/core/code/usages.ts:
-    hash: 31aba0f66a3d4589e0f41140d536964c7bab14ba
+    hash: 0a2d3a5c5f6bd912c23a19481f97f72b74258951
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 참조 조회는 여전히 누를 때 이름으로 맞춘다. '확인됨' 판정만 다시 파싱하지 않고 색인의 import 대상으로 본다(DEC-098
+      제안). 결과는 같다(쓰인 곳 시험 통과).
   src/core/render/symbolRefs.ts:
     hash: 1eca9165e9438510fd75a8520b4c6c7216af7d61
     reviewed_at: 2026-12-19
@@ -1098,10 +1080,11 @@ DEC-087:
     note: 큐·설명 흐름은 그대로이고 addTasks·submitTask·clearTasks가 잠금 안에서 읽고 쓴다.
     confirmed_at: 2026-12-19
   src/core/tasks/**:
-    hash: b4a5d9a9fdd08f5d27cb286947005eafaa90ba05
+    hash: 01bcddd4ccdd479f54493038fe8b97b6ae7ce1a9
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 큐·설명 흐름은 그대로이고 addTasks·submitTask·clearTasks가 잠금 안에서 읽고 쓴다.
+    note: 큐·설명 흐름과 explanations.yaml 형식은 그대로다. 설명 해시를 같은 이름의 오버로드를 합친 해시로 비교해 끝없이 다시
+      담기던 것을 고쳤다(DEC-100 제안). 오버로드가 없으면 해시가 전과 같다.
   src/core/tasks/explain.ts#EXPLAIN_LINES:
     hash: dbbd4f7f8e50d8513f9ca10504aeed5b146da20e
     reviewed_at: 2026-12-19
@@ -1133,14 +1116,17 @@ DEC-089:
     reviewed_at: 2026-12-19
 DEC-090:
   src/core/code/extract.ts#EXTRACTOR_VERSION:
-    hash: 171f4b72b6058820474ae0f7db8c7f5e38fde7c2
-    reviewed_at: 2026-12-19
-  src/core/code/indexer.ts#updateIndex:
-    hash: 858fdba7f8b9f745c3aca1998f0d3c1d8f8ccb01
+    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 언어 지원 파일 재파싱(forced)은 그대로다. 큰 파일은 파싱하지 않으므로 forced와 무관하게 크기·시각이 같으면
-      건너뛰고, 읽기 실패·디렉터리는 파싱 전에 걸러진다.
+    note: 새 언어 지원 파일 재파싱(forced)은 그대로다. 파싱할 때 import 대상도 담고, 경로 대소문자를 디스크 기준으로 맞추는
+      것이 더해졌다.
+  src/core/code/indexer.ts#updateIndex:
+    hash: f07cb92c432855e1394d32e76651213c6f960844
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 새 언어 지원 파일 재파싱(forced)은 그대로다. 파싱할 때 import 대상도 담고, 경로 대소문자를 디스크 기준으로 맞추는
+      것이 더해졌다.
 DEC-091:
   src/core/config/index.ts:
     hash: 1f759c5eb6189cc69bb4f089b11fafccd3c87a1c
@@ -1164,11 +1150,10 @@ DEC-092:
     note: 보안 규칙은 그대로다. server.ts는 approvals 쓰기 경로(같은 토큰·Origin 검사)를, main.tsx는 검토·작업
       탭 절을 더했다.
   src/web/ui/main.tsx:
-    hash: 440c34edd6431e1392cea23fbece83a260c81460
+    hash: 1132b5b3ee26817fe7903140967952f72279ca04
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 보안 규칙은 그대로다. server.ts는 approvals 쓰기 경로(같은 토큰·Origin 검사)를, main.tsx는 검토·작업
-      탭 절을 더했다.
+    note: 보안 규칙은 그대로다. main.tsx 변경은 useLoad 다시 그리기 생략뿐이다.
   src/web/ui/markdown.tsx:
     hash: ba733f82858a8abdc8102915a757af75d07c3760
     reviewed_at: 2026-12-19
@@ -1186,8 +1171,10 @@ DEC-093:
     hash: 83a436f39d7759c2469da88235aa40bfccd93058
     reviewed_at: 2026-12-19
   src/core/lifecycle/reconfirm.ts:
-    hash: 04e903bb9986fdbdd1de36122829e9eb09f794dd
+    hash: 2916d320a70955435c586d028c2439cddbcc6f86
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 재확인 상태 쓰기는 여전히 잠금 안 원자적 쓰기다. 기록 필드(prevArea)만 늘었다.
   src/core/link/reviews.ts:
     hash: a893039dc6d3d7bbb675b7a78b439b3145dd441c
     reviewed_at: 2026-12-19
@@ -1232,24 +1219,86 @@ DEC-097:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: 858fdba7f8b9f745c3aca1998f0d3c1d8f8ccb01
+    hash: f07cb92c432855e1394d32e76651213c6f960844
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 파일 단위 오류 격리·20MiB 상한·마이그레이션 잠금은 그대로다. 받은 경로의 대소문자 맞추기와 import 대상 담기가 더해졌다.
   src/core/db/schema.ts#migrate:
     hash: 602d16e841797092b7371a4c022580f82421c945
     reviewed_at: 2026-12-19
+DEC-098:
+  src/core/code/deps.ts:
+    hash: 7a05dde953ece3682cce202abd0680c2d7380ec2
+    reviewed_at: 2026-12-19
+  src/core/code/extract.ts#EXTRACTOR_VERSION:
+    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
+    reviewed_at: 2026-12-19
+  src/core/code/indexer.ts#updateIndex:
+    hash: f07cb92c432855e1394d32e76651213c6f960844
+    reviewed_at: 2026-12-19
+  src/core/code/languages/types.ts:
+    hash: 18e3082746b5c5885a5154137ad49262ce83cbcd
+    reviewed_at: 2026-12-19
+  src/core/code/usages.ts#findUsages:
+    hash: 8ef82e8d13daa9ed14e5288cfd241de23e99f81d
+    reviewed_at: 2026-12-19
+DEC-099:
+  src/core/code/files.ts#gitChangedFiles:
+    hash: 88ac3d08006b68357e742876fe57409613398e68
+    reviewed_at: 2026-12-19
+  src/core/code/history.ts:
+    hash: a3c036da2519ffa1346483b787d6273e0dd81f1c
+    reviewed_at: 2026-12-19
+  src/core/wiki/page.ts#fromTop:
+    hash: f8ab0b450c6c99d9254dab2b6389d86449e15f4c
+    reviewed_at: 2026-12-19
+  src/core/wiki/page.ts#gitPrefix:
+    hash: 8501de83dc855c02ecfa1a26e103716f78f9d2de
+    reviewed_at: 2026-12-19
+  src/core/wiki/page.ts#revPath:
+    hash: 01fb8645a4929d0086d6968a1a0e7dcb9caa9269
+    reviewed_at: 2026-12-19
+  test/core/code/monorepo.test.ts:
+    hash: 3a26934a17174ebe48043f10fa2a27e7fedace03
+    reviewed_at: 2026-12-19
+DEC-100:
+  src/core/code/files.ts#pathsMatcher:
+    hash: 096678396ccae7dc80780969ca05073ce52b269e
+    reviewed_at: 2026-12-19
+  src/core/code/indexer.ts#onDiskCase:
+    hash: 2d54642f4a6d9aa7bc70c9b51828ee5b68ca2fe9
+    reviewed_at: 2026-12-19
+  src/core/code/parser.ts#loadParsers:
+    hash: 4388e9c73752b1d5f35fe8ae1161095b0220f969
+    reviewed_at: 2026-12-19
+  src/core/lifecycle/reconfirm.ts#aiReconfirm:
+    hash: bd74ae4abfd323d0eaee4052030fd9cda6c5f129
+    reviewed_at: 2026-12-19
+  src/core/lifecycle/reconfirm.ts#reviewAiRecord:
+    hash: 384ed5cf8ef392d68a4c087194a0030f4c491ef8
+    reviewed_at: 2026-12-19
+  src/core/lifecycle/reconfirm.ts#usedDocIds:
+    hash: 9a41cd6752e2058d350810c7c308085c441efd49
+    reviewed_at: 2026-12-19
+  src/core/tasks/explain.ts#nameHashes:
+    hash: 6fba4e7f7c30c6a8e5d6ac75c299e3a7f3ac0a44
+    reviewed_at: 2026-12-19
+  src/hooks/install.ts:
+    hash: 5c5821044fde26794ca5cebb8ed863cf9758c868
+    reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
-    hash: e46994343b6797396fec1ea0ca60c27a354ad59b
+    hash: e0e6129652433f0021c9121b415d7c219ebaca29
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 색인이 서브모듈·큰 파일·잠긴 파일 하나로 실패하지 않게 해 자동 갱신이 멈추지 않는다. 목표에 더 맞는다.
+    note: 의존 그래프·쓰인 곳이 누를 때 저장소 전체를 파싱하지 않고(약 580ms→10ms 안쪽), 모노레포에서도 자동 갱신이 맞는 경로를
+      본다. 목표에 맞다.
 GOAL-004:
   src/core/api.ts:
-    hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
+    hash: 99c87e01e121cdc2f7e5cfb8f705512e28dfd6fa
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 승인 뒤 바뀐 문서는 GUI가 api.getTodo로 보고, 같은 기준점이 core에 있다. AI용 안내(wiki_propose
-      설명)도 같은 규칙을 말한다.
+    note: GUI와 MCP·CLI가 같은 core 함수(dirGraph·findUsages·workingChanges 등)를 쓰는 것은 그대로다.
     confirmed_at: 2026-12-19
 NOGO-001:
   src/core/search.ts:
@@ -1288,10 +1337,11 @@ TOPIC-001:
     reviewed_by: ai
     note: CLI 출력 한 줄과 문구 키 하나가 늘었을 뿐 전체 구조 서술은 그대로 맞다.
   src/core/api.ts:
-    hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
+    hash: 99c87e01e121cdc2f7e5cfb8f705512e28dfd6fa
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 코드 배치 절에 fsx.ts(원자적 쓰기·잠금)를 적었다. 나머지 서술은 그대로 맞다.
+    note: 코드 배치 절에 git 경로 기준(--relative·fromTop·revPath, DEC-099)을 적었다.
+      api.ts·main.tsx의 나머지 변경은 서술과 어긋나지 않는다.
     confirmed_at: 2026-12-19
   src/core/fsx.ts:
     hash: ba9c1cb1afe2e65a1e1c49274942c1ae4a975ce1
@@ -1317,6 +1367,9 @@ TOPIC-001:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: CLI 출력 한 줄과 문구 키 하나가 늘었을 뿐 전체 구조 서술은 그대로 맞다.
+  src/core/wiki/page.ts#git:
+    hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
+    reviewed_at: 2026-12-19
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -1354,10 +1407,11 @@ TOPIC-001:
     reviewed_by: ai
     note: 코드 배치 절에 fsx.ts(원자적 쓰기·잠금)를 적었다. 나머지 서술은 그대로 맞다.
   src/web/ui/main.tsx:
-    hash: 440c34edd6431e1392cea23fbece83a260c81460
+    hash: 1132b5b3ee26817fe7903140967952f72279ca04
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 코드 배치 절에 fsx.ts(원자적 쓰기·잠금)를 적었다. 나머지 서술은 그대로 맞다.
+    note: 코드 배치 절에 git 경로 기준(--relative·fromTop·revPath, DEC-099)을 적었다.
+      api.ts·main.tsx의 나머지 변경은 서술과 어긋나지 않는다.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1383,22 +1437,23 @@ TOPIC-002:
       다시 파싱' 항목을 더했다"
     confirmed_at: 2026-12-19
   src/core/code/extract.ts#EXTRACTOR_VERSION:
-    hash: 171f4b72b6058820474ae0f7db8c7f5e38fde7c2
-    reviewed_at: 2026-12-19
-  src/core/code/files.ts:
-    hash: c761e5554188722b6874883b40131ccca3a6e1a0
+    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: files.ts는 literalPrefix를 export만 했다. 스캔·제외·파싱 서술은 그대로 맞다.
-    confirmed_at: 2026-12-19
+    note: 갱신 절에 import 대상 담기를, 새 견고성 절에 대소문자 맞추기·파서 실패를 적었다. files.ts의 매처 분리는 결과가 같다.
+  src/core/code/files.ts:
+    hash: c40aeb9a8563a181dc73cbc34a00672e74441f63
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 갱신 절에 import 대상 담기를, 새 견고성 절에 대소문자 맞추기·파서 실패를 적었다. files.ts의 매처 분리는 결과가 같다.
   src/core/code/indexer.ts#INDEX_MAX_BYTES:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: 858fdba7f8b9f745c3aca1998f0d3c1d8f8ccb01
+    hash: f07cb92c432855e1394d32e76651213c6f960844
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 갱신 절에 디렉터리 항목·20MiB 상한(INDEX_MAX_BYTES)·읽기 실패 처리와 migrate 잠금을 적었다.
+    note: 갱신 절에 import 대상 담기를, 새 견고성 절에 대소문자 맞추기·파서 실패를 적었다. files.ts의 매처 분리는 결과가 같다.
   src/core/code/lang.ts:
     hash: 0e97b835b2f207c7fdcd4b1c3406abff9d1ae53d
     reviewed_at: 2026-12-18
@@ -1415,11 +1470,10 @@ TOPIC-002:
     hash: 0f4133575ae0bc18fba2cc54cd8746a1ca99e6b7
     reviewed_at: 2026-12-19
   src/core/code/parser.ts:
-    hash: 7a5b3064be32b83f1b2e348a77296896e16d4bf9
+    hash: 5aa3a053874a6884d77b1488e6ce7cf8610b77a6
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: tree-sitter-rust 한계 서술을 사용자 타입 조건과 errorLines로 고쳤다(ed340).
-    confirmed_at: 2026-12-19
+    note: 갱신 절에 import 대상 담기를, 새 견고성 절에 대소문자 맞추기·파서 실패를 적었다. files.ts의 매처 분리는 결과가 같다.
   src/core/db/schema.ts#migrate:
     hash: 602d16e841797092b7371a4c022580f82421c945
     reviewed_at: 2026-12-19
@@ -1489,20 +1543,21 @@ TOPIC-003:
       옮긴 뒤에도 맞다.
     confirmed_at: 2026-12-19
   src/core/lifecycle/reconfirm.ts:
-    hash: 04e903bb9986fdbdd1de36122829e9eb09f794dd
+    hash: 2916d320a70955435c586d028c2439cddbcc6f86
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 흐름 6번(비전 개정)과 '승인 뒤 바뀐 내용' 절을 더했다. doclog·reconfirm 쓰기는 원자적·잠금으로 바뀌었고 서술과
-      어긋나지 않는다.
+    note: 기록 항목에 AI 기록 되돌리기가 사람 판단으로 돌아간다는 것을 적었다. 새 시험은 그 동작을 본다.
   test/core/lifecycle/reconfirm.test.ts:
-    hash: be3f309ddb129e1ea67a72e5819b4d137accdd2c
+    hash: db0db3c65ad9641691c013d061cd6ff5ed8fa56d
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 기록 항목에 AI 기록 되돌리기가 사람 판단으로 돌아간다는 것을 적었다. 새 시험은 그 동작을 본다.
 TOPIC-004:
   src/core/api.ts:
-    hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
+    hash: 99c87e01e121cdc2f7e5cfb8f705512e28dfd6fa
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 검토 기록 절에 잠금·원자적 쓰기와 빈 파일 방어(reviews.emptyFile)를 적었다.
+    note: 연결·stale 서술은 그대로 맞다. api.ts 변경은 의존 함수 인자와 커밋 범위다.
     confirmed_at: 2026-12-19
   src/core/fsx.ts#updateFile:
     hash: 3389b0655d1c50d24c2eb1bf81dd70716ce83cea
@@ -1553,10 +1608,10 @@ TOPIC-004:
     confirmed_at: 2026-12-19
 TOPIC-005:
   src/core/api.ts#getWikiReport:
-    hash: 750ad2ad2b71a52f15cb4fe6bd8f0cb1ff047ccd
+    hash: 5488f38bd725ad46a6a43a352f9586b09ccab9e8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 보고서 꼬리의 AI 해소 확인이 주요 코드 범위를 따르는 것은 TOPIC-013에 적었고, push·보고서 서술은 그대로 맞다.
+    note: 보고서 서술은 그대로 맞다. 기간 커밋이 루트 안으로 좁혀진 것은 하위 폴더에서만 차이가 난다.
     confirmed_at: 2026-12-19
   src/core/lifecycle/reconfirm.ts#takeTriageNag:
     hash: 17f1c1e1188a3764d43f9c7ec4787eba8168a56f
@@ -1633,11 +1688,10 @@ TOPIC-007:
     hash: f70252e76a69ef54528099b7f66fff36708a86da
     reviewed_at: 2026-12-18
   src/core/wiki/timeline.ts:
-    hash: 66faadeeb4cdd7f185b0e2f8f52f01ec1876b8c5
+    hash: ebb09ab4aba1b9ccdfca369c22e2fa0cd2eb188f
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: timeline.ts는 frontmatterOf export뿐이고 위키 페이지 서술과 맞다.
-    confirmed_at: 2026-12-19
+    note: 타임라인 서술은 그대로 맞다. 커밋 전 변경 경로 변환은 하위 폴더 루트에서만 차이가 난다.
   src/core/wiki/tree.ts:
     hash: b939d514697d8c0d76579e9be3e01ab9b6cc6e84
     reviewed_at: 2026-12-18
@@ -1662,10 +1716,10 @@ TOPIC-008:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: 440c34edd6431e1392cea23fbece83a260c81460
+    hash: 1132b5b3ee26817fe7903140967952f72279ca04
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: GUI 서술은 그대로 맞다. 새 검토 절은 TOPIC-013, 감시 지문의 approvals.yaml은 세부라 적지 않았다.
+    note: GUI 서술은 그대로 맞다. 같은 데이터면 다시 그리지 않는 것은 보이는 동작이 같다.
   src/web/ui/markdown.tsx:
     hash: ba733f82858a8abdc8102915a757af75d07c3760
     reviewed_at: 2026-12-19
@@ -1682,10 +1736,10 @@ TOPIC-009:
     reviewed_by: ai
     note: devwiki update가 읽지 못한 파일을 알리는 줄이 늘었을 뿐 CLI 서술은 그대로 맞다.
   src/core/api.ts:
-    hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
+    hash: 99c87e01e121cdc2f7e5cfb8f705512e28dfd6fa
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: api 입구 서술은 그대로 맞다. wiki_propose 설명에 승인 문서 직접 수정 금지를 더했다.
+    note: 설치되는 것 절을 settings.local.json으로 바로잡고 command 없는 hook을 두는 것을 적었다.
     confirmed_at: 2026-12-19
   src/core/glossary/glossary.ts:
     hash: db5e5ed3aa346dcd9b6ce5b07c14ad9bfb1d2531
@@ -1705,8 +1759,10 @@ TOPIC-009:
     note: git/install.ts에 창 숨김만 더했다. 설치 서술은 그대로 맞다.
     confirmed_at: 2026-12-19
   src/hooks/install.ts:
-    hash: f3ad880c67840cd6e141722402460254686df533
-    reviewed_at: 2026-12-18
+    hash: 5c5821044fde26794ca5cebb8ed863cf9758c868
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 설치되는 것 절을 settings.local.json으로 바로잡고 command 없는 hook을 두는 것을 적었다.
   src/mcp/server.ts:
     hash: 1d2ab7a916c8e9fda681aba981506972a96a887d
     reviewed_at: 2026-12-19
@@ -1755,14 +1811,17 @@ TOPIC-011:
     hash: 2cafdeea7fcfc497d52061a3101d08b779995615
     reviewed_at: 2026-12-18
   src/core/code/history.ts:
-    hash: 3065fb6c666037ec5f9c8fe70ed4636925b36a60
+    hash: a3c036da2519ffa1346483b787d6273e0dd81f1c
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: history.ts의 상태 목록 SQL 변경은 코드 화면 서술에 영향이 없다.
-    confirmed_at: 2026-12-19
+    note: 의존 관계 절을 색인의 import 대상 기반(DEC-098)으로, 쉬운 말 설명에 오버로드 해시를 적었다. history.ts
+      변경은 하위 폴더 경로 기준이라 화면 서술은 그대로다.
   src/core/code/usages.ts:
-    hash: 31aba0f66a3d4589e0f41140d536964c7bab14ba
+    hash: 0a2d3a5c5f6bd912c23a19481f97f72b74258951
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 의존 관계 절을 색인의 import 대상 기반(DEC-098)으로, 쉬운 말 설명에 오버로드 해시를 적었다. history.ts
+      변경은 하위 폴더 경로 기준이라 화면 서술은 그대로다.
   src/core/config/index.ts#writeConfigSection:
     hash: daf9f3c791f3bf3d276333a8155f99aa4df7b5b4
     reviewed_at: 2026-12-19
@@ -1781,11 +1840,11 @@ TOPIC-011:
     reviewed_at: 2026-12-18
 TOPIC-012:
   src/core/code/history.ts:
-    hash: 3065fb6c666037ec5f9c8fe70ed4636925b36a60
+    hash: a3c036da2519ffa1346483b787d6273e0dd81f1c
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: history.ts의 상태 목록 SQL 변경은 커밋 전 변경 검토 서술에 영향이 없다.
-    confirmed_at: 2026-12-19
+    note: 커밋 전 변경 서술은 그대로 맞다. 목록·diff·바뀐 심볼이 하위 폴더 루트에서도 루트 기준 경로로 나온다(DEC-099,
+      monorepo 시험).
 TOPIC-013:
   src/web/report-frame.ts:
     hash: a2ed8958356f9ad7a03fd06c4bc6beaafd069bc7
@@ -1864,7 +1923,7 @@ TOPIC-016:
     note: 고정본 현재 창 허용과 hubCli 서술을 고쳤다.
     confirmed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: 440c34edd6431e1392cea23fbece83a260c81460
+    hash: 1132b5b3ee26817fe7903140967952f72279ca04
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 허브·앱 서술은 그대로 맞다. UI 타입과 작업 탭 변경은 무관하다.
+    note: 허브·앱 서술은 그대로 맞다. main.tsx 변경은 다시 그리기 생략뿐이다.

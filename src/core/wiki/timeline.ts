@@ -10,7 +10,7 @@ import { coversPath } from '../link/links.ts';
 import { loadReviews, type Reviews } from '../link/reviews.ts';
 import type { WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
-import { git, type DocBrief } from './page.ts';
+import { fromTop, git, type DocBrief } from './page.ts';
 
 export type DocChange = 'proposed' | 'deferred' | 'created' | 'accepted' | 'rejected' | 'superseded' | 'retired';
 
@@ -176,7 +176,8 @@ function gitEvents(
   const dirty: string[] = [];
   for (let i = 0; i < fields.length; i++) {
     const f = fields[i]!;
-    dirty.push(f.slice(3));
+    const path = fromTop(root, f.slice(3));
+    if (path !== null) dirty.push(path);
     if (f[0] === 'R' || f[0] === 'C') i++;
   }
   if (dirty.length) {

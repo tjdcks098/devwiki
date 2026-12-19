@@ -175,11 +175,23 @@ function t(key: string, params: Record<string, string | number> = {}): string {
 function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?: string; reload: () => void } {
   const [state, setState] = useState<{ data?: T; error?: string }>({});
   const [tick, setTick] = useState(0);
+  // 위키 변경 알림은 화면과 상관없는 변경에도 온다. 받은 내용이 지난번과 같으면 상태를 바꾸지 않아 다시 그리지 않는다
+  const last = useRef<string | undefined>(undefined);
   useEffect(() => {
     let alive = true;
     load().then(
-      data => alive && setState({ data }),
-      (e: Error) => alive && setState({ error: e.message }),
+      data => {
+        if (!alive) return;
+        const key = JSON.stringify(data);
+        if (key === last.current) return;
+        last.current = key;
+        setState({ data });
+      },
+      (e: Error) => {
+        if (!alive) return;
+        last.current = undefined;
+        setState({ error: e.message });
+      },
     );
     return () => {
       alive = false;

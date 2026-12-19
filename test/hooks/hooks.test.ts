@@ -122,3 +122,15 @@ test('git 저장소가 아니면 post-commit 설치를 건너뛴다', () => {
   assert.equal(installPostCommit(root), undefined);
   assert.equal(existsSync(join(root, '.git')), false);
 });
+
+test('command가 없는 형식(prompt·agent·http)의 hook이 있어도 설치·제거하고 그 hook은 그대로 둔다', () => {
+  const root = tempDir();
+  const file = claudeSettingsPath(root);
+  mkdirSync(join(root, '.claude'));
+  const prompt = { type: 'prompt', prompt: 'check the plan' };
+  const odd = { matcher: 'Read' };
+  writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [prompt] }], PreToolUse: [odd] } }));
+  installClaudeHooks(root, 'C:/node/node.exe');
+  assert.equal(uninstallClaudeHooks(root), true);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).hooks, { Stop: [{ hooks: [prompt] }], PreToolUse: [odd] });
+});

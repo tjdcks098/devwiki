@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import test from 'node:test';
 import { getCodeView, getIndexStatus, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
@@ -8,7 +8,7 @@ import { errorLines, loadParsers, withTree } from '../../../src/core/code/parser
 import { isExcluded, matchesPattern } from '../../../src/core/code/files.ts';
 import { ancestors, INDEX_MAX_BYTES } from '../../../src/core/code/indexer.ts';
 import { DEFAULT_CONFIG } from '../../../src/core/config/index.ts';
-import { setupFixtureWiki as setup } from '../../helpers.ts';
+import { setupFixtureWiki as setup, tempDir } from '../../helpers.ts';
 
 const symbolNames = (wiki: Wiki, file: string) =>
   wiki.db.all<{ qualified_name: string }>('SELECT qualified_name FROM symbols WHERE file = ? ORDER BY start_line', file).map(r => r.qualified_name);
@@ -280,3 +280,20 @@ test('상한보다 큰 파일은 읽지 않고 크기·시각으로 바뀜만 �
   assert.deepEqual(s.changedPaths, ['data/huge.ts']);
   assert.notEqual(row()?.hash, first.hash);
 });
+
+test('대소문자를 가리지 않는 파일 시스템에서 다른 대소문자로 부른 경로는 같은 파일로 갱신한다', { skip: !caseInsensitive() && '대소문자를 가리는 파일 시스템' }, async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  writeFileSync(join(root, 'src/auth/service.ts'), 'export function renamed() {}\n');
+  const s = await updateCodeIndex(wiki, { paths: ['SRC/Auth/Service.TS'] });
+  assert.deepEqual(s.changedPaths, ['src/auth/service.ts']);
+  const rows = wiki.db.all<{ path: string }>("SELECT path FROM files WHERE lower(path) = 'src/auth/service.ts'").map(r => r.path);
+  assert.deepEqual(rows, ['src/auth/service.ts']);
+  assert.deepEqual(symbolNames(wiki, 'src/auth/service.ts'), ['renamed']);
+});
+
+function caseInsensitive(): boolean {
+  const dir = tempDir();
+  writeFileSync(join(dir, 'a.txt'), '');
+  return existsSync(join(dir, 'A.TXT'));
+}

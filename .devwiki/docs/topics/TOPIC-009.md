@@ -42,7 +42,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 
 ## 설치되는 것
 
-- Claude Code hook: `.claude/settings.json`에 DevWiki 항목만 넣고 뺀다(`src/hooks/install.ts`). 시작 지연을 줄이려고 CLI와 다른 가벼운 진입점을 쓴다.
+- Claude Code hook: `.claude/settings.local.json`에 DevWiki 항목(명령의 `--devwiki` 표식)만 넣고 뺀다(`src/hooks/install.ts`). `command`가 없는 형식(prompt·agent·http)의 hook과 모르는 모양의 그룹은 사용자 것이라 그대로 둔다([[DEC-100]] 제안). 시작 지연을 줄이려고 CLI와 다른 가벼운 진입점을 쓴다.
 - git post-commit: 기존 hook은 그대로 두고 표식 사이 블록만 넣는다. 커밋을 막지 않게 백그라운드로 인덱스를 갱신한다(`src/git/install.ts`).
 - 배포 패키지의 `prepare`(`scripts/prepare.mjs`)는 개발용 체크아웃에서만 문법을 복사하고 빌드한다. 설치된 쪽에서는 아무것도 하지 않는다.
 

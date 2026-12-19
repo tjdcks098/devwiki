@@ -91,3 +91,20 @@ test('Python: 상대 import와 저장소 안 패키지를 가장 깊은 모듈 �
   assert.equal(r('ns.mod'), 'ns/mod.py', '__init__.py 없는 namespace 패키지');
   assert.equal(r('os.path'), null);
 });
+
+test('import 대상은 색인 때 담아 두어, 그래프는 파일을 다시 읽지 않고 편집 뒤 갱신에서 바뀐다', async () => {
+  const { root, wiki } = setup();
+  await updateCodeIndex(wiki);
+  const specs = () => wiki.db.all<{ specifier: string }>("SELECT specifier FROM imports WHERE from_file = 'src/auth/service.ts'").map(r => r.specifier);
+  assert.ok(specs().length > 0, '색인이 import 대상을 담는다');
+  const edge = (g: Awaited<ReturnType<typeof getDirGraph>>) => g.edges.some(e => e.from === 'src/auth' && e.to === 'src/util');
+  assert.ok(edge(await getDirGraph(wiki, 2)));
+
+  // 색인을 갱신하기 전에는 디스크를 읽지 않으므로 그래프가 그대로다 (누를 때 파싱하지 않음)
+  writeFileSync(join(root, 'src/auth/service.ts'), 'export const nothing = 1;\n');
+  assert.ok(edge(await getDirGraph(wiki, 2)));
+  await updateCodeIndex(wiki, { paths: ['src/auth/service.ts'] });
+  assert.deepEqual(specs(), []);
+  assert.ok(!edge(await getDirGraph(wiki, 2)), '편집 뒤 갱신이 import 대상을 바꾼다');
+  assert.deepEqual((await getFileDeps(wiki, 'src/util/helpers.ts')).usedBy.map(u => u.path), []);
+});

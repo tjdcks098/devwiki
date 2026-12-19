@@ -5,7 +5,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import type { Db } from '../db/adapter.ts';
-import { git, lit } from '../wiki/page.ts';
+import { fromTop, git, lit, revPath } from '../wiki/page.ts';
 import { coversPath } from '../link/links.ts';
 import { ENDED_STATUSES_SQL, type CoverTarget } from '../intent/model.ts';
 import { readCodeText, realInside } from './source.ts';
@@ -71,7 +71,7 @@ const pastPath = (db: Db | null, path: string, exclude: readonly string[]): bool
 export function fileHistory(db: Db, root: string, path: string, exclude: readonly string[] = []): FileHistory {
   const indexed = pastPath(db, path, exclude);
   // 이름이 바뀐 앞쪽 기록도 따라간다. 커밋마다 그때 경로를 함께 받는다
-  const log = git(root, ['log', '--follow', `-n${HISTORY_LIMIT + 1}`, '--format=%x00%H%x09%an%x09%aI%x09%s', '--name-only', '--', lit(path)]);
+  const log = git(root, ['log', '--follow', '--relative', `-n${HISTORY_LIMIT + 1}`, '--format=%x00%H%x09%an%x09%aI%x09%s', '--name-only', '--', lit(path)]);
   if (log === undefined) return { available: false, commits: [], more: false, untracked: false };
   const commits: FileCommit[] = [];
   for (const chunk of log.split('\0').slice(1)) {
@@ -151,9 +151,14 @@ function statusList(root: string): { path: string; status: WorkingFile['status']
     const entry = parts[i]!;
     if (entry.length < 4) continue;
     const xy = entry.slice(0, 2);
-    const path = entry.slice(3);
+    // 최상위 기준 경로다. 루트 밖 파일은 건너뛴다(이름 바꿈의 원래 경로 토큰도 함께)
+    const path = fromTop(root, entry.slice(3));
+    if (path === null) {
+      if (xy.includes('R') || xy.includes('C')) i++;
+      continue;
+    }
     if (xy === '??') list.push({ path, status: '?', from: null });
-    else if (xy.includes('R')) list.push({ path, status: 'R', from: parts[++i] ?? null });
+    else if (xy.includes('R')) list.push({ path, status: 'R', from: fromTop(root, parts[++i] ?? '') });
     // 복사(diff.renames=copies)도 원래 경로가 따로 온다. 새 파일로 다룬다
     else if (xy.includes('C')) list.push({ path, status: 'A', from: (i++, null) });
     else if (xy.includes('D')) list.push({ path, status: 'D', from: null });
@@ -188,7 +193,7 @@ export function workingChanges(db: Db, root: string, exclude: readonly string[] 
   const list = statusList(root);
   if (list === undefined) return { available: false, files: [], wikiFiles: 0 };
   const numstat = new Map<string, [number | null, number | null]>();
-  const tokens = (git(root, ['diff', '--numstat', '-z', 'HEAD']) ?? '').split('\0');
+  const tokens = (git(root, ['diff', '--numstat', '-z', '--relative', 'HEAD']) ?? '').split('\0');
   for (let i = 0; i < tokens.length; i++) {
     const m = /^(\d+|-)\t(\d+|-)\t(.*)$/.exec(tokens[i]!);
     if (!m) continue;
@@ -335,7 +340,7 @@ export function codeActivity(db: Db, root: string, docId: string): CodeActivity 
   );
   if (links.length === 0) return { available: true, docs, commits: [], more: false };
   const specs = [...new Set(links.map(l => (l.target_kind === 'glob' ? `:(glob)${l.target}` : l.target.split('#')[0]!)))];
-  const out = git(root, ['log', '--no-merges', `-n${ACTIVITY_LIMIT + 1}`, '--format=%x1e%H%x1f%an%x1f%aI%x1f%s', '--name-only', '--', ...specs]);
+  const out = git(root, ['log', '--no-merges', '--relative', `-n${ACTIVITY_LIMIT + 1}`, '--format=%x1e%H%x1f%an%x1f%aI%x1f%s', '--name-only', '--', ...specs]);
   if (out === undefined) return { available: false, docs, commits: [], more: false };
   const commits: ActivityCommit[] = [];
   for (const record of out.split('\x1e').slice(1)) {
@@ -366,7 +371,7 @@ export interface LastCodeChange {
  */
 /** 파일별 마지막 커밋 시각과 커밋 전 변경이 있는 파일. log 한 번과 status 한 번으로 모은다 */
 function latestChanges(root: string): { latest: Map<string, string>; dirty: Set<string> } | undefined {
-  const out = git(root, ['log', '--no-merges', `-n${LAST_CHANGE_COMMITS}`, '--format=%x1e%aI', '--name-only']);
+  const out = git(root, ['log', '--no-merges', '--relative', `-n${LAST_CHANGE_COMMITS}`, '--format=%x1e%aI', '--name-only', '--', '.']);
   if (out === undefined) return undefined;
   const latest = new Map<string, string>();
   for (const record of out.split('\x1e').slice(1)) {
@@ -442,8 +447,8 @@ export interface SymbolChanges {
 
 const NO_SYMBOL_CHANGES: SymbolChanges = { supported: false, added: [], modified: [], removed: [] };
 
-function gitText(root: string, spec: string): string {
-  const out = git(root, ['show', spec]);
+function gitText(root: string, rev: string, path: string): string {
+  const out = git(root, ['show', revPath(rev, path)]);
   return out === undefined || out.length > SYMBOL_TEXT_LIMIT || out.includes('\0') ? '' : out;
 }
 
@@ -496,17 +501,17 @@ export function symbolChanges(parsers: Parsers, root: string, path: string, comm
   if (commit === null) {
     const entry = statusList(root)?.find(f => f.path === path);
     if (!entry) throw new DevWikiError('code.notFound', { path });
-    before = entry.status === '?' || entry.status === 'A' ? '' : gitText(root, `HEAD:${entry.from ?? path}`);
+    before = entry.status === '?' || entry.status === 'A' ? '' : gitText(root, 'HEAD', entry.from ?? path);
     after = entry.status === 'D' ? '' : (readCodeText(root, path) ?? '');
   } else {
     file = at;
     // 이 커밋에서 이름을 바꿨으면 부모 쪽은 옛 경로에서 읽는다
-    const renamed = (git(root, ['show', '--format=', '--name-status', '-M', commit]) ?? '')
+    const renamed = (git(root, ['show', '--format=', '--name-status', '--relative', '-M', commit]) ?? '')
       .split('\n')
       .map(l => l.split('\t'))
       .find(cols => cols[0]?.startsWith('R') && cols[2] === at);
-    before = gitText(root, `${commit}^:${renamed?.[1] ?? at}`);
-    after = gitText(root, `${commit}:${at}`);
+    before = gitText(root, `${commit}^`, renamed?.[1] ?? at);
+    after = gitText(root, commit, at);
   }
   const lang = parseLangOf(file);
   if (!lang) return NO_SYMBOL_CHANGES;
@@ -574,7 +579,7 @@ export function symbolHistory(db: Db, parsers: Parsers, root: string, path: stri
   const versionAt = (i: number): Map<string, ExtractedSymbol> => {
     const c = list[i]!;
     if (c.hash === null) return symbolsOf(c.path, readCodeText(root, path) ?? '');
-    return symbolsOf(c.path, blobText(sides.get(c.hash)?.[1], () => gitText(root, `${c.hash}:${c.path}`)));
+    return symbolsOf(c.path, blobText(sides.get(c.hash)?.[1], () => gitText(root, c.hash!, c.path)));
   };
   const before = (i: number): Map<string, ExtractedSymbol> => {
     const c = list[i]!;
@@ -584,10 +589,10 @@ export function symbolHistory(db: Db, parsers: Parsers, root: string, path: stri
       // 커밋 전 변경의 부모는 HEAD다. 스테이지한 이름 바꿈이면 HEAD 쪽은 옛 경로다
       const entry = statusList(root)?.find(f => f.path === path);
       if (entry?.status === 'A' || entry?.status === '?') return new Map();
-      return symbolsOf(parentPath, gitText(root, `HEAD:${entry?.from ?? parentPath}`));
+      return symbolsOf(parentPath, gitText(root, 'HEAD', entry?.from ?? parentPath));
     }
     // --raw가 없는 커밋(머지 등)은 첫 부모 판을 읽는다
-    return symbolsOf(parentPath, blobText(sides.get(c.hash)?.[0], () => gitText(root, `${c.hash}^:${parentPath}`)));
+    return symbolsOf(parentPath, blobText(sides.get(c.hash)?.[0], () => gitText(root, `${c.hash}^`, parentPath)));
   };
   const commits: SymbolCommit[] = [];
   for (let i = 0; i < list.length; i++) {
@@ -669,7 +674,7 @@ export function workingSymbolCounts(parsers: Parsers, root: string, exclude: rea
   const counts: Record<string, { added: number; modified: number; removed: number }> = {};
   for (const f of statusList(root) ?? []) {
     if (f.status === 'D' || !parseLangOf(f.path) || isExcluded(f.path, exclude)) continue;
-    const before = f.status === '?' || f.status === 'A' ? '' : gitText(root, `HEAD:${f.from ?? f.path}`);
+    const before = f.status === '?' || f.status === 'A' ? '' : gitText(root, 'HEAD', f.from ?? f.path);
     const c = symbolChangesOfTexts(parsers, f.path, before, readCodeText(root, f.path) ?? '');
     if (c.supported) counts[f.path] = { added: c.added.length, modified: c.modified.length, removed: c.removed.length };
   }

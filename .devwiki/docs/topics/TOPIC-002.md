@@ -21,6 +21,13 @@ created_at: 2026-12-18
 - 처음 파일을 색인할 때 그 시각을 `meta.dirs_baseline`에 한 번만 적는다. 결정의 새 영역(결정 이후 생긴 디렉터리)을 가를 때, 이 시각에 이미 있던 디렉터리는 옛 영역으로 본다(스키마 v9가 기존 색인을 `dirs`의 가장 이른 발견 시각으로 채움, [[DEC-084]] 제안).
 - 추출 규칙이 바뀌면 `EXTRACTOR_VERSION`이 올라가고, 다음 전체 스캔에서 코드 파일을 모두 다시 파싱한다.
 - 언어 지원이 새로 생긴 파일(전에 파싱하지 않고 이름만 기록한 파일)은 추출기 버전이 같아도 다시 파싱한다. 새 언어를 더해도 내용이 그대로인 파일에 심볼이 생기게 하려는 것이다.
+- 파싱할 때 같은 트리에서 import 대상(소스에 적힌 그대로)도 `imports` 표에 담는다(`EXTRACTOR_VERSION` 4). 어느 파일로 풀리는지는 파일 목록에 달려 조회할 때 푼다([[DEC-098]] 제안).
+
+## 견고성
+
+여러 프로세스(GUI 서버·MCP·hook)가 같은 색인을 쓰고, 저장소에는 서브모듈·큰 파일·잠긴 파일이 섞여 있다. 그래도 색인이 통째로 멈추거나 같은 파일이 두 번 들어가지 않게 한다.
+
+- 경로를 지정한 갱신(hook)은 받은 경로를 디스크의 대소문자로 바꾼다. 대소문자를 가리지 않는 파일 시스템에서 AI가 다른 대소문자로 부른 경로가 같은 파일의 두 번째 행이 되지 않게 한다([[DEC-100]] 제안). 파서 로드 실패는 기억하지 않아, 문법 파일을 되살리면 다음 갱신이 다시 시도한다.
 - 파일 하나 때문에 전체 갱신이 멈추지 않는다([[DEC-097]] 제안). 목록에 섞여 온 디렉터리(서브모듈)는 없는 파일처럼 다룬다. 20MiB(`INDEX_MAX_BYTES`)를 넘는 파일은 읽지 않고 크기·수정 시각을 해시 대신 적는다(글자 파일 아님, 파싱 안 함). 다른 프로그램이 잠가 읽지 못한 파일은 기존 기록을 두고 건너뛴 뒤 `devwiki update`가 알린다(`update.unreadable`).
 - index.db를 처음 열 때 `src/core/db/schema.ts#migrate`가 스키마를 올린다. 최신이면 잠금 없이 끝내고, 아니면 단계마다 쓰기 잠금을 잡은 뒤 버전을 다시 읽는다. GUI·MCP·hook이 새 인덱스를 동시에 열어도 같은 단계를 두 번 돌리지 않게 하려는 것이다.
 
@@ -28,7 +35,7 @@ created_at: 2026-12-18
 
 언어별 처리는 언어마다 모듈 하나에 모으고(`src/core/code/languages/`, [[DEC-057]]), 심볼과 import 자리는 tree-sitter 쿼리로 뽑는다([[DEC-089]] 제안). 언어가 늘어도 언어마다 추출 코드를 쓰지 않으려는 것이다. LSP 같은 의미 엔진은 언어마다 설치가 필요하고 처음 색인이 느려, hook마다 색인을 갱신하는 DevWiki와 맞지 않는다.
 
-- **언어 모듈과 목록:** 모듈은 확장자, 문법(npm 패키지와 wasm), 심볼 추출기, "쓰인 곳" 찾기의 이름 노드 종류와 언어 묶음(group, [[DEC-059]]), 의존 관계용 import 읽기·해석(`deps`, [[DEC-060]])을 담고 목록(`src/core/code/languages/index.ts`)에 한 줄로 오른다. 확장자 판정(`src/core/code/lang.ts`), 파서(`src/core/code/parser.ts`), 문법 복사(`scripts/copy-grammars.mjs`)는 이 목록만 읽는다.
+- **언어 모듈과 목록:** 모듈은 확장자, 문법(npm 패키지와 wasm), 심볼 추출기, "쓰인 곳" 찾기의 이름 노드 종류와 언어 묶음(group, [[DEC-059]]), 의존 관계용 import 읽기·해석(`deps`, [[DEC-098]] 제안)을 담고 목록(`src/core/code/languages/index.ts`)에 한 줄로 오른다. 확장자 판정(`src/core/code/lang.ts`), 파서(`src/core/code/parser.ts`), 문법 복사(`scripts/copy-grammars.mjs`)는 이 목록만 읽는다.
 - **쿼리 엔진:** `src/core/code/languages/query.ts`가 쿼리 캡처(`@definition.<종류>`, `@name`, `@owner`, `@exported`·`@private`, `@signature`·`@body`, `@import`)를 심볼과 import로 바꾼다. 같은 이름을 여러 패턴이 잡으면 앞 패턴이 이긴다. 쿼리로 못 하는 예외만 모듈의 짧은 함수로 둔다(Rust `#[macro_export]`·impl 타입 이름, Python `__all__`). 문서 주석 꼴은 `src/core/code/languages/docs.ts`에서 고른다.
 - **정식 지원 (자체 쿼리 `queries/<이름>.scm`):** TypeScript·TSX(`queries/typescript.scm` + `queries/ecmascript.scm`, JS 문법에는 TS 전용 노드가 없어 둘로 나눔), JavaScript(`queries/ecmascript.scm`), Rust(`queries/rust.scm`), Python(`queries/python.scm`). 공개 여부·시그니처·문서 주석까지 뽑는다. 쿼리로 옮길 때 DevWiki·CivilSim 사본의 242개 파일에서 심볼 5,715개와 import 2,936개가 옛 추출기 결과와 같았다.
 - **기본 지원 (문법 패키지의 tags.scm):** Java·C#·C++(`.cpp` `.cc` `.cxx` `.hpp` `.hh` `.hxx` `.h`). 이름과 종류만 뽑는다: 클래스 안 정의는 `Class.name`, 함수 안 정의는 버리고, 공개 여부를 몰라 모두 비공개, 문서 주석 없음. 그래서 디렉터리 단위 설명 요청은 이 언어를 고르지 않는다. tags.scm은 `scripts/copy-grammars.mjs`가 `grammars/<언어>.tags.scm`으로 복사한다. 의존 관계는 보이지 않는다.
