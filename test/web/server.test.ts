@@ -221,6 +221,9 @@ test('설정 API: 실행기 켜기·끄기, 키 형식 검사, 키 값은 돌려
   const bad = await write('/api/settings/key', { key: 'short' });
   assert.deepEqual([bad.status, bad.json()['key']], [400, 'llm.key.invalid'], '형식이 아니면 OS 보관소를 부르기 전에 거절한다');
   assert.equal((await write('/api/settings/key', {})).status, 400);
+  const model = await write('/api/settings/model', { model: 'claude-opus-5-5', effort: 'low' });
+  assert.deepEqual([model.status, model.json()['model'], model.json()['effort']], [200, 'claude-opus-5-5', 'low']);
+  assert.equal((await write('/api/settings/model', { effort: 'max' })).json()['key'], 'llm.badEffort');
   assert.equal((await call(port, 'POST', '/api/settings/llm', { origin: 'https://evil.example' }, { provider: 'claude' })).status, 403, '다른 사이트에서는 켤 수 없다');
 });
 

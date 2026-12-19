@@ -392,8 +392,17 @@ export interface RunEstimate {
 export interface LlmSettings {
   provider: string;
   model: string;
+  configuredModel: string;
+  defaultModel: string;
   effort: string;
   key: { stored: boolean; last4?: string; backend?: string; secureAvailable: boolean; env: string | null };
+}
+
+/** 고를 수 있는 모델 (서버 LlmModels) */
+export interface LlmModels {
+  models: { id: string; name: string }[];
+  source: 'api' | 'builtin';
+  error?: string;
 }
 
 /** GUI 서버가 들고 있는 실행 상태 (GET tasks/run) */

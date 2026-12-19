@@ -33,6 +33,7 @@ import {
   type RunEstimate,
   type TaskRunState,
   type LlmSettings,
+  type LlmModels,
   type CodeGapsView,
   type FileDeps,
   type DirDeps,
@@ -4037,14 +4038,18 @@ function SettingsPage() {
   const [state, setState] = useState<{ busy: boolean; at?: string; error?: string; note?: string }>({ busy: false });
   const [consent, setConsent] = useState(false);
   const [key, setKey] = useState('');
+  const [models, setModels] = useState<LlmModels | null>(null);
   const reload = () => get<LlmSettings>('settings').then(setS);
+  // 키를 넣거나 지우면 쓸 수 있는 모델이 바뀌므로 다시 묻는다
+  const loadModels = () => get<LlmModels>('settings/models').then(setModels, () => undefined);
   useEffect(() => {
     reload().catch((e: Error) => setState({ busy: false, error: e.message }));
+    loadModels();
   }, []);
   const act = (path: string, body: Record<string, unknown>, note?: (r: { model?: string }) => string) => {
     setState({ busy: true, at: path });
     post<{ model?: string }>(path, body)
-      .then(r => reload().then(() => setState({ busy: false, at: path, ...(note && { note: note(r) }) })))
+      .then(r => reload().then(() => (path === 'settings/key' && loadModels(), setState({ busy: false, at: path, ...(note && { note: note(r) }) }))))
       .catch((e: Error) => setState({ busy: false, at: path, error: e.message }));
   };
   const result = (path: string) =>
@@ -4057,6 +4062,9 @@ function SettingsPage() {
   if (!s) return state.error ? <p class="error">{state.error}</p> : <p class="muted">{t('gui.loading')}</p>;
   const on = s.provider !== 'none';
   const secure = s.key.secureAvailable;
+  // 설정에 적힌 모델이 목록에 없어도(옛 모델·조회 실패) 선택지로 보인다
+  const choices = [...(models?.models ?? [])];
+  if (s.configuredModel && !choices.some(m => m.id === s.configuredModel)) choices.push({ id: s.configuredModel, name: s.configuredModel });
   return (
     <div class="settings">
       <h1>{t('gui.settings.title')}</h1>
@@ -4078,6 +4086,23 @@ function SettingsPage() {
           <button disabled={state.busy} onClick={() => setConsent(true)}>{t('gui.settings.turnOn')}</button>
         )}
         {result('settings/llm')}
+        <div class="settings-row">
+          <label>
+            {t('gui.settings.model')}{' '}
+            <select disabled={state.busy} value={s.configuredModel} onChange={e => act('settings/model', { model: e.currentTarget.value })}>
+              <option value="">{t('gui.settings.modelDefault', { model: s.defaultModel })}</option>
+              {choices.map(m => <option key={m.id} value={m.id}>{m.name === m.id ? m.id : `${m.name} (${m.id})`}</option>)}
+            </select>
+          </label>{' '}
+          <label title={t('gui.settings.effortHint')}>
+            {t('gui.settings.effort')}{' '}
+            <select disabled={state.busy} value={s.effort} onChange={e => act('settings/model', { effort: e.currentTarget.value })}>
+              {['low', 'medium', 'high'].map(v => <option key={v} value={v}>{v}</option>)}
+            </select>
+          </label>
+        </div>
+        {models?.source === 'builtin' && models.error && <p class="muted small">{t('gui.settings.modelsBuiltin', { error: models.error })}</p>}
+        {result('settings/model')}
       </section>
       <section class="card">
         <h2>{t('gui.settings.key')}</h2>

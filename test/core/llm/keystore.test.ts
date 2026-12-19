@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { checkLlm, getLlmSettings, setLlmProvider } from '../../../src/core/api.ts';
+import { checkLlm, getLlmSettings, listLlmModels, setLlmModel, setLlmProvider } from '../../../src/core/api.ts';
 import { DevWikiError } from '../../../src/core/errors.ts';
 import { keyStatus, loadKey, removeKey, saveKey, type Exec } from '../../../src/core/llm/keystore.ts';
 import { devwikiHome } from '../../../src/core/registry.ts';
@@ -144,4 +144,29 @@ test('실행기 켜기·끄기는 이 프로젝트 설정에 쓰고, 연결 확�
   let checked = 0;
   const r = await checkLlm(wiki, { name: 'fake', model: 'fake-1', explain: async () => ({ explanations: {}, usage: { input: 0, output: 0 } }), check: async () => void checked++ });
   assert.deepEqual([r.model, checked], ['fake-1', 1], '실행기가 꺼져 있어도 켜기 전에 확인할 수 있다');
+});
+
+test('모델 목록은 조회하고, 안 되면 제공자가 아는 목록과 이유를 돌려준다', async () => {
+  const { wiki } = setup();
+  const base = { name: 'fake', model: 'fake-1', explain: async () => ({ explanations: {}, usage: { input: 0, output: 0 } }), knownModels: [{ id: 'm-known', name: 'Known' }] };
+  const api = await listLlmModels(wiki, { ...base, listModels: async () => [{ id: 'm-live', name: 'Live' }] });
+  assert.deepEqual([api.source, api.models.map(m => m.id)], ['api', ['m-live']]);
+  const down = await listLlmModels(wiki, { ...base, listModels: async () => { throw new DevWikiError('llm.auth', { detail: 'no key' }); } });
+  assert.deepEqual([down.source, down.models.map(m => m.id)], ['builtin', ['m-known']]);
+  assert.match(down.error ?? '', /no key/);
+  assert.equal((await listLlmModels(wiki, base)).source, 'builtin');
+});
+
+test('모델·effort는 이 프로젝트 설정에 쓰고, 빈 모델은 기본으로 되돌린다', async () => {
+  const { wiki } = setup();
+  const o = { exec: fakeOs().exec, platform: 'win32' as const };
+  setLlmModel(wiki, { model: 'claude-opus-5-5', effort: 'high' }, 'gui');
+  assert.match(readFileSync(wiki.paths.config, 'utf8'), /model: claude-opus-5-5/);
+  const s = await getLlmSettings(wiki, o);
+  assert.deepEqual([s.model, s.configuredModel, s.defaultModel, s.effort], ['claude-opus-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'high']);
+  setLlmModel(wiki, { model: '' }, 'cli');
+  assert.deepEqual([(await getLlmSettings(wiki, o)).model, wiki.config.llm.effort], ['claude-sonnet-5-5', 'high'], '모델만 바꾸면 effort는 그대로');
+  assert.equal(await errKey(Promise.resolve().then(() => setLlmModel(wiki, { model: 'Bad Model' }, 'cli'))), 'llm.badModel');
+  assert.equal(await errKey(Promise.resolve().then(() => setLlmModel(wiki, { effort: 'max' }, 'cli'))), 'llm.badEffort');
+  assert.equal(wiki.config.llm.effort, 'high', '거절하면 바꾸지 않는다');
 });

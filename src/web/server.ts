@@ -32,6 +32,8 @@ import {
   saveLlmKey,
   removeLlmKey,
   checkLlm,
+  listLlmModels,
+  setLlmModel,
   reviewExplanation,
   runTasks,
   type RunTasksResult,
@@ -270,6 +272,12 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       setLlmProvider(wiki, provider, 'gui');
       return getLlmSettings(wiki);
     }
+    if (resource === 'settings' && id === 'model') {
+      const model = body['model'];
+      const effort = body['effort'];
+      setLlmModel(wiki, { ...(typeof model === 'string' && { model }), ...(typeof effort === 'string' && { effort }) }, 'gui');
+      return getLlmSettings(wiki);
+    }
     if (resource === 'settings' && id === 'key') {
       if (body['action'] === 'remove') return removeLlmKey(wiki);
       const key = str(body['key']);
@@ -489,6 +497,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'tasks' && id === 'estimate') return estimateRun(wiki);
     if (resource === 'settings' && !id) return getLlmSettings(wiki);
+    if (resource === 'settings' && id === 'models') return listLlmModels(wiki);
     if (resource === 'tasks' && id === 'run') return taskRun;
     if (resource === 'tasks') {
       return listTasks(wiki);

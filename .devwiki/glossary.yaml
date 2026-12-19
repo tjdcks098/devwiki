@@ -46,6 +46,9 @@ brokenKeys:
 checkLlm:
   term: 실행기 연결 확인
   def: 요금이 들지 않는 호출로 인증만 확인한다. 코드는 보내지 않는다.
+CLAUDE_MODELS:
+  term: Claude 기본 모델 목록
+  def: 키가 없거나 조회가 안 될 때 보이는 현행 Claude 모델(Opus 5.5·Sonnet 5.5·Haiku 5.5·Fable 5.2).
 claudeProvider:
   term: Claude 제공자
   def: Anthropic SDK로 Claude를 부르는 제공자. 바로 호출과 묶음 처리를 둘 다 한다.
@@ -209,6 +212,9 @@ lineDiff:
 LinkProposals:
   term: 연결 제안 목록
   def: 검토 탭에서 연결 제안의 더함·뺌과 이유를 보고 승인·거절하는 영역.
+listLlmModels:
+  term: 고를 수 있는 모델 목록
+  def: 보관한 인증으로 모델을 조회하고(요금 없음), 안 되면 제공자가 아는 목록과 실패 이유를 돌려준다.
 listUnreviewedExplanations:
   term: 미검토 설명 목록
   def: 실행기가 써서 사람이 아직 안 본 설명을 검토 탭에 내준다.
@@ -386,6 +392,9 @@ serialId:
 SessionState:
   term: 세션 상태
   def: "세션마다 기억하는 것: 보여준 문서, 바꾼 파일, 알린 연결, 시작 시각 등."
+setLlmModel:
+  term: 실행기 모델·effort 정하기
+  def: 이 프로젝트 설정의 llm.model·llm.effort를 바꾼다. 빈 모델은 제공자 기본으로 되돌린다.
 setLlmProvider:
   term: 실행기 켜기·끄기
   def: 이 프로젝트 설정의 llm.provider를 바꾼다. 코드를 외부 API로 보내는 데 대한 동의라 사람이 GUI 설정 화면이나

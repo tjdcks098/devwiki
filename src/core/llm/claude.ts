@@ -5,10 +5,17 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { Config } from '../config/index.ts';
 import { DevWikiError } from '../errors.ts';
 import { envCredential, loadKey } from './keystore.ts';
-import { ExplainOutput, toExplanations, type BatchCollect, type ExplainReply, type ExplainRequest, type LlmProvider } from './provider.ts';
+import { ExplainOutput, toExplanations, type LlmModel, type BatchCollect, type ExplainReply, type ExplainRequest, type LlmProvider } from './provider.ts';
 // provider.ts가 이 파일을 불러오고 이 파일은 provider.ts의 값(ExplainOutput)을 쓴다. 둘 다 함수 안에서만 쓰여 순환이 문제되지 않는다
 
 export const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+/** 키가 없거나 모델 조회가 안 될 때 보일 목록 (현행 모델) */
+export const CLAUDE_MODELS: readonly LlmModel[] = [
+  { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+  { id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' },
+  { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+  { id: 'claude-fable-5-2', name: 'Claude Fable 5.2' },
+];
 const MAX_TOKENS = 16000;
 /** 거절(refusal)되면 서버가 다른 모델로 이어 처리한다. 이 기능을 받는 모델에만 붙인다(Haiku 등은 400) */
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
@@ -29,6 +36,8 @@ function wrap(sdk: Sdk, e: unknown): never {
   if (e instanceof DevWikiError) throw e;
   if (e instanceof sdk.default.AuthenticationError || e instanceof sdk.default.PermissionDeniedError) throw new DevWikiError('llm.auth', { detail: e.message });
   if (e instanceof sdk.default.APIError) throw new DevWikiError('llm.apiError', { status: String(e.status ?? ''), detail: e.message });
+  // 인증 정보가 하나도 없으면 SDK는 API 오류가 아닌 일반 오류를 낸다(요청 전에 멈춤)
+  if (e instanceof Error && /authentication method/i.test(e.message)) throw new DevWikiError('llm.auth', { detail: e.message });
   throw new DevWikiError('llm.apiError', { status: '', detail: e instanceof Error ? e.message : String(e) });
 }
 
@@ -66,6 +75,22 @@ export function claudeProvider(config: Config['llm']): LlmProvider {
   return {
     name: 'claude',
     model,
+    knownModels: CLAUDE_MODELS,
+    async listModels(): Promise<LlmModel[]> {
+      const { sdk, client } = await ready();
+      const out: LlmModel[] = [];
+      try {
+        for await (const m of client.models.list()) {
+          // 실행기는 구조화 출력과 effort를 늘 보낸다. 받지 않는다고 알려진 모델(옛 Haiku 등)은 빼고, 기능 정보가 없으면 둔다
+          const caps = m.capabilities;
+          if (caps && (!caps.structured_outputs.supported || !caps.effort.supported)) continue;
+          out.push({ id: m.id, name: m.display_name });
+        }
+      } catch (e) {
+        wrap(sdk, e);
+      }
+      return out;
+    },
     async check(): Promise<void> {
       const { sdk, client } = await ready();
       try {

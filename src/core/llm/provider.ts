@@ -18,6 +18,12 @@ export interface LlmUsage {
   output: number;
 }
 
+/** 고를 수 있는 모델 하나 */
+export interface LlmModel {
+  id: string;
+  name: string;
+}
+
 export interface ExplainReply {
   /** 심볼(qualified_name) → 설명 */
   explanations: Record<string, string>;
@@ -36,6 +42,10 @@ export interface LlmProvider {
   explain(req: ExplainRequest): Promise<ExplainReply>;
   /** 인증과 연결만 확인한다. 요금이 들지 않는 호출을 쓴다 */
   check?(): Promise<void>;
+  /** 키 없이도 보일 모델 목록. 조회가 안 될 때 쓴다 */
+  knownModels?: readonly LlmModel[];
+  /** 이 인증으로 쓸 수 있는 모델을 묻는다 (요금 없음) */
+  listModels?(): Promise<LlmModel[]>;
   /** 묶음 처리를 지원하는 제공자만. 묶음 ID를 돌려준다 */
   submitBatch?(reqs: readonly ExplainRequest[]): Promise<string>;
   collectBatch?(batchId: string): Promise<BatchCollect>;

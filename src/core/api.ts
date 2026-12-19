@@ -10,7 +10,7 @@ import { renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/s
 import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
 import { acceptExplanations, currentExplanationHash, explanationKey, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
 import { acquireRunLock, estimateTokens, explainRequest } from './tasks/run.ts';
-import { effectiveModel, loadProvider, type LlmProvider, type LlmUsage } from './llm/provider.ts';
+import { effectiveModel, loadProvider, type LlmModel, type LlmProvider, type LlmUsage } from './llm/provider.ts';
 import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { loadGlossary, missingTerms, removeTerm, saveGlossary, setTerm, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
@@ -22,7 +22,7 @@ import { fileCommitPatch, fileHistory, workingChanges, workingPatch, type FileHi
 import { errorLines, loadParsers, withTree } from './code/parser.ts';
 import { parseLangOf } from './code/lang.ts';
 import { languageById } from './code/languages/index.ts';
-import { DEFAULT_CONFIG, LLM_PROVIDERS, loadConfig, renderConfigTemplate, writeConfigSection, type Config, type PushMode } from './config/index.ts';
+import { DEFAULT_CONFIG, LLM_EFFORTS, LLM_PROVIDERS, loadConfig, renderConfigTemplate, writeConfigSection, type Config, type PushMode } from './config/index.ts';
 import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
@@ -1284,6 +1284,9 @@ export interface LlmSettings {
   provider: Config['llm']['provider'];
   /** 실제로 쓸 모델 (설정이 비면 제공자 기본) */
   model: string;
+  /** 설정에 적은 모델. 비면 기본 모델(defaultModel)을 쓴다 */
+  configuredModel: string;
+  defaultModel: string;
   effort: Config['llm']['effort'];
   key: KeyStatus;
 }
@@ -1291,7 +1294,54 @@ export interface LlmSettings {
 /** 설정 화면: 실행기를 켰는지와 보관한 키 상태. 키 값은 내보내지 않는다 */
 export async function getLlmSettings(wiki: Wiki, options: KeyStoreOptions = {}): Promise<LlmSettings> {
   const llm = wiki.config.llm;
-  return { provider: llm.provider, model: effectiveModel({ ...llm, provider: KEY_PROVIDER }), effort: llm.effort, key: await keyStatus(KEY_PROVIDER, options) };
+  return {
+    provider: llm.provider,
+    model: effectiveModel({ ...llm, provider: KEY_PROVIDER }),
+    configuredModel: llm.model,
+    defaultModel: effectiveModel({ ...llm, model: '', provider: KEY_PROVIDER }),
+    effort: llm.effort,
+    key: await keyStatus(KEY_PROVIDER, options),
+  };
+}
+
+export interface LlmModels {
+  models: LlmModel[];
+  /** api: 이 인증으로 조회한 목록, builtin: 조회가 안 돼 코드에 둔 목록 */
+  source: 'api' | 'builtin';
+  /** 조회가 실패한 이유 (키 없음·SDK 없음 등) */
+  error?: string;
+}
+
+/** 고를 수 있는 모델. 키가 있으면 요금 없는 모델 조회로, 안 되면 제공자가 아는 목록으로 */
+export async function listLlmModels(wiki: Wiki, provider?: LlmProvider): Promise<LlmModels> {
+  const p = provider ?? loadProvider({ ...wiki.config.llm, provider: KEY_PROVIDER });
+  const builtin = [...(p.knownModels ?? [])];
+  if (!p.listModels) return { models: builtin, source: 'builtin' };
+  try {
+    return { models: await p.listModels(), source: 'api' };
+  } catch (e) {
+    return { models: builtin, source: 'builtin', error: e instanceof DevWikiError ? e.format(wiki.t) : (e as Error).message };
+  }
+}
+
+/** 모델 ID 글자: 소문자·숫자·.·- 만 (설정 파일에 그대로 쓴다) */
+const MODEL_ID = /^[a-z0-9][a-z0-9.-]{0,99}$/;
+
+/** 이 프로젝트의 실행기 모델·effort. model ''은 제공자 기본으로 되돌린다 */
+export function setLlmModel(wiki: Wiki, change: { model?: string; effort?: string }, source: 'cli' | 'gui'): void {
+  const next = { ...wiki.config.llm };
+  if (change.model !== undefined) {
+    const model = change.model.trim();
+    if (model && !MODEL_ID.test(model)) throw new DevWikiError('llm.badModel', { model });
+    next.model = model;
+  }
+  if (change.effort !== undefined) {
+    if (!(LLM_EFFORTS as readonly string[]).includes(change.effort)) throw new DevWikiError('llm.badEffort', { effort: change.effort, allowed: LLM_EFFORTS.join(', ') });
+    next.effort = change.effort as Config['llm']['effort'];
+  }
+  wiki.config.llm = next;
+  writeConfigSection(wiki.paths.config, 'llm', next, wiki.t);
+  logUsage(wiki.paths.usageLog, { type: 'llm.model', model: next.model, effort: next.effort, source });
 }
 
 /** 실행기 켜기·끄기. 이 프로젝트의 코드를 외부 API로 보내는 데 대한 동의라 사람이 고른다 (CLI·GUI 설정 화면) */

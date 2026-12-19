@@ -75,6 +75,8 @@ nav .project { margin-right: 16px; font-size: 1.15rem; font-weight: 700; color: 
 nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); background: var(--code-bg); }
 .settings-warn { color: var(--warn); }
+.settings-row { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.settings select { font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
 nav a.nav-settings { padding: 4px 6px; margin-left: 2px; font-size: 1.05rem; line-height: 1; }
 .settings input[type="password"] { font: inherit; width: 24rem; max-width: 100%; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
 nav a.current { color: var(--text); background: var(--code-bg); font-weight: 600; }

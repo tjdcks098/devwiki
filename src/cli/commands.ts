@@ -31,6 +31,8 @@ import {
   saveLlmKey,
   removeLlmKey,
   checkLlm,
+  listLlmModels,
+  setLlmModel,
   queueInitTasks,
   type BootstrapPart,
   isWikiRoot,
@@ -220,6 +222,22 @@ const llmCommand: Command = {
       if (action === 'on' || action === 'off') {
         setLlmProvider(wiki, action === 'on' ? 'claude' : 'none', 'cli');
         ctx.out(ctx.t(action === 'on' ? 'llm.cli.turnedOn' : 'llm.cli.turnedOff'));
+        return EXIT.ok;
+      }
+      if (action === 'model' && sub) {
+        setLlmModel(wiki, { model: sub === 'default' ? '' : sub }, 'cli');
+        ctx.out(ctx.t('llm.cli.modelSet', { model: (await getLlmSettings(wiki)).model }));
+        return EXIT.ok;
+      }
+      if (action === 'model') {
+        const [s, list] = await Promise.all([getLlmSettings(wiki), listLlmModels(wiki)]);
+        ctx.out(list.source === 'api' ? ctx.t('llm.cli.modelsApi') : ctx.t('llm.cli.modelsBuiltin', { error: list.error ?? '' }));
+        for (const m of list.models) ctx.out(`${m.id === s.model ? '*' : ' '} ${m.id}  ${m.name}`);
+        return EXIT.ok;
+      }
+      if (action === 'effort' && sub) {
+        setLlmModel(wiki, { effort: sub }, 'cli');
+        ctx.out(ctx.t('llm.cli.effortSet', { effort: sub }));
         return EXIT.ok;
       }
       if (action === 'check') {
