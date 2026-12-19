@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url';
 import type { ParseArgsConfig } from 'node:util';
 import { DevWikiError } from '../core/errors.ts';
 import {
+  activateVersion,
+  installVersion,
+  launcherEntry,
   HUB_PORT,
   listProjects,
   projectGuiPort,
@@ -60,13 +63,17 @@ import {
 import type { MessageKey, Translate } from '../core/i18n/index.ts';
 import { installPostCommit, uninstallPostCommit } from '../git/install.ts';
 import { installClaudeHooks, uninstallClaudeHooks } from '../hooks/install.ts';
+import { installMcpConfig, uninstallMcpConfig } from '../mcp/install.ts';
 import { serveStdio } from '../mcp/server.ts';
 import { startHub } from '../web/hub.ts';
 import { ensureHub, installShortcut, openAppWindow, uninstallShortcut } from '../web/launch.ts';
 import { startServer } from '../web/server.ts';
 
-/** 이 CLI의 진입 파일. 런처가 백그라운드 서버를 띄울 때 같은 판(src의 .ts나 dist의 .js)을 쓰게 한다 */
-const SELF_CLI = fileURLToPath(new URL(`./main${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
+/**
+ * 이 CLI의 진입 파일. 런처가 백그라운드 서버를 띄울 때 같은 판(src의 .ts나 dist의 .js)을 쓰게 한다.
+ * 판별 설치의 런처로 실행 중이면 런처다: 서버·바로가기·MCP 설정이 판과 상관없는 경로를 가리키게 한다
+ */
+const SELF_CLI = launcherEntry() ?? fileURLToPath(new URL(`./main${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
 
 /** 사용자 전체 프로젝트 목록에 넣는다. 목록은 부가 기능이라 실패해도 경고만 하고 본 동작은 계속한다 */
 function tryRegister(ctx: CommandContext, root: string): void {
@@ -444,6 +451,7 @@ const hooksCommand: Command = {
         ctx.out(ctx.t('hooks.claudeInstalled', { file: claude.file, replaced: claude.replaced ? ctx.t('hooks.replaced') : '' }));
         const git = installPostCommit(ctx.root);
         ctx.out(git ? ctx.t('hooks.gitInstalled', { file: git.file }) : ctx.t('hooks.noGit'));
+        ctx.out(ctx.t(installMcpConfig(ctx.root, SELF_CLI) ? 'hooks.mcpInstalled' : 'hooks.mcpKept', { file: '.mcp.json' }));
         ctx.out(ctx.t('hooks.nodePath', { node: process.execPath }));
         ctx.out(ctx.t('hooks.mode', { mode: wiki.config.push.mode }));
         return EXIT.ok;
@@ -451,14 +459,35 @@ const hooksCommand: Command = {
       if (action === 'uninstall') {
         const claude = uninstallClaudeHooks(ctx.root);
         const git = uninstallPostCommit(ctx.root);
+        const mcp = uninstallMcpConfig(ctx.root);
         if (claude) ctx.out(ctx.t('hooks.claudeRemoved', { file: '.claude/settings.local.json' }));
         if (git) ctx.out(ctx.t('hooks.gitRemoved'));
-        if (!claude && !git) ctx.out(ctx.t('hooks.nothingToRemove'));
+        if (mcp) ctx.out(ctx.t('hooks.mcpRemoved', { file: '.mcp.json' }));
+        if (!claude && !git && !mcp) ctx.out(ctx.t('hooks.nothingToRemove'));
         return EXIT.ok;
       }
       ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.hooks.args') }));
       return EXIT.usage;
     }),
+};
+
+/** 판별 설치 (MS-006): 이 CLI의 판을 사용자 전체 폴더의 versions/<버전>/에 설치하고, 런처가 그 판을 쓰게 한다 */
+const installCommand: Command = {
+  name: 'install',
+  summary: 'cmd.install.summary',
+  options: { from: { type: 'string' } },
+  optionHelp: ['cmd.install.optFrom'],
+  async run(ctx, values) {
+    const from = values['from'] === undefined ? undefined : resolve(values['from'] as string);
+    if (!from) ctx.out(ctx.t('install.downloading', { version: ctx.version }));
+    const r = await installVersion(ctx.version, from ? { from } : {});
+    ctx.out(ctx.t(r.already ? 'install.already' : r.checked ? 'install.installed' : 'install.installedUnchecked', { version: r.version, dir: r.dir }));
+    const paths = activateVersion(r.version);
+    ctx.out(ctx.t('install.activated', { version: r.version, launcher: paths.launcher }));
+    ctx.out(ctx.t(process.platform === 'win32' ? 'install.pathWindows' : 'install.pathUnix', { bin: paths.bin }));
+    ctx.out(ctx.t('install.next'));
+    return EXIT.ok;
+  },
 };
 
 const serveCommand: Command = {
@@ -810,6 +839,7 @@ function formatReport(r: Report, t: Translate, values: Record<string, unknown>):
 
 export const COMMANDS: readonly Command[] = [
   initCommand,
+  installCommand,
   updateCommand,
   statusCommand,
   packagesCommand,

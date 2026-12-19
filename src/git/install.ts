@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { launcherEntry } from '../core/api.ts';
 import { toPosix } from '../core/paths.ts';
 
 const BEGIN = '# >>> devwiki >>>';
@@ -21,7 +22,8 @@ export function gitHooksDir(root: string): string | undefined {
 }
 
 export function postCommitBlock(root: string, nodePath = process.execPath): string {
-  return [BEGIN, `"${toPosix(nodePath)}" "${toPosix(CLI)}" update --root "${toPosix(root)}" >/dev/null 2>&1 &`, END].join('\n');
+  // 판별 설치의 런처로 실행 중이면 런처를 적는다 (판을 바꿔도 다시 설치하지 않게)
+  return [BEGIN, `"${toPosix(nodePath)}" "${toPosix(launcherEntry() ?? CLI)}" update --root "${toPosix(root)}" >/dev/null 2>&1 &`, END].join('\n');
 }
 
 export interface GitInstallResult {

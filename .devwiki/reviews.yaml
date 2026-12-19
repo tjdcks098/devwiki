@@ -7,8 +7,11 @@ DEC-001:
     hash: 89094991d6d6edf115ff93a7699759fd1d66a678
     reviewed_at: 2026-12-19
   structure:src/hooks/**:
-    hash: 0d88c7b17fdc1e9236eac9d96f9a6ebfd5635121
-    reviewed_at: 2026-12-19
+    hash: 4a589fed6ad1d2ac53cc90a206cb71f1500c835b
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: hook 명령이 런처를 가리킬 수 있게 됐을 뿐 hook 주입 방식은 그대로다. 런처를 거친 SessionStart hook이
+      실행되어 usage.log에 push 기록이 남는 것을 확인했다.
 DEC-004:
   src/core/db/schema.ts:
     hash: 86d123595473c84fecf93887bc42a7232a232f2b
@@ -190,25 +193,41 @@ DEC-020:
       규칙과 무관한 변경이라 결정과 맞다."
 DEC-021:
   structure:src/cli/**:
-    hash: 89653156f0ce9a6314753130c39aa804e6836acf
-    reviewed_at: 2026-12-19
-  structure:src/core/api.ts:
-    hash: e55fc59609978dda1be4b23c1acae39eeb474952
+    hash: 91c78150a6060012f7c58ecd5c860a798c5b332c
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 이웃 계산은 core(src/core/code/callGraph.ts)와 api.ts getCallNeighbors에 두고, 서버는
-      그 결과를 돌려주기만 하며, UI(src/web/ui/callgraph.tsx)는 배치·그리기만 한다. 도메인 로직이 어댑터에
-      들어가지 않았다.
+    note: 판 관리(versions.ts)는 core에 두고 api로 내보냈다. 어댑터(hooks·git·mcp install)는
+      core/api의 launcherEntry·ensureLine·writeFileAtomic만 부르고, 새 MCP 어댑터
+      install.ts도 어댑터끼리 부르지 않는다. CLI는 core/api와 어댑터를 부른다.
+  structure:src/core/api.ts:
+    hash: f847cc005b4e59d56fba8fcdb478e7aace6897b6
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 판 관리(versions.ts)는 core에 두고 api로 내보냈다. 어댑터(hooks·git·mcp install)는
+      core/api의 launcherEntry·ensureLine·writeFileAtomic만 부르고, 새 MCP 어댑터
+      install.ts도 어댑터끼리 부르지 않는다. CLI는 core/api와 어댑터를 부른다.
     confirmed_at: 2026-12-20
   structure:src/git/**:
-    hash: e785daa541448d7ddcb063dc4f4dd4bc5dc436dc
-    reviewed_at: 2026-12-19
+    hash: 7a8b6563d816b7f91eb0b8f9d9b8305b7a98eb54
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 판 관리(versions.ts)는 core에 두고 api로 내보냈다. 어댑터(hooks·git·mcp install)는
+      core/api의 launcherEntry·ensureLine·writeFileAtomic만 부르고, 새 MCP 어댑터
+      install.ts도 어댑터끼리 부르지 않는다. CLI는 core/api와 어댑터를 부른다.
   structure:src/hooks/**:
-    hash: 0d88c7b17fdc1e9236eac9d96f9a6ebfd5635121
-    reviewed_at: 2026-12-19
+    hash: 4a589fed6ad1d2ac53cc90a206cb71f1500c835b
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 판 관리(versions.ts)는 core에 두고 api로 내보냈다. 어댑터(hooks·git·mcp install)는
+      core/api의 launcherEntry·ensureLine·writeFileAtomic만 부르고, 새 MCP 어댑터
+      install.ts도 어댑터끼리 부르지 않는다. CLI는 core/api와 어댑터를 부른다.
   structure:src/mcp/**:
-    hash: 4b0268caed266da3c279382b605adf816810bacf
-    reviewed_at: 2026-12-19
+    hash: a8e0d06961f54bcb6ac2fd4869fb9f1d9ed379d5
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 판 관리(versions.ts)는 core에 두고 api로 내보냈다. 어댑터(hooks·git·mcp install)는
+      core/api의 launcherEntry·ensureLine·writeFileAtomic만 부르고, 새 MCP 어댑터
+      install.ts도 어댑터끼리 부르지 않는다. CLI는 core/api와 어댑터를 부른다.
   structure:src/web/**:
     hash: 4170eda83f42134a5823c0c0228ce83522b8a61e
     reviewed_at: 2026-12-20
@@ -747,8 +766,12 @@ DEC-069:
     reviewed_by: ai
     note: page.ts는 코드 화면 설명 타입에 unreviewed 필드만 더했다. 자식 프로세스 호출은 바뀌지 않았다.
   src/git/install.ts:
-    hash: 60b0135f43c74974b27f368eaebae984ad697fe3
-    reviewed_at: 2026-12-19
+    hash: 6c28d4a51e1559f44193efb4de4f915c64df5ccb
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: git/install.ts는 post-commit 블록의 CLI 경로만 런처로 바꿀 수 있게 했다. 새 자식 프로세스 호출은
+      없고(git rev-parse는 기존대로 windowsHide), versions.ts의 npm·버전 확인 호출도
+      windowsHide를 준다.
   src/web/launch.ts:
     hash: 6e8fc4472a75d31c46784c74ae07cb16dcb040fc
     reviewed_at: 2026-12-20
@@ -1237,8 +1260,11 @@ DEC-100:
     hash: 6fba4e7f7c30c6a8e5d6ac75c299e3a7f3ac0a44
     reviewed_at: 2026-12-19
   src/hooks/install.ts:
-    hash: 5c5821044fde26794ca5cebb8ed863cf9758c868
-    reviewed_at: 2026-12-19
+    hash: 2f79f56c00711cf81b189e155baf8e4eab3ea143
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: hookCommand의 진입 경로만 바뀌었고, --devwiki 표식으로 DevWiki 항목만 넣고 빼며 모르는 형식의 hook은
+      그대로 두는 동작은 바뀌지 않았다.
 DEC-101:
   src/core/code/files.ts#gitChangedFiles:
     hash: 1e5365a1b7caef3ae72bede93ca6543dff664ff4
@@ -1850,6 +1876,31 @@ DEC-131:
   src/core/db/adapter.ts#enableWal:
     hash: 00be985de581108b871049a2d44fbd134112a2d4
     reviewed_at: 2026-12-20
+DEC-132:
+  src/cli/commands.ts#SELF_CLI:
+    hash: d452d98cd1b3b3acd77fec11f02c344ecfb06297
+    reviewed_at: 2026-12-20
+  src/core/versions.ts#RELEASE_REPO:
+    hash: ae263eb81f21680121bc22ca9b1050bdeb6fc611
+    reviewed_at: 2026-12-20
+  src/core/versions.ts#activateVersion:
+    hash: d395ef9582cf47f64ce28326dffc32339ba2ac85
+    reviewed_at: 2026-12-20
+  src/core/versions.ts#installVersion:
+    hash: 252b99b2a160d4b73bf0af452bd986af5653ffee
+    reviewed_at: 2026-12-20
+  src/core/versions.ts#launcherEntry:
+    hash: 69e1a4e2d4741c34269ccae62d9144738f90132c
+    reviewed_at: 2026-12-20
+  src/git/install.ts#postCommitBlock:
+    hash: 0ea9a7dff5d4518cafca7a9b5f35f873b29184d1
+    reviewed_at: 2026-12-20
+  src/hooks/install.ts#hookCommand:
+    hash: d9359ba8feaf4b294f8a25f1e1a2ed8cfa47509c
+    reviewed_at: 2026-12-20
+  src/mcp/install.ts#installMcpConfig:
+    hash: 3ef9c482f63ffa6f18c4c1c1d4e835ff55827f10
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
     hash: 48aa37465c8c4b3e7587c36492b538a469b8ff42
@@ -1859,11 +1910,10 @@ GOAL-003:
       그대로 프로그램이 색인으로 하고 AI 호출은 늘지 않았다.
 GOAL-004:
   structure:src/core/api.ts:
-    hash: e55fc59609978dda1be4b23c1acae39eeb474952
+    hash: f847cc005b4e59d56fba8fcdb478e7aace6897b6
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 호출 그래프 데이터는 api.ts getCallNeighbors 한 곳에서 만들고, AI는 같은
-      원천(findUsages·findCalls)을 wiki_refs로 본다.
+    note: api에 판 관리와 파일 쓰기 함수를 내보냈을 뿐이며, AI·GUI가 보는 위키 데이터의 경로는 바뀌지 않았다.
     confirmed_at: 2026-12-20
 NOGO-001:
   src/core/search.ts:
@@ -1894,12 +1944,11 @@ NOTE-002:
     confirmed_at: 2026-12-19
 TOPIC-001:
   src/cli/commands.ts:
-    hash: 108ace2f40574d81efa00bd11c36a0a205395d12
+    hash: a96b06bbb2573c2d7960b570545c7f0657ddac5a
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
-      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
-      api.ts에 있다. i18n ko·en 1240개로 맞음.
+    note: CLI 명령 하나(install)와 문구, post-commit의 경로 선택만 더했다. 전체 구조(core/api + 어댑터,
+      위키·색인·push·GUI) 서술은 그대로 맞다.
   src/core/format.ts:
     hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
     reviewed_at: 2026-12-20
@@ -1921,17 +1970,17 @@ TOPIC-001:
     note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
       용어집 프롬프트 키뿐이다.
   src/core/i18n/en.ts:
-    hash: 5fac5fb74f00421261320a6d3bb9593b32f80ff6
+    hash: 51d71ad560d3f85ecca3d71858e0e9bc64472dae
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: i18n 변경은 의존·쓰인 곳·호출 그래프·wiki_refs 안내 문구를 새 언어(#include, 패키지 단위 import, 같은
-      패키지 확인)에 맞춘 것이다. 전체 구조 서술과 무관하다.
+    note: CLI 명령 하나(install)와 문구, post-commit의 경로 선택만 더했다. 전체 구조(core/api + 어댑터,
+      위키·색인·push·GUI) 서술은 그대로 맞다.
   src/core/i18n/ko.ts:
-    hash: c7fe4611b29f9e61027b321b812b8ae9f1925dd2
+    hash: e90df735a1474ca24367c764f73b114c4f242913
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: i18n 변경은 의존·쓰인 곳·호출 그래프·wiki_refs 안내 문구를 새 언어(#include, 패키지 단위 import, 같은
-      패키지 확인)에 맞춘 것이다. 전체 구조 서술과 무관하다.
+    note: CLI 명령 하나(install)와 문구, post-commit의 경로 선택만 더했다. 전체 구조(core/api + 어댑터,
+      위키·색인·push·GUI) 서술은 그대로 맞다.
   src/core/llm/keystore.ts:
     hash: 2b5a6b5b535048583187a4d3fad418d69cb656ef
     reviewed_at: 2026-12-20
@@ -1941,11 +1990,11 @@ TOPIC-001:
     hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
     reviewed_at: 2026-12-19
   src/git/install.ts:
-    hash: 60b0135f43c74974b27f368eaebae984ad697fe3
-    reviewed_at: 2026-12-19
+    hash: 6c28d4a51e1559f44193efb4de4f915c64df5ccb
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 구조 서술에 영향 없다.
-    confirmed_at: 2026-12-19
+    note: CLI 명령 하나(install)와 문구, post-commit의 경로 선택만 더했다. 전체 구조(core/api + 어댑터,
+      위키·색인·push·GUI) 서술은 그대로 맞다.
   src/hooks/main.ts:
     hash: 872e9395788f2eb26dce786a753124855495096d
     reviewed_at: 2026-12-20
@@ -2379,15 +2428,18 @@ TOPIC-008:
     hash: 0466db78a6dc4a7252bbf48a76840aff7fec3f22
     reviewed_at: 2026-12-20
 TOPIC-009:
+  .gitignore:
+    hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
+    reviewed_at: 2026-12-20
   scripts/prepare.mjs:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: 108ace2f40574d81efa00bd11c36a0a205395d12
+    hash: a96b06bbb2573c2d7960b570545c7f0657ddac5a
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP 도구 표에 wiki_packages, context_for의 패키지 한 줄, instructions의 packages 안내,
-      CLI 목록에 packages를 더했다. 나머지 서술은 그대로 맞다.
+    note: CLI 목록에 install, hooks install이 MCP 설정도 넣는다는 것, 설치되는 것에 .mcp.json·판별 설치·런처
+      항목을 더했다.
   src/core/glossary/glossary.ts:
     hash: e5a95bc2817fb4091ffb62cb185486957ef7a6c1
     reviewed_at: 2026-12-20
@@ -2409,17 +2461,24 @@ TOPIC-009:
     reviewed_by: ai
     note: MCP 표에 wiki_term을 더하고 wiki_refs 말로 찾기, propose 용어 권유, instructions 줄을 적었다.
     confirmed_at: 2026-12-19
+  src/core/versions.ts:
+    hash: 8270fbcbd4cda20e4745a0791e3c9e156a89854b
+    reviewed_at: 2026-12-20
   src/git/install.ts:
-    hash: 60b0135f43c74974b27f368eaebae984ad697fe3
-    reviewed_at: 2026-12-19
+    hash: 6c28d4a51e1559f44193efb4de4f915c64df5ccb
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: git/install.ts에 창 숨김만 더했다. 설치 서술은 그대로 맞다.
-    confirmed_at: 2026-12-19
+    note: CLI 목록에 install, hooks install이 MCP 설정도 넣는다는 것, 설치되는 것에 .mcp.json·판별 설치·런처
+      항목을 더했다.
   src/hooks/install.ts:
-    hash: 5c5821044fde26794ca5cebb8ed863cf9758c868
-    reviewed_at: 2026-12-19
+    hash: 2f79f56c00711cf81b189e155baf8e4eab3ea143
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 설치되는 것 절을 settings.local.json으로 바로잡고 command 없는 hook을 두는 것을 적었다.
+    note: CLI 목록에 install, hooks install이 MCP 설정도 넣는다는 것, 설치되는 것에 .mcp.json·판별 설치·런처
+      항목을 더했다.
+  src/mcp/install.ts:
+    hash: 70ea88513e751085dfd39069cef6565210b58973
+    reviewed_at: 2026-12-20
   src/mcp/server.ts:
     hash: 8532c28a86d6383f445bca5f60bd304b023925ff
     reviewed_at: 2026-12-20

@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { launcherEntry } from '../core/api.ts';
 import { toPosix } from '../core/paths.ts';
 
 /** DevWiki가 넣은 hook 명령을 알아보는 표식. 진입점은 이 인자를 무시한다. */
@@ -41,7 +42,10 @@ export function claudeSettingsPath(root: string): string {
 }
 
 export function hookCommand(root: string, nodePath = process.execPath): string {
-  return `"${toPosix(nodePath)}" "${toPosix(ENTRY)}" --root "${toPosix(root)}" ${MARKER}`;
+  // 판별 설치의 런처로 실행 중이면 런처를 적는다. 판을 바꿔도 hook을 다시 설치하지 않게 하기 위해서다
+  const launcher = launcherEntry();
+  const entry = launcher ? `"${toPosix(launcher)}" --hook` : `"${toPosix(ENTRY)}"`;
+  return `"${toPosix(nodePath)}" ${entry} --root "${toPosix(root)}" ${MARKER}`;
 }
 
 function readSettings(file: string): Record<string, unknown> {

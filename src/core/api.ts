@@ -59,6 +59,8 @@ export {
 } from './registry.ts';
 export { CROWDED_SYMBOL_DOCS, describeBroadCover, describeCoverIssue, type BroadCover, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
 export { windowsPowerShellEnv } from './llm/keystore.ts';
+export { activateVersion, currentVersion, installVersion, launcherEntry, RELEASE_REPO, versionCli, versionPaths, type InstallVersionResult, type VersionPaths } from './versions.ts';
+export { ensureLine, writeFileAtomic } from './fsx.ts';
 import { ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
