@@ -434,6 +434,7 @@ DEC-049:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: getWikiReport는 바뀌지 않았고 api.ts 안 다른 곳(넓은 연결 경고 필드)만 바뀌었다.
+    confirmed_at: 2026-12-19
   src/core/push/push.ts#onPrompt:
     hash: 0957552a22047d8d902e36e685a33cf05a9bae65
     reviewed_at: 2026-12-18
@@ -523,6 +524,7 @@ DEC-054:
     reviewed_by: ai
     note: "구조 연결도 대상이 없으면 이유(noMatch/noFile)와 structure: 후보를 알리고, 적은 대로 저장한다. 넓은 연결도
       같은 방식(알리고 저장)이라 결정과 맞다."
+    confirmed_at: 2026-12-19
   src/core/link/links.ts#coverIssue:
     hash: bbecbad5bad0fc7cbeedbc3151e04d27679c43d5
     reviewed_at: 2026-12-19
@@ -1316,6 +1318,7 @@ DEC-102:
     reviewed_by: ai
     note: proposeLinkChange 결과에 넓은 연결 경고(broadCovers)를 더했다. 승인된 문서는 제안으로 담는 흐름
       그대로(이번 정리도 LINK-001~021 제안으로 올림).
+    confirmed_at: 2026-12-19
   src/core/api.ts#rejectLinkProposal:
     hash: 669f1a8483fd9993d9801a4a6bb7fb396f7e9208
     reviewed_at: 2026-12-19
@@ -1742,6 +1745,7 @@ TOPIC-005:
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: push 동작은 그대로이고 구조 연결도 같은 파일 판정을 받는다.
+    confirmed_at: 2026-12-19
   src/core/lifecycle/reconfirm.ts#takeTriageNag:
     hash: 17f1c1e1188a3764d43f9c7ec4787eba8168a56f
     reviewed_at: 2026-12-19
