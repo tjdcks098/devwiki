@@ -32,6 +32,7 @@ import {
   type TaskView,
   type RunEstimate,
   type TaskRunState,
+  type LlmSettings,
   type CodeGapsView,
   type FileDeps,
   type DirDeps,
@@ -731,7 +732,7 @@ function TaskRunner({ done }: { done: () => void }) {
               </div>
             </div>
           ) : <p class="muted small">{t('gui.tasks.runNothing')}</p>
-        ) : <p class="muted small">{t('gui.tasks.runDisabled')}</p>
+        ) : <p class="muted small">{t('gui.tasks.runDisabled')} <a href="#/settings">{t('gui.settings.open')}</a></p>
       ) : (
         <button disabled={state.busy} title={t('gui.tasks.runHint')} onClick={estimate}>{t('gui.tasks.run')}</button>
       )}
@@ -4029,6 +4030,86 @@ function SymbolTerm({ qualifiedName, name }: { qualifiedName: string; name: stri
   return item ? <span class="sym-term"><TermText item={item} gotoLabel={glossary.gotoLabel} /></span> : null;
 }
 
+/** 설정 화면: 실행기 켜기·끄기와 API 키 보관. 키 값은 보내기만 하고 받아 오지 않으며, 보낸 뒤 입력칸을 비운다 */
+function SettingsPage() {
+  const [s, setS] = useState<LlmSettings | null>(null);
+  // at: 결과 문구를 그 동작을 누른 칸 아래에 보인다
+  const [state, setState] = useState<{ busy: boolean; at?: string; error?: string; note?: string }>({ busy: false });
+  const [consent, setConsent] = useState(false);
+  const [key, setKey] = useState('');
+  const reload = () => get<LlmSettings>('settings').then(setS);
+  useEffect(() => {
+    reload().catch((e: Error) => setState({ busy: false, error: e.message }));
+  }, []);
+  const act = (path: string, body: Record<string, unknown>, note?: (r: { model?: string }) => string) => {
+    setState({ busy: true, at: path });
+    post<{ model?: string }>(path, body)
+      .then(r => reload().then(() => setState({ busy: false, at: path, ...(note && { note: note(r) }) })))
+      .catch((e: Error) => setState({ busy: false, at: path, error: e.message }));
+  };
+  const result = (path: string) =>
+    state.at === path && (
+      <>
+        {state.note && <p class="small">{state.note}</p>}
+        {state.error && <p class="error small">{state.error}</p>}
+      </>
+    );
+  if (!s) return state.error ? <p class="error">{state.error}</p> : <p class="muted">{t('gui.loading')}</p>;
+  const on = s.provider !== 'none';
+  const secure = s.key.secureAvailable;
+  return (
+    <div class="settings">
+      <h1>{t('gui.settings.title')}</h1>
+      <section class="card">
+        <h2>{t('gui.settings.llm')}</h2>
+        <p class="muted small">{t('gui.settings.llmHint')}</p>
+        <p>{on ? t('gui.settings.llmOn', { model: s.model, effort: s.effort }) : t('gui.settings.llmOff')}</p>
+        {on ? (
+          <button disabled={state.busy} onClick={() => act('settings/llm', { provider: 'none' })}>{t('gui.settings.turnOff')}</button>
+        ) : consent ? (
+          <div>
+            <p class="small settings-warn">{t('gui.settings.consent')}</p>
+            <div class="buttons">
+              <button class="primary" disabled={state.busy} onClick={() => (setConsent(false), act('settings/llm', { provider: 'claude' }))}>{t('gui.settings.consentYes')}</button>
+              <button onClick={() => setConsent(false)}>{t('gui.action.cancel')}</button>
+            </div>
+          </div>
+        ) : (
+          <button disabled={state.busy} onClick={() => setConsent(true)}>{t('gui.settings.turnOn')}</button>
+        )}
+        {result('settings/llm')}
+      </section>
+      <section class="card">
+        <h2>{t('gui.settings.key')}</h2>
+        <p class="muted small">{t('gui.settings.keyHint')}</p>
+        <p>
+          {s.key.stored ? t('gui.settings.keyStored', { last4: s.key.last4 ?? '', backend: t(`llm.backend.${s.key.backend}`) }) : t('gui.settings.keyNone')}
+          {s.key.stored && <> <button disabled={state.busy} onClick={() => act('settings/key', { action: 'remove' })}>{t('gui.settings.keyRemove')}</button></>}
+        </p>
+        {s.key.env && <p class="small settings-warn">{t('gui.settings.keyEnv', { name: s.key.env })}</p>}
+        {!secure && <p class="small settings-warn">{t('gui.settings.keyNoSecure')}</p>}
+        <form
+          onSubmit={e => {
+            e.preventDefault();
+            const value = key;
+            setKey('');
+            act('settings/key', { key: value, allowPlaintext: !secure });
+          }}
+        >
+          <input type="password" autocomplete="off" spellcheck={false} value={key} aria-label={t('gui.settings.key')} onInput={e => setKey(e.currentTarget.value)} />{' '}
+          <button class={secure ? 'primary' : ''} type="submit" disabled={state.busy || !key.trim()} title={key.trim() ? '' : t('gui.settings.keyEmpty')}>{t(secure ? 'gui.settings.keySave' : 'gui.settings.keyPlain')}</button>
+        </form>
+        {result('settings/key')}
+      </section>
+      <section class="card">
+        <button disabled={state.busy} onClick={() => act('settings/check', {}, r => t('gui.settings.checkOk', { model: r.model ?? '' }))}>{t('gui.settings.check')}</button>
+        <span class="muted small"> {t('gui.settings.checkHint')}</span>
+        {result('settings/check')}
+      </section>
+    </div>
+  );
+}
+
 function App() {
   const glossary = useGlossary();
   const hash = useHash();
@@ -4056,6 +4137,7 @@ function App() {
     : hash === '#/glossary' ? <><DocsTabs glossary /><GlossaryTable /></>
     : hash === '#/structure' ? <Structure />
     : hash === '#/decisions' ? <Decisions />
+    : hash === '#/settings' ? <SettingsPage />
     : <Home />;
   // 예전 주소 '#/home/recent'(홈의 최근 바뀐 페이지 절)는 최근 탭으로 옮겼다. 보고서 목록은 작업 탭에 있다
   useEffect(() => {
@@ -4094,6 +4176,7 @@ function App() {
         {NAV.map(n => <a key={n.hash} href={n.hash} class={current === n.hash ? 'current' : ''}>{t(n.key)}</a>)}
         <Shortcuts />
         <SearchBox />
+        <a href="#/settings" class={current === '#/settings' ? 'nav-settings current' : 'nav-settings'} title={t('gui.settings.open')} aria-label={t('gui.settings.open')}>⚙</a>
       </nav>
       <main class={doc ? 'page wide' : 'page'}>{page}</main>
       <PageOutline root={mainEl} label={t('gui.page.toc')} topLabel={t('gui.page.top')} />

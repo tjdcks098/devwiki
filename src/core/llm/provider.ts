@@ -34,6 +34,8 @@ export interface LlmProvider {
   name: string;
   model: string;
   explain(req: ExplainRequest): Promise<ExplainReply>;
+  /** 인증과 연결만 확인한다. 요금이 들지 않는 호출을 쓴다 */
+  check?(): Promise<void>;
   /** 묶음 처리를 지원하는 제공자만. 묶음 ID를 돌려준다 */
   submitBatch?(reqs: readonly ExplainRequest[]): Promise<string>;
   collectBatch?(batchId: string): Promise<BatchCollect>;

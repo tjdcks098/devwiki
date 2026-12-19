@@ -68,8 +68,8 @@ test('읽기 API는 홈 요약, 문서 목록·상세, 요청, 메시지를 준�
   assert.equal(messages.lang, 'en');
   assert.equal(messages.messages['gui.action.accept'], 'Accept');
   assert.ok(
-    Object.keys(messages.messages).every(k => k.startsWith('gui.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')),
-    'GUI 문구와 끊긴 연결 이유·재확인 사유만 내려준다',
+    Object.keys(messages.messages).every(k => k.startsWith('gui.') || k.startsWith('llm.backend.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')),
+    'GUI 문구와 키 보관소 이름·끊긴 연결 이유·재확인 사유만 내려준다',
   );
   assert.ok('link.reason.unsupported' in messages.messages, '끊긴 연결 이유 문구도 내려준다');
   assert.ok('reconfirm.trigger.new_area' in messages.messages, '재확인 사유 문구도 내려준다(검토 탭 배지)');
@@ -206,6 +206,22 @@ test('실행기 API: 어림·시작·상태, 실행기 설명 판정', async () 
   assert.equal((await write('/api/explanations', { key: 'src/util/helpers.ts#hashPassword', action: 'accept' })).status, 200);
   assert.equal((await write('/api/explanations', { key: 'src/util/helpers.ts#ids', action: 'edit', text: '' })).status, 400);
   assert.ok(!(await list()).includes('src/util/helpers.ts#hashPassword'));
+});
+
+test('설정 API: 실행기 켜기·끄기, 키 형식 검사, 키 값은 돌려주지 않음', async () => {
+  const { port, wiki, write } = await serve();
+  const settings = JSON.parse((await call(port, 'GET', '/api/settings')).body) as { provider: string; key: { stored: boolean } };
+  assert.deepEqual([settings.provider, settings.key.stored], ['none', false]);
+  const on = await write('/api/settings/llm', { provider: 'claude' });
+  assert.equal(on.status, 200);
+  assert.equal(on.json()['provider'], 'claude');
+  assert.equal(wiki.config.llm.provider, 'claude');
+  assert.equal((await write('/api/settings/llm', { provider: 'nope' })).json()['key'], 'llm.unknownProvider');
+  assert.equal((await write('/api/settings/llm', { provider: 'none' })).status, 200);
+  const bad = await write('/api/settings/key', { key: 'short' });
+  assert.deepEqual([bad.status, bad.json()['key']], [400, 'llm.key.invalid'], '형식이 아니면 OS 보관소를 부르기 전에 거절한다');
+  assert.equal((await write('/api/settings/key', {})).status, 400);
+  assert.equal((await call(port, 'POST', '/api/settings/llm', { origin: 'https://evil.example' }, { provider: 'claude' })).status, 403, '다른 사이트에서는 켤 수 없다');
 });
 
 test('다른 사이트에서 온 요청과 다른 Host로 온 요청은 거부한다', async () => {

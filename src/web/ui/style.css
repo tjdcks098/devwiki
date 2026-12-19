@@ -74,6 +74,9 @@ nav .brand .brand-release { color: var(--accent); }
 nav .project { margin-right: 16px; font-size: 1.15rem; font-weight: 700; color: var(--text); max-width: 18em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 nav a { padding: 6px 12px; border-radius: 6px; color: var(--muted); text-decoration: none; }
 nav a:hover { color: var(--text); background: var(--code-bg); }
+.settings-warn { color: var(--warn); }
+nav a.nav-settings { padding: 4px 6px; margin-left: 2px; font-size: 1.05rem; line-height: 1; }
+.settings input[type="password"] { font: inherit; width: 24rem; max-width: 100%; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
 nav a.current { color: var(--text); background: var(--code-bg); font-weight: 600; }
 
 /* 공백 없는 긴 토큰(경로, a_b·c_d 나열)이 좁은 화면에서 줄 끝을 넘으면 그 자리에서 끊는다 */
@@ -231,7 +234,7 @@ a.doc-chip:hover { border-color: var(--muted); background: var(--code-bg); }
 
 /* nav 검색 */
 nav .search { margin-left: auto; position: relative; }
-nav .search input { font: inherit; font-size: 0.875rem; width: 15rem; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+nav .search input { font: inherit; font-size: 0.875rem; width: 13rem; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
 .search-results { position: absolute; right: 0; top: calc(100% + 4px); width: 26rem; max-height: 70vh; overflow-y: auto; list-style: none; margin: 0; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.15); }
 .search-results li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .search-results li.active, .search-results li:hover { background: var(--code-bg); }

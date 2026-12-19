@@ -11,6 +11,7 @@ import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, sa
 import { acceptExplanations, currentExplanationHash, explanationKey, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
 import { acquireRunLock, estimateTokens, explainRequest } from './tasks/run.ts';
 import { effectiveModel, loadProvider, type LlmProvider, type LlmUsage } from './llm/provider.ts';
+import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { loadGlossary, missingTerms, removeTerm, saveGlossary, setTerm, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
 import { dirDeps, dirGraph, fileDeps, type DirDeps, type DirGraph, type FileDeps } from './code/deps.ts';
@@ -21,7 +22,7 @@ import { fileCommitPatch, fileHistory, workingChanges, workingPatch, type FileHi
 import { errorLines, loadParsers, withTree } from './code/parser.ts';
 import { parseLangOf } from './code/lang.ts';
 import { languageById } from './code/languages/index.ts';
-import { DEFAULT_CONFIG, loadConfig, renderConfigTemplate, writeConfigSection, type Config, type PushMode } from './config/index.ts';
+import { DEFAULT_CONFIG, LLM_PROVIDERS, loadConfig, renderConfigTemplate, writeConfigSection, type Config, type PushMode } from './config/index.ts';
 import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
@@ -1274,6 +1275,51 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
   } finally {
     release();
   }
+}
+
+/** 키를 보관하는 제공자. 지금은 Claude 하나다 (실행기가 꺼져 있어도 키를 넣고 확인할 수 있다) */
+const KEY_PROVIDER = 'claude';
+
+export interface LlmSettings {
+  provider: Config['llm']['provider'];
+  /** 실제로 쓸 모델 (설정이 비면 제공자 기본) */
+  model: string;
+  effort: Config['llm']['effort'];
+  key: KeyStatus;
+}
+
+/** 설정 화면: 실행기를 켰는지와 보관한 키 상태. 키 값은 내보내지 않는다 */
+export async function getLlmSettings(wiki: Wiki, options: KeyStoreOptions = {}): Promise<LlmSettings> {
+  const llm = wiki.config.llm;
+  return { provider: llm.provider, model: effectiveModel({ ...llm, provider: KEY_PROVIDER }), effort: llm.effort, key: await keyStatus(KEY_PROVIDER, options) };
+}
+
+/** 실행기 켜기·끄기. 이 프로젝트의 코드를 외부 API로 보내는 데 대한 동의라 사람이 고른다 (CLI·GUI 설정 화면) */
+export function setLlmProvider(wiki: Wiki, provider: string, source: 'cli' | 'gui'): void {
+  if (!(LLM_PROVIDERS as readonly string[]).includes(provider)) throw new DevWikiError('llm.unknownProvider', { provider, allowed: LLM_PROVIDERS.join(', ') });
+  wiki.config.llm = { ...wiki.config.llm, provider: provider as Config['llm']['provider'] };
+  writeConfigSection(wiki.paths.config, 'llm', wiki.config.llm, wiki.t);
+  logUsage(wiki.paths.usageLog, { type: 'llm.provider', provider, source });
+}
+
+/** API 키를 OS 보관소에 넣는다 (사용자 전체, 위키 밖). 로그에는 끝 4자리도 남기지 않는다 */
+export async function saveLlmKey(wiki: Wiki, key: string, options: KeyStoreOptions & { allowPlaintext?: boolean } = {}): Promise<KeyStatus> {
+  const status = await saveKey(KEY_PROVIDER, key, options);
+  logUsage(wiki.paths.usageLog, { type: 'llm.key', action: 'save', backend: status.backend ?? '' });
+  return status;
+}
+
+export async function removeLlmKey(wiki: Wiki, options: KeyStoreOptions = {}): Promise<KeyStatus> {
+  const status = await removeKey(KEY_PROVIDER, options);
+  logUsage(wiki.paths.usageLog, { type: 'llm.key', action: 'remove' });
+  return status;
+}
+
+/** 인증·연결만 확인한다(요금 없는 호출, 코드를 보내지 않음). 실행기가 꺼져 있어도 켜기 전에 확인할 수 있다 */
+export async function checkLlm(wiki: Wiki, provider?: LlmProvider): Promise<{ provider: string; model: string }> {
+  const p = provider ?? loadProvider({ ...wiki.config.llm, provider: KEY_PROVIDER });
+  await p.check?.();
+  return { provider: p.name, model: p.model };
 }
 
 export interface UnreviewedExplanation {

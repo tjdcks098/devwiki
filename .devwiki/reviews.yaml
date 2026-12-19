@@ -159,12 +159,12 @@ DEC-019:
       함수(ids.ts)로 바뀌었다(번호 형식 같음).
 DEC-020:
   src/web/server.ts:
-    hash: f5287250d0a3d9500959d014064d414d686c6561
+    hash: cf5bbbafd220cfc6ef0707baa82d144898fbf57a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: server.ts에 실행기 경로(POST tasks/run, GET tasks/run·tasks/estimate, POST
-      explanations)를 기존 mutate·query 안에 더했다. 쓰기는 같은 토큰·Origin 검사를 거치고, 127.0.0.1
-      전용·Host 검사·HTML 문자열 없는 그리기는 그대로다.
+    note: server.ts에 설정 API(GET /api/settings, POST /api/settings/llm·key·check)를
+      더했다. 쓰기 요청은 기존 경로대로 Origin·토큰 검사를 거치고(다른 출처 POST 403 시험 추가), 127.0.0.1
+      전용·Host 검사는 그대로다. 결정과 맞다.
   src/web/ui/api.ts#get:
     hash: b04278931cdad5b60703dd6160fc74cf753d0456
     reviewed_at: 2026-12-19
@@ -184,7 +184,7 @@ DEC-021:
     hash: 89653156f0ce9a6314753130c39aa804e6836acf
     reviewed_at: 2026-12-19
   structure:src/core/api.ts:
-    hash: 5f4a6fd8261a3b986f2ecde0564c9eac6137c3fd
+    hash: 538c1fda2ef7c0d5c167a37f5a1465ca9855588a
     reviewed_at: 2026-12-19
   structure:src/git/**:
     hash: e785daa541448d7ddcb063dc4f4dd4bc5dc436dc
@@ -289,11 +289,10 @@ DEC-035:
     reviewed_by: ai
     note: SSE 반영은 그대로이고 watchWiki 지문에 approvals.yaml을 더하고 잠금·임시 파일을 무시하게 했다.
   src/web/server.ts:
-    hash: f5287250d0a3d9500959d014064d414d686c6561
+    hash: cf5bbbafd220cfc6ef0707baa82d144898fbf57a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: server.ts의 SSE는 바뀌지 않았다. 실행 진행은 위키 변경이 아니라 서버 메모리 상태라 화면이 GET tasks/run을
-      묻고, 저장된 설명은 기존처럼 다시 불러온다. 결정과 맞다.
+    note: 설정 API 추가와 GUI 문구 범위에 llm.backend.* 접두어를 더했을 뿐 SSE 반영 구조는 바꾸지 않았다.
   src/web/ui/api.ts#onWikiChange:
     hash: 3d0881732ec76d5086645d5a7a91f2ec92169aac
     reviewed_at: 2026-12-19
@@ -383,10 +382,10 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: c3b4476e3ba168b9ec3ecff961fde515bcbe0970
+    hash: 4950a1421a634183746958bc1813907670ff841a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: startServer에 실행기 경로만 더했다. 이전(migrate)과 저장소 이미지 읽기 경로는 바뀌지 않았다.
+    note: startServer 안 라우팅에 설정 API만 더했고 문서 이전·이미지 읽기 경로는 그대로다.
   src/web/ui/markdown.tsx:
     hash: 3065c53caecc095464c15ca5c2d52b47ac098147
     reviewed_at: 2026-12-19
@@ -752,10 +751,11 @@ DEC-072:
     note: dev 감시가 서버를 다시 띄우면 여전히 새로 고친다. dev가 아닌 재시작만 토큰을 다시 받는다.
 DEC-074:
   src/web/ui/style.css:
-    hash: 5c38d383efa6aa18dc3b2977b36ac69c94f6d6a6
+    hash: 9df396b2f94291b54786bc62cd4f5b28eda70a0b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 용어는 버튼이 아니다. 밑줄을 빼고 호버 때 배경을 진하게 했을 뿐 버튼 규칙은 그대로.
+    note: 새 버튼은 기존 button 스타일(기본 커서·호버)을 쓰고, 비활성 보관 버튼에 이유
+      툴팁(gui.settings.keyEmpty)을 붙였다. 상단 톱니는 링크라 손가락 커서 규칙 대상이 아니다.
 DEC-075:
   structure:src/core/usage/**:
     hash: 98b36d89a88e8ab5de3ff3963158b206d822083a
@@ -794,10 +794,11 @@ DEC-077:
       합치고, 쓰지 않던 HubProject 별칭을 지웠다.
 DEC-078:
   src/web/ui/style.css:
-    hash: 5c38d383efa6aa18dc3b2977b36ac69c94f6d6a6
+    hash: 9df396b2f94291b54786bc62cd4f5b28eda70a0b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 버튼 배치와 무관한 용어 스타일 변경.
+    note: 설정 화면의 동의하고 켜기·취소 묶음을 .buttons(오른쪽)로 두었다. 나머지는 단독 버튼이다. 검색칸 폭을
+      15rem→13rem으로 줄인 것은 배치 규칙과 무관하다.
 DEC-079:
   src/core/code/source.ts#isBinaryContent:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
@@ -913,8 +914,10 @@ DEC-083:
     hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx#App:
-    hash: e7bfa47f74d53267833b27b856005ab5b79d75d1
+    hash: b3d0b03111592f1373827e888eab24db1f35b2ec
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 여덟 탭은 그대로이고 설정은 탭이 아니라 상단 막대 오른쪽 톱니 링크(#/settings)로 둔다(DEC-112에 적음).
   src/web/ui/main.tsx#HOME_SHOWN:
     hash: c40a3a362f0d4d8dda0257b98f20e4222823c1be
     reviewed_at: 2026-12-19
@@ -1032,11 +1035,11 @@ DEC-092:
     reviewed_by: ai
     note: 보안 규칙은 그대로다. report-frame의 escapeHtml을 내보내 서버와 함께 쓴다(같은 구현).
   src/web/server.ts#startServer:
-    hash: c3b4476e3ba168b9ec3ecff961fde515bcbe0970
+    hash: 4950a1421a634183746958bc1813907670ff841a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: startServer에 더한 경로는 파일 경로를 받지 않는다(explanations의 key는 explanations.yaml의 항목
-      이름이고 파일 시스템에 묻지 않는다). cross-site 거부·경로 글자 검사는 그대로다.
+    note: "새 설정 API도 같은 Origin 검사로 다른 사이트 요청을 거부한다(시험: evil.example POST 403). 파일 경로
+      처리는 바꾸지 않았다."
   src/web/ui/main.tsx#ReportFrame:
     hash: a6ef45b2ba0853b85ae12e26446fba22e9b144e1
     reviewed_at: 2026-12-19
@@ -1433,40 +1436,20 @@ DEC-108:
     hash: ad7bcd15f670984c95788a1a93a40f06f926a7d6
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx#TaskRunner:
-    hash: d8d3b8e2bfe8a887957419ee59ec48c6627c1690
+    hash: cfe41f6ee9b752ebbdec4dd76df4efe6ec8d792b
     reviewed_at: 2026-12-19
-DEC-109:
-  src/core/api.ts#estimateRun:
-    hash: 0ccc47940b61ef5cde328b1b95d843555fb9880b
-    reviewed_at: 2026-12-19
-  src/core/api.ts#runTasks:
-    hash: 630acb473a41bc0c762fa157fc5a6c49970a3fa5
-    reviewed_at: 2026-12-19
-  src/core/config/index.ts#LLM_EFFORTS:
-    hash: c315d6465a5e9aaf24a6e807c5a798141bff7100
-    reviewed_at: 2026-12-19
-  src/core/config/index.ts#LLM_PROVIDERS:
-    hash: af5735687ea1ed8c309a8bcb8e1b3869c5e5b91b
-    reviewed_at: 2026-12-19
-  src/core/llm/claude.ts:
-    hash: a3c50a78e49a006436fe61867b029ae394614c71
-    reviewed_at: 2026-12-19
-  src/core/llm/claude.ts#CLAUDE_DEFAULT_MODEL:
-    hash: f754067c4772f5881b401c3eaa8d4992b05a7b87
-    reviewed_at: 2026-12-19
-  src/core/llm/provider.ts:
-    hash: 85b32e606d7e59986dd81e2bbb0c57ebfb696c62
-    reviewed_at: 2026-12-19
-  src/core/tasks/run.ts:
-    hash: a9789a143ccf33e123d8db967ae85455327cf937
-    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: TaskRunner는 꺼짐 안내 옆에 설정 화면 링크만 더했다. 큐 처리 주체·미검토 표시는 그대로다.
 DEC-110:
   src/core/api.ts#runTasks:
     hash: 630acb473a41bc0c762fa157fc5a6c49970a3fa5
     reviewed_at: 2026-12-19
   src/core/llm/claude.ts#claudeProvider:
-    hash: 572d9d0fc19b3e9a016eae14bd6a2736523547b7
+    hash: 17ee5a5791cc175d1c3abe1fa2c4dba6c255b15c
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: claudeProvider에 check와 보관한 키로 클라이언트를 만드는 부분만 더했고, 묶음 제출·거두기
+      흐름(submitBatch·collectBatch)은 그대로다.
   src/core/tasks/queue.ts#enqueue:
     hash: 71515c3870eff32db18b2fc2c52274e9bea1d24d
     reviewed_at: 2026-12-19
@@ -1489,13 +1472,59 @@ DEC-111:
   src/core/wiki/refs.ts#bodyCovers:
     hash: 3c0e48a0c28971628649eb9c0e42acaecc3097e1
     reviewed_at: 2026-12-19
+DEC-112:
+  src/core/api.ts#checkLlm:
+    hash: f960cde8682ce80ea221aec126fc5533531b8b19
+    reviewed_at: 2026-12-19
+  src/core/api.ts#estimateRun:
+    hash: 0ccc47940b61ef5cde328b1b95d843555fb9880b
+    reviewed_at: 2026-12-19
+  src/core/api.ts#getLlmSettings:
+    hash: 9e30293e044fe19c721ad122d92ac3678f5bfb7e
+    reviewed_at: 2026-12-19
+  src/core/api.ts#removeLlmKey:
+    hash: 094a9636b8eb735cd8de4ca2791b3405fb7a6f7f
+    reviewed_at: 2026-12-19
+  src/core/api.ts#runTasks:
+    hash: 630acb473a41bc0c762fa157fc5a6c49970a3fa5
+    reviewed_at: 2026-12-19
+  src/core/api.ts#saveLlmKey:
+    hash: 901aebd467fa0508be0ef05273cedfac00ac3934
+    reviewed_at: 2026-12-19
+  src/core/api.ts#setLlmProvider:
+    hash: 061a1c8eb2104d991885e66b7fbab708f897b593
+    reviewed_at: 2026-12-19
+  src/core/config/index.ts#LLM_EFFORTS:
+    hash: c315d6465a5e9aaf24a6e807c5a798141bff7100
+    reviewed_at: 2026-12-19
+  src/core/config/index.ts#LLM_PROVIDERS:
+    hash: af5735687ea1ed8c309a8bcb8e1b3869c5e5b91b
+    reviewed_at: 2026-12-19
+  src/core/llm/claude.ts:
+    hash: e8126d53e005ec238a70f783278295b93d90ce25
+    reviewed_at: 2026-12-19
+  src/core/llm/claude.ts#CLAUDE_DEFAULT_MODEL:
+    hash: f754067c4772f5881b401c3eaa8d4992b05a7b87
+    reviewed_at: 2026-12-19
+  src/core/llm/keystore.ts:
+    hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
+    reviewed_at: 2026-12-19
+  src/core/llm/provider.ts:
+    hash: 682c634d458e97fac0d570f7c68e70933aa81cbf
+    reviewed_at: 2026-12-19
+  src/core/tasks/run.ts:
+    hash: a9789a143ccf33e123d8db967ae85455327cf937
+    reviewed_at: 2026-12-19
+  src/web/ui/main.tsx#SettingsPage:
+    hash: e13e56806114d71070fc9e2c75ab891b7d0dddd5
+    reviewed_at: 2026-12-19
 GOAL-003:
   structure:src/core/code/**:
     hash: da36afe12e7128dbcf9f4385361187cbaed9c335
     reviewed_at: 2026-12-19
 GOAL-004:
   structure:src/core/api.ts:
-    hash: 5f4a6fd8261a3b986f2ecde0564c9eac6137c3fd
+    hash: 538c1fda2ef7c0d5c167a37f5a1465ca9855588a
     reviewed_at: 2026-12-19
 NOGO-001:
   src/core/search.ts:
@@ -1527,11 +1556,11 @@ NOTE-002:
     confirmed_at: 2026-12-19
 TOPIC-001:
   src/cli/commands.ts:
-    hash: e5efd55daf970fed565da6ddda67773717710141
+    hash: 702c1a70b923bcef18bee2da4261572c4b1ddac8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: commands.ts(tasks run)·i18n(실행기 문구)·server.ts(실행기 경로)가 바뀌었다. AI 작업 큐와 설명
-      항목에 실행기·LlmProvider·llm.provider를 더해 서술을 맞췄다.
+    note: AI 작업 큐 항목에 키 보관(keystore.ts, DEC-112)을 적었다. commands.ts·i18n·server·App
+      변경은 설정 화면·llm 명령 추가로 구조 서술과 맞다.
   src/core/fsx.ts:
     hash: a66d89c076eeaa241ce083312b874ddcc0e98ad6
     reviewed_at: 2026-12-19
@@ -1551,15 +1580,20 @@ TOPIC-001:
     note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
       범위 안이다.
   src/core/i18n/en.ts:
-    hash: 35b00ce0d6a280430ed0aa1d6904374081ebcace
+    hash: 127e3294d5959cc2925d4642c431f4aa42b3f737
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: i18n에 link.reason.excluded만 더했다. 전체 구조 서술과 맞다.
+    note: AI 작업 큐 항목에 키 보관(keystore.ts, DEC-112)을 적었다. commands.ts·i18n·server·App
+      변경은 설정 화면·llm 명령 추가로 구조 서술과 맞다.
   src/core/i18n/ko.ts:
-    hash: f406228744a0cdbab336e9aef169407996af3afd
+    hash: 5755cd67db7b7d2ccbf56778c11b6d73b6969b3c
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: i18n에 link.reason.excluded만 더했다. 전체 구조 서술과 맞다.
+    note: AI 작업 큐 항목에 키 보관(keystore.ts, DEC-112)을 적었다. commands.ts·i18n·server·App
+      변경은 설정 화면·llm 명령 추가로 구조 서술과 맞다.
+  src/core/llm/keystore.ts:
+    hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
+    reviewed_at: 2026-12-19
   src/core/wiki/page.ts#git:
     hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
     reviewed_at: 2026-12-19
@@ -1594,14 +1628,17 @@ TOPIC-001:
     note: 전체 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/web/server.ts:
-    hash: f5287250d0a3d9500959d014064d414d686c6561
+    hash: cf5bbbafd220cfc6ef0707baa82d144898fbf57a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: commands.ts(tasks run)·i18n(실행기 문구)·server.ts(실행기 경로)가 바뀌었다. AI 작업 큐와 설명
-      항목에 실행기·LlmProvider·llm.provider를 더해 서술을 맞췄다.
+    note: AI 작업 큐 항목에 키 보관(keystore.ts, DEC-112)을 적었다. commands.ts·i18n·server·App
+      변경은 설정 화면·llm 명령 추가로 구조 서술과 맞다.
   src/web/ui/main.tsx#App:
-    hash: e7bfa47f74d53267833b27b856005ab5b79d75d1
+    hash: b3d0b03111592f1373827e888eab24db1f35b2ec
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: AI 작업 큐 항목에 키 보관(keystore.ts, DEC-112)을 적었다. commands.ts·i18n·server·App
+      변경은 설정 화면·llm 명령 추가로 구조 서술과 맞다.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1914,17 +1951,18 @@ TOPIC-008:
     reviewed_by: ai
     note: GUI 서술은 그대로 맞다. 새 검토 절은 TOPIC-013, 감시 지문의 approvals.yaml은 세부라 적지 않았다.
   src/web/server.ts:
-    hash: f5287250d0a3d9500959d014064d414d686c6561
+    hash: cf5bbbafd220cfc6ef0707baa82d144898fbf57a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: server.ts에 실행기 경로가 생겼다. 작업 탭 행에 실행기로 처리(TaskRunner)와 estimate·run 경로를 더해
-      서술을 맞췄다.
+    note: 화면 표에 설정 행(#/settings, 톱니 링크, API)을 더했다.
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx#App:
-    hash: e7bfa47f74d53267833b27b856005ab5b79d75d1
+    hash: b3d0b03111592f1373827e888eab24db1f35b2ec
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 화면 표에 설정 행(#/settings, 톱니 링크, API)을 더했다.
   src/web/ui/markdown.tsx:
     hash: 3065c53caecc095464c15ca5c2d52b47ac098147
     reviewed_at: 2026-12-19
@@ -1935,11 +1973,10 @@ TOPIC-009:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: e5efd55daf970fed565da6ddda67773717710141
+    hash: 702c1a70b923bcef18bee2da4261572c4b1ddac8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: commands.ts에 tasks run [--limit N] [--batch]가 생겼다. CLI 명령 목록의 tasks 설명에
-      run과 --batch를 더해 서술을 맞췄다.
+    note: CLI 명령 목록에 llm(status·on·off·check·key set·key remove)을 더했다.
   src/core/glossary/glossary.ts:
     hash: 7c84e1d9e76160f18e0b52bb282b03f53b66cf03
     reviewed_at: 2026-12-19

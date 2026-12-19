@@ -388,6 +388,14 @@ export interface RunEstimate {
   waitingBatches: number;
 }
 
+/** 설정 화면 (서버 LlmSettings). 키 값은 오지 않고 끝 4자리만 온다 */
+export interface LlmSettings {
+  provider: string;
+  model: string;
+  effort: string;
+  key: { stored: boolean; last4?: string; backend?: string; secureAvailable: boolean; env: string | null };
+}
+
 /** GUI 서버가 들고 있는 실행 상태 (GET tasks/run) */
 export interface TaskRunState {
   running: boolean;

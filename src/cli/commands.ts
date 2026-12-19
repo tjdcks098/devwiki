@@ -26,6 +26,11 @@ import {
   listTasks,
   estimateRun,
   runTasks,
+  getLlmSettings,
+  setLlmProvider,
+  saveLlmKey,
+  removeLlmKey,
+  checkLlm,
   queueInitTasks,
   type BootstrapPart,
   isWikiRoot,
@@ -108,6 +113,41 @@ export interface Command {
 
 export const EXIT = { ok: 0, error: 1, usage: 2 } as const;
 
+/**
+ * 화면에 보이지 않게 한 줄을 받는다 (API 키). 터미널이 아니면(파이프) 표준입력 전체를 읽는다.
+ * 키를 명령줄 인자로 받지 않는 것은 셸 기록과 다른 프로세스의 명령줄 보기에 남기 때문이다
+ */
+async function readSecret(prompt: string): Promise<string> {
+  const stdin = process.stdin;
+  if (!stdin.isTTY) {
+    let all = '';
+    for await (const chunk of stdin) all += String(chunk);
+    return all.trim();
+  }
+  process.stderr.write(prompt);
+  return new Promise(resolve => {
+    let value = '';
+    const done = (result: string) => {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off('data', onData);
+      process.stderr.write('\n');
+      resolve(result);
+    };
+    const onData = (buf: Buffer) => {
+      for (const ch of buf.toString('utf8')) {
+        if (ch === '\r' || ch === '\n') return done(value.trim());
+        if (ch === '\u0003') return done('');
+        if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1);
+        else if (ch >= ' ') value += ch;
+      }
+    };
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.on('data', onData);
+  });
+}
+
 const MAX_LISTED = 5;
 
 /** 긴 목록은 앞의 몇 개만 보여준다. */
@@ -157,6 +197,53 @@ const initCommand: Command = {
     }
     return EXIT.ok;
   },
+};
+
+/** LLM 실행기 켜기·끄기와 API 키 보관 (사용자 전체, OS 보관소). GUI 설정 화면과 같은 api 함수를 쓴다 */
+const llmCommand: Command = {
+  name: 'llm',
+  summary: 'cmd.llm.summary',
+  positionals: true,
+  options: { 'allow-plaintext': { type: 'boolean' } },
+  optionHelp: ['cmd.llm.args'],
+  run: (ctx, values, positionals) =>
+    withWiki(ctx.root, async wiki => {
+      const [action = 'status', sub] = positionals;
+      const backendName = (b?: string) => (b ? ctx.t(`llm.backend.${b}` as MessageKey) : '');
+      if (action === 'status') {
+        const s = await getLlmSettings(wiki);
+        ctx.out(ctx.t('llm.cli.status', { state: ctx.t(s.provider === 'none' ? 'llm.cli.off' : 'llm.cli.on'), model: s.model, effort: s.effort }));
+        ctx.out(s.key.stored ? ctx.t('llm.cli.keyStored', { last4: s.key.last4 ?? '', backend: backendName(s.key.backend) }) : ctx.t('llm.cli.keyNone'));
+        if (s.key.env) ctx.out(ctx.t('llm.cli.env', { name: s.key.env }));
+        return EXIT.ok;
+      }
+      if (action === 'on' || action === 'off') {
+        setLlmProvider(wiki, action === 'on' ? 'claude' : 'none', 'cli');
+        ctx.out(ctx.t(action === 'on' ? 'llm.cli.turnedOn' : 'llm.cli.turnedOff'));
+        return EXIT.ok;
+      }
+      if (action === 'check') {
+        ctx.out(ctx.t('llm.cli.checkOk', { model: (await checkLlm(wiki)).model }));
+        return EXIT.ok;
+      }
+      if (action === 'key' && sub === 'set') {
+        const key = await readSecret(ctx.t('llm.cli.prompt'));
+        if (!key) {
+          ctx.err(ctx.t('llm.cli.noInput'));
+          return EXIT.usage;
+        }
+        const s = await saveLlmKey(wiki, key, { allowPlaintext: values['allow-plaintext'] === true });
+        ctx.out(ctx.t('llm.cli.saved', { last4: s.last4 ?? '', backend: backendName(s.backend) }));
+        return EXIT.ok;
+      }
+      if (action === 'key' && sub === 'remove') {
+        await removeLlmKey(wiki);
+        ctx.out(ctx.t('llm.cli.removed'));
+        return EXIT.ok;
+      }
+      ctx.err(ctx.t('cmd.llm.args'));
+      return EXIT.usage;
+    }),
 };
 
 /**
@@ -707,6 +794,7 @@ export const COMMANDS: readonly Command[] = [
   projectsCommand,
   logCommand,
   tasksCommand,
+  llmCommand,
   reportCommand,
   migrateCommand,
 ];

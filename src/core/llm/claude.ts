@@ -1,8 +1,10 @@
 // Claude 제공자: 공식 SDK(@anthropic-ai/sdk, 선택 의존성)로 부른다.
-// 인증은 SDK가 찾는 순서를 그대로 쓴다(ANTHROPIC_API_KEY, `ant auth login` 프로필 등). 키를 위키에 저장하지 않는다.
+// 인증 순서: 환경변수(ANTHROPIC_API_KEY 등) → 설정 화면에서 OS 보관소에 넣은 키(keystore.ts) → SDK 기본(`ant auth login` 프로필).
+// 키는 위키에 저장하지 않는다.
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Config } from '../config/index.ts';
 import { DevWikiError } from '../errors.ts';
+import { envCredential, loadKey } from './keystore.ts';
 import { ExplainOutput, toExplanations, type BatchCollect, type ExplainReply, type ExplainRequest, type LlmProvider } from './provider.ts';
 // provider.ts가 이 파일을 불러오고 이 파일은 provider.ts의 값(ExplainOutput)을 쓴다. 둘 다 함수 안에서만 쓰여 순환이 문제되지 않는다
 
@@ -48,13 +50,30 @@ export function claudeProvider(config: Config['llm']): LlmProvider {
   let sdk: Sdk | undefined;
   const ready = async () => {
     sdk ??= await loadSdk();
-    client ??= new sdk.default();
+    if (!client) {
+      // 환경변수가 있으면 SDK가 그것을 먼저 쓴다. 보관한 키는 전역 환경변수로 풀지 않고 이 클라이언트에만 넘긴다
+      const apiKey = envCredential() ? null : await loadKey('claude');
+      try {
+        client = apiKey ? new sdk.default({ apiKey }) : new sdk.default();
+      } catch (e) {
+        // 인증 정보가 하나도 없으면 SDK가 만들 때 실패한다
+        throw new DevWikiError('llm.auth', { detail: e instanceof Error ? e.message : String(e) });
+      }
+    }
     return { sdk, client };
   };
 
   return {
     name: 'claude',
     model,
+    async check(): Promise<void> {
+      const { sdk, client } = await ready();
+      try {
+        await client.models.list({ limit: 1 });
+      } catch (e) {
+        wrap(sdk, e);
+      }
+    },
     async explain(req: ExplainRequest): Promise<ExplainReply> {
       const { sdk, client } = await ready();
       const { betaZodOutputFormat } = await import('@anthropic-ai/sdk/helpers/beta/zod');

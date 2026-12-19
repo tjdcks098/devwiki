@@ -27,6 +27,11 @@ import {
   clearTasks,
   listTasks,
   estimateRun,
+  getLlmSettings,
+  setLlmProvider,
+  saveLlmKey,
+  removeLlmKey,
+  checkLlm,
   reviewExplanation,
   runTasks,
   type RunTasksResult,
@@ -164,7 +169,7 @@ export class HttpError extends Error {
 /** GUI가 쓰는 메시지(gui.*)만 현재 언어로 내려준다 (DEC-010). */
 function guiMessages(wiki: Wiki): Record<string, string> {
   return Object.fromEntries(
-    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')).map(k => [k, wiki.t(k)]),
+    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.') || k.startsWith('llm.backend.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')).map(k => [k, wiki.t(k)]),
   );
 }
 
@@ -257,6 +262,23 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
         e => (taskRun = { running: false, error: e instanceof DevWikiError ? e.format(wiki.t) : (e as Error).message }),
       );
       return { started: true };
+    }
+    // 설정 화면: 실행기 켜기·끄기와 API 키 보관. 키 값은 응답·로그에 남기지 않는다
+    if (resource === 'settings' && id === 'llm') {
+      const provider = str(body['provider']);
+      if (!provider) throw new HttpError(400, 'provider required');
+      setLlmProvider(wiki, provider, 'gui');
+      return getLlmSettings(wiki);
+    }
+    if (resource === 'settings' && id === 'key') {
+      if (body['action'] === 'remove') return removeLlmKey(wiki);
+      const key = str(body['key']);
+      if (!key) throw new HttpError(400, 'key required');
+      return saveLlmKey(wiki, key, { allowPlaintext: body['allowPlaintext'] === true });
+    }
+    if (resource === 'settings' && id === 'check') {
+      if (taskRun.running) throw new HttpError(409, 'runner is running');
+      return checkLlm(wiki);
     }
     // 사람이 실행기가 쓴 설명을 본다: 확인·고치기·지우기 (MS-003)
     if (resource === 'explanations' && !id) {
@@ -466,6 +488,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       return getSymbolUsages(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
     }
     if (resource === 'tasks' && id === 'estimate') return estimateRun(wiki);
+    if (resource === 'settings' && !id) return getLlmSettings(wiki);
     if (resource === 'tasks' && id === 'run') return taskRun;
     if (resource === 'tasks') {
       return listTasks(wiki);
