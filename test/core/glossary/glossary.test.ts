@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { addUserRequest, getBrief, getFileContext, getGlossary, getSymbolRefs, untermedCodeNames, updateCodeIndex, writeTerm } from '../../../src/core/api.ts';
-import { codeForTerm, isCodeName, loadGlossary } from '../../../src/core/glossary/glossary.ts';
+import { codeForTerm, isCodeName, loadGlossary, removeTerm } from '../../../src/core/glossary/glossary.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 import { fixJosa } from '../../../src/web/ui/josa.ts';
 
@@ -48,6 +48,17 @@ test('틀린 항목은 빼고 읽고, 말·다른 말로 코드 이름을 찾는
   assert.equal(codeForTerm(g, ' 곳간 '), 'Depot');
   assert.equal(codeForTerm(g, '없음'), null);
   assert.ok(isCodeName('Store::rot') && isCodeName('AuthService.login') && !isCodeName('a b') && !isCodeName('f()'));
+});
+
+test('객체가 물려받은 이름(toString·__proto__)을 용어로 착각하지 않는다', () => {
+  const { wiki } = setup();
+  writeFileSync(wiki.paths.glossary, '__proto__:\n  term: 원형\n  def: 물려받는 곳\n');
+  const g = loadGlossary(wiki.paths.glossary);
+  assert.deepEqual(Object.keys(g), ['__proto__']);
+  assert.equal(Object.getPrototypeOf(g), Object.prototype, 'prototype은 그대로다');
+  assert.equal(g['__proto__']!.term, '원형');
+  assert.throws(() => removeTerm(g, 'toString'), /toString/);
+  assert.deepEqual(removeTerm(g, '__proto__'), {});
 });
 
 test('파일 문맥에 그 파일에 정의된 코드의 용어가 붙고, wiki_refs는 말로도 찾는다', async () => {

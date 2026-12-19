@@ -1,5 +1,7 @@
 // 서버 JSON API 호출. 쓰기 요청에는 서버가 페이지에 심어 둔 토큰을 붙인다 (다른 사이트가 보낸 요청을 막기 위한 것).
-const token = document.querySelector('meta[name="devwiki-token"]')?.getAttribute('content') ?? '';
+let token = document.querySelector('meta[name="devwiki-token"]')?.getAttribute('content') ?? '';
+/** 이 페이지를 낸 서버의 프로젝트 루트. 같은 포트에 다른 프로젝트 서버가 떴는지 가리는 데 쓴다 */
+export const pageRoot = document.querySelector('meta[name="devwiki-project"]')?.getAttribute('data-root') ?? '';
 
 async function handle<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -21,17 +23,46 @@ export function post<T>(path: string, body: Record<string, unknown> = {}): Promi
 
 export const enc = encodeURIComponent;
 
+/** 메시지 카탈로그에서 문구를 찾아 {이름} 자리를 채운다. 없는 키는 키를 그대로 보인다 */
+export function format(messages: Record<string, string>, key: string, params: Record<string, string | number> = {}): string {
+  return (messages[key] ?? key).replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
+}
+
+/** 허브와 프로젝트 메뉴가 받는 프로젝트 항목 (서버의 ProjectEntry) */
+export interface ProjectItem {
+  root: string;
+  name: string;
+  exists: boolean;
+  running: boolean;
+  pinned: boolean;
+}
+
 let serverPid: number | undefined;
 
+/** 새 서버가 페이지에 심은 쓰기 토큰을 다시 받는다 */
+async function refreshToken(): Promise<boolean> {
+  const html = await fetch('/').then(r => (r.ok ? r.text() : ''), () => '');
+  const fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('meta[name="devwiki-token"]')?.getAttribute('content');
+  if (!fresh) return false;
+  token = fresh;
+  return true;
+}
+
 /**
- * dev 감시가 서버를 다시 띄웠으면 페이지를 새로 고친다. 새 서버는 토큰이 달라 쓰기가 실패하고, 화면 코드도 바뀌었을 수 있다.
- * SSE가 이어질 때마다 부른다. 처음에는 서버를 기억만 한다. 보던 주소(#...)는 새로 고쳐도 남는다.
+ * 서버가 다시 떴으면 따라간다. SSE가 이어질 때마다 부른다. 처음에는 서버를 기억만 한다. 보던 주소(#...)는 새로 고쳐도 남는다.
+ * - 같은 포트에 다른 프로젝트의 서버가 떴거나, dev 감시가 다시 띄웠으면(화면 코드가 바뀌었을 수 있다) 페이지를 새로 고친다.
+ * - 그 밖의 재시작은 새로 고치지 않고 토큰만 다시 받는다(쓰던 입력을 잃지 않게). 새 서버는 토큰이 달라 그대로면 쓰기가 실패한다.
  */
 export async function reloadIfServerRestarted(): Promise<boolean> {
-  const hello = await get<{ pid: number; dev?: boolean }>('hello').catch(() => undefined);
+  const hello = await get<{ pid: number; dev?: boolean; root?: string }>('hello').catch(() => undefined);
   if (!hello) return false;
-  if (serverPid === undefined || hello.pid === serverPid || !hello.dev) {
+  const otherProject = !!pageRoot && !!hello.root && hello.root !== pageRoot;
+  if (!otherProject && (serverPid === undefined || hello.pid === serverPid)) {
     serverPid ??= hello.pid;
+    return false;
+  }
+  if (!otherProject && !hello.dev && (await refreshToken())) {
+    serverPid = hello.pid;
     return false;
   }
   location.reload();

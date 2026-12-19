@@ -47,6 +47,8 @@ import {
   type WorkMilestone,
   type WorkView,
   type WikiGraph,
+  format,
+  type ProjectItem,
 } from './api.ts';
 import { GraphView } from './graph.tsx';
 import { DataTable, useViewState, writeHistoryState, type Column, type PagerText } from './table.tsx';
@@ -75,27 +77,19 @@ function openHub(e: Event) {
   );
 }
 
-interface MenuProject {
-  root: string;
-  name: string;
-  exists: boolean;
-  running: boolean;
-  pinned: boolean;
-}
-
 /**
  * 상단의 프로젝트 이름 메뉴: 허브를 거치지 않고 다른 프로젝트로 가고, 맨 아래에서 허브(프로젝트 목록)로 간다.
  * 목록은 이 프로젝트 서버가 준다(허브는 주소가 달라 브라우저가 막고, 여는 요청에 허브 토큰이 필요하다).
  */
 function ProjectMenu() {
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState<{ current: string; projects: MenuProject[] } | null>(null);
+  const [list, setList] = useState<{ current: string; projects: ProjectItem[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     // 열 때마다 새로 읽는다: 실행 상태가 바뀌었을 수 있다
-    void get<{ current: string; projects: MenuProject[] }>('projects').then(setList, (e: Error) => alert(t('gui.projectMenu.failed', { error: e.message })));
+    void get<{ current: string; projects: ProjectItem[] }>('projects').then(setList, (e: Error) => alert(t('gui.projectMenu.failed', { error: e.message })));
     const onDown = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
@@ -109,7 +103,7 @@ function ProjectMenu() {
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
-  const go = (p: MenuProject, newWindow: boolean) => {
+  const go = (p: ProjectItem, newWindow: boolean) => {
     setBusy(true);
     post<{ url: string; newWindow: boolean }>('switch', { root: p.root, newWindow }).then(
       r => {
@@ -124,7 +118,7 @@ function ProjectMenu() {
     );
   };
   // Windows 경로는 대소문자를 가리지 않는다
-  const isCurrent = (p: MenuProject) => list !== null && p.root.toLowerCase() === list.current.toLowerCase();
+  const isCurrent = (p: ProjectItem) => list !== null && p.root.toLowerCase() === list.current.toLowerCase();
   return (
     <div class="project-menu" ref={box}>
       <button class="project" aria-haspopup="menu" aria-expanded={open} title={t('gui.project', { root: PROJECT.root })} onClick={() => setOpen(!open)}>
@@ -166,7 +160,7 @@ function ProjectMenu() {
 }
 
 function t(key: string, params: Record<string, string | number> = {}): string {
-  return (messages[key] ?? key).replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
+  return format(messages, key, params);
 }
 
 // ── 공통 ─────────────────────────────────────────────────────
@@ -177,11 +171,14 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?
   const [tick, setTick] = useState(0);
   // 위키 변경 알림은 화면과 상관없는 변경에도 온다. 받은 내용이 지난번과 같으면 상태를 바꾸지 않아 다시 그리지 않는다
   const last = useRef<string | undefined>(undefined);
+  // 마지막으로 받은 데이터가 어느 deps의 것인지. 같은 화면을 다시 불러오다 실패하면 보던 데이터를 그대로 둔다
+  const loadedFor = useRef<unknown[] | undefined>(undefined);
   useEffect(() => {
     let alive = true;
     load().then(
       data => {
         if (!alive) return;
+        loadedFor.current = deps;
         const key = JSON.stringify(data);
         if (key === last.current) return;
         last.current = key;
@@ -189,6 +186,9 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?
       },
       (e: Error) => {
         if (!alive) return;
+        // 일시적인 실패(AI가 문서를 쓰는 중 등)로 화면을 내리면 펼침 같은 화면 상태가 모두 사라진다. 다음 변경 알림에 다시 불러온다
+        const same = loadedFor.current?.length === deps.length && deps.every((d, i) => Object.is(d, loadedFor.current![i]));
+        if (same) return;
         last.current = undefined;
         setState({ error: e.message });
       },
@@ -619,6 +619,8 @@ function ExplainRequest({ path, compact = false }: { path: string; compact?: boo
  */
 function WatchToggle({ path, watched }: { path: string; watched?: 'self' | 'ancestor' }) {
   const [on, setOn] = useState(watched === 'self');
+  // 다른 탭이나 AI가 설정을 바꿔 서버 값이 달라지면 따라간다
+  useEffect(() => setOn(watched === 'self'), [watched]);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   if (watched === 'ancestor') return <span class="badge" title={t('gui.code.watchAncestorHint')}>{t('gui.code.watchAncestor')}</span>;
   const toggle = () => {
@@ -841,7 +843,6 @@ function Dot({ tone, title }: { tone: 'ok' | 'warn' | 'danger' | 'muted' | 'info
   return <span class={`dot dot-${tone}`} title={title} aria-hidden={title ? undefined : 'true'} />;
 }
 
-const LINK_TONE: Record<string, 'ok' | 'warn' | 'danger' | 'muted'> = { ok: 'ok', stale: 'warn', broken: 'danger', missing: 'danger', pending: 'muted' };
 
 function RecentList({ pages }: { pages: RecentPage[] }) {
   return (

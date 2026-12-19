@@ -15,7 +15,7 @@ import {
   getWikiGraph,
   refreshWiki,
   rejectIntentDoc,
-  reopenAiResolution,
+  reopenAiResolutions,
   resolveStaleLinks,
   setReviewWatch,
   writeIntentDoc,
@@ -61,7 +61,7 @@ test('AI가 해소한 stale은 할 일에 메모와 함께 보이고, 확인하�
   await refreshWiki(wiki);
   resolveStaleLinks(wiki, dec.id, { reviewer: 'ai', note: '또 순수 함수' });
   assert.equal((await getTodo(wiki)).ai.length, 1, '다시 해소하면 새 기록이라 다시 확인해야 한다');
-  reopenAiResolution(wiki, dec.id, 'src/util/**');
+  reopenAiResolutions(wiki, [{ docId: dec.id, target: 'src/util/**' }]);
   todo = await getTodo(wiki);
   assert.deepEqual(todo.ai, []);
   assert.deepEqual(todo.stale.map(s => `${s.docId}:${s.target}`), [`${dec.id}:src/util/**`], '되돌리면 stale');
@@ -70,7 +70,7 @@ test('AI가 해소한 stale은 할 일에 메모와 함께 보이고, 확인하�
   // 사람이 해소한 기록은 확인·되돌리기 대상이 아니다
   resolveStaleLinks(wiki, dec.id, { reviewer: 'human' });
   assert.throws(() => confirmAiResolutions(wiki, [{ docId: dec.id, target: 'src/util/**' }]), /reviews\.notAiResolved/);
-  assert.throws(() => reopenAiResolution(wiki, dec.id, 'src/util/**'), /reviews\.notAiResolved/);
+  assert.throws(() => reopenAiResolutions(wiki, [{ docId: dec.id, target: 'src/util/**' }]), /reviews\.notAiResolved/);
 });
 
 test('홈은 하위 주제까지 세고, 활동·지표를 주며, 그래프는 목차·링크·같은 코드를 선으로 잇는다', async () => {

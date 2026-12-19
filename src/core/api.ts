@@ -1,6 +1,6 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { updateFile, writeFileAtomic } from './fsx.ts';
+import { ensureLine, updateFile, writeFileAtomic } from './fsx.ts';
 import { join, resolve } from 'node:path';
 import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { readSource, type SourceFile } from './code/source.ts';
@@ -29,7 +29,7 @@ import { aiResolutions, confirmResolutions, docWarnings, intentStatus, reopenRes
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
-import { brokenKeys, onAfterEdit, onCommits, onBeforeEdit, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
+import { brokenKeys, onAfterEdit, onCommits, onBeforeEdit, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
 import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
@@ -507,12 +507,7 @@ export function confirmAiResolutions(wiki: Wiki, keys: readonly ReviewKey[], now
   return count;
 }
 
-/** AI의 stale 해소가 맞지 않다고 보고 다시 stale로 돌린다 */
-export function reopenAiResolution(wiki: Wiki, docId: string, target: string, now = new Date()): void {
-  reopenAiResolutions(wiki, [{ docId, target }], now);
-}
-
-/** 여러 건을 한 번에 되돌린다. 하나라도 AI 해소가 아니면 아무것도 바꾸지 않는다 */
+/** AI의 stale 해소가 맞지 않다고 보고 다시 stale로 돌린다. 하나라도 AI 해소가 아니면 아무것도 바꾸지 않는다 */
 export function reopenAiResolutions(wiki: Wiki, keys: readonly ReviewKey[], now = new Date()): number {
   const count = reopenResolutions(intentCtx(wiki), keys, now);
   for (const { docId, target } of keys) logUsage(wiki.paths.usageLog, { type: 'resolve.reopen', doc: docId, target }, now);
@@ -839,9 +834,7 @@ const taskView = (x: Task): TaskView => ({
 
 /** 큐 파일은 커밋하지 않는다. 골격을 만든 뒤에 생긴 줄이라, 예전에 만든 위키에도 처음 쓸 때 더한다 */
 function saveQueue(wiki: Wiki, tasks: readonly Task[]): void {
-  const file = wiki.paths.gitignore;
-  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  if (!text.split(/\r?\n/).includes('tasks.yaml')) writeFileAtomic(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}tasks.yaml\n`);
+  ensureLine(wiki.paths.gitignore, 'tasks.yaml');
   saveTasks(wiki.paths.tasks, tasks, wiki.t('tasks.header'));
 }
 
@@ -1159,9 +1152,8 @@ export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string,
     // 의도 문서(.devwiki/docs)를 고친 경우 등: 코드 인덱스 대상은 아니지만 문서 동기화는 필요하다.
     syncIntentDocs(wiki, now);
     // 문서를 직접 고쳤으면 그 문서의 경고(틀린 상수 이름 등)를 바로 알린다. 막지는 않는다
-    const warnings = warningsFor(wiki, toRepoRelative(wiki.root, resolve(wiki.root, path)));
-    if (!warnings.length) return { kind: 'none' };
-    return { kind: 'notice', text: wiki.t('push.docWarnings', { items: warnings.map(w => `- ${wiki.t(w.key, w.params)}`).join('\n') }) };
+    const docPath = toRepoRelative(wiki.root, resolve(wiki.root, path));
+    return onDocEdited(pushCtx(wiki, sessionId, now), docPath, warningsFor(wiki, docPath).map(w => wiki.t(w.key, w.params)));
   }
   const brokenBefore = brokenKeys(wiki.db);
   await refreshWiki(wiki, { paths: [file], now });
@@ -1174,7 +1166,7 @@ export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string,
  * 셸 명령 사이에 사람이 편집기로 고친 파일도 함께 잡히는 근사다.
  */
 export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
-  const candidates = gitChangedFiles(wiki.root);
+  const candidates = gitChangedFiles(wiki.root, wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path));
   const brokenBefore = brokenKeys(wiki.db);
   const { code } = await refreshWiki(wiki, candidates ? { paths: candidates, now } : { now });
   const ctx = pushCtx(wiki, sessionId, now);

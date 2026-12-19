@@ -18,7 +18,7 @@ export const REPORT_FRAME_CSP = [
   "frame-ancestors 'self'",
 ].join('; ');
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** 문서 ID로 볼 수 있는 글자만. 바깥(앱)도 같은 형식을 다시 확인한다 */
 const DOC_ID = /^[A-Za-z][A-Za-z0-9_-]*$/;

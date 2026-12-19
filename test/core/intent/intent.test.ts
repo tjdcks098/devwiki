@@ -64,6 +64,10 @@ test('결정은 제안으로, 스펙은 바로 기록한다', async () => {
 
   assert.equal(writeIntentDoc(wiki, { type: 'decision', title: '두 번째' }, NOW).id, 'DEC-002');
   assert.deepEqual(getIntentStatus(wiki).proposals, ['DEC-001', 'DEC-002']);
+
+  // frontmatter가 깨져 읽히지 않는 문서도 파일 이름으로 번호를 지킨다
+  writeFileSync(join(root, '.devwiki/proposals/DEC-002.md'), '---\nid: [broken\n---\n# 깨짐\n');
+  assert.equal(writeIntentDoc(wiki, { type: 'decision', title: '세 번째' }, NOW).id, 'DEC-003');
 });
 
 test('잘못된 입력은 오류로 막는다', () => {

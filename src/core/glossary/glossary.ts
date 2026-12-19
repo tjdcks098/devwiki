@@ -56,12 +56,13 @@ export function loadGlossary(file: string): Glossary {
     throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
   }
   if (!data || typeof data !== 'object') return {};
-  const out: Glossary = {};
+  const out: [string, TermEntry][] = [];
   for (const [code, entry] of Object.entries(data as Record<string, unknown>)) {
     const e = clean(entry);
-    if (e && isCodeName(code)) out[code] = e;
+    if (e && isCodeName(code)) out.push([code, e]);
   }
-  return out;
+  // fromEntries는 '__proto__' 같은 이름도 보통 키로 만든다(대입하면 prototype이 바뀐다)
+  return Object.fromEntries(out);
 }
 
 /** 코드 이름 순으로 써서 바뀐 줄만 diff에 나오게 한다 */
@@ -79,8 +80,11 @@ export function setTerm(glossary: Glossary, code: string, entry: TermEntry): Glo
   return { ...glossary, [name]: e };
 }
 
+/** 등록된 용어인지. `in`은 toString·constructor 같은 상속 이름도 참이라 쓰지 않는다 */
+const hasTerm = (glossary: Glossary, code: string) => Object.hasOwn(glossary, code);
+
 export function removeTerm(glossary: Glossary, code: string): Glossary {
-  if (!(code in glossary)) throw new DevWikiError('glossary.notFound', { code });
+  if (!hasTerm(glossary, code)) throw new DevWikiError('glossary.notFound', { code });
   const { [code]: _removed, ...rest } = glossary;
   return rest;
 }
@@ -89,6 +93,12 @@ export function removeTerm(glossary: Glossary, code: string): Glossary {
 interface SymbolIndex {
   byQualified: Map<string, TermLocation[]>;
   byName: Map<string, TermLocation[]>;
+}
+
+function pushTo<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
 }
 
 function symbolIndex(db: Db, files?: readonly string[]): SymbolIndex {
@@ -101,8 +111,8 @@ function symbolIndex(db: Db, files?: readonly string[]): SymbolIndex {
   const index: SymbolIndex = { byQualified: new Map(), byName: new Map() };
   for (const r of rows) {
     const loc = { path: r.file, symbol: r.qualified_name, line: r.start_line };
-    index.byQualified.set(r.qualified_name, [...(index.byQualified.get(r.qualified_name) ?? []), loc]);
-    index.byName.set(r.name, [...(index.byName.get(r.name) ?? []), loc]);
+    pushTo(index.byQualified, r.qualified_name, loc);
+    pushTo(index.byName, r.name, loc);
   }
   return index;
 }
@@ -151,7 +161,7 @@ export function untermedNames(db: Db, glossary: Glossary, body: string): string[
   const names = new Set<string>();
   for (const m of body.matchAll(/`([^`\n]+)`/g)) {
     const name = m[1]!.trim();
-    if (isCodeName(name) && !isConstant(name) && !(name in glossary)) names.add(name);
+    if (isCodeName(name) && !isConstant(name) && !hasTerm(glossary, name)) names.add(name);
   }
   if (!names.size) return [];
   const index = symbolIndex(db);

@@ -37,6 +37,15 @@ export interface PushAction {
 
 const NONE: PushAction = { kind: 'none' };
 
+/** 알림 한 목록에 싣는 최대 항목 수. 포매터처럼 파일 수십 개를 한 번에 바꿔도 알림이 문맥을 덮지 않게 한다 */
+export const NOTICE_ITEMS_MAX = 20;
+
+/** 목록을 NOTICE_ITEMS_MAX개로 자르고 남은 수를 덧붙인다 */
+function capped(t: Translate, items: string[]): string[] {
+  if (items.length <= NOTICE_ITEMS_MAX) return items;
+  return [...items.slice(0, NOTICE_ITEMS_MAX), t('cli.andMore', { count: items.length - NOTICE_ITEMS_MAX })];
+}
+
 /**
  * 판단을 기록하고, observe 모드면 출력할 내용을 지운다.
  * 주입할 글이 있으면 토큰 수를 함께 남긴다 (마찰 지표: 세션당 주입 토큰). observe에서도 "주입했다면"의 값으로 남긴다.
@@ -168,15 +177,15 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
     const newBroken = freshBroken.filter(b => !earlier(b));
     const newTopicBroken = freshTopicBroken.filter(b => !earlier(b));
     const earlierBroken = [...freshBroken, ...freshTopicBroken].filter(earlier);
-    const list = (items: StaleLink[]) => items.map(s => `${s.docId} (${s.title}) → ${s.target}`).join('\n');
-    const brokenList = (items: BrokenLink[]) => items.map(b => `${b.docId} (${b.title}) → ${b.target}: ${describeCoverIssue(ctx.t, b.issue)} [${b.path}]`).join('\n');
+    const list = (items: StaleLink[]) => capped(ctx.t, items.map(s => `${s.docId} (${s.title}) → ${s.target}`)).join('\n');
+    const brokenList = (items: BrokenLink[]) => capped(ctx.t, items.map(b => `${b.docId} (${b.title}) → ${b.target}: ${describeCoverIssue(ctx.t, b.issue)} [${b.path}]`)).join('\n');
     const text = [
       ...(newBroken.length ? [ctx.t('push.brokenNotice', { items: brokenList(newBroken) })] : []),
       ...(newTopicBroken.length ? [ctx.t('push.topicBrokenNotice', { items: brokenList(newTopicBroken) })] : []),
       ...(earlierBroken.length ? [ctx.t('push.brokenEarlierNotice', { items: brokenList(earlierBroken) })] : []),
       ...(fresh.length ? [ctx.t('push.staleNotice', { items: list(fresh) })] : []),
       ...(freshTopics.length ? [ctx.t('push.topicStaleNotice', { items: list(freshTopics) })] : []),
-      ...(freshDrift.length ? [ctx.t('push.driftNotice', { items: freshDrift.map(s => `${s.docId} (${s.title}) → ${s.target} [${s.path}]`).join('\n') })] : []),
+      ...(freshDrift.length ? [ctx.t('push.driftNotice', { items: capped(ctx.t, freshDrift.map(s => `${s.docId} (${s.title}) → ${s.target} [${s.path}]`)).join('\n') })] : []),
     ].join('\n\n');
     // 측정의 stale은 결정만 센다 (DEC-036). 주제 페이지는 topicStale로 따로 남긴다.
     return decide(ctx, 'after_edit', { kind: 'notice', text }, {
@@ -189,6 +198,13 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
       ...(freshDrift.length ? { drift: freshDrift.map(s => s.docId) } : {}),
     });
   });
+}
+
+/** 의도 문서를 직접 고쳤을 때: 그 문서의 경고(틀린 상수 이름 등)를 알린다. 막지 않는다. 경고가 없으면 기록하지 않는다 */
+export function onDocEdited(ctx: PushContext, file: string, warnings: readonly string[]): PushAction {
+  if (!warnings.length) return NONE;
+  const text = ctx.t('push.docWarnings', { items: capped(ctx.t, warnings.map(w => `- ${w}`)).join('\n') });
+  return decide(ctx, 'doc_edit', { kind: 'notice', text }, { file, warnings: warnings.length });
 }
 
 /** 커밋 줄 목록 ("abc1234 제목"). from 이후, since 시각 이후에 만든 커밋만. 못 구하면 빈 목록 */
@@ -255,11 +271,12 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
       if (lines.length) lines.push('');
       lines.push(ctx.t('push.stopHeader', { count: changed.length }), ...changed.slice(0, 10).map(f => `- ${f}`));
       if (changed.length > 10) lines.push(`- ${ctx.t('cli.andMore', { count: changed.length - 10 })}`);
-      if (linked.length) lines.push('', ctx.t('push.stopDecisions', { items: linked.join(', ') }));
-      if (broken.length) lines.push(ctx.t('push.stopBroken', { items: broken.map(s => `${s.docId} → ${s.target}`).join(', ') }));
-      if (topicBroken.length) lines.push(ctx.t('push.stopTopicBroken', { items: topicBroken.map(s => `${s.docId} → ${s.target}`).join(', ') }));
-      if (stale.length) lines.push(ctx.t('push.stopStale', { items: stale.map(s => `${s.docId} → ${s.target}`).join(', ') }));
-      if (topicStale.length) lines.push(ctx.t('push.stopTopicStale', { items: topicStale.map(s => `${s.docId} → ${s.target}`).join(', ') }));
+      const pairs = (items: StaleLink[]) => capped(ctx.t, items.map(s => `${s.docId} → ${s.target}`)).join(', ');
+      if (linked.length) lines.push('', ctx.t('push.stopDecisions', { items: capped(ctx.t, linked).join(', ') }));
+      if (broken.length) lines.push(ctx.t('push.stopBroken', { items: pairs(broken) }));
+      if (topicBroken.length) lines.push(ctx.t('push.stopTopicBroken', { items: pairs(topicBroken) }));
+      if (stale.length) lines.push(ctx.t('push.stopStale', { items: pairs(stale) }));
+      if (topicStale.length) lines.push(ctx.t('push.stopTopicStale', { items: pairs(topicStale) }));
       lines.push('', ctx.t('push.stopAsk'));
     }
     return decide(ctx, 'stop', { kind: 'block', text: lines.join('\n') }, {

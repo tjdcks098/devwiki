@@ -77,7 +77,7 @@ import {
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
 import { describeProjects, ensureHub, FROM_SOURCE, openProject } from './launch.ts';
-import { REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts';
+import { escapeHtml, REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts';
 
 // src/web/와 dist/web/ 모두 두 단계 위가 패키지 루트다.
 export const STATIC_DIR = fileURLToPath(new URL('../../web-dist/', import.meta.url));
@@ -182,10 +182,6 @@ export async function readJson(req: IncomingMessage): Promise<Record<string, unk
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
 /** HTML 본문·속성에 넣을 글자 */
-export function escapeHtml(text: string): string {
-  return text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
-}
-
 export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHandle> {
   const host = options.host ?? '127.0.0.1';
   const token = randomBytes(24).toString('hex');

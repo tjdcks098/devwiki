@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
-import { writeFileAtomic } from '../fsx.ts';
+import { updateFile, writeFileAtomic } from '../fsx.ts';
 import { dirname, join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import { toRepoRelative, type WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
 import { coverToYaml, DOC_TYPES, MILESTONE_PROGRESS, parseCover, TYPE_INFO, type DocType, type MilestoneProgress, type Strength } from './model.ts';
 import { renderNewDoc, updateFrontmatter } from './parse.ts';
-import { acceptedPath, loadDocs, nextId, proposalPath } from './store.ts';
+import { acceptedPath, docFileIds, loadDocs, nextId, proposalPath } from './store.ts';
 
 export interface DocInput {
   type: DocType;
@@ -59,49 +59,53 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
     return cover;
   });
 
-  const { docs } = loadDocs(paths);
-  const replaced = input.supersedes ? docs.find(d => d.id === input.supersedes) : undefined;
-  if (input.supersedes && !replaced) throw new DevWikiError('intent.notFound', { id: input.supersedes });
-  // 승인이 필요 없는 문서는 쓰는 순간 대체를 반영하므로, 승인이 필요한 문서(결정 등)를 사람 승인 없이 밀어내지 못하게 한다
-  if (replaced && !TYPE_INFO[input.type].needsApproval && !input.open && TYPE_INFO[replaced.type].needsApproval) {
-    throw new DevWikiError('intent.supersedeNeedsApproval', { id: replaced.id, type: input.type });
-  }
-  // 비전은 하나다. 승인된 비전이 있으면 새 제안은 그 개정이 되고, 승인하면 VISION의 본문을 바꾼다 (DEC-094)
-  const pendingVision = input.type === 'vision' ? docs.find(d => d.type === 'vision' && d.status === 'proposed') : undefined;
-  if (pendingVision) throw new DevWikiError('intent.visionPending', { id: pendingVision.id });
-  const supersedes = input.supersedes ?? (input.type === 'vision' ? docs.find(d => d.type === 'vision' && d.status === 'accepted')?.id : undefined);
+  // 두 세션이 동시에 써도 같은 ID를 받지 않게, ID를 정하고 파일을 쓰기까지 잠근다
+  return updateFile(paths.proposals, () => {
+    const { docs } = loadDocs(paths);
+    const replaced = input.supersedes ? docs.find(d => d.id === input.supersedes) : undefined;
+    if (input.supersedes && !replaced) throw new DevWikiError('intent.notFound', { id: input.supersedes });
+    // 승인이 필요 없는 문서는 쓰는 순간 대체를 반영하므로, 승인이 필요한 문서(결정 등)를 사람 승인 없이 밀어내지 못하게 한다
+    if (replaced && !TYPE_INFO[input.type].needsApproval && !input.open && TYPE_INFO[replaced.type].needsApproval) {
+      throw new DevWikiError('intent.supersedeNeedsApproval', { id: replaced.id, type: input.type });
+    }
+    // 비전은 하나다. 승인된 비전이 있으면 새 제안은 그 개정이 되고, 승인하면 VISION의 본문을 바꾼다 (DEC-094)
+    const pendingVision = input.type === 'vision' ? docs.find(d => d.type === 'vision' && d.status === 'proposed') : undefined;
+    if (pendingVision) throw new DevWikiError('intent.visionPending', { id: pendingVision.id });
+    const supersedes = input.supersedes ?? (input.type === 'vision' ? docs.find(d => d.type === 'vision' && d.status === 'accepted')?.id : undefined);
 
-  const info = TYPE_INFO[input.type];
-  const id = nextId(input.type, docs);
-  const status: WrittenDoc['status'] = input.open ? 'open' : info.needsApproval ? 'proposed' : 'accepted';
-  const today = localDate(now);
-  const file = status === 'proposed' ? proposalPath(paths, id) : acceptedPath(paths, input.type, id);
-  if (existsSync(file)) throw new DevWikiError('intent.targetExists', { path: toRepoRelative(paths.root, file) });
+    const info = TYPE_INFO[input.type];
+    const id = nextId(input.type, docs, docFileIds(paths));
+    const status: WrittenDoc['status'] = input.open ? 'open' : info.needsApproval ? 'proposed' : 'accepted';
+    const today = localDate(now);
+    const file = status === 'proposed' ? proposalPath(paths, id) : acceptedPath(paths, input.type, id);
+    if (existsSync(file)) throw new DevWikiError('intent.targetExists', { path: toRepoRelative(paths.root, file) });
 
-  const dateField = { proposed: 'proposed_at', open: 'deferred_at', accepted: 'created_at' }[status];
-  const content = renderNewDoc(
-    {
-      id,
-      type: input.type,
-      status,
-      title,
-      parent: input.type === 'topic' ? input.parent : undefined,
-      order: isMilestone ? input.order : undefined,
-      due: isMilestone ? input.due : undefined,
-      progress: isMilestone ? (input.progress ?? 'planned') : undefined,
-      covers: covers.length ? covers.map(coverToYaml) : undefined,
-      supersedes,
-      origin: input.origin,
-      strength: info.lifecycle && status !== 'open' ? (input.strength ?? 'should') : undefined,
-      [dateField]: today,
-    },
-    `# ${title}\n\n${input.body?.trim() ?? ''}`,
-  );
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileAtomic(file, content);
-  // 승인이 필요 없는 문서(노트·스펙 등)는 쓰는 순간 효력이 생기므로, 대체도 바로 반영한다
-  if (status === 'accepted' && supersedes) markSuperseded(paths, supersedes, id);
-  return { id, path: toRepoRelative(paths.root, file), status };
+    const dateField = { proposed: 'proposed_at', open: 'deferred_at', accepted: 'created_at' }[status];
+    const content = renderNewDoc(
+      {
+        id,
+        type: input.type,
+        status,
+        title,
+        parent: input.type === 'topic' ? input.parent : undefined,
+        order: isMilestone ? input.order : undefined,
+        due: isMilestone ? input.due : undefined,
+        progress: isMilestone ? (input.progress ?? 'planned') : undefined,
+        covers: covers.length ? covers.map(coverToYaml) : undefined,
+        supersedes,
+        origin: input.origin,
+        strength: info.lifecycle && status !== 'open' ? (input.strength ?? 'should') : undefined,
+        [dateField]: today,
+      },
+      `# ${title}\n\n${input.body?.trim() ?? ''}`,
+    );
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileAtomic(file, content);
+    // 승인이 필요 없는 문서(노트·스펙 등)는 쓰는 순간 효력이 생기므로, 대체도 바로 반영한다
+    if (status === 'accepted' && supersedes) markSuperseded(paths, supersedes, id);
+    return { id, path: toRepoRelative(paths.root, file), status };
+
+  });
 }
 
 /** 대체된 문서의 상태를 superseded로 바꾸고 대체한 문서를 적는다 */

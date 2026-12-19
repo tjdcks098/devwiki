@@ -19,6 +19,7 @@ import {
   writeIntentDoc,
   type Wiki,
 } from '../../../src/core/api.ts';
+import { NOTICE_ITEMS_MAX } from '../../../src/core/push/push.ts';
 import { pruneSessions, saveSession } from '../../../src/core/push/session.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
@@ -281,6 +282,39 @@ test('observe 모드는 판단을 기록만 하고 출력할 내용을 돌려주
     observing.close();
   }
   void wiki;
+});
+
+test('편집 알림의 목록은 NOTICE_ITEMS_MAX개로 자르고 남은 수를 적는다', async () => {
+  const { root, wiki } = await seeded();
+  for (let i = 0; i < NOTICE_ITEMS_MAX + 4; i++) {
+    const w = writeIntentDoc(wiki, { type: 'decision', title: `Rule ${i}`, body: '## Decision\n\nKeep it.', covers: ['src/auth/**'] });
+    acceptIntentDoc(wiki, w.id);
+  }
+  const file = join(root, 'src/auth/service.ts');
+  rewrite(file, 'export class AuthService { changed() {} }\n');
+  const notice = await pushAfterEdit(wiki, S, file);
+  const listed = notice.text!.split('\n').filter(l => / → src\/auth\/\*\*$/.test(l));
+  assert.equal(listed.length, NOTICE_ITEMS_MAX);
+  assert.match(notice.text!, /and 5 more/, '처음 결정까지 25개 중 20개만 싣는다');
+});
+
+test('observe 모드에서는 문서 직접 편집의 경고도 기록만 한다', async () => {
+  const { root, wiki } = await seeded();
+  const w = writeIntentDoc(wiki, { type: 'decision', title: 'Limit', body: '## Decision\n\nUse `NO_SUCH_LIMIT`.' });
+  const doc = join(root, w.path);
+  const inject = await pushAfterEdit(wiki, S, doc);
+  assert.equal(inject.kind, 'notice');
+  assert.match(inject.text!, /NO_SUCH_LIMIT/);
+
+  writeFileSync(join(root, '.devwiki/config.yaml'), 'push:\n  mode: observe\n');
+  const observing: Wiki = openWiki(root);
+  try {
+    assert.deepEqual(await pushAfterEdit(observing, S, doc), { kind: 'notice' });
+    const logged = events(root).filter(e => e['event'] === 'doc_edit').map(e => `${e['mode']}:${e['action']}`);
+    assert.deepEqual(logged, ['inject:notice', 'observe:notice']);
+  } finally {
+    observing.close();
+  }
 });
 
 test('7일 지난 세션 상태 파일은 정리한다', async () => {

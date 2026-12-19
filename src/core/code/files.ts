@@ -98,11 +98,17 @@ function walk(root: string, exclude: readonly string[]): string[] {
   return out;
 }
 
-/**
- * git 기준으로 바뀌었을 수 있는 파일(수정·추가·삭제·새 파일). git 저장소가 아니면 undefined다.
- * 셸 명령 뒤에 어떤 파일을 다시 확인할지 좁히는 데 쓴다. 전체 스캔보다 훨씬 싸다.
- */
-export function gitChangedFiles(root: string): string[] | undefined {
+export interface GitStatusEntry {
+  /** porcelain v1의 두 글자 상태 (X: 스테이지, Y: 작업 트리) */
+  xy: string;
+  /** 루트 기준 경로. 루트 밖이면 null */
+  path: string | null;
+  /** 이름 바꿈·복사의 원래 경로(루트 기준). 없거나 루트 밖이면 null */
+  from: string | null;
+}
+
+/** `git status`를 루트 기준 경로로 읽는다. git 저장소가 아니면 undefined다 */
+export function gitStatus(root: string): GitStatusEntry[] | undefined {
   const r = spawnSync('git', ['-C', root, 'status', '--porcelain=v1', '-z', '--untracked-files=all'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -110,16 +116,41 @@ export function gitChangedFiles(root: string): string[] | undefined {
   });
   if (r.error || r.status !== 0) return undefined;
   const tokens = r.stdout.split('\0');
-  const out: string[] = [];
+  const out: GitStatusEntry[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const entry = tokens[i]!;
     if (entry.length < 4) continue;
-    out.push(entry.slice(3));
-    // 이름 바꾸기·복사는 다음 토큰이 원래 경로다. 원래 경로도 지워진 것으로 확인해야 한다.
-    if (entry[0] === 'R' || entry[0] === 'C') out.push(tokens[++i] ?? '');
+    const xy = entry.slice(0, 2);
+    // 이름 바꿈·복사는 다음 토큰이 원래 경로다. 스테이지 쪽('R ')뿐 아니라 작업 트리 쪽(' R', add -N 뒤)에도 온다
+    const from = /[RC]/.test(xy) ? (tokens[++i] ?? '') : '';
+    // status는 저장소 최상위 기준으로 낸다. 루트가 하위 폴더면 루트 기준으로 바꾼다
+    out.push({ xy, path: fromTop(root, entry.slice(3)), from: from ? fromTop(root, from) : null });
   }
-  // status는 저장소 최상위 기준으로 낸다. 루트가 하위 폴더면 루트 기준으로 바꾸고 바깥 파일은 뺀다
-  return out.filter(Boolean).map(p => fromTop(root, p)).filter((p): p is string => p !== null);
+  return out;
+}
+
+/**
+ * git 기준으로 바뀌었을 수 있는 파일(수정·추가·삭제·새 파일, 이름 바꿈의 원래 경로 포함). git 저장소가 아니면 undefined다.
+ * 셸 명령 뒤에 어떤 파일을 다시 확인할지 좁히는 데 쓴다. 전체 스캔보다 훨씬 싸다.
+ * indexed(색인에 있는 경로)를 주면, 그중 git이 추적하지 않는데 status에도 없는 것(추적 안 된 새 파일을 지운 경우)도 함께 낸다.
+ */
+export function gitChangedFiles(root: string, indexed: Iterable<string> = []): string[] | undefined {
+  const status = gitStatus(root);
+  if (!status) return undefined;
+  const out = new Set<string>();
+  for (const e of status) {
+    if (e.path) out.add(e.path);
+    if (e.from) out.add(e.from);
+  }
+  const rest = [...indexed].filter(p => !out.has(p));
+  if (rest.length) {
+    const r = spawnSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+    if (!r.error && r.status === 0) {
+      const tracked = new Set(r.stdout.split('\0'));
+      for (const p of rest) if (!tracked.has(p)) out.add(p);
+    }
+  }
+  return [...out];
 }
 
 /**

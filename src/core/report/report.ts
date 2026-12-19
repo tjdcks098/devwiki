@@ -3,7 +3,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
-import { writeFileAtomic } from '../fsx.ts';
+import { ensureLine, writeFileAtomic } from '../fsx.ts';
+import { maxSerial, serialId } from '../ids.ts';
 import type { WikiPaths } from '../paths.ts';
 import { allSessions, updateSession } from '../push/session.ts';
 
@@ -53,9 +54,7 @@ const ID = /^RPT-(\d+)$/;
  * 보고서 기능 전에 만든 위키에도 줄을 더한다.
  */
 function ensureIgnored(paths: WikiPaths): void {
-  const current = existsSync(paths.gitignore) ? readFileSync(paths.gitignore, 'utf8') : '';
-  if (current.split(/\r?\n/).includes('reports/')) return;
-  writeFileAtomic(paths.gitignore, `${current}${current && !current.endsWith('\n') ? '\n' : ''}reports/\n`);
+  ensureLine(paths.gitignore, 'reports/');
 }
 /** 본문 상한. 보고서 한 편이 GUI를 느리게 할 만큼 커지지 않게 한다 */
 export const REPORT_MAX_BYTES = 2 * 1024 * 1024;
@@ -101,8 +100,7 @@ export function writeReport(paths: WikiPaths, input: ReportInput, now: Date): Re
   const title = input.title.trim();
   if (!title) throw new DevWikiError('workReport.titleRequired');
   if (Buffer.byteLength(input.html, 'utf8') > REPORT_MAX_BYTES) throw new DevWikiError('workReport.tooLarge', { max: REPORT_MAX_BYTES });
-  const max = readAll(paths).reduce((m, r) => Math.max(m, Number(ID.exec(r.id)?.[1] ?? 0)), 0);
-  const id = `RPT-${String(max + 1).padStart(3, '0')}`;
+  const id = serialId('RPT', maxSerial('RPT', readAll(paths).map(r => r.id)) + 1);
 
   const waiting = allSessions(paths)
     .filter(([, s]) => s.reportRequestedAt && !s.reportId)

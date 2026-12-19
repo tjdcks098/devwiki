@@ -4,6 +4,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import { updateFile, writeFileAtomic } from '../fsx.ts';
+import { maxSerial, serialId } from '../ids.ts';
 import type { Translate } from '../i18n/index.ts';
 import type { WikiPaths } from '../paths.ts';
 
@@ -111,8 +112,7 @@ function renderLine(item: RequestItem, t: Translate): string {
 }
 
 function nextRequestId(items: readonly RequestItem[], archived: readonly RequestItem[]): string {
-  const max = [...items, ...archived].reduce((m, i) => Math.max(m, Number(/^REQ-(\d+)$/.exec(i.id)?.[1] ?? 0)), 0);
-  return `REQ-${String(max + 1).padStart(3, '0')}`;
+  return serialId('REQ', maxSerial('REQ', [...items, ...archived].map(i => i.id)) + 1);
 }
 
 export function loadRequests(paths: WikiPaths): RequestItem[] {

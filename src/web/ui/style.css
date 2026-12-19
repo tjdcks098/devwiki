@@ -189,7 +189,6 @@ a.doc-chip:hover { border-color: var(--muted); background: var(--code-bg); }
 .badge.impl-design, .badge.seen-new { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .badge.source-body, .badge.source-value { background: var(--code-bg); color: var(--muted); }
 .badge.seen-changed { background: var(--warn-bg); color: var(--warn); }
-.badge.strength-must { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
 
 /* 타임라인 (PLAN.md §13.3) */
 .timeline .tl-day h3 { font-size: 0.9rem; color: var(--muted); margin: 1rem 0 0.3rem; border-bottom: 1px solid var(--border); }
@@ -307,8 +306,6 @@ a.code-link:hover code { border-color: var(--accent); }
 .graph-panel { position: absolute; top: 12px; right: 12px; width: 15rem; margin: 0; }
 .warn-text { color: var(--warn); }
 
-/* 결정: 한 줄 행 + 펼치기 */
-ul.decision-list > li { padding: 4px 0; }
 
 /* 코드 표 */
 
@@ -322,7 +319,6 @@ ul.decision-list > li { padding: 4px 0; }
 .doc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 40px; }
 .doc-layout article { min-width: 0; max-width: 780px; }
 .doc-side { position: sticky; top: 3.5rem; align-self: start; max-height: calc(100vh - 4.5rem); overflow-y: auto; display: flex; flex-direction: column; gap: 20px; font-size: 0.875rem; padding-top: 8px; }
-.side-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 4px; }
 /* 페이지 목차 (outline.tsx): 스크롤 막대 반대편(왼쪽)에 제목마다 선 하나.
    넓은 화면에서는 창 가장자리가 아니라 본문(main, 최대 1080px 가운데 정렬) 왼쪽 여백에 붙고,
    좁은 화면에서는 창 왼쪽 끝, 본문 여백(24px) 안에 들어간다.
@@ -346,7 +342,6 @@ ul.decision-list > li { padding: 4px 0; }
 .outline-item.active { color: var(--accent); font-weight: 600; }
 .outline-item.outline-top { border-bottom: 1px solid var(--border); border-radius: 5px 5px 0 0; margin-bottom: 4px; }
 .side-stat { display: inline-block; margin: 0 8px 4px 0; }
-.side-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 /* 홈: 왼쪽 열 할 일·최근 바뀐 페이지, 오른쪽 열 최근 활동 */
 .home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 28px; align-items: start; }
 .home-grid > div { min-width: 0; }

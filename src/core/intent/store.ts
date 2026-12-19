@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { maxSerial, serialId } from '../ids.ts';
 import { toRepoRelative, type WikiPaths } from '../paths.ts';
 import { checkPageSize } from '../wiki/size.ts';
 import { checkTree } from '../wiki/tree.ts';
@@ -24,6 +25,11 @@ function markdownFiles(dir: string): string[] {
     else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) out.push(full);
   }
   return out;
+}
+
+/** docs/와 proposals/의 문서 파일 이름(확장자 뺀 것). 읽히지 않는 문서의 ID도 막으려고 쓴다 */
+export function docFileIds(paths: WikiPaths): string[] {
+  return [...markdownFiles(paths.docs), ...markdownFiles(paths.proposals)].map(f => basename(f).replace(/\.md$/i, ''));
 }
 
 /**
@@ -81,13 +87,15 @@ export function loadDocs(paths: WikiPaths): LoadedDocs {
 }
 
 /** 같은 종류의 가장 큰 번호 + 1. 거절된 제안의 번호도 다시 쓰지 않는다 (이력 혼동 방지). */
-export function nextId(type: DocType, docs: readonly IntentDoc[]): string {
+/**
+ * 새 문서의 ID. 읽은 문서의 ID와, taken(문서 파일 이름 등 이미 쓰인 이름) 가운데 가장 큰 번호의 다음이다.
+ * frontmatter가 잠시 깨져 읽히지 않는 문서도 파일 이름으로 번호를 지킨다.
+ */
+export function nextId(type: DocType, docs: readonly IntentDoc[], taken: Iterable<string> = []): string {
   const { prefix } = TYPE_INFO[type];
   // 비전의 첫 제안은 VISION, 그 뒤의 개정 제안은 VISION-001부터 번호를 붙인다 (DEC-094)
   if (type === 'vision' && !docs.some(d => d.id === prefix)) return prefix;
-  const pattern = new RegExp(`^${prefix}-(\\d+)$`);
-  const max = docs.reduce((m, d) => Math.max(m, Number(pattern.exec(d.id)?.[1] ?? 0)), 0);
-  return `${prefix}-${String(max + 1).padStart(3, '0')}`;
+  return serialId(prefix, maxSerial(prefix, [...docs.map(d => d.id), ...taken]) + 1);
 }
 
 export function acceptedPath(paths: WikiPaths, type: DocType, id: string): string {

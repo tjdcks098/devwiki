@@ -6,17 +6,46 @@ export interface Seen {
   body: string;
 }
 
-const KEY = `devwiki.seen:${location.host}`;
+import { pageRoot } from './api.ts';
 
-function load(): Record<string, Seen> {
+/**
+ * 저장 키는 프로젝트 루트로 가른다. 포트로 가르면 다른 프로젝트가 같은 포트를 받았을 때 본 기록이 섞이고, 포트를 옮기면 잃는다.
+ * 전에 포트로 저장한 값은 처음 한 번 옮긴다.
+ */
+function storageKey(name: string): string {
+  const key = `devwiki.${name}:${pageRoot || location.host}`;
+  const old = `devwiki.${name}:${location.host}`;
   try {
-    return (JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, Seen>) ?? {};
+    if (key !== old && localStorage.getItem(key) === null) {
+      const value = localStorage.getItem(old);
+      if (value !== null) localStorage.setItem(key, value);
+      localStorage.removeItem(old);
+    }
   } catch {
-    return {};
+    // 저장 공간을 못 쓰면 옮기지 않는다
   }
+  return key;
 }
 
-const SINCE_KEY = `devwiki.since:${location.host}`;
+const KEY = storageKey('seen');
+
+// 최근 탭은 항목마다 묻는다. 매번 큰 JSON을 다시 읽지 않게 읽은 것을 들고 있고, 다른 탭이 쓰면 버린다
+let cache: Record<string, Seen> | undefined;
+addEventListener('storage', e => {
+  if (e.key === KEY || e.key === null) cache = undefined;
+});
+
+function load(): Record<string, Seen> {
+  if (cache) return cache;
+  try {
+    cache = (JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, Seen>) ?? {};
+  } catch {
+    cache = {};
+  }
+  return cache;
+}
+
+const SINCE_KEY = storageKey('since');
 
 /** 이 브라우저에서 GUI를 처음 연 시각 (ms). 그보다 전에 바뀐 페이지는 "안 본 페이지"로 치지 않는다 */
 export function seenSince(): number {
@@ -37,11 +66,20 @@ export function getSeen(id: string): Seen | undefined {
 
 export function markSeen(id: string, hash: string, body: string): void {
   const all = load();
+  if (all[id]?.hash === hash) return;
+  // 지우고 다시 넣어 최근에 본 것이 뒤로 가게 한다(공간이 차면 앞에서부터 버린다)
+  delete all[id];
   all[id] = { hash, body };
-  try {
-    localStorage.setItem(KEY, JSON.stringify(all));
-  } catch {
-    // 저장 공간이 차면 기억하지 못할 뿐 화면은 그대로 쓴다
+  for (;;) {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(all));
+      return;
+    } catch {
+      // 저장 공간이 차면 가장 오래 전에 본 것부터 절반을 버리고 다시 쓴다. 이 문서 하나도 못 담으면 기억하지 못할 뿐이다
+      const ids = Object.keys(all);
+      if (ids.length <= 1) return;
+      for (const old of ids.slice(0, Math.ceil(ids.length / 2))) if (old !== id) delete all[old];
+    }
   }
 }
 
@@ -105,7 +143,7 @@ export function foldDiff(lines: readonly DiffLine[], context = 2): (DiffLine | n
 }
 
 // 커밋 전 변경 화면의 "봤음": 파일 경로 → 볼 때의 작업 트리 내용 해시. 그 뒤 파일이 또 바뀌면 해시가 달라 "본 뒤 바뀜"이 된다
-const CHANGES_KEY = `devwiki.changesSeen:${location.host}`;
+const CHANGES_KEY = storageKey('changesSeen');
 
 export function loadChangesSeen(): Record<string, string> {
   try {

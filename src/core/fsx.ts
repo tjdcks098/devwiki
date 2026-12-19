@@ -1,4 +1,4 @@
-import { closeSync, openSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DevWikiError } from './errors.ts';
 
@@ -37,6 +37,13 @@ export function writeFileAtomic(file: string, data: string): void {
       sleep(10 * (attempt + 1));
     }
   }
+}
+
+/** 줄 단위 파일(.gitignore 등)에 그 줄이 없으면 끝에 더한다. 예전에 만든 위키에 나중에 생긴 줄을 채울 때 쓴다 */
+export function ensureLine(file: string, line: string): void {
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (text.split(/\r?\n/).includes(line)) return;
+  writeFileAtomic(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${line}\n`);
 }
 
 function acquire(lock: string): void {

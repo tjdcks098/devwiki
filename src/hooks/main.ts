@@ -13,7 +13,7 @@ type Api = typeof import('../core/api.ts');
 async function dispatch(api: Api, wiki: Wiki, input: HookInput): Promise<Record<string, unknown>> {
   const event = input.hook_event_name ?? '';
   const session = input.session_id ?? 'unknown';
-  const file = input.tool_input?.file_path;
+  const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
   const tool = input.tool_name ?? '';
   switch (event) {
     case 'SessionStart':

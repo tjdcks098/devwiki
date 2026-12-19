@@ -10,7 +10,7 @@ import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
 import { createTranslator, resolveLang } from '../core/i18n/index.ts';
 import { findProject, unregisterProject } from '../core/api.ts';
-import { describeProjects, openProject, type ProjectEntry } from './launch.ts';
+import { describeProjects, openProject } from './launch.ts';
 import { HttpError, readJson, send, staticFile, TYPES, type ServeHandle } from './server.ts';
 
 export interface HubOptions {
@@ -22,8 +22,6 @@ export interface HubOptions {
   /** 새 창으로 열 때 쓸 창. 기본은 앱 창 (테스트가 실제 창을 띄우지 않게 바꾼다) */
   openWindow?: (url: string) => void;
 }
-
-export type HubProject = ProjectEntry;
 
 export function startHub(options: HubOptions): Promise<ServeHandle> {
   const token = randomBytes(24).toString('hex');

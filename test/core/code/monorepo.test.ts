@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
@@ -69,4 +69,23 @@ test('위키 루트가 저장소 하위 폴더여도 바뀐 파일·이력·diff
   } finally {
     wiki.close();
   }
+});
+
+test('작업 트리 쪽 이름 바꿈(add -N 뒤)의 원래 경로와, 셸로 지운 추적 안 된 파일도 바뀐 파일로 낸다', { skip: !hasGit && 'git이 없음' }, () => {
+  const root = tempDir();
+  git(root, 'init', '-q');
+  git(root, 'config', 'user.email', 't@example.com');
+  git(root, 'config', 'user.name', 't');
+  writeFileSync(join(root, 'old.txt'), 'same content for rename detection\n'.repeat(5));
+  writeFileSync(join(root, 'kept.ts'), 'export const k = 1;\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'first');
+  writeFileSync(join(root, 'new.txt'), readFileSync(join(root, 'old.txt'), 'utf8'));
+  rmSync(join(root, 'old.txt'));
+  git(root, 'add', '-N', 'new.txt');
+  assert.match(git(root, 'status', '--porcelain'), /^ R /m, 'git이 작업 트리 쪽 이름 바꿈으로 낸다');
+  assert.deepEqual(gitChangedFiles(root)?.sort(), ['new.txt', 'old.txt']);
+
+  // 색인에는 있지만 git이 추적하지 않던 새 파일을 지우면 status에 나오지 않는다
+  assert.deepEqual(gitChangedFiles(root, ['kept.ts', 'gone.ts', 'new.txt'])?.sort(), ['gone.ts', 'new.txt', 'old.txt']);
 });

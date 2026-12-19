@@ -1,21 +1,15 @@
 // 허브 화면: 사용자 전체 프로젝트 목록에서 하나를 골라 같은 창에서 그 프로젝트 GUI로 간다.
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { get, post, reloadIfServerRestarted } from './api.ts';
+import { format, get, post, reloadIfServerRestarted, type ProjectItem } from './api.ts';
 import './style.css';
 
-interface HubProject {
-  root: string;
-  name: string;
-  exists: boolean;
+interface HubProject extends ProjectItem {
   port: number;
-  running: boolean;
-  pinned: boolean;
 }
 
 let messages: Record<string, string> = {};
-const t = (key: string, params: Record<string, string | number> = {}) =>
-  (messages[key] ?? key).replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m));
+const t = (key: string, params: Record<string, string | number> = {}) => format(messages, key, params);
 
 function Hub() {
   const [projects, setProjects] = useState<HubProject[] | null>(null);

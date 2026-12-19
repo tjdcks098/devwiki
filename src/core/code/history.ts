@@ -5,11 +5,11 @@ import { readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import type { Db } from '../db/adapter.ts';
-import { fromTop, git, lit, revPath } from '../wiki/page.ts';
+import { git, lit, revPath } from '../wiki/page.ts';
 import { coversPath } from '../link/links.ts';
 import { ENDED_STATUSES_SQL, type CoverTarget } from '../intent/model.ts';
 import { readCodeText, realInside } from './source.ts';
-import { isExcluded } from './files.ts';
+import { gitStatus, isExcluded } from './files.ts';
 import type { ExtractedSymbol } from './extract.ts';
 import { extractSymbols } from './languages/index.ts';
 import { parseLangOf } from './lang.ts';
@@ -143,24 +143,15 @@ export interface WorkingChanges {
 const WIKI_DIR = '.devwiki/';
 
 function statusList(root: string): { path: string; status: WorkingFile['status']; from: string | null }[] | undefined {
-  const out = git(root, ['status', '--porcelain=v1', '-z', '-uall']);
-  if (out === undefined) return undefined;
-  const parts = out.split('\0');
+  const entries = gitStatus(root);
+  if (entries === undefined) return undefined;
   const list: { path: string; status: WorkingFile['status']; from: string | null }[] = [];
-  for (let i = 0; i < parts.length; i++) {
-    const entry = parts[i]!;
-    if (entry.length < 4) continue;
-    const xy = entry.slice(0, 2);
-    // 최상위 기준 경로다. 루트 밖 파일은 건너뛴다(이름 바꿈의 원래 경로 토큰도 함께)
-    const path = fromTop(root, entry.slice(3));
-    if (path === null) {
-      if (xy.includes('R') || xy.includes('C')) i++;
-      continue;
-    }
+  for (const { xy, path, from } of entries) {
+    if (path === null) continue; // 루트 밖 파일
     if (xy === '??') list.push({ path, status: '?', from: null });
-    else if (xy.includes('R')) list.push({ path, status: 'R', from: fromTop(root, parts[++i] ?? '') });
-    // 복사(diff.renames=copies)도 원래 경로가 따로 온다. 새 파일로 다룬다
-    else if (xy.includes('C')) list.push({ path, status: 'A', from: (i++, null) });
+    else if (xy.includes('R')) list.push({ path, status: 'R', from });
+    // 복사(diff.renames=copies)는 새 파일로 다룬다
+    else if (xy.includes('C')) list.push({ path, status: 'A', from: null });
     else if (xy.includes('D')) list.push({ path, status: 'D', from: null });
     else if (xy.includes('A')) list.push({ path, status: 'A', from: null });
     else list.push({ path, status: 'M', from: null });
@@ -415,9 +406,17 @@ export function lastCodeChanges(db: Db, root: string): { available: boolean; doc
   if (!found) return { available: false, docs: {} };
   const { latest, dirty } = found;
   const docs: Record<string, LastCodeChange> = {};
+  // 같은 glob을 여러 문서가 쓰므로 glob마다 한 번만 대조한다
+  const known = [...new Set([...latest.keys(), ...dirty])];
+  const globHits = new Map<string, string[]>();
+  const hitsOf = (glob: string) => {
+    let hits = globHits.get(glob);
+    if (!hits) globHits.set(glob, (hits = known.filter(p => coversPath('glob', glob, p))));
+    return hits;
+  };
   for (const l of db.all<{ doc_id: string; target_kind: CoverTarget['kind']; target: string }>('SELECT doc_id, target_kind, target FROM links')) {
     const entry = (docs[l.doc_id] ??= { at: null, uncommitted: false });
-    const paths = l.target_kind === 'glob' ? [...new Set([...latest.keys(), ...dirty])].filter(p => coversPath('glob', l.target, p)) : [l.target.split('#')[0]!];
+    const paths = l.target_kind === 'glob' ? hitsOf(l.target) : [l.target.split('#')[0]!];
     for (const path of paths) {
       const at = latest.get(path);
       if (at && (!entry.at || at > entry.at)) entry.at = at;
@@ -446,6 +445,19 @@ export interface SymbolChanges {
 }
 
 const NO_SYMBOL_CHANGES: SymbolChanges = { supported: false, added: [], modified: [], removed: [] };
+
+/** HEAD에 있는 파일들의 blob id. 경로는 루트 기준이다 (ls-tree는 -C 폴더 기준으로 낸다) */
+function headBlobIds(root: string, paths: readonly string[]): Map<string, string> {
+  const ids = new Map<string, string>();
+  if (paths.length === 0) return ids;
+  const want = new Set(paths);
+  for (const entry of (git(root, ['ls-tree', '-r', '-z', 'HEAD', '--', '.']) ?? '').split('\0')) {
+    const tab = entry.indexOf('\t');
+    const path = entry.slice(tab + 1);
+    if (tab > 0 && want.has(path)) ids.set(path, entry.slice(0, tab).split(' ')[2]!);
+  }
+  return ids;
+}
 
 function gitText(root: string, rev: string, path: string): string {
   const out = git(root, ['show', revPath(rev, path)]);
@@ -672,9 +684,13 @@ export function workingLineChanges(db: Db, root: string, path: string): LineChan
 /** 커밋 전 변경 목록의 파일별 바뀐 심볼 수. 심볼을 뽑는 언어의 파일만 담는다 (지운 파일 제외) */
 export function workingSymbolCounts(parsers: Parsers, root: string, exclude: readonly string[] = []): Record<string, { added: number; modified: number; removed: number }> {
   const counts: Record<string, { added: number; modified: number; removed: number }> = {};
-  for (const f of statusList(root) ?? []) {
-    if (f.status === 'D' || !parseLangOf(f.path) || isExcluded(f.path, exclude)) continue;
-    const before = f.status === '?' || f.status === 'A' ? '' : gitText(root, 'HEAD', f.from ?? f.path);
+  const files = (statusList(root) ?? []).filter(f => f.status !== 'D' && parseLangOf(f.path) && !isExcluded(f.path, exclude));
+  const isNew = (f: { status: WorkingFile['status'] }) => f.status === '?' || f.status === 'A';
+  // 파일마다 git show를 띄우지 않고 HEAD 내용을 한 번에 받는다
+  const ids = headBlobIds(root, files.filter(f => !isNew(f)).map(f => f.from ?? f.path));
+  const blobs = gitBlobs(root, [...new Set(ids.values())]);
+  for (const f of files) {
+    const before = isNew(f) ? '' : (blobs.get(ids.get(f.from ?? f.path) ?? '') ?? '');
     const c = symbolChangesOfTexts(parsers, f.path, before, readCodeText(root, f.path) ?? '');
     if (c.supported) counts[f.path] = { added: c.added.length, modified: c.modified.length, removed: c.removed.length };
   }

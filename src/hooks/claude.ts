@@ -5,7 +5,8 @@ export interface HookInput {
   session_id?: string;
   hook_event_name?: string;
   tool_name?: string;
-  tool_input?: { file_path?: string };
+  /** NotebookEdit는 file_path 대신 notebook_path를 쓴다 */
+  tool_input?: { file_path?: string; notebook_path?: string };
   stop_hook_active?: boolean;
   /** UserPromptSubmit: 사용자가 보낸 메시지 */
   prompt?: string;

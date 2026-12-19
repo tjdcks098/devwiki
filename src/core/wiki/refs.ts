@@ -196,8 +196,9 @@ export interface ConstRefs {
  * - 같은 이름이 여럿이면 `mod::` 단서, 문서 covers 안의 것, 전에 연결한 것(known) 순으로 고른다. 그래도 여럿이면 경고만 한다.
  * - 색인에 없으면 전에 연결한 것은 연결을 남겨 끊김으로 드러내고, 한 번도 없던 이름은 경고하며 비슷한 이름을 알린다.
  *   이름을 바꾸면 끊김, 처음부터 틀리게 적으면 경고로 갈린다.
+ * - 연결만 필요하면 warn을 false로 준다. 비슷한 이름 찾기(심볼 이름 전체를 훑음)를 건너뛴다.
  */
-export function bodyConstRefs(db: Db, doc: IntentDoc, known: ReadonlySet<string> = new Set()): ConstRefs {
+export function bodyConstRefs(db: Db, doc: IntentDoc, known: ReadonlySet<string> = new Set(), warn = true): ConstRefs {
   const covers = new Map<string, CoverTarget>();
   const warnings: DocWarning[] = [];
   for (const { name, scope } of extractConstMentions(doc.body)) {
@@ -234,6 +235,7 @@ export function bodyConstRefs(db: Db, doc: IntentDoc, known: ReadonlySet<string>
       for (const k of remembered) covers.set(k, { kind: 'symbol', key: k });
       continue;
     }
+    if (!warn) continue;
     const similar = similarConstNames(db, name);
     warnings.push({
       path: doc.path,

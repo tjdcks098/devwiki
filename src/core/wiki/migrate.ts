@@ -3,6 +3,7 @@
 // 문서 사이 링크를 [[ID]]로 바꾸려면 모든 문서의 ID가 먼저 정해져 있어야 해서 나눴다.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { updateFile, writeFileAtomic } from '../fsx.ts';
+import { maxSerial, serialId } from '../ids.ts';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { parse, stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
@@ -97,9 +98,8 @@ function firstHeading(text: string): string | null {
 }
 
 function idCounter(prefix: string, docs: readonly IntentDoc[]): () => string {
-  const pattern = new RegExp(`^${prefix}-(\\d+)$`);
-  let n = docs.reduce((m, d) => Math.max(m, Number(pattern.exec(d.id)?.[1] ?? 0)), 0);
-  return () => `${prefix}-${String(++n).padStart(3, '0')}`;
+  let n = maxSerial(prefix, docs.map(d => d.id));
+  return () => serialId(prefix, ++n);
 }
 
 /**
@@ -159,6 +159,7 @@ function docTypeOf(kind: MigrateKind): 'topic' | 'reference' {
 /** 계획을 검사한다. 하나라도 틀리면 아무것도 쓰지 않도록 먼저 부른다. */
 function validatePlan(paths: WikiPaths, docs: readonly IntentDoc[], plan: MigratePlan): void {
   const ids = new Set<string>();
+  const sources = new Set<string>();
   const existing = new Set(docs.map(d => d.id));
   const plannedTopics = new Set(plan.files.filter(f => f.kind === 'topic' && f.id).map(f => f.id!));
   const topics = new Set([...docs.filter(d => d.type === 'topic').map(d => d.id), ...plannedTopics]);
@@ -166,6 +167,10 @@ function validatePlan(paths: WikiPaths, docs: readonly IntentDoc[], plan: Migrat
     if (!MIGRATE_KINDS.includes(f.kind)) throw new DevWikiError('migrate.badKind', { source: f.source, kind: String(f.kind), kinds: MIGRATE_KINDS.join(', ') });
     const abs = join(paths.root, f.source);
     if (!f.source || !existsSync(abs) || !insideRoot(paths.root, abs)) throw new DevWikiError('migrate.sourceMissing', { source: f.source });
+    // 같은 원본을 두 번 옮기면 두 번째 지우기에서 실패해 반쯤 옮긴 상태가 남는다
+    const source = toRepoRelative(paths.root, abs);
+    if (sources.has(source)) throw new DevWikiError('migrate.sourceTwice', { source: f.source });
+    sources.add(source);
     if (f.kind === 'skip') continue;
     const prefix = TYPE_INFO[docTypeOf(f.kind)].prefix;
     if (!f.id || !new RegExp(`^${prefix}-\\d+$`).test(f.id)) throw new DevWikiError('migrate.badId', { source: f.source, id: String(f.id), prefix });

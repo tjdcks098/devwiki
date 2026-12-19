@@ -997,6 +997,7 @@ export const ko: Record<MessageKey, string> = {
   'migrate.badKind': '{source}: 알 수 없는 kind "{kind}" ({kinds} 중 하나)',
   'migrate.badId': '{source}: id "{id}"는 {prefix}-001 형식이어야 합니다',
   'migrate.idTaken': 'id {id}가 두 번 쓰였거나 이미 있습니다',
+  'migrate.sourceTwice': '원본 {source}가 계획에 두 번 있습니다. 한 번만 적으세요',
   'migrate.titleRequired': '{source}: title이 비었습니다',
   'migrate.badParent': '{source}: parent {parent}는 다른 주제여야 합니다 (parent는 주제만 가질 수 있음)',
   'migrate.linkOutside': '{source}: 링크 "{target}"가 프로젝트 밖을 가리켜 그대로 둠',

@@ -154,6 +154,15 @@ test('apply는 계획이 틀리면 아무것도 쓰지 않는다', async () => {
     assert.ok(existsSync(join(root, 'docs', 'auth.md')));
     assert.ok(!existsSync(join(root, '.devwiki', 'docs', 'topics')), JSON.stringify(change));
   }
+  // 같은 원본을 두 번 적으면 쓰기 전에 막는다 (두 번째 원본 지우기에서 반쯤 옮긴 채 실패하지 않게)
+  planDocMigration(wiki, 'docs', true);
+  const planFile = join(root, '.devwiki', 'migrate-plan.yaml');
+  const plan = parse(readFileSync(planFile, 'utf8')) as { files: Record<string, unknown>[] };
+  plan.files.push({ ...plan.files.find(f => f['source'] === 'docs/util.md')!, id: 'TOPIC-099' });
+  writeFileSync(planFile, stringify(plan));
+  await assert.rejects(applyDocMigration(wiki, false), /docs\/util\.md/);
+  assert.ok(!existsSync(join(root, '.devwiki', 'docs', 'topics')));
+
   planDocMigration(wiki, 'docs', true);
   editPlan(root, 'docs/util.md', { kind: 'skip', id: null });
   await applyDocMigration(wiki, false);

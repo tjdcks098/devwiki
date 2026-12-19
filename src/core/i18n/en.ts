@@ -996,6 +996,7 @@ export const en = {
   'migrate.badKind': '{source}: unknown kind "{kind}" (use one of {kinds})',
   'migrate.badId': '{source}: id "{id}" must look like {prefix}-001',
   'migrate.idTaken': 'id {id} is used twice or already exists',
+  'migrate.sourceTwice': 'source {source} appears twice in the plan; list it once',
   'migrate.titleRequired': '{source}: title is empty',
   'migrate.badParent': '{source}: parent {parent} must be another topic (only topics can have a parent)',
   'migrate.linkOutside': '{source}: link "{target}" points outside the project, left as is',

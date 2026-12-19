@@ -148,7 +148,7 @@ export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Review
     const targets = [
       ...doc.covers.map(cover => ({ cover, source: 'covers' as const })),
       ...body.map(cover => ({ cover, source: 'body' as const })),
-      ...bodyConstRefs(db, doc, known).covers.filter(c => !written.has(c.key)).map(cover => ({ cover, source: 'value' as const })),
+      ...bodyConstRefs(db, doc, known, false).covers.filter(c => !written.has(c.key)).map(cover => ({ cover, source: 'value' as const })),
     ];
     for (const { cover, source } of targets) {
       const current = targetHash(db, cover, files);
