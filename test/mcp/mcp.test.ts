@@ -30,7 +30,7 @@ test('MCP 서버는 도구 10개를 제공하고 core와 같은 결과를 준다
     assert.match(instructions, /wiki_context_for/, '연결할 때 사용 흐름을 안내한다');
     for (const tool of ['wiki_brief', 'wiki_propose', 'wiki_request_add', 'wiki_resolve_stale']) assert.ok(instructions.includes(tool), tool);
     const tools = (await client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_milestone', 'wiki_page', 'wiki_propose', 'wiki_reconfirm', 'wiki_reconfirm_triage', 'wiki_refs', 'wiki_report', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search', 'wiki_task_submit', 'wiki_tasks_add', 'wiki_tasks_next', 'wiki_term']);
+    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_milestone', 'wiki_page', 'wiki_propose', 'wiki_propose_link', 'wiki_reconfirm', 'wiki_reconfirm_triage', 'wiki_refs', 'wiki_report', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search', 'wiki_task_submit', 'wiki_tasks_add', 'wiki_tasks_next', 'wiki_term']);
 
     assert.match(text(await client.callTool({ name: 'wiki_brief', arguments: {} })), /Auth is required/);
     assert.match(text(await client.callTool({ name: 'wiki_context_for', arguments: { paths: ['src/auth/service.ts'] } })), /Every handler checks the token\./);
@@ -98,6 +98,7 @@ test('MCP 도구는 읽기 전용 여부를 표시한다', async () => {
       wiki_search: true,
       wiki_refs: true,
       wiki_propose: false,
+      wiki_propose_link: false,
       wiki_resolve_stale: false,
       wiki_milestone: false,
       wiki_reconfirm: false,
@@ -110,6 +111,25 @@ test('MCP 도구는 읽기 전용 여부를 표시한다', async () => {
       wiki_tasks_next: true,
       wiki_task_submit: false,
     });
+  } finally {
+    await client.close();
+  }
+});
+
+test('wiki_propose_link는 승인된 결정의 연결 변경을 제안으로 담고, 주제 페이지는 바로 바꾼다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Auth', covers: ['src/auth/**'], strength: 'must' });
+  acceptIntentDoc(wiki, dec.id);
+  const topic = writeIntentDoc(wiki, { type: 'topic', title: 'Auth flow', body: 'How it works' });
+
+  const client = await connect(root);
+  try {
+    const call = (args: Record<string, unknown>) => client.callTool({ name: 'wiki_propose_link', arguments: args });
+    assert.match(text(await call({ id: dec.id, add: ['src/types.ts'], reason: 'types too' })), /as LINK-001 \(1 added, 0 removed\)/);
+    assert.match(text(await call({ id: topic.id, add: ['src/types.ts', 'src/nope.ts'], reason: 'explains them' })), /Changed the link targets of TOPIC-001 \(2 added[\s\S]*src\/nope\.ts/);
+    const bad = await call({ id: dec.id, remove: ['src/other.ts'], reason: 'x' });
+    assert.equal((bad as { isError?: boolean }).isError, true);
   } finally {
     await client.close();
   }

@@ -44,6 +44,8 @@ import {
   type SymbolChanges,
   type ReconfirmView,
   type Todo,
+  type ApprovedContent,
+  type LinkProposalView,
   type WorkMilestone,
   type WorkView,
   type WikiGraph,
@@ -933,6 +935,9 @@ function queueOf(data: Overview): QueueItem[] {
     ...(data.aiUnconfirmed > 0
       ? [{ key: 'ai', tone: 'info' as Tone, kind: 'ai', href: '#/review/ai', content: <a class="queue-link" href="#/review/ai">{t('gui.home.aiQueue', { count: data.aiUnconfirmed })}</a> }]
       : []),
+    ...(data.linkProposals > 0
+      ? [{ key: 'lp', tone: 'warn' as Tone, kind: 'links', href: '#/review/links', content: <a class="queue-link" href="#/review/links">{t('gui.home.linkQueue', { count: data.linkProposals })}</a> }]
+      : []),
     ...(data.milestonesReview > 0
       ? [{ key: 'ms', tone: 'warn' as Tone, kind: 'milestones', href: '#/review/milestones', content: <a class="queue-link" href="#/review/milestones">{t('gui.home.milestoneQueue', { count: data.milestonesReview })}</a> }]
       : []),
@@ -995,6 +1000,7 @@ function Home() {
     { key: 'proposals', value: data.proposals.length, tone: 'warn' },
     { key: 'ai', value: data.aiUnconfirmed, tone: 'info' },
     { key: 'edited', value: data.edited, tone: 'warn' },
+    { key: 'links', value: data.linkProposals, tone: 'warn' },
     { key: 'stale', value: data.stale.length, tone: 'warn' },
     { key: 'broken', value: data.broken.length, tone: 'danger' },
     { key: 'requests', value: data.requests.length, tone: 'info' },
@@ -3184,6 +3190,7 @@ function TodoPage({ focus }: { focus: string | null }) {
   const counts = {
     proposals: data.proposals.length,
     edited: data.edited.length,
+    links: data.links.length,
     ai: data.ai.length,
     milestones: data.milestones.length,
     reconfirm: data.reconfirm.queue.length + data.reconfirm.ai.length,
@@ -3207,6 +3214,12 @@ function TodoPage({ focus }: { focus: string | null }) {
         <Section id="todo-edited" title={t('gui.todo.edited')} count={counts.edited}>
           <p class="muted small">{t('gui.todo.editedHint')}</p>
           <ApprovalEdits items={data.edited} done={reload} />
+        </Section>
+      )}
+      {counts.links > 0 && (
+        <Section id="todo-links" title={t('gui.todo.links')} count={counts.links}>
+          <p class="muted small">{t('gui.todo.linksHint')}</p>
+          <LinkProposals items={data.links} done={reload} />
         </Section>
       )}
       {(counts.ai > 0 || data.aiOutside > 0) && (
@@ -3313,8 +3326,12 @@ function ApprovalEdits({ items, done }: { items: Todo['edited']; done: () => voi
   return (
     <ul class="plain">
       {items.map(c => {
-        // 제목은 frontmatter에 있어 본문 diff에 안 보이므로, 바뀌었을 때만 첫 줄로 보인다
-        const text = (x: { title: string; body: string }) => (c.before && c.before.title !== c.after.title ? `title: ${x.title}\n\n` : '') + x.body;
+        // 제목·covers는 frontmatter에 있어 본문 diff에 안 보이므로, 바뀌었을 때만 첫 줄들로 보인다
+        const coversChanged = !!c.before?.covers && c.before.covers.join('\n') !== (c.after.covers ?? []).join('\n');
+        const text = (x: ApprovedContent) =>
+          (c.before && c.before.title !== c.after.title ? `title: ${x.title}\n\n` : '') +
+          (coversChanged ? `covers:\n${(x.covers ?? []).map(k => `- ${k}`).join('\n')}\n\n` : '') +
+          x.body;
         return (
           <li key={c.docId}>
             <DocLink doc={{ id: c.docId, title: c.title }} /> <span class="muted small">{t('gui.todo.editedSince', { date: c.approvedAt })}</span>
@@ -3326,6 +3343,40 @@ function ApprovalEdits({ items, done }: { items: Todo['edited']; done: () => voi
           </li>
         );
       })}
+    </ul>
+  );
+}
+
+/** 연결 제안 (DEC-102): AI가 승인된 문서의 연결 대상을 더하거나 빼자고 한 것. 승인하면 문서의 covers가 바뀐다 */
+function LinkProposals({ items, done }: { items: LinkProposalView[]; done: () => void }) {
+  const target = (k: string, sign: '+' | '−', missing: boolean) => {
+    const at = k.indexOf('#');
+    const href = k.includes('*') ? undefined : at < 0 ? codeHref(k) : codeHref(k.slice(0, at), k.slice(at + 1));
+    return (
+      <li key={sign + k} class={sign === '+' ? 'link-add' : 'link-remove'}>
+        {sign} {href ? <a class="code-link" href={href}><code>{k}</code></a> : <code>{k}</code>}
+        {missing && <span class="muted small"> — {t('gui.todo.linksMissing')}</span>}
+      </li>
+    );
+  };
+  return (
+    <ul class="plain">
+      {items.map(p => (
+        <li key={p.id}>
+          <DocLink doc={{ id: p.doc, title: p.title }} /> <span class="muted small">{p.id} · {p.at}</span>
+          <ul class="plain link-change">
+            {p.add.map(k => target(k, '+', p.missing.includes(k)))}
+            {p.remove.map(k => target(k, '−', false))}
+          </ul>
+          <div class="small">{p.reason}</div>
+          {p.stale && <p class="muted small">{t('gui.todo.linksStale')}</p>}
+          <div class="buttons">
+            {!p.stale && <ActionButton label={t('gui.action.acceptLinks')} kind="primary" run={() => post(`links/${enc(p.id)}/accept`, {})} done={done} />}
+            <TextAction label={t('gui.action.reject')} prompt={t('gui.prompt.rejectLinksReason')} required={false}
+              run={reason => post(`links/${enc(p.id)}/reject`, reason ? { reason } : {})} done={done} />
+          </div>
+        </li>
+      ))}
     </ul>
   );
 }

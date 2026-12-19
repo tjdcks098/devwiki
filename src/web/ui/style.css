@@ -6,6 +6,8 @@
   --border: #e5e7eb;
   --accent: #2563eb;
   --accent-text: #ffffff;
+  /* 본문 용어의 형광펜 배경. 어두운 화면에서는 같은 비율이 흐려 더 진하게 한다 */
+  --term-bg: color-mix(in srgb, var(--accent) 16%, transparent);
   --warn: #b45309;
   --warn-bg: #fef3c7;
   --danger: #b91c1c;
@@ -25,6 +27,7 @@
     --border: #2f343b;
     --accent: #60a5fa;
     --accent-text: #0b1220;
+    --term-bg: color-mix(in srgb, var(--accent) 30%, transparent);
     --warn: #fbbf24;
     --warn-bg: #3a2e12;
     --danger: #f87171;
@@ -574,8 +577,9 @@ ul.plain.stale-targets { margin: 6px 0 0 18px; }
 .usage-file ul.plain { margin: 2px 0 0; }
 .usage-file ul.plain > li { padding: 0; border: none; }
 /* 용어: 원문의 코드 이름을 말로 바꿔 보인다. 칩보다 가볍게 점선 밑줄만, 정의는 호버·초점 카드 */
-.term { position: relative; border-bottom: 1px dotted var(--muted); outline: none; }
-.term:hover, .term:focus-visible { border-bottom-color: var(--accent); }
+/* 본문 용어: 링크(강조색 글자)·코드 칩(회색 상자)과 헷갈리지 않게 형광펜 배경으로만 보인다. 호버·초점은 배경을 진하게 */
+.term { position: relative; padding: 0 2px; border-radius: 3px; background: var(--term-bg); outline: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.term:hover, .term:focus-visible { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 .term-card { display: none; position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; width: max-content; max-width: 22rem; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.25); font-size: 0.85rem; font-weight: normal; line-height: 1.45; white-space: normal; }
 .term:hover > .term-card, .term:focus-within > .term-card { display: block; }
 .term-card code { font-size: 0.78rem; }
@@ -729,3 +733,9 @@ kbd { display: inline-block; min-width: 1.4em; padding: 1px 5px; border: 1px sol
 .working-note > .usage-toggle { margin-bottom: 6px; }
 .sym-counts { display: inline-flex; gap: 3px; vertical-align: middle; }
 .sym-removed { margin: 0 0 6px; }
+
+/* 연결 제안: 더하는 대상과 빼는 대상 (DEC-102) */
+ul.plain.link-change { margin: 6px 0; }
+ul.plain.link-change > li { padding: 2px 0; border: none; }
+.link-change .link-add { color: var(--ok); }
+.link-change .link-remove { color: var(--danger); }

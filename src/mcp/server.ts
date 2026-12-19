@@ -27,6 +27,7 @@ import {
   resolveStaleLinks,
   searchIntentDocs,
   writeIntentDoc,
+  proposeLinkChange,
   writeWikiReport,
   type Wiki,
   describeCoverIssue,
@@ -156,6 +157,30 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         // 본문에 쓴 코드 이름 중 용어가 없는 것: 등록해야 GUI가 사람이 읽는 말로 보인다
         const untermed = input.body ? untermedCodeNames(wiki, input.body) : [];
         if (untermed.length) parts.push('', t('mcp.untermed', { names: untermed.slice(0, 10).map(n => `\`${n}\``).join(', ') }));
+        return parts.join('\n');
+      })(),
+  );
+
+  server.registerTool(
+    'wiki_propose_link',
+    {
+      description: t('mcp.tool.proposeLink'),
+      annotations: WRITES,
+      inputSchema: z.object({
+        id: z.string().min(1).describe(t('mcp.arg.linkDoc')),
+        add: z.array(z.string()).optional().describe(t('mcp.arg.linkAdd')),
+        remove: z.array(z.string()).optional().describe(t('mcp.arg.linkRemove')),
+        reason: z.string().min(1).describe(t('mcp.arg.linkReason')),
+      }),
+    },
+    input =>
+      run('wiki_propose_link', () => {
+        const r = proposeLinkChange(wiki, { doc: input.id, add: input.add ?? [], remove: input.remove ?? [], reason: input.reason }, new Date(), 'mcp');
+        const counts = { id: r.docId, added: r.added.length, removed: r.removed.length };
+        const parts = [r.proposalId ? t('mcp.linkProposed', { ...counts, proposal: r.proposalId }) : t('mcp.linkApplied', counts)];
+        if (r.skipped.length) parts.push(t('mcp.linkSkipped', { items: r.skipped.join(', ') }));
+        // 찾지 못한 대상도 적은 대로 둔다(앞으로 만들 코드일 수 있다). 고칠 수 있게 이유와 후보를 알린다
+        if (r.coverIssues.length) parts.push('', ...r.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`));
         return parts.join('\n');
       })(),
   );

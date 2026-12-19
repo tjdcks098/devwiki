@@ -39,6 +39,11 @@ import {
   type Report,
   type RefreshResult,
   type Wiki,
+  acceptLinkProposal,
+  rejectLinkProposal,
+  listLinkProposals,
+  syncFallbackFiles,
+  isLinkProposalId,
 } from '../core/api.ts';
 import type { MessageKey, Translate } from '../core/i18n/index.ts';
 import { installPostCommit, uninstallPostCommit } from '../git/install.ts';
@@ -139,6 +144,7 @@ const initCommand: Command = {
     for (const file of result.created) ctx.out(ctx.t('init.created', { path: file }));
     for (const file of result.kept) ctx.out(ctx.t('init.kept', { path: file }));
     reportRefresh(ctx, result);
+    for (const file of result.fallback) ctx.out(ctx.t('fallback.written', { file }));
     tryRegister(ctx, ctx.root);
     ctx.out(ctx.t('init.done', { root: ctx.root }));
     if (mode === 'light' || mode === 'full') {
@@ -194,6 +200,7 @@ const updateCommand: Command = {
   run: (ctx, _values, positionals) =>
     withWiki(ctx.root, async wiki => {
       reportRefresh(ctx, await refreshWiki(wiki, positionals.length > 0 ? { paths: positionals } : {}));
+      for (const file of syncFallbackFiles(wiki)) ctx.out(ctx.t('fallback.written', { file }));
       return EXIT.ok;
     }),
 };
@@ -216,6 +223,8 @@ const statusCommand: Command = {
       const requests = listRequests(wiki).filter(r => r.status === 'open');
       if (requests.length) ctx.out(ctx.t('status.requests', { count: requests.length, items: listSome(requests.map(r => `${r.id} ${r.text}`), ctx.t) }));
       if (i.proposals.length) ctx.out(ctx.t('status.proposals', { items: listSome(i.proposals, ctx.t) }));
+      const links = listLinkProposals(wiki);
+      if (links.length) ctx.out(ctx.t('status.links', { items: listSome(links.map(p => `${p.id} ${p.doc}`), ctx.t) }));
       if (i.stale.length) ctx.out(ctx.t('status.stale', { items: listSome(i.stale.map(issue), ctx.t) }));
       if (i.broken.length) ctx.out(ctx.t('status.broken', { items: listSome(i.broken.map(issue), ctx.t) }));
       if (i.warnings.length) {
@@ -453,6 +462,11 @@ const acceptCommand: Command = {
         return EXIT.usage;
       }
       for (const id of positionals) {
+        if (isLinkProposalId(id)) {
+          acceptLinkProposal(wiki, id, new Date(), 'cli');
+          ctx.out(ctx.t('links.cli.accepted', { id }));
+          continue;
+        }
         const w = acceptIntentDoc(wiki, id, new Date(), 'cli');
         ctx.out(ctx.t('accept.done', { id, path: w.path }));
       }
@@ -473,7 +487,9 @@ const rejectCommand: Command = {
         ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.reject.args') }));
         return EXIT.usage;
       }
-      rejectIntentDoc(wiki, id, typeof values['reason'] === 'string' ? values['reason'] : '', new Date(), 'cli');
+      const reason = typeof values['reason'] === 'string' ? values['reason'] : '';
+      if (isLinkProposalId(id)) rejectLinkProposal(wiki, id, reason, new Date(), 'cli');
+      else rejectIntentDoc(wiki, id, reason, new Date(), 'cli');
       ctx.out(ctx.t('reject.done', { id }));
       return EXIT.ok;
     }),

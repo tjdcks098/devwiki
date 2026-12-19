@@ -25,6 +25,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 | `wiki_tasks_add` | AI 작업 큐에 담기. `explain`은 경로(디렉터리면 export된 심볼 중 주석이 없거나 사용자 언어가 아닌 것만, 파일·`파일#심볼`이면 그것), `bootstrap`은 초기 적재 갈래 `part`(intent·decisions·topics, 없으면 셋). 사용자가 설명·적재를 부탁할 때 쓴다([[DEC-087]] 제안) |
 | `wiki_tasks_next` | 다음 작업 꺼내기(읽기 전용, 초기 적재 먼저). 할 일, 시그니처·기존 주석·본문 또는 자료 목록·기존 문서, 제출 방법이 함께 온다. 사용자가 처리를 요청할 때만 부른다 |
 | `wiki_task_submit` | 결과 제출. 설명은 `explanations`(심볼 → 설명, 빠진 심볼은 작업에 남고 작업에 없는 것은 받지 않음), 적재는 제안을 마친 뒤 `note`. 적재 제안은 `wiki_propose`에 `task`로 작업 ID를 주면 머리말 `origin: bootstrap`이 붙는다 |
+| `wiki_propose_link` | 이미 있는 문서의 연결 대상(covers)을 더하거나 뺀다(`reason` 필수). 사람이 승인한 비전·목표·비목표·결정·마일스톤은 연결 제안(LINK-NNN, `.devwiki/link-proposals.yaml`)으로 담겨 사람이 승인할 때 반영되고, 나머지는 바로 반영된다. 찾지 못한 대상은 적은 대로 두고 이유를 덧붙인다(`src/core/intent/linkProposals.ts`, [[DEC-102]] 제안) |
 | `wiki_resolve_stale` | stale 해소(메모 필수) |
 | `wiki_request_add` / `wiki_request_update` | 요청 목록(추가할 때 마일스톤을 붙일 수 있음) |
 | `wiki_milestone` | 승인된 마일스톤의 진행 기록(note 필수). `done: true`면 완료를 제안하고 사람이 확정한다 |
@@ -38,12 +39,13 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 `src/core/api.t
 
 ## CLI (`src/cli/commands.ts`)
 
-`init`, `update`, `status`, `brief`, `context`, `mcp`, `hooks`, `serve`, `app`·`hub`·`projects`(GUI 런처와 프로젝트 목록 → [[GUI#앱과 허브]]), `accept`, `reject`, `resolve`, `log`, `report`, `migrate`(기존 문서 옮기기 → [[위키 페이지#기존 문서 옮기기]]), `tasks`(AI 작업 큐: `list`·`clear`·`add explain [경로]`·`add bootstrap [갈래] [경로]`). `devwiki init`이 `.devwiki/`를 만들고(모드 `light`는 의도·주제 적재, `full`(기본)은 과거 결정 적재와 자동 선별 설명까지 큐에 담고 처리 요청 방법을 알린다, `code-only`는 담지 않는다), `devwiki hooks install`이 Claude Code hook과 git post-commit을 넣는다.
+`init`, `update`, `status`, `brief`, `context`, `mcp`, `hooks`, `serve`, `app`·`hub`·`projects`(GUI 런처와 프로젝트 목록 → [[GUI#앱과 허브]]), `accept`, `reject`(문서 ID 또는 연결 제안 `LINK-NNN`), `resolve`, `log`, `report`, `migrate`(기존 문서 옮기기 → [[위키 페이지#기존 문서 옮기기]]), `tasks`(AI 작업 큐: `list`·`clear`·`add explain [경로]`·`add bootstrap [갈래] [경로]`). `devwiki init`이 `.devwiki/`를 만들고(모드 `light`는 의도·주제 적재, `full`(기본)은 과거 결정 적재와 자동 선별 설명까지 큐에 담고 처리 요청 방법을 알린다, `code-only`는 담지 않는다), `devwiki hooks install`이 Claude Code hook과 git post-commit을 넣는다.
 
 ## 설치되는 것
 
 - Claude Code hook: `.claude/settings.local.json`에 DevWiki 항목(명령의 `--devwiki` 표식)만 넣고 뺀다(`src/hooks/install.ts`). `command`가 없는 형식(prompt·agent·http)의 hook과 모르는 모양의 그룹은 사용자 것이라 그대로 둔다([[DEC-100]] 제안). 시작 지연을 줄이려고 CLI와 다른 가벼운 진입점을 쓴다.
 - git post-commit: 기존 hook은 그대로 두고 표식 사이 블록만 넣는다. 커밋을 막지 않게 백그라운드로 인덱스를 갱신한다(`src/git/install.ts`).
+- AI 지시 파일(파일 폴백): 설정 `fallback.files`(기본 `AGENTS.md`)의 표식(`<!-- devwiki:begin -->`~`<!-- devwiki:end -->`) 사이에 짧은 지시문과 비전·비목표·목표·must 결정 제목(20개까지, `FALLBACK_DECISIONS_MAX`)을 쓴다. hook을 지원하지 않는 AI 도구도 방향을 보게 하려는 것이다. `init`·`update`와 문서를 쓰는 동작(`syncIntentDocs`) 때 맞추고, 표식 밖은 그대로 두며, 내용이 같으면 쓰지 않는다. 지시 파일은 색인과 hook 대상에서 뺀다(`indexExclude`, `src/core/render/fallback.ts`, [[DEC-103]] 제안).
 - 배포 패키지의 `prepare`(`scripts/prepare.mjs`)는 개발용 체크아웃에서만 문법을 복사하고 빌드한다. 설치된 쪽에서는 아무것도 하지 않는다.
 
 ## 정한 것

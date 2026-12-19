@@ -15,6 +15,7 @@ created_at: 2026-12-18
 
 - 결정 등은 frontmatter `covers`에 적은 것만 연결이다: 파일 경로, glob(`src/auth/**`), 심볼(`src/a.ts#Class.method`).
 - 주제 페이지는 `covers`에 더해 본문의 코드 링크도 연결로 읽는다(`src/core/wiki/refs.ts#bodyCovers`). 인라인 코드의 경로는 루트 기준, Markdown 링크는 문서 위치 기준이다. 처음 연결은 인덱스에 있는 파일만 하고, 한 번 연결된 대상은 지워져도 broken으로 남는다.
+- 이미 있는 문서의 covers는 `wiki_propose_link`로 더하거나 뺀다. 사람이 승인한 문서는 연결 제안으로 담겨 검토 탭에서 승인할 때 반영되고, 주제 페이지 등은 바로 반영된다. 끊긴 연결은 옛 대상을 빼고 이동 후보를 더하는 제안 하나로 옮긴다(`src/core/intent/linkProposals.ts`, [[DEC-102]] 제안).
 - 문서를 쓸 때 covers 중 지금 없는 대상은 적은 대로 저장하되 이유와 후보를 알린다([[DEC-054]] 제안). 이유는 파일 없음·glob에 맞는 파일 없음·심볼을 읽지 못하는 언어·심볼 없음 넷이다(`src/core/link/links.ts#missingReason`). `wiki_propose` 응답, 편집 뒤 알림([[DEC-055]] 제안), 할 일 탭의 끊긴 연결이 같은 판정(`src/core/link/links.ts#coverIssue`)을 쓴다.
 - 모든 문서는 본문이 값을 인용한 상수 이름도 연결로 읽는다(값 인용, 출처 `value`, `src/core/wiki/refs.ts#bodyConstRefs`, [[DEC-081]] 제안). 인라인 코드의 밑줄 있는 대문자 이름(`CAMP_RANGE`, `life::CAMP_RANGE`)을 색인 심볼로 푼다. 같은 이름이 여럿이면 `mod::` 단서, covers 안, 전에 연결한 것 순으로 고르고, 그래도 여럿이면 문서 경고를 낸다. 색인에 없는 이름은 비슷한 이름과 함께 문서 경고로 알리되, 코드 파일 본문에 나오는 이름(환경 변수 등)은 빼고 본다(`src/core/wiki/refs.ts#constRefWarnings`).
 

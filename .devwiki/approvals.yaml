@@ -2,266 +2,362 @@
 # 승인 뒤 제목·본문이 바뀌면 GUI 검토 탭의 "승인 뒤 바뀐 문서"에 올라갑니다.
 
 DEC-001:
-  hash: 9e8c6f1c44f64c3a
+  hash: 96777fd968a0cf9e
   at: 2026-12-19
+  v: 2
 DEC-003:
-  hash: edcb5e46690367c6
+  hash: 13ad892458243602
   at: 2026-12-19
+  v: 2
 DEC-004:
-  hash: 9bf18e677f48503e
+  hash: a00968c716020733
   at: 2026-12-19
+  v: 2
 DEC-005:
-  hash: 2a6cdee4ad6ed4bc
+  hash: 3fac60d33e7cfb31
   at: 2026-12-19
+  v: 2
 DEC-007:
-  hash: 67348e23b5d63a54
+  hash: cf7c10c4045e33b0
   at: 2026-12-19
+  v: 2
 DEC-008:
-  hash: 63f6974520453f1c
+  hash: b251e1240cc85cfb
   at: 2026-12-19
+  v: 2
 DEC-009:
-  hash: a58b75d656ddf401
+  hash: 111ec3f8c07bdc95
   at: 2026-12-19
+  v: 2
 DEC-010:
-  hash: 663e695b70c360c7
+  hash: 05610239bdb424d8
   at: 2026-12-19
+  v: 2
 DEC-011:
-  hash: 631820f5f235b997
+  hash: 83c0ea62903ad86f
   at: 2026-12-19
+  v: 2
 DEC-012:
-  hash: a56b8921045f1154
+  hash: 7ea03f770bf52da1
   at: 2026-12-19
+  v: 2
 DEC-015:
-  hash: d5f44a857215bf0f
+  hash: 4f0693f1e98bc92b
   at: 2026-12-19
+  v: 2
 DEC-016:
-  hash: 5cc9143fbc1ac8c4
+  hash: e3a9d23bd6742324
   at: 2026-12-19
+  v: 2
 DEC-018:
-  hash: 73af939cef341f23
+  hash: d1c67219c398eaa4
   at: 2026-12-19
+  v: 2
 DEC-019:
-  hash: 63eded8f7f9cdbd5
+  hash: c502f62d180a5ce2
   at: 2026-12-19
+  v: 2
 DEC-020:
-  hash: 54561a1d768c8211
+  hash: e49700a4ffd9c6c6
   at: 2026-12-19
+  v: 2
 DEC-021:
-  hash: 1dd3c34d59429dbf
+  hash: 9333873855e5f355
   at: 2026-12-19
+  v: 2
 DEC-022:
-  hash: 5a0e5f36c492d54d
+  hash: 7c5925c7f7633ddb
   at: 2026-12-19
+  v: 2
 DEC-023:
-  hash: d6691133b765d4b4
+  hash: 8ed2f5a8333f1ff1
   at: 2026-12-19
+  v: 2
 DEC-024:
-  hash: 936cb6c8d6e1fefd
+  hash: 903379661cc85b6e
   at: 2026-12-19
+  v: 2
 DEC-025:
-  hash: 7b8f56f3c77ed786
+  hash: cbf38dd2aca90adb
   at: 2026-12-19
+  v: 2
 DEC-026:
-  hash: ea44c3a2ea5fe957
+  hash: b3faa8c37b8749ae
   at: 2026-12-19
+  v: 2
 DEC-029:
-  hash: 6e58eca06680fa19
+  hash: b7353d825b82a9bc
   at: 2026-12-19
+  v: 2
 DEC-032:
-  hash: 71ad8f8a481b2726
+  hash: 86e55ce0fbb28f93
   at: 2026-12-19
+  v: 2
 DEC-035:
-  hash: 640b6ebb39105264
+  hash: 53aa767074954dc3
   at: 2026-12-19
+  v: 2
 DEC-037:
-  hash: 2c6288ae8d3c86ab
+  hash: 27c8f72febd595de
   at: 2026-12-19
+  v: 2
 DEC-038:
-  hash: 90f24598774be5fc
+  hash: aa17cda8f09a135a
   at: 2026-12-19
+  v: 2
 DEC-039:
-  hash: 476fe7cf1cc3be41
+  hash: 51544061da701616
   at: 2026-12-19
+  v: 2
 DEC-041:
-  hash: 69657b292afef969
+  hash: caec9b235844dcbd
   at: 2026-12-19
+  v: 2
 DEC-042:
-  hash: ccb06e27b1c81b91
+  hash: ee1a3f700f0fa678
   at: 2026-12-19
+  v: 2
 DEC-043:
-  hash: b8d96753ebee7209
+  hash: 16ce420c1c6b4fb7
   at: 2026-12-19
+  v: 2
 DEC-045:
-  hash: 11462f368757cace
+  hash: 39562edda8d45024
   at: 2026-12-19
+  v: 2
 DEC-046:
-  hash: b528095fdefee836
+  hash: 1ad4cabb01460a86
   at: 2026-12-19
+  v: 2
 DEC-049:
-  hash: 7a73fedc96946382
+  hash: 71f1f08d1764836f
   at: 2026-12-19
+  v: 2
 DEC-050:
-  hash: 85f09aa301fd8599
+  hash: b14a26a905fa9cb7
   at: 2026-12-19
+  v: 2
 DEC-051:
-  hash: ae69f9b93f7356c5
+  hash: 270781986f16523e
   at: 2026-12-19
+  v: 2
 DEC-052:
-  hash: c1539b4be29a5551
+  hash: 884bf873dfd227ef
   at: 2026-12-19
+  v: 2
 DEC-053:
-  hash: 19a211ae07dc1f34
+  hash: bebe3b3c3ecb9f16
   at: 2026-12-19
+  v: 2
 DEC-054:
-  hash: 104520e8b83c4e8d
+  hash: 2de85fbd61f09894
   at: 2026-12-19
+  v: 2
 DEC-055:
-  hash: 73ad665688d2227d
+  hash: ff8459057f6c03ad
   at: 2026-12-19
+  v: 2
 DEC-057:
-  hash: cff0eeefb9668cd5
+  hash: f1f2e25e7bf2d4a0
   at: 2026-12-19
+  v: 2
 DEC-058:
-  hash: 24f3c97ee1981b34
+  hash: 463fd7ec47400753
   at: 2026-12-19
+  v: 2
 DEC-061:
-  hash: 042d7ec10a71ca1a
+  hash: 42e158ee3dd5d2b4
   at: 2026-12-19
+  v: 2
 DEC-062:
-  hash: 547459b0c88ad63e
+  hash: c0e199981076f3d4
   at: 2026-12-19
+  v: 2
 DEC-063:
-  hash: f3f98b59fb9eae75
+  hash: 460a5f8f8f2c66df
   at: 2026-12-19
+  v: 2
 DEC-064:
-  hash: 480ea6cc469944cf
+  hash: 29b7daa64013be81
   at: 2026-12-19
+  v: 2
 DEC-065:
-  hash: ea5af35d62f471c8
+  hash: a8ae5d2f0817ad40
   at: 2026-12-19
+  v: 2
 DEC-066:
-  hash: 066750df7460a167
+  hash: 951faec48a86ee02
   at: 2026-12-19
+  v: 2
 DEC-069:
-  hash: eb84025d16f1f73b
+  hash: 659208a2b5ca429c
   at: 2026-12-19
+  v: 2
 DEC-072:
-  hash: d119b6e5fc59103c
+  hash: 859482c02789619e
   at: 2026-12-19
+  v: 2
 DEC-074:
-  hash: 65ebe92dd2d4141d
+  hash: 05d38e54e02f654a
   at: 2026-12-19
+  v: 2
 DEC-075:
-  hash: bfa66695e5287dc4
+  hash: 64cee4439c4fb9a7
   at: 2026-12-19
+  v: 2
 DEC-076:
-  hash: d502e4a30fbfa1a3
+  hash: a72ce2ede20a1fc1
   at: 2026-12-19
+  v: 2
 DEC-077:
-  hash: a24a5efd5f872cb6
+  hash: e0e97cf5a0f3c654
   at: 2026-12-19
+  v: 2
 DEC-078:
-  hash: 1d944c5c6a8dab6f
+  hash: bc22ce8210adedd7
   at: 2026-12-19
+  v: 2
 DEC-079:
-  hash: a7f29d237471e0c6
+  hash: 447a9c5d41fa5362
   at: 2026-12-19
+  v: 2
 DEC-080:
-  hash: 0e5c99d54abc846f
+  hash: 2138e5da720d3d61
   at: 2026-12-19
+  v: 2
 DEC-081:
-  hash: 18e69c435aeb1444
+  hash: d65c510205e21ed5
   at: 2026-12-19
+  v: 2
 DEC-082:
-  hash: 20c03268bfc179cd
+  hash: 112396da292267e7
   at: 2026-12-19
+  v: 2
 DEC-083:
-  hash: 6342e0b3e6795d54
+  hash: d82ab9746dbf50bb
   at: 2026-12-19
+  v: 2
 DEC-084:
-  hash: 4612f32ef75d6c16
+  hash: ccb9f40b13621d79
   at: 2026-12-19
+  v: 2
 DEC-085:
-  hash: a709b616d7703a76
+  hash: 9aa5fb2b5063be76
   at: 2026-12-19
-DEC-086:
-  hash: 0fc5c9403643b3f0
-  at: 2026-12-19
+  v: 2
 DEC-087:
-  hash: 8de8fd852a80681d
+  hash: fa8ea19e124deda7
   at: 2026-12-19
+  v: 2
 DEC-088:
-  hash: 456f79dcf7ea1701
+  hash: 25c3e12d4c716ed1
   at: 2026-12-19
+  v: 2
 DEC-089:
-  hash: 0e01b1bee43b19d3
+  hash: 7fb1907231f7d9dd
   at: 2026-12-19
+  v: 2
 DEC-090:
-  hash: d6a9dc1a16d4f800
+  hash: 596fcc9e4434a501
   at: 2026-12-19
+  v: 2
 DEC-091:
-  hash: 2d7d1df47b6244c7
+  hash: 3a07ba321e93a24f
   at: 2026-12-19
+  v: 2
 DEC-092:
-  hash: d051074e1b5983e6
+  hash: aa462b552bf0d829
   at: 2026-12-19
+  v: 2
 DEC-093:
-  hash: 868d1e83dbb42948
+  hash: e546bbe96b7572c1
   at: 2026-12-19
+  v: 2
 DEC-094:
-  hash: e957e8b17ccf02f2
+  hash: 000f0e857383c54e
   at: 2026-12-19
+  v: 2
 DEC-095:
-  hash: a8a820d12b11ffb0
+  hash: e9595d5aad24483b
   at: 2026-12-19
+  v: 2
 DEC-096:
-  hash: 3cc0e41b7f12b1e5
+  hash: bd55f090ee56043d
   at: 2026-12-19
+  v: 2
 DEC-097:
-  hash: a7021b144c63a6ad
+  hash: 33e2cb7039e60878
   at: 2026-12-19
+  v: 2
 DEC-098:
-  hash: 3590698a7a216c28
+  hash: f8e358624109d5b2
   at: 2026-12-19
+  v: 2
 DEC-099:
-  hash: f7be0c184e986539
+  hash: e811b93269a3e68b
   at: 2026-12-19
+  v: 2
 DEC-100:
-  hash: 0975ab40e080f59e
+  hash: 8ebca177d2ca1271
   at: 2026-12-19
+  v: 2
 DEC-101:
-  hash: 3f8799d2b6c92edb
+  hash: 1c99bdb31e021969
   at: 2026-12-19
+  v: 2
+DEC-102:
+  hash: e753682a64384eee
+  at: 2026-12-19
+  v: 2
+DEC-103:
+  hash: f7b00a9dcb6eb5e1
+  at: 2026-12-19
+  v: 2
+DEC-104:
+  hash: 51ab99f12cd11a93
+  at: 2026-12-19
+  v: 2
 GOAL-001:
-  hash: fc10d3ac11770b53
+  hash: 82b6fd5948362ba0
   at: 2026-12-19
+  v: 2
 GOAL-002:
-  hash: f8b09faa958d84a4
+  hash: a5f26e6464fd5ef3
   at: 2026-12-19
+  v: 2
 GOAL-003:
-  hash: a6052d0f4f9bffa2
+  hash: b67b1b8fd6f4a81c
   at: 2026-12-19
+  v: 2
 GOAL-004:
-  hash: b31d4ebc90e9b90f
+  hash: b3f6e7fd44bc8be4
   at: 2026-12-19
+  v: 2
 MS-002:
-  hash: e2a9a675bd746c48
+  hash: 7ed2dc2c8b4b2e2e
   at: 2026-12-19
+  v: 2
 MS-003:
-  hash: e65f8d8086ac788e
+  hash: e3b2910310ddf67e
   at: 2026-12-19
+  v: 2
 MS-004:
-  hash: 1f4a63b03019a61f
+  hash: 0c102b1c6952dfa1
   at: 2026-12-19
+  v: 2
 MS-005:
-  hash: 52ad0f024ec1765b
+  hash: 5614e5cde6af2225
   at: 2026-12-19
+  v: 2
 NOGO-001:
-  hash: a8c0f76ad7ea69b9
+  hash: 70c90d30fd376821
   at: 2026-12-19
+  v: 2
 NOGO-002:
-  hash: 38eed96cb9ae0344
+  hash: fdef8335537665c9
   at: 2026-12-19
+  v: 2
 VISION:
-  hash: 6f263b43539f612e
+  hash: 67c0971bba7ce1e5
   at: 2026-12-19
+  v: 2

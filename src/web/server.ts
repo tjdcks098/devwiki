@@ -73,6 +73,8 @@ import {
   resolveStaleLinks,
   watchWiki,
   type Wiki,
+  acceptLinkProposal,
+  rejectLinkProposal,
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
@@ -237,6 +239,15 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       return closeUserRequest(wiki, id, { status, by: 'human', ...(note ? { note } : {}) });
     }
     if (resource === 'requests' && id && action === 'reopen') return reopenUserRequest(wiki, id);
+    // 연결 제안: 승인하면 문서의 covers가 바뀐다 (DEC-102)
+    if (resource === 'links' && id && action === 'accept') {
+      acceptLinkProposal(wiki, id, new Date(), 'gui');
+      return { ok: true };
+    }
+    if (resource === 'links' && id && action === 'reject') {
+      rejectLinkProposal(wiki, id, str(body['reason']) ?? '', new Date(), 'gui');
+      return { ok: true };
+    }
     // 승인 뒤 직접 바뀐 문서: 받아들이거나 되돌린다 (DEC-095)
     if (resource === 'approvals' && id && (action === 'confirm' || action === 'revert')) {
       if (action === 'confirm') confirmApprovalEdit(wiki, id);

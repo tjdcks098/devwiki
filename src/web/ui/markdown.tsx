@@ -1,5 +1,5 @@
 // 의도 문서용 작은 Markdown 렌더러: 제목, 문단, 목록, 인용, 코드 블록, 인라인 코드·굵게·링크, 위키 링크([[..]]).
-// 인라인 코드가 용어집에 있는 코드 이름이면 사람이 읽는 말로 바꿔 보이고(점선 밑줄, 호버하면 정의), 뒤 조사를 그 말에 맞춘다.
+// 인라인 코드가 용어집에 있는 코드 이름이면 사람이 읽는 말로 바꿔 보이고(형광펜 배경, 호버하면 정의), 뒤 조사를 그 말에 맞춘다.
 // HTML 문자열을 만들지 않고 Preact 요소를 직접 만든다. 그래서 문서에 어떤 글자가 들어 있어도 스크립트로 실행되지 않는다.
 import { createContext, type ComponentChildren, type VNode } from 'preact';
 import { useContext } from 'preact/hooks';
@@ -16,7 +16,7 @@ export interface GlossaryView {
 export const GlossaryContext = createContext<GlossaryView>({ terms: new Map(), gotoLabel: '' });
 
 /**
- * 용어: 말을 점선 밑줄로 보이고, 호버·초점을 받으면 정의·코드 이름·코드 보기 링크를 띄운다.
+ * 용어: 말을 형광펜 배경으로 보이고, 호버·초점을 받으면 정의·코드 이름·코드 보기 링크를 띄운다.
  * 원문은 코드 이름이라 복사하거나 검색할 때를 위해 title에 코드 이름을 둔다
  */
 export function TermText({ item, gotoLabel }: { item: GlossaryItem; gotoLabel: string }) {

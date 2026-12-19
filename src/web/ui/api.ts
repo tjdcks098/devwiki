@@ -310,6 +310,8 @@ export interface Overview {
   aiUnconfirmed: number;
   /** 승인 뒤 직접 바뀐 문서 수 */
   edited: number;
+  /** 사람의 승인을 기다리는 연결 제안 수 */
+  linkProposals: number;
   /** AI가 완료를 제안해 확정을 기다리는 마일스톤 수 */
   milestonesReview: number;
   reconfirm: number;
@@ -348,15 +350,38 @@ export interface Todo {
   crowded: { target: string; docs: string[] }[];
   crowdedMin: number;
   reconfirm: ReconfirmView;
-  /** 승인 뒤 제목·본문이 직접 바뀐 문서. before가 null이면 승인 때 본문을 인덱스에서 잃었다 */
+  /** 승인 뒤 제목·본문·covers가 직접 바뀐 문서. before가 null이면 승인 때 본문을 인덱스에서 잃었다 */
   edited: {
     docId: string;
     title: string;
     type: string;
     approvedAt: string;
-    before: { title: string; body: string } | null;
-    after: { title: string; body: string };
+    before: ApprovedContent | null;
+    after: ApprovedContent;
   }[];
+  /** 사람의 승인을 기다리는 연결 제안 (DEC-102) */
+  links: LinkProposalView[];
+}
+
+/** 승인 때(또는 지금)의 제목·본문·covers. covers가 없으면 covers를 넣기 전에 담은 기준점이다 */
+export interface ApprovedContent {
+  title: string;
+  body: string;
+  covers?: string[];
+}
+
+export interface LinkProposalView {
+  id: string;
+  doc: string;
+  title: string;
+  add: string[];
+  remove: string[];
+  reason: string;
+  at: string;
+  /** 문서가 대체·폐기돼 승인할 수 없다 */
+  stale: boolean;
+  /** 더할 대상 중 지금 코드에서 찾지 못한 것 */
+  missing: string[];
 }
 
 interface LifeDocInfo {

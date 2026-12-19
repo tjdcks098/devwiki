@@ -81,7 +81,9 @@ import {
   type LifecycleCtx,
   type QueueItem,
 } from './lifecycle/reconfirm.ts';
-import { approvalChanges, confirmApprovalChange, forgetApprovals, revertApprovalChange, type ApprovalChange } from './intent/approvals.ts';
+import { approvalChanges, confirmApprovalChange, forgetApprovals, hasApprovalChange, rebaseApproval, revertApprovalChange, type ApprovalChange } from './intent/approvals.ts';
+import { changeLinks, loadLinkProposals, needsLinkApproval, planAccept, takeLinkProposal, writeCovers, type LinkChangeInput, type LinkProposal } from './intent/linkProposals.ts';
+import { renderFallback, writeFallbackFile } from './render/fallback.ts';
 import { confirmMilestone, currentMilestoneId, milestoneRows, updateMilestone, type MilestoneRow, type MilestoneUpdate } from './intent/milestones.ts';
 import type { MilestoneProgress } from './intent/model.ts';
 import type { DocWarning } from './intent/parse.ts';
@@ -111,14 +113,18 @@ export interface SkeletonResult {
   kept: string[];
 }
 
-export interface InitResult extends SkeletonResult, RefreshResult {}
+export interface InitResult extends SkeletonResult, RefreshResult {
+  /** 관리 구역을 쓴 AI 지시 파일 (루트 기준) */
+  fallback: string[];
+}
 
 /** .devwiki/ 골격을 만들고 첫 전체 스캔과 의도 문서 동기화를 한다. */
 export async function initWiki(root: string): Promise<InitResult> {
   const skeleton = createWikiSkeleton(root);
   const wiki = openWiki(root);
   try {
-    return { ...skeleton, ...(await refreshWiki(wiki)) };
+    const refreshed = await refreshWiki(wiki);
+    return { ...skeleton, ...refreshed, fallback: syncFallbackFiles(wiki) };
   } finally {
     wiki.close();
   }
@@ -154,8 +160,14 @@ export type { IndexStatus, UpdateOptions, UpdateSummary };
 
 /** 코드 인덱스를 갱신한다. paths가 없으면 전체 스캔이다. */
 export function updateCodeIndex(wiki: Wiki, options: UpdateOptions = {}): Promise<UpdateSummary> {
-  return updateIndex({ root: wiki.root, db: wiki.db, exclude: wiki.config.exclude }, options);
+  return updateIndex({ root: wiki.root, db: wiki.db, exclude: indexExclude(wiki) }, options);
 }
+
+/**
+ * 색인과 hook이 다루지 않는 경로: 설정의 제외에 파일 폴백의 지시 파일을 더한다.
+ * 지시 파일은 DevWiki가 문서를 쓸 때 고치므로, 색인하면 그 직후의 hook이 셸이 바꾼 파일로 잡아 회고를 요구한다 (DEC-103)
+ */
+const indexExclude = (wiki: Wiki): string[] => [...wiki.config.exclude, ...wiki.config.fallback.files];
 
 export function getIndexStatus(wiki: Wiki): IndexStatus {
   return indexStatus(wiki.db);
@@ -186,7 +198,103 @@ export async function refreshWiki(wiki: Wiki, options: UpdateOptions = {}): Prom
 
 /** 의도 문서만 다시 읽어 인덱스와 연결 상태를 갱신한다. */
 export function syncIntentDocs(wiki: Wiki, now = new Date()): SyncResult {
-  return syncIntent(intentCtx(wiki), now);
+  const result = syncIntent(intentCtx(wiki), now);
+  // 문서를 쓰는 동작(승인·대체·폐기 등)은 모두 여기를 지나므로, 지시 파일의 방향 요약도 함께 맞춘다
+  syncFallbackFiles(wiki);
+  return result;
+}
+
+/**
+ * 파일 폴백 (DEC-103): 설정한 AI 지시 파일(기본 AGENTS.md)의 관리 구역을 지금 승인 문서로 맞춘다.
+ * 내용이 같으면 쓰지 않는다. hook을 부르는 일마다가 아니라 update와 문서를 쓰는 동작 때만 부른다.
+ * @returns 쓴 파일 (루트 기준)
+ */
+export function syncFallbackFiles(wiki: Wiki): string[] {
+  const files = wiki.config.fallback.files;
+  if (!files.length) return [];
+  const section = renderFallback(wiki.db, wiki.t);
+  return files.filter(f => writeFallbackFile(join(wiki.root, f), section));
+}
+
+// ── 연결 제안 (DEC-102) ────────────────────────────────────
+
+export type { LinkChangeInput, LinkProposal };
+
+/** 연결 제안 ID(LINK-NNN)인가. CLI의 accept·reject가 문서 ID와 가른다 */
+export const isLinkProposalId = (id: string): boolean => /^LINK-\d+$/.test(id);
+
+export interface LinkChangeResult {
+  docId: string;
+  /** applied: 바로 반영함, proposed: 사람의 승인을 기다림 */
+  status: 'applied' | 'proposed';
+  proposalId?: string;
+  added: string[];
+  removed: string[];
+  /** 이미 있어 더하지 않은 대상 */
+  skipped: string[];
+  /** 더한 대상 중 지금 코드에서 찾지 못한 것 */
+  coverIssues: CoverIssue[];
+}
+
+/**
+ * 문서의 연결 대상(covers)을 더하거나 뺀다. 사람이 승인한 비전·목표·비목표·결정·마일스톤은 제안으로 담아
+ * 검토 탭에서 사람이 승인할 때 반영하고, 주제 페이지·미결 결정·아직 제안인 문서 등은 바로 반영한다.
+ */
+export function proposeLinkChange(wiki: Wiki, input: LinkChangeInput, now = new Date(), source = 'api'): LinkChangeResult {
+  const { change, proposal } = changeLinks(wiki.paths, input, now, wiki.t('links.header'));
+  if (!proposal) syncIntentDocs(wiki, now);
+  logUsage(wiki.paths.usageLog, { type: 'link', action: proposal ? 'propose' : 'apply', id: change.doc.id, ...(proposal && { proposal: proposal.id }), source }, now);
+  return {
+    docId: change.doc.id,
+    status: proposal ? 'proposed' : 'applied',
+    ...(proposal && { proposalId: proposal.id }),
+    added: change.add.map(c => c.key),
+    removed: change.remove.map(c => c.key),
+    skipped: change.skipped,
+    coverIssues: change.add.flatMap(c => coverIssue(wiki.db, c) ?? []),
+  };
+}
+
+export interface LinkProposalView extends LinkProposal {
+  title: string;
+  /** 문서가 대체·거절·폐기됐거나 없어져 승인할 수 없다 (거절만 할 수 있음) */
+  stale: boolean;
+  /** 더할 대상 중 지금 코드에서 찾지 못한 것 */
+  missing: string[];
+}
+
+export function listLinkProposals(wiki: Wiki): LinkProposalView[] {
+  const docs = new Map(loadDocs(wiki.paths).docs.map(d => [d.id, d]));
+  return loadLinkProposals(wiki.paths.linkProposals).map(p => {
+    const doc = docs.get(p.doc);
+    return {
+      ...p,
+      title: doc?.title ?? p.doc,
+      stale: !doc || !needsLinkApproval(doc),
+      missing: p.add.filter(raw => { const c = parseCover(raw); return !c || !!coverIssue(wiki.db, c); }),
+    };
+  });
+}
+
+/**
+ * 사람이 연결 제안을 승인한다: 문서의 covers를 바꾸고 승인 기준점을 옮긴다.
+ * 그 문서에 확인하지 않은 직접 수정이 있으면 먼저 그것을 처리하게 한다 (기준점을 옮기면 그 수정이 묻히므로).
+ */
+export function acceptLinkProposal(wiki: Wiki, id: string, now = new Date(), source = 'api'): void {
+  const item = loadLinkProposals(wiki.paths.linkProposals).find(x => x.id === id);
+  if (!item) throw new DevWikiError('links.noProposal', { id });
+  if (hasApprovalChange(approvalCtx(wiki), item.doc)) throw new DevWikiError('links.pendingEdit', { id: item.doc });
+  const change = planAccept(wiki.paths, item);
+  if (change.add.length || change.remove.length) writeCovers(wiki.paths, change.doc, change.next);
+  takeLinkProposal(wiki.paths, id, wiki.t('links.header'));
+  syncIntentDocs(wiki, now);
+  rebaseApproval(approvalCtx(wiki), item.doc, now);
+  logUsage(wiki.paths.usageLog, { type: 'link', action: 'accept', id: item.doc, proposal: id, source }, now);
+}
+
+export function rejectLinkProposal(wiki: Wiki, id: string, reason: string, now = new Date(), source = 'api'): void {
+  const item = takeLinkProposal(wiki.paths, id, wiki.t('links.header'));
+  logUsage(wiki.paths.usageLog, { type: 'link', action: 'reject', id: item.doc, proposal: id, reason, source }, now);
 }
 
 /** 승인이 필요한 종류는 제안으로, 나머지는 바로 기록한다. 기록 후 동기화한다. */
@@ -335,6 +443,8 @@ export interface Overview {
   aiUnconfirmed: number;
   /** 승인 뒤 직접 바뀐 문서 수 (DEC-095) */
   edited: number;
+  /** 사람의 승인을 기다리는 연결 제안 수 */
+  linkProposals: number;
   milestonesReview: number;
   /** 재확인함 항목과 사람 확인을 기다리는 AI 재확인 기록 수 */
   reconfirm: number;
@@ -374,6 +484,8 @@ export interface Todo {
   reconfirm: ReconfirmView;
   /** 승인 뒤 제목·본문이 직접 바뀐 문서 (DEC-095) */
   edited: ApprovalChange[];
+  /** 사람의 승인을 기다리는 연결 제안 (DEC-102) */
+  links: LinkProposalView[];
 }
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
@@ -397,6 +509,7 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
     aiUnconfirmed: aiResolutions(intentCtx(wiki), wiki.config.review.watch).length,
     edited: approvalChanges(approvalCtx(wiki)).length,
+    linkProposals: loadLinkProposals(wiki.paths.linkProposals).length,
     milestonesReview: milestoneRows(wiki.db).filter(m => m.status === 'accepted' && m.progress === 'review').length,
     reconfirm: (r => r.queue.length + r.ai.length)(getReconfirm(wiki)),
     health: healthOf(wiki),
@@ -480,6 +593,7 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
     crowded: status.crowded,
     reconfirm: getReconfirm(wiki),
     edited: approvalChanges(approvalCtx(wiki)),
+    links: listLinkProposals(wiki),
   };
 }
 
@@ -1097,7 +1211,7 @@ const pushCtx = (wiki: Wiki, sessionId: string, now: Date): PushContext => ({
 function projectFile(wiki: Wiki, path: string): string | undefined {
   const rel = toRepoRelative(wiki.root, resolve(wiki.root, path));
   // '/'로 시작하면 다른 드라이브·UNC(\\host\share) 경로다
-  if (!rel || rel.startsWith('../') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel) || isExcluded(rel, wiki.config.exclude)) return undefined;
+  if (!rel || rel.startsWith('../') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel) || isExcluded(rel, indexExclude(wiki))) return undefined;
   return rel;
 }
 

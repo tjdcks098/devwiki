@@ -70,3 +70,15 @@ test('프로그램이 덧붙인 재확인 기록과 승인으로 바뀐 비전�
   await refreshWiki(wiki, { now: NOW });
   assert.deepEqual((await getTodo(wiki)).edited, [], '개정 승인은 기준점을 새로 잡는다');
 });
+
+test('covers를 넣기 전(판 없음)의 기준점은 문서가 그대로면 조용히 새 판으로 다시 잡는다', async () => {
+  const { wiki, id } = await accepted();
+  const { createHash } = await import('node:crypto');
+  const old = createHash('sha256').update('인증은 필수다\n# 인증은 필수다\n\n토큰을 검증한다.').digest('hex').slice(0, 16);
+  writeFileSync(wiki.paths.approvals, `${id}:\n  hash: ${old}\n  at: 2026-12-01\n`);
+  writeIntentDoc(wiki, { type: 'topic', title: '다른 문서', body: '동기화를 일으킨다' }, NOW);
+  assert.deepEqual((await getTodo(wiki)).edited, [], '판이 바뀌었다고 바뀐 문서로 오르지 않는다');
+  const text = readFileSync(wiki.paths.approvals, 'utf8');
+  assert.match(text, /v: 2/);
+  assert.match(text, /at: 2026-12-01/, '기준점을 잡은 날은 그대로 둔다');
+});

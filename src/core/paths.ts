@@ -25,6 +25,8 @@ export interface WikiPaths {
   reviews: string;
   /** 승인한 문서의 기준점 해시 (intent/approvals.ts) */
   approvals: string;
+  /** 사람의 승인을 기다리는 연결 제안 (intent/linkProposals.ts, 커밋) */
+  linkProposals: string;
   /** 용어집: 코드 이름 → 사람이 읽는 말 (glossary/glossary.ts) */
   glossary: string;
   /** 심볼 쉬운 말 설명 (tasks/explain.ts, 커밋) */
@@ -48,6 +50,7 @@ export function wikiPaths(root: string): WikiPaths {
     bootstrap: join(dir, 'proposals', 'bootstrap'),
     reviews: join(dir, 'reviews.yaml'),
     approvals: join(dir, 'approvals.yaml'),
+    linkProposals: join(dir, 'link-proposals.yaml'),
     glossary: join(dir, 'glossary.yaml'),
     explanations: join(dir, 'explanations.yaml'),
     tasks: join(dir, 'tasks.yaml'),

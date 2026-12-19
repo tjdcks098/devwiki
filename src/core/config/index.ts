@@ -35,6 +35,10 @@ export interface Config {
     /** GUI 서버 포트. auto면 프로젝트 경로로 정한 고정 포트를 쓴다 (바로가기·북마크 주소가 바뀌지 않게) */
     port: 'auto' | number;
   };
+  fallback: {
+    /** 관리 구역(지시문과 방향 요약)을 둘 AI 지시 파일 (루트 기준). hook이 없는 AI 도구용이다. 비우면 쓰지 않는다 (DEC-103) */
+    files: string[];
+  };
 }
 
 export const PUSH_MODES = ['inject', 'observe'] as const;
@@ -51,6 +55,7 @@ export const DEFAULT_CONFIG: Config = {
   describe: { exclude: ['**/*.lock', '**/package-lock.json', '**/pnpm-lock.yaml', '**/go.sum'] },
   review: { watch: [] },
   gui: { port: 'auto' },
+  fallback: { files: ['AGENTS.md'] },
 };
 
 export interface LoadedConfig {
@@ -95,6 +100,10 @@ export function loadConfig(file: string): LoadedConfig {
     'describe.exclude': (v, k) => { if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' }); },
     'review.watch': (v, k) => { if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' }); },
     'gui.port': (v, k) => { if (v !== 'auto' && !(isInt(v) && v > 0 && v <= 65535)) fail(k, { key: 'config.expected.port' }); },
+    // 루트 밖 파일을 고치지 않게 루트 기준 상대 경로만 받는다
+    'fallback.files': (v, k) => {
+      if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || !x || /^([a-zA-Z]:)?[\\/]/.test(x) || x.split(/[\\/]/).includes('..'))) fail(k, { key: 'config.expected.relativePaths' });
+    },
   };
 
   if (!isObject(raw)) fail('(root)', { key: 'config.expected.object' });
@@ -160,6 +169,11 @@ export function renderConfigTemplate(t: Translate): string {
     `# ${t('config.template.gui')}`,
     'gui:',
     `  port: ${d.gui.port}    # ${t('config.template.guiPort')}`,
+    '',
+    `# ${t('config.template.fallback')}`,
+    'fallback:',
+    '  files:',
+    ...d.fallback.files.map(p => `    - "${p}"`),
     '',
   ].join('\n');
 }

@@ -1,0 +1,384 @@
+# DevWiki 용어집: 코드 이름 → 사람이 읽는 말(term)과 정의(def), 다른 말(aliases).
+# 문서 본문에는 코드 이름을 백틱으로 쓰고, GUI가 이 말로 바꿔 보입니다. AI는 wiki_term 도구로 고칩니다.
+
+acceptExplanations:
+  term: 설명 받기
+  def: AI가 낸 심볼 쉬운 말 설명을 확인해 explanations.yaml에 담는다.
+acceptIntentDoc:
+  term: 문서 승인
+  def: 제안을 docs/로 옮기고 승인일을 적는다. 대체하는 문서가 있으면 옛 문서를 대체됨으로 바꾼다.
+acceptLinkProposal:
+  term: 연결 제안 승인
+  def: 사람이 연결 제안을 승인해 문서의 covers를 바꾸고 기준점을 옮긴다.
+activityFeed:
+  term: 최근 활동
+  def: 문서 상태 변화와 사람·AI 검토를 최신 순으로 모은 목록.
+addRequest:
+  term: 요청 기록
+  def: 사용자 요청을 요청 목록에 더한다.
+aiReconfirm:
+  term: AI 재확인
+  def: AI가 결정의 재확인 답(유지·영역 판단·사람에게 올림)을 기록한다.
+aiResolutions:
+  term: AI 해소 목록
+  def: AI가 해소했고 사람이 아직 확인하지 않은 검토 기록. 주요 코드에 걸린 것만 고를 수 있다.
+Applicability:
+  term: 영역 판단
+  def: 결정이 새 영역에 적용되는지(적용·예외)에 대한 판단.
+ApprovalEdits:
+  term: 승인 뒤 바뀐 문서
+  def: 승인 뒤 직접 바뀐 문서를 diff로 보고 받아들이거나 되돌리는 검토 탭 영역.
+bodyConstRefs:
+  term: 값 인용 풀기
+  def: 본문이 백틱으로 인용한 상수 이름을 색인 심볼로 이어 값 인용 연결을 만든다. 못 찾으면 경고한다.
+brokenKeys:
+  term: 끊긴 연결 목록
+  def: 지금 끊긴 연결들. 갱신 전에 잡아 두어 이번 편집이 끊은 것을 가른다.
+closeRequest:
+  term: 요청 닫기
+  def: 요청을 완료나 보류로 닫고 메모와 바뀐 파일을 남긴다.
+computeLinks:
+  term: 연결 계산
+  def: 문서마다 covers·본문 링크·값 인용을 대상 코드와 잇고, 검토 기록과 견줘 정상·stale·끊김을 정한다.
+coverIssue:
+  term: 연결 문제
+  def: 연결 대상이 색인에 없을 때 그 이유(파일 없음, 심볼 없음, 맞는 파일 없음 등).
+coversPath:
+  term: 연결 대상 맞춤
+  def: 파일 경로가 연결 대상(파일·glob·심볼)에 들어가는지 본다.
+CoverTarget:
+  term: 연결 대상
+  def: "문서가 다루는 코드 하나: 파일, glob, 심볼(경로#이름) 중 하나."
+createDoc:
+  term: 문서 만들기
+  def: 새 의도 문서를 쓴다. 승인이 필요한 종류는 proposals/에 제안으로, 나머지는 docs/에 바로 기록한다.
+createMcpServer:
+  term: MCP 서버
+  def: AI 도구가 쓰는 wiki_* 도구들을 갖춘 MCP 서버를 만든다.
+currentMilestones:
+  term: 지금 마일스톤
+  def: 승인된 마일스톤 가운데 진행 중이거나 다음 차례인 것.
+DataTable:
+  term: DB 표
+  def: 열 머리로 정렬하고 검색·필터하는 GUI 표.
+decide:
+  term: 판단 기록
+  def: push 판단을 사용 기록에 남기고, observe 모드면 출력할 글을 지운다.
+describeProjects:
+  term: 프로젝트 목록
+  def: 등록된 프로젝트와 각 GUI 서버가 떠 있는지.
+dirGraph:
+  term: 디렉터리 의존 그래프
+  def: 색인의 import 대상으로 디렉터리 사이 의존을 모은 그래프.
+DocChip:
+  term: 문서 칩
+  def: 종류 색 점과 ID·제목을 한 줄로 보이는 작은 문서 링크.
+docTable:
+  term: 문서 표
+  def: 결정·문서 탭 표의 행들.
+DocType:
+  term: 문서 종류
+  def: 의도 문서의 종류(vision, goal, decision, topic, milestone 등).
+ensureLine:
+  term: 줄 채우기
+  def: 줄 단위 파일(.gitignore 등)에 그 줄이 없으면 끝에 더한다.
+errorLines:
+  term: 못 읽은 줄
+  def: 파서가 읽지 못한 자리의 줄 번호. 일부만 파싱된 파일에서 사람이 확인하게 한다.
+extractDocRefs:
+  term: 문서 링크 뽑기
+  def: 본문의 [[ID]] 문서 링크 대상들을 처음 나온 순서로 뽑는다. 코드 안은 건너뛴다.
+ExtractedSymbol:
+  term: 뽑은 심볼
+  def: "파일에서 뽑은 심볼 하나: 이름, 완전한 이름, 종류, 줄 범위, 내용 해시."
+extractSymbols:
+  term: 심볼 뽑기
+  def: 파싱한 파일에서 함수·타입 등 심볼을 언어 모듈의 추출기로 뽑는다.
+FeedCard:
+  term: 활동 카드
+  def: "최근 활동 한 장: 종류·시각, 문서, 대상 코드, 메모."
+fileChanges:
+  term: 문서 파일 변경 시각
+  def: 문서 파일마다 마지막으로 바뀐 때와 작성자. git을 두 번만 부른다.
+fileDeps:
+  term: 파일 의존
+  def: 파일 하나가 쓰는 파일과 그 파일을 쓰는 파일.
+findUsages:
+  term: 쓰인 곳 찾기
+  def: 이름으로 그 코드가 쓰인 자리를 찾고, import로 이어진 것은 확인됨으로 표시한다.
+fromTop:
+  term: 루트 기준 경로로
+  def: git이 낸 저장소 최상위 기준 경로를 위키 루트 기준으로 바꾼다. 루트 밖이면 없음.
+getGlossary:
+  term: 용어집 보기
+  def: 용어집 항목과 각 코드 이름이 맞는 심볼 자리.
+getRecentFeed:
+  term: 최근 탭 목록
+  def: 페이지 변경과 문서 상태 변화·검토를 한 줄로 모은 최근 탭의 목록.
+gitChangedFiles:
+  term: git 변경 파일
+  def: "셸 명령 뒤 다시 확인할 파일: git이 바뀌었다고 하는 파일과 색인에 있지만 git이 모르는 파일."
+gitStatus:
+  term: git 상태 읽기
+  def: git status를 루트 기준 경로로 읽는다. 이름 바꿈의 원래 경로도 담는다.
+Glossary:
+  term: 용어집
+  def: 코드 이름 → 말·정의·다른 말. .devwiki/glossary.yaml에 둔다.
+GlossaryContext:
+  term: 화면 용어집
+  def: GUI가 백틱 코드 이름을 말로 바꿔 보이려고 나눠 쓰는 용어집.
+groupReviews:
+  term: 검토 묶기
+  def: 같은 날 같은 문서를 같은 주체가 같은 메모로 검토한 기록을 한 줄로 묶는다.
+hubCli:
+  term: 앱 CLI
+  def: 사람이 앱을 띄운 CLI. 허브·다른 프로젝트 서버를 이것으로 띄워 고정본 판에 묶이지 않게 한다.
+importTargets:
+  term: import 대상
+  def: 파일의 import·use·mod가 가리키는 저장소 안 파일들.
+indexExclude:
+  term: 색인 제외 목록
+  def: 설정의 제외에 지시 파일을 더한 것. 색인과 hook이 다루지 않는다.
+IntentDoc:
+  term: 의도 문서
+  def: "비전·목표·결정·주제 등 Markdown 문서 하나를 읽은 것: ID, 종류, 상태, 제목, covers, 본문."
+isBinaryContent:
+  term: 이진 파일 판정
+  def: 앞 8000바이트에 NUL이 있으면 글자 파일이 아닌 것으로 본다.
+isDevCli:
+  term: dev 판 판정
+  def: 소스(.ts)로 실행한 CLI면 dev 판이라 서버를 감시로 띄운다.
+isWikiRoot:
+  term: 위키 루트 판정
+  def: init이 만든 설정 파일이 있으면 DevWiki 프로젝트로 본다.
+languageById:
+  term: 언어 찾기
+  def: 언어 ID로 언어 모듈을 찾는다.
+LanguageModule:
+  term: 언어 모듈
+  def: 언어 하나가 주는 것(확장자, 문법, 심볼 추출, import 해석). 새 언어는 이 모듈 하나로 더한다.
+lineDiff:
+  term: 줄 비교
+  def: 두 글을 줄 단위로 비교한 차이.
+LinkProposals:
+  term: 연결 제안 목록
+  def: 검토 탭에서 연결 제안의 더함·뺌과 이유를 보고 승인·거절하는 영역.
+loadDocs:
+  term: 문서 읽기
+  def: docs/와 proposals/의 의도 문서를 모두 읽는다. ID가 겹치면 docs/ 쪽을 남기고 경고한다.
+loadParsers:
+  term: 파서 불러오기
+  def: tree-sitter 문법들을 불러온다. 실패하면 다음에 다시 시도한다.
+markSeen:
+  term: 봤음 기록
+  def: 문서를 본 때의 내용을 브라우저에 기억해 '본 뒤 바뀜'을 판단한다.
+matchesPattern:
+  term: glob 맞춤
+  def: 루트 기준 경로가 glob에 맞는지 본다. 제외 규칙과 covers가 같은 규칙을 쓴다.
+maxSerial:
+  term: 가장 큰 번호
+  def: PREFIX-NNN 꼴 ID들 가운데 가장 큰 번호.
+needsLinkApproval:
+  term: 연결 승인 필요
+  def: 사람이 승인한 비전·목표·비목표·결정·마일스톤인가. 그러면 연결 변경은 제안으로 담긴다.
+nextId:
+  term: 다음 문서 ID
+  def: 종류별 접두어(DEC 등)의 가장 큰 번호 다음 ID. 문서 파일 이름도 번호로 본다.
+onBeforeEdit:
+  term: 편집 전 push
+  def: 아직 못 본 결정이 걸린 파일의 첫 편집을 한 번 막고 결정을 보여준다.
+onCommits:
+  term: 커밋 push
+  def: 세션 중 새 커밋이 생기면 마일스톤 진행을 기록하라고 알린다.
+onDocEdited:
+  term: 문서 편집 push
+  def: 의도 문서를 직접 고쳤을 때 그 문서의 경고를 알린다.
+onFilesChanged:
+  term: 편집 뒤 push
+  def: 편집·셸 뒤 새로 stale·끊김·값 바뀜이 된 연결을 한 번씩 알린다.
+onPrompt:
+  term: 메시지 push
+  def: 사용자 메시지마다 요청 기록 지시를 넣는다. 보고서 요청이면 함께 알린다.
+onRead:
+  term: 읽은 뒤 push
+  def: 파일을 읽으면 걸린 결정·주제·용어를 세션당 한 번 붙인다.
+onSessionStart:
+  term: 세션 시작 push
+  def: 세션 시작에 brief를 주입하고 시작 시각을 기억한다.
+onStop:
+  term: 응답 끝 push
+  def: 바꾼 파일·열린 요청이 있으면 응답 끝을 한 번 막고 회고를 요청한다.
+openProject:
+  term: 프로젝트 열기
+  def: 등록된 프로젝트의 GUI 서버를 보장하고, 새 창을 고르면 앱 창을 연다.
+openWiki:
+  term: 위키 열기
+  def: 프로젝트 루트의 .devwiki를 열어 위키 핸들을 만든다. 색인 DB 스키마도 이때 올린다.
+pathsMatcher:
+  term: glob 묶음 맞춤
+  def: 경로 여럿 중 하나라도 glob에 맞는지 빠르게 묻는 함수를 만든다.
+planCoverChange:
+  term: 연결 변경 계산
+  def: 지금 covers에 더하고 뺄 것을 정하고 이미 있는 것은 건너뛴다.
+projectGuiPort:
+  term: GUI 포트
+  def: 프로젝트의 GUI 포트. 설정이 없으면 경로로 정해 늘 같은 포트를 쓴다.
+ProjectMenu:
+  term: 프로젝트 메뉴
+  def: 화면 상단의 프로젝트 이름 메뉴. 허브 없이 다른 프로젝트로 간다.
+proposeLinkChange:
+  term: 연결 제안
+  def: 문서의 연결 대상을 더하거나 뺀다. 승인된 문서는 제안으로 담고 나머지는 바로 반영한다.
+PushAction:
+  term: push 판단
+  def: "hook에 돌려줄 판단: 주입·붙임·막음·알림·응답 끝 막음·할 일 없음과 그 글."
+pushAfterEdit:
+  term: 편집 뒤 처리
+  def: 편집한 파일을 색인에 반영하고 편집 뒤 push 판단을 한다.
+pushAfterShell:
+  term: 셸 뒤 처리
+  def: 셸 명령이 바꾼 파일을 찾아 편집처럼 처리하고, 새 커밋도 본다.
+PushContext:
+  term: push 문맥
+  def: "push 판단에 필요한 것: 경로, 색인 DB, 번역, 모드, 세션, 시각."
+realInside:
+  term: 저장소 안 실제 경로
+  def: 링크를 따라가도 저장소 안에 있는 실제 경로. 밖으로 나가면 읽지 않게 막는 관문이다.
+rebaseApproval:
+  term: 기준점 옮기기
+  def: 사람이 승인한 연결 변경을 반영한 뒤 승인 기준점을 지금 내용으로 다시 잡는다.
+refreshWiki:
+  term: 위키 갱신
+  def: 코드 색인과 의도 문서 동기화를 차례로 해서 연결·stale을 최신으로 만든다. 경로를 주면 그 파일만 본다.
+rejectLinkProposal:
+  term: 연결 제안 거절
+  def: 연결 제안을 목록에서 빼고 이유를 기록한다.
+reloadIfServerRestarted:
+  term: 서버 재시작 따라가기
+  def: 서버가 다시 뜨면 토큰만 다시 받고, 다른 프로젝트·dev면 페이지를 새로 고친다.
+renderFallback:
+  term: 지시 파일 구역
+  def: AGENTS.md 같은 AI 지시 파일에 넣을 지시문과 방향 요약(비전·목표·must 결정 제목).
+renderFileContext:
+  term: 파일 문맥
+  def: 파일에 걸린 결정·주제 요약·용어를 AI에게 붙일 글로 만든다.
+replaceHash:
+  term: 주소 바꾸기
+  def: 방문 기록을 늘리지 않고 주소(#…)를 바꾼다.
+RequestItem:
+  term: 요청
+  def: "요청 목록(requests.md)의 항목 하나: ID, 글, 상태, 받은 때, 메모."
+resolutionDiff:
+  term: 해소 근거 diff
+  def: 해소하기 전 검토한 판에서 해소한 판까지 바뀐 내용. 사람이 AI 해소를 확인할 때 본다.
+resolveStale:
+  term: stale 해소
+  def: 문서의 stale 연결을 검토 완료로 처리한다. AI가 해소하면 사유를 요구하고 기록한다.
+restoreScroll:
+  term: 스크롤 되살리기
+  def: 뒤로 왔을 때 내용이 그려지면 보던 자리로 돌아간다.
+reviewAiRecord:
+  term: AI 재확인 검토
+  def: 사람이 AI의 재확인 기록을 받아들이거나 되돌린다. 되돌리면 그 전 사람 판단으로 돌아간다.
+revPath:
+  term: 커밋 파일 지정
+  def: 커밋의 파일 내용을 루트 기준 경로로 집는 git 표기(rev:./경로).
+scrollToPageTop:
+  term: 맨 위로
+  def: 페이지 맨 위로 스크롤한다.
+searchCode:
+  term: 코드 이름 검색
+  def: 함수·파일 이름으로 코드를 찾는다. 뜻으로 찾지 않고 낱말이 모두 들어간 이름만 찾는다.
+searchDocs:
+  term: 문서 검색
+  def: 문서를 제목·본문 전문 검색으로 찾는다. 제목에 맞은 것과 살아 있는 문서를 앞에 둔다.
+selectExplainTargets:
+  term: 설명 대상 고르기
+  def: 쉬운 말 설명이 없거나 낡은 심볼을 골라 작업 큐에 담는다.
+serialId:
+  term: 일련번호 ID
+  def: 접두어와 번호로 세 자리 이상 ID(DEC-001 등)를 만든다.
+SessionState:
+  term: 세션 상태
+  def: "세션마다 기억하는 것: 보여준 문서, 바꾼 파일, 알린 연결, 시작 시각 등."
+similarTargets:
+  term: 이동 후보
+  def: 끊긴 연결이 지금 가리켜야 할 곳의 후보. 비슷한 이름이나 옮겨 간 같은 이름을 찾는다.
+snapshotReviewed:
+  term: 검토 판 보관
+  def: 정상 연결의 대상 내용을 담아 둔다. 나중에 무엇이 바뀌었는지 diff로 보여주기 위해서다.
+startHub:
+  term: 허브 서버
+  def: 사용자 전체 프로젝트 목록을 보여주는 허브 서버를 띄운다.
+startServer:
+  term: GUI 서버
+  def: 사람이 보는 로컬 웹 GUI 서버를 띄운다(127.0.0.1 전용).
+statusMatch:
+  term: 상태 필터
+  def: 문서 상태가 표의 상태 필터에 맞는지 본다.
+syncFallbackFiles:
+  term: 지시 파일 맞추기
+  def: 설정한 AI 지시 파일의 관리 구역을 지금 승인 문서로 맞춘다. 같으면 쓰지 않는다.
+syncIntent:
+  term: 문서 동기화
+  def: 의도 문서를 읽어 색인 DB의 문서·연결 표를 맞추고 stale을 다시 판정한다.
+syncIntentDocs:
+  term: 문서 다시 읽기
+  def: 의도 문서만 다시 읽어 색인과 연결을 맞추고, 지시 파일 구역도 함께 맞춘다.
+takeTriageNag:
+  term: 선별 재촉
+  def: 재확인 선별을 오래 미뤘으면 7일에 한 번 응답 끝을 막도록 정한다.
+Task:
+  term: 작업
+  def: AI 작업 큐의 작업 하나(초기 적재, 쉬운 말 설명).
+TermEntry:
+  term: 용어 항목
+  def: "용어집 항목 하나: 말, 정의, 다른 말."
+topicTreeOf:
+  term: 주제 목차
+  def: 주제 페이지를 상위 주제로 엮은 목차 트리.
+updateFile:
+  term: 잠금 안 고치기
+  def: 파일 잠금을 잡은 채 다시 읽고 고치고 쓴다. 여러 프로세스가 동시에 고쳐도 변경이 사라지지 않는다.
+updateIndex:
+  term: 색인 갱신
+  def: 파일과 심볼을 index.db에 담는다. 크기·수정 시각·해시로 바뀐 파일만 다시 읽는다.
+useLoad:
+  term: 불러오기 훅
+  def: GUI 화면이 데이터를 불러오고 위키가 바뀌면 다시 불러오는 훅.
+useScrollOnce:
+  term: 한 번 스크롤
+  def: 준비되면 그 요소로 한 번만 스크롤해, 다시 불러와도 읽던 자리를 빼앗지 않는다.
+useViewState:
+  term: 보기 상태
+  def: 필터·정렬을 방문 기록에 적어 뒤로 오면 그대로 되살리는 상태.
+WatchToggle:
+  term: 주요 코드 토글
+  def: 디렉터리를 주요 코드로 고르거나 끈다. 주요 코드에 걸린 AI 해소만 사람이 확인한다.
+Wiki:
+  term: 위키 핸들
+  def: "열린 프로젝트 위키 하나: 경로, 색인 DB, 설정, 번역 함수를 함께 든다. core의 모든 API가 받는다."
+withTree:
+  term: 파싱해 쓰기
+  def: 파일을 파싱한 트리로 일을 한 뒤 트리를 정리한다.
+workingChanges:
+  term: 커밋 전 변경
+  def: 커밋 전에 바뀐 파일, 줄 수, 그 파일에 걸린 문서. 사람이 AI 작업을 검토하는 입구다.
+workingSymbolCounts:
+  term: 바뀐 심볼 수
+  def: 커밋 전 변경 파일마다 더하고 고치고 지운 심볼 수.
+writeFallbackFile:
+  term: 지시 파일 쓰기
+  def: 파일의 표식 사이 구역만 바꾸고 나머지는 그대로 둔다. 없으면 만든다.
+writeFileAtomic:
+  term: 원자적 쓰기
+  def: 임시 파일에 쓴 뒤 이름을 바꿔 끼워, 다른 프로세스가 쓰다 만 파일을 읽지 않게 한다.
+writeHistoryState:
+  term: 기록 상태 쓰기
+  def: 지금 방문 기록 항목의 상태를 바꾼다. 실패해도 화면은 이어진다.
+writeIntentDoc:
+  term: 문서 쓰기
+  def: AI·CLI가 의도 문서를 기록하는 API. 연결 대상 확인과 경고를 함께 돌려준다.
+writeReport:
+  term: 보고서 저장
+  def: AI가 쓴 보고서를 .devwiki/reports/에 저장하고 요청한 세션에 붙인다.
