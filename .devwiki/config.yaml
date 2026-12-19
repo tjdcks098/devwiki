@@ -31,5 +31,5 @@ review:
 # 작업 큐의 심볼 설명을 LLM API로 직접 처리하는 실행기 (devwiki tasks run, GUI 작업 탭). 코드를 외부로 보내므로 직접 켭니다
 llm:
   provider: claude
-  model: claude-opus-5-5
-  effort: high
+  model: claude-sonnet-5-5
+  effort: medium
