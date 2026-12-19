@@ -11,7 +11,9 @@ process.env['DEVWIKI_LANG'] = 'en';
 // 사용자 전체 프로젝트 목록(~/.devwiki-hub)을 건드리지 않게 임시 폴더로 돌린다. CLI 자식 프로세스도 물려받는다.
 const HOME = mkdtempSync(join(tmpdir(), 'devwiki-home-'));
 process.env['DEVWIKI_HOME'] = HOME;
-process.on('exit', () => rmSync(HOME, { recursive: true, force: true }));
+// Windows에서는 방금 끝난 자식 프로세스(서버·git)가 파일을 잠깐 더 잡고 있어 지우기가 EPERM으로 실패할 수 있다. 잠깐씩 다시 시도한다
+const RM = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 } as const;
+process.on('exit', () => rmSync(HOME, RM));
 // 런처가 띄운 서버를 dev 감시로 돌리지 않는다. 감시는 서버를 꺼도 고칠 때까지 남는다
 process.env['DEVWIKI_DEVWATCH'] = '0';
 
@@ -29,7 +31,7 @@ export function setupFixtureWiki(): { root: string; wiki: Wiki } {
   const wiki = openWiki(root);
   after(() => {
     wiki.close();
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, RM);
   });
   return { root, wiki };
 }
@@ -37,7 +39,7 @@ export function setupFixtureWiki(): { root: string; wiki: Wiki } {
 /** 테스트가 끝나면 지워지는 임시 폴더 */
 export function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'devwiki-test-'));
-  after(() => rmSync(dir, { recursive: true, force: true }));
+  after(() => rmSync(dir, RM));
   return dir;
 }
 

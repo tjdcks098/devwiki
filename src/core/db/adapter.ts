@@ -1,5 +1,26 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { DevWikiError } from '../errors.ts';
+import { sleep } from '../fsx.ts';
+
+/** 다른 프로세스의 쓰기 잠금을 기다리는 최대 시간 */
+const BUSY_TIMEOUT_MS = 5000;
+const SQLITE_BUSY = 5;
+
+// 새 DB를 여러 프로세스가 동시에 WAL로 바꾸면 SQLite는 교착을 피하려고 busy_timeout을 기다리지 않고 바로 locked를 낸다.
+// 그래서 이 문장만 같은 시간 안에서 다시 시도한다
+function enableWal(db: DatabaseSync): void {
+  const until = Date.now() + BUSY_TIMEOUT_MS;
+  for (;;) {
+    try {
+      db.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (e) {
+      // 확장 코드(SQLITE_BUSY_RECOVERY 등)도 아래 8비트가 SQLITE_BUSY다
+      if (((e as { errcode?: number }).errcode ?? 0) % 256 !== SQLITE_BUSY || Date.now() >= until) throw e;
+      sleep(20);
+    }
+  }
+}
 
 export type SqlValue = null | number | bigint | string | Uint8Array;
 
@@ -26,9 +47,9 @@ export class Db {
     this.path = path;
     this.#db = new DatabaseSync(path, { readOnly: options.readOnly ?? false });
     // hook(읽기)과 update(쓰기)가 동시에 돌 수 있어 WAL과 대기 시간을 둔다.
-    this.#db.exec('PRAGMA busy_timeout = 5000');
+    this.#db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
     if (!options.readOnly) {
-      this.#db.exec('PRAGMA journal_mode = WAL');
+      enableWal(this.#db);
       this.#db.exec('PRAGMA synchronous = NORMAL');
     }
     this.#db.exec('PRAGMA foreign_keys = ON');

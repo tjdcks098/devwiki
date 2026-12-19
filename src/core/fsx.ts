@@ -13,7 +13,8 @@ const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const held = new Set<string>();
 let seq = 0;
 
-function sleep(ms: number): void {
+/** 이벤트 루프 없이 기다린다. 동기 API(파일 잠금·SQLite) 재시도 사이에 쓴다 */
+export function sleep(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 

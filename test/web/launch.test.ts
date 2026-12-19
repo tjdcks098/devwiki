@@ -141,6 +141,8 @@ test('프로젝트 메뉴: 프로젝트 서버가 목록을 주고, 등록된 �
     assert.deepEqual(windows, [url]);
   } finally {
     process.kill(hello['pid'] as number);
+    // 서버가 실제로 끝나 위키 파일(index.db)을 놓을 때까지 기다린다. 기다리지 않으면 Windows에서 임시 폴더를 지우지 못한다
+    for (let i = 0; i < 50 && (await probe(otherPort, 200)).kind !== 'free'; i++) await new Promise(r => setTimeout(r, 100));
   }
 });
 

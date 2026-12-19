@@ -52,8 +52,11 @@ DEC-007:
     confirmed_at: 2026-12-19
 DEC-008:
   src/core/db/adapter.ts:
-    hash: f839b38ff01b99f2dc7c8de7a822b3a8708930c7
-    reviewed_at: 2026-12-17
+    hash: 518454921f0c33b47d1682e46329ca1571467fca
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: WAL 전환 재시도(enableWal)를 Db 어댑터 파일 안에 더했다. SQLite 접근은 여전히 Db 클래스 한 곳이고,
+      트랜잭션·SAVEPOINT 동작은 바꾸지 않았다.
 DEC-009:
   src/core/search.ts#toPrefixQuery:
     hash: 8e73069c19817745768a479a118dc9dee8f475dc
@@ -1045,11 +1048,11 @@ DEC-092:
     note: markdown.tsx 변경은 표시용 code 요소뿐이고 요청·파일 경로·iframe 처리는 바꾸지 않았다.
 DEC-093:
   src/core/fsx.ts:
-    hash: 656bf6d7a23e310acf8d434ed5b31afff27e970b
+    hash: 4631f74a3d3ab77fc1b0a750ac38c3548bcc8276
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: writeFileAtomic은 임시 파일+rename 그대로이고 앞에 판 검사(guardWikiWrite)만 더했다.
-      format.yaml도 같은 방식으로 쓴다. sync.ts의 updateFile 잠금 구조도 그대로다.
+    note: fsx의 sleep을 export만 했다(DB 어댑터의 WAL 재시도가 같이 씀). writeFileAtomic·updateFile
+      동작과 대기 상한은 그대로다.
   src/core/fsx.ts#LOCK_STALE_MS:
     hash: 561887103c5e65efc3d893ecb19facdeb3701313
     reviewed_at: 2026-12-19
@@ -1812,8 +1815,11 @@ DEC-126:
     reviewed_at: 2026-12-20
 DEC-128:
   .github/workflows/ci.yml:
-    hash: 3e6ff5f5d3f4055e396179e44f12edb818ab94ff
+    hash: 21c0b610b70a399b78dae6cb0b438dbe85168ba1
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: CI의 npm test 단계에 10분 시간 제한만 더했다. 세 OS × Node 24·26, npm ci → typecheck →
+      test 순서는 그대로다.
   .github/workflows/release.yml:
     hash: 469db0d1ac8ff3f16865c9403ae5f9cf0c96ae79
     reviewed_at: 2026-12-20
@@ -1826,6 +1832,23 @@ DEC-129:
     reviewed_at: 2026-12-20
   src/web/launch.ts#shortcutDirs:
     hash: ee61c26f7c9e6b73df3ec04e3765031562a2148c
+    reviewed_at: 2026-12-20
+DEC-130:
+  src/web/ui/api.ts#TOKEN_ERROR:
+    hash: c03a4d3751fec66dfe38cdb2e34ea249ce393799
+    reviewed_at: 2026-12-20
+  src/web/ui/api.ts#post:
+    hash: ee038149a42ffdea35f8bc9fcc481b72231ffcb2
+    reviewed_at: 2026-12-20
+  src/web/ui/api.ts#renewToken:
+    hash: 98f0c039e2cbc3fda4daa45372c09cb3b592b705
+    reviewed_at: 2026-12-20
+DEC-131:
+  src/core/db/adapter.ts#BUSY_TIMEOUT_MS:
+    hash: 16ec9932220b76b1945f2759eb7b14daa24da669
+    reviewed_at: 2026-12-20
+  src/core/db/adapter.ts#enableWal:
+    hash: 00be985de581108b871049a2d44fbd134112a2d4
     reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
@@ -1881,11 +1904,10 @@ TOPIC-001:
     hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
     reviewed_at: 2026-12-20
   src/core/fsx.ts:
-    hash: 656bf6d7a23e310acf8d434ed5b31afff27e970b
+    hash: 4631f74a3d3ab77fc1b0a750ac38c3548bcc8276
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
-      더했고 hook·MCP 서술은 그대로 맞다.
+    note: fsx의 sleep을 export만 했다. 전체 구조 서술에 영향 없음.
   src/core/fsx.ts#LOCK_STALE_MS:
     hash: 561887103c5e65efc3d893ecb19facdeb3701313
     reviewed_at: 2026-12-19

@@ -33,4 +33,6 @@ jobs:
       # npm ci의 prepare가 문법 WASM을 복사하고 dist·web-dist를 빌드한다
       - run: npm ci
       - run: npm run typecheck
+      # 시험이 멈추면 작업 한도(30분)까지 기다리지 않고 끝낸다. 평소 전체 시험은 몇 분이면 끝난다
       - run: npm test
+        timeout-minutes: 10
