@@ -171,8 +171,11 @@ DEC-020:
     hash: b04278931cdad5b60703dd6160fc74cf753d0456
     reviewed_at: 2026-12-19
   src/web/ui/api.ts#post:
-    hash: 12f306d80f90d86592c5956741b765bf0bca8b0a
-    reviewed_at: 2026-12-19
+    hash: ee038149a42ffdea35f8bc9fcc481b72231ffcb2
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: post는 여전히 모든 쓰기에 x-devwiki-token을 붙이고, 서버 검사는 그대로다. 토큰 오류일 때만 같은 출처의 첫
+      페이지에서 새 토큰을 읽어 한 번 다시 보낸다. 다른 프로젝트 서버면 보내지 않고 새로 고친다(DEC-130 제안).
   src/web/ui/api.ts#reloadIfServerRestarted:
     hash: 95d7bf64fc7ab76d37d5b8e586768fe026871301
     reviewed_at: 2026-12-19
@@ -1813,6 +1816,16 @@ DEC-128:
     reviewed_at: 2026-12-20
   .github/workflows/release.yml:
     hash: 469db0d1ac8ff3f16865c9403ae5f9cf0c96ae79
+    reviewed_at: 2026-12-20
+DEC-129:
+  src/core/llm/keystore.ts#windowsPowerShellEnv:
+    hash: 17500c491d22ded17c56c24d5c10b76654864ef4
+    reviewed_at: 2026-12-20
+  src/web/launch.ts#installShortcut:
+    hash: f00fa07a70bc77b0b88dc33e34647015d9e52d08
+    reviewed_at: 2026-12-20
+  src/web/launch.ts#shortcutDirs:
+    hash: ee61c26f7c9e6b73df3ec04e3765031562a2148c
     reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:

@@ -13,12 +13,26 @@ export function get<T>(path: string): Promise<T> {
   return fetch(`/api/${path}`).then(r => handle<T>(r));
 }
 
-export function post<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
-  return fetch(`/api/${path}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-devwiki-token': token },
-    body: JSON.stringify(body),
-  }).then(r => handle<T>(r));
+/** 서버가 토큰이 틀렸을 때 내는 오류 (server.ts·hub.ts의 HttpError 문구와 같아야 한다) */
+const TOKEN_ERROR = 'missing or wrong token';
+
+/**
+ * 쓰기 요청. 서버가 다시 떠서 토큰이 바뀌었는데 SSE가 아직 다시 이어지지 않아 옛 토큰을 보냈으면,
+ * 같은 프로젝트의 서버일 때만 새 토큰을 받아 한 번 다시 보낸다. 다른 프로젝트의 서버면 페이지를 새로 고친다.
+ */
+export async function post<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
+  const send = () =>
+    fetch(`/api/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-devwiki-token': token },
+      body: JSON.stringify(body),
+    });
+  let res = await send();
+  if (res.status === 403) {
+    const data = (await res.clone().json().catch(() => ({}))) as { error?: string };
+    if (data.error === TOKEN_ERROR && (await renewToken())) res = await send();
+  }
+  return handle<T>(res);
 }
 
 export const enc = encodeURIComponent;
@@ -66,6 +80,22 @@ export async function reloadIfServerRestarted(): Promise<boolean> {
     return false;
   }
   location.reload();
+  return true;
+}
+
+/**
+ * 쓰기가 토큰 오류로 거절됐을 때 새 토큰을 받는다. 같은 프로젝트의 서버면 받고 true.
+ * dev 서버여도 토큰만 받는다(누른 동작을 잃지 않게). 화면 코드 새로 고침은 SSE가 다시 이어질 때 그대로 한다(serverPid를 옮기지 않음).
+ */
+async function renewToken(): Promise<boolean> {
+  const hello = await get<{ pid: number; dev?: boolean; root?: string }>('hello').catch(() => undefined);
+  if (!hello) return false;
+  if (!!pageRoot && !!hello.root && hello.root !== pageRoot) {
+    location.reload();
+    return false;
+  }
+  if (!(await refreshToken())) return false;
+  if (!hello.dev) serverPid = hello.pid;
   return true;
 }
 
