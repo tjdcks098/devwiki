@@ -1,0 +1,98 @@
+// Cargo 생태계(Rust): 루트 Cargo.toml의 [workspace] members·exclude와 각 멤버의 [package]·[lib]·의존 이름 바꾸기를 읽는다.
+// 다른 크레이트를 가리키는 use의 해석은 rust.ts에 있다 (모듈 파일 따라가기를 같이 쓰므로).
+import { posix } from 'node:path';
+import { parse as parseToml } from 'smol-toml';
+import { dirOf, joinRepo } from './paths.ts';
+import type { PackageIndex, PackageInfo, PackageSupport } from './types.ts';
+
+type Table = Record<string, unknown>;
+const isTable = (v: unknown): v is Table => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Date);
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+const text = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const cleanGlob = (g: string) => g.replace(/^\.\//, '').replace(/\/+$/, '');
+
+/** version·description이 { workspace = true }이면 루트 [workspace.package]의 값을 쓴다 */
+function inherited(value: unknown, key: string, workspace: Table | undefined): string | undefined {
+  if (isTable(value) && value['workspace'] === true) {
+    const pkg = workspace?.['package'];
+    return isTable(pkg) ? text(pkg[key]) : undefined;
+  }
+  return text(value);
+}
+
+/** [dependencies] 등에서 package = "…"로 이름을 바꾼 의존: use에 쓰는 이름(- → _) → 패키지 이름 */
+function renamesOf(manifest: Table, workspace: Table | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  const wsDeps = isTable(workspace?.['dependencies']) ? (workspace['dependencies'] as Table) : {};
+  const tables = ['dependencies', 'dev-dependencies', 'build-dependencies'].map(k => manifest[k]);
+  const target = manifest['target'];
+  if (isTable(target)) for (const t of Object.values(target)) if (isTable(t)) tables.push(t['dependencies'], t['dev-dependencies'], t['build-dependencies']);
+  for (const deps of tables) {
+    if (!isTable(deps)) continue;
+    for (const [key, value] of Object.entries(deps)) {
+      if (!isTable(value)) continue;
+      const fromWs = value['workspace'] === true && isTable(wsDeps[key]) ? text((wsDeps[key] as Table)['package']) : undefined;
+      const name = text(value['package']) ?? fromWs;
+      if (name) out[key.replace(/-/g, '_')] = name;
+    }
+  }
+  return out;
+}
+
+function readPackage(dir: string, manifestPath: string, manifest: Table, workspace: Table | undefined): PackageInfo | null {
+  const pkg = manifest['package'];
+  if (!isTable(pkg)) return null;
+  const name = text(pkg['name']) ?? '';
+  const lib = isTable(manifest['lib']) ? manifest['lib'] : {};
+  const renames = renamesOf(manifest, workspace);
+  const version = inherited(pkg['version'], 'version', workspace);
+  const description = inherited(pkg['description'], 'description', workspace);
+  return {
+    ecosystem: 'cargo',
+    dir,
+    name,
+    manifest: manifestPath,
+    ...(version && { version }),
+    ...(description && { description }),
+    entries: [joinRepo(dir, text(lib['path']) ?? 'src/lib.rs'), joinRepo(dir, 'src/main.rs')],
+    crate: (text(lib['name']) ?? name).replace(/-/g, '_'),
+    ...(Object.keys(renames).length > 0 && { renames }),
+  };
+}
+
+export const cargoPackages: PackageSupport = {
+  ecosystem: 'cargo',
+  isManifest: p => /(^|\/)Cargo\.toml$/.test(p),
+  read(files, readText) {
+    const out: PackageIndex = { packages: [], aliases: [], errors: [] };
+    const load = (path: string): Table | null => {
+      const raw = readText(path);
+      if (raw === null) return null;
+      try {
+        return parseToml(raw.replace(/^﻿/, '')) as Table;
+      } catch (e) {
+        // smol-toml은 형식 오류와 지나친 중첩에서 예외를 던진다. 그 manifest만 빼고 알린다 (DEC-097)
+        out.errors.push({ path, message: e instanceof Error ? e.message.split('\n')[0]! : String(e) });
+        return null;
+      }
+    };
+    if (!files.includes('Cargo.toml')) return out;
+    const root = load('Cargo.toml');
+    if (!root) return out;
+    const workspace = isTable(root['workspace']) ? root['workspace'] : undefined;
+    const self = readPackage('', 'Cargo.toml', root, workspace);
+    if (self) out.packages.push(self);
+    const members = strings(workspace?.['members']).map(cleanGlob);
+    const exclude = strings(workspace?.['exclude']).map(cleanGlob);
+    if (!members.length) return out;
+    for (const f of files) {
+      if (!f.endsWith('/Cargo.toml')) continue;
+      const dir = dirOf(f);
+      if (!members.some(g => posix.matchesGlob(dir, g)) || exclude.some(g => dir === g || posix.matchesGlob(dir, g))) continue;
+      const manifest = load(f);
+      const info = manifest && readPackage(dir, f, manifest, workspace);
+      if (info) out.packages.push(info);
+    }
+    return out;
+  },
+};

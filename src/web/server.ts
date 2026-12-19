@@ -56,6 +56,8 @@ import {
   searchCodeLines,
   getWorkingPatch,
   getDirGraph,
+  getPackageGraph,
+  getPackages,
   getFileCommitPatch,
   getCodeGaps,
   getDocTable,
@@ -477,6 +479,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'dir-graph') {
       return getDirGraph(wiki, Number(params.get('depth') ?? 2));
     }
+    if (resource === 'packages') return getPackages(wiki);
+    if (resource === 'package-graph') return getPackageGraph(wiki);
     if (resource === 'history') {
       return getFileHistory(wiki, params.get('path') ?? '');
     }

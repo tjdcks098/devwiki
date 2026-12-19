@@ -17,6 +17,7 @@ export function isIndexExcluded(db: Db, path: string): boolean {
 import { langOf, parseLangOf } from './lang.ts';
 import { isBinaryContent, realInside } from './source.ts';
 import { loadParsers, type Parsers } from './parser.ts';
+import { needsPackageRefresh, readPackages, savePackages } from './packages.ts';
 
 /**
  * 이보다 큰 파일은 내용을 읽지 않는다: 해시는 크기·수정 시각으로 대신하고 글자 파일이 아닌 것으로 기록한다.
@@ -49,6 +50,8 @@ export interface UpdateSummary {
   partial: string[];
   /** 읽지 못한 파일(다른 프로그램이 잠금 등). 인덱스의 기존 기록을 그대로 두고 다음 갱신에서 다시 본다 */
   unreadable: string[];
+  /** 이번에 다시 읽은 manifest(package.json·Cargo.toml·tsconfig 등) 중 읽지 못한 것. 그 패키지만 빠진다 */
+  manifestErrors: { path: string; message: string }[];
   /** 갱신 후 인덱스 전체의 심볼 수 */
   symbols: number;
   durationMs: number;
@@ -173,6 +176,14 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     }
   });
 
+  // 패키지(워크스페이스 멤버)와 tsconfig 별칭: manifest가 바뀌었을 때만 다시 읽어 meta에 담는다. import 해석이 쓴다
+  let manifestErrors: UpdateSummary['manifestErrors'] = [];
+  if (needsPackageRefresh(db, full, [...changed.map(f => f.path), ...removed])) {
+    const index = readPackages(root, db.all<{ path: string }>('SELECT path FROM files ORDER BY path').map(f => f.path));
+    savePackages(db, index);
+    manifestErrors = index.errors;
+  }
+
   return {
     full,
     scanned: candidates.length,
@@ -182,6 +193,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     removedPaths: [...removed],
     partial: changed.filter(f => f.parseStatus === 'partial').map(f => f.path),
     unreadable,
+    manifestErrors,
     symbols: db.get<{ n: number }>('SELECT count(*) AS n FROM symbols')?.n ?? 0,
     durationMs: Math.round(performance.now() - started),
   };

@@ -1,8 +1,9 @@
 import type { Node } from 'web-tree-sitter';
 import { rustDocBefore } from './docs.ts';
-import { dirOf, joinRepo, stemOf } from './paths.ts';
+import { cargoPackages } from './cargo.ts';
+import { dirOf, joinRepo, packageOf, stemOf } from './paths.ts';
 import { queryImports, querySymbols, type Found } from './query.ts';
-import type { DepsSupport, LanguageModule } from './types.ts';
+import type { DepsSupport, LanguageModule, ResolveContext } from './types.ts';
 
 const QUERIES = ['rust'];
 
@@ -17,11 +18,12 @@ export const rust: LanguageModule = {
     usage: { group: 'rust', identifierTypes: ['identifier', 'field_identifier', 'type_identifier'] },
     deps: {
       imports: queryImports(QUERIES, rustSpecs),
-      resolve: resolveRustPath,
+      resolve: (from, spec, ctx) => resolveRustPath(from, spec, ctx.has) ?? resolveCratePath(from, spec, ctx),
       // 크레이트 루트(main.rs·lib.rs)는 crate::로, mod.rs는 디렉터리 이름으로 가리킨다
       needles: target => (isCrateRootFile(target) ? ['crate', 'super'] : [stemOf(target) === 'mod' ? stemOf(dirOf(target)) : stemOf(target)]),
     } satisfies DepsSupport,
   },
+  packages: cargoPackages,
 };
 
 // ── 심볼: 규칙은 queries/rust.scm, 쿼리로 못 하는 것만 여기 ─────────────────
@@ -169,7 +171,11 @@ export function resolveRustPath(from: string, spec: string, has: (p: string) => 
     else if (isCrateRootFile(from) && step(crateDir)) dir = crateDir;
     else return null;
   }
-  let file = moduleFileOf(dir, crateDir, has);
+  return walkModules(dir, moduleFileOf(dir, crateDir, has), segs, i, has);
+}
+
+/** 모듈 디렉터리 dir(그 모듈 파일 file)에서 segs[i..]를 하위 모듈로 따라 내려간다. 더 못 가면 거기까지의 파일 */
+function walkModules(dir: string, file: string | null, segs: readonly string[], i: number, has: (p: string) => boolean): string | null {
   for (; i < segs.length; i++) {
     const seg = segs[i]!;
     const next = [`${joinRepo(dir, seg)}.rs`, joinRepo(dir, seg, 'mod.rs')].find(has);
@@ -178,4 +184,19 @@ export function resolveRustPath(from: string, spec: string, has: (p: string) => 
     dir = joinRepo(dir, seg);
   }
   return file;
+}
+
+/**
+ * 저장소 안 다른 크레이트(워크스페이스 멤버)를 가리키는 use: 'other_crate::a::B' → 그 크레이트의 lib.rs부터 모듈을 따라간다.
+ * Cargo.toml에서 이름을 바꾼 의존(foo = { package = "bar" })은 쓰는 쪽 패키지의 기록으로 푼다.
+ * 바이너리·테스트가 자기 라이브러리를 크레이트 이름으로 부르는 것도 여기서 풀린다
+ */
+export function resolveCratePath(from: string, spec: string, ctx: ResolveContext): string | null {
+  const segs = spec.replace(/^::/, '').split('::');
+  const first = segs[0]!;
+  const renamed = packageOf(ctx.packages, from, 'cargo')?.renames?.[first];
+  const target = ctx.packages.packages.find(p => p.ecosystem === 'cargo' && (renamed ? p.name === renamed : p.crate === first));
+  const entry = target?.entries.find(ctx.has);
+  if (!entry) return null;
+  return walkModules(dirOf(entry), entry, segs, 1, ctx.has);
 }

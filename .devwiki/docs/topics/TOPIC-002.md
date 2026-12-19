@@ -46,6 +46,18 @@ created_at: 2026-12-18
 - **못 읽는 문법:** tree-sitter-rust(0.24.0, npm 최신)는 `T`가 사용자 타입일 때 `x as T <= y`·`x as T < y`의 `<`를 제네릭 시작으로 읽어 오류로 본다(`u32` 같은 원시 타입이나 `>=`, 괄호로 감싼 `(x as T) <= y`는 정상). 그런 줄이 있는 파일은 partial로 보이지만, 오류가 `<` 한 글자에 갇혀 심볼은 빠지지 않는다(CivilSim `food.rs`·`mod.rs`에서 괄호 판과 심볼 수가 같음을 확인).
 - **못 읽은 줄 찾기:** 못 읽은 줄은 색인에 저장하지 않고, 코드 화면을 열 때 다시 파싱해 `errorLines`(`src/core/code/parser.ts`)로 찾는다.
 
+## 패키지
+
+모노레포의 패키지(워크스페이스 멤버)를 알아야 `@acme/core`·`use engine::sim` 같은 import가 저장소 안 파일로 풀리고, 패키지 사이 의존을 보일 수 있다([[DEC-117]] 제안, 화면·AI는 [[DEC-118]] 제안).
+
+- **인식 훅:** 언어 모듈의 `packages`(`PackageSupport`)가 manifest를 읽는다. npm은 `src/core/code/languages/npm.ts#npmPackages`(TypeScript·TSX·JavaScript가 같이 씀), Cargo는 `src/core/code/languages/cargo.ts#cargoPackages`. `src/core/code/packages.ts#readPackages`는 생태계별로 한 번씩 부르고 모을 뿐이다.
+- **npm:** 루트 `package.json`의 `workspaces`와 `pnpm-workspace.yaml`의 glob(`!` 제외)으로 멤버를 고른다. 진입점은 `source`·`types`·`exports`·`module`·`main` 순, 그 뒤 `dist/x`→`src/x`로 바꾼 후보, 마지막으로 `src/index`·`index`. `exports` 하위 경로와 `*` 패턴도 읽는다.
+- **tsconfig 별칭:** `[jt]sconfig*.json`의 `baseUrl`·`paths`를 상대 경로 `extends`를 따라 읽는다(주석·꼬리 쉼표 허용). 파일에서 가장 가까운 설정 하나를 쓰고, 고정 앞부분이 가장 긴 패턴이 이긴다.
+- **Cargo:** TOML은 `smol-toml`로 읽는다. `[workspace] members/exclude`, `version.workspace = true` 같은 상속, 의존의 `package = ...` 이름 바꾸기를 반영한다. 진입점은 `lib.path`(없으면 `src/lib.rs`), 그다음 `src/main.rs`.
+- **해석 순서:** JS·TS는 상대 경로 → 별칭 → 패키지 이름(`src/core/code/languages/npm.ts#resolveEcma`). Rust는 `crate::`·`super::`가 안 풀리면 크레이트 이름으로 패키지를 찾아 그 진입점에서 모듈을 따라간다(`src/core/code/languages/rust.ts#resolveCratePath`). 해석에 필요한 것은 `resolveContext`가 묶어 넘긴다.
+- **저장:** 패키지 목록은 색인 `meta.packages`(JSON)와 `meta.packages_version`에 둔다. 전체 색인, 판 바뀜, manifest가 바뀌거나 지워진 갱신에서만 다시 읽는다(`needsPackageRefresh`). 표 스키마는 그대로라 옛 고정본이 쓰기를 거부당하지 않는다([[DEC-114]]).
+- **실패:** manifest 하나를 못 읽으면 그 패키지만 빠지고, 경로와 첫 줄 메시지를 `devwiki update`(`update.manifestErrors`)·`wiki_packages`·코드 탭이 알린다.
+
 ## 검색
 
 의도 문서는 FTS5 표 `fts_docs`로 찾는다(`src/core/search.ts`). 한국어 조사 때문에 낱말마다 접두 질의로 바꾼다. 문서 검색은 대체·거절된 문서를 뒤로 보내고, 그 안에서 제목에 맞은 문서를 앞에 둔다(bm25 열 가중치 제목 5, 본문 1). 코드는 이름으로만 찾는다(`searchCode`, 끊긴 연결 후보 `similarTargets`는 `.`과 `::` 모두 마지막 조각으로 비교한다): 심볼 이름(`symbols.qualified_name`)과 파일 경로에 낱말이 모두 부분 일치하는 것을, 이름이 첫 낱말로 시작하는 심볼, export된 것, 짧은 이름 순으로 준다. camelCase 이름 중간(`Stale`)도 맞아야 해서 FTS 접두 질의 대신 LIKE를 쓴다. 스키마의 `fts_symbols`는 아직 채우지 않는다. 임베딩 검색은 하지 않는다.

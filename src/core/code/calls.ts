@@ -3,7 +3,8 @@
 // 이름으로만 맞추므로 지역 변수가 다른 파일의 심볼과 이름이 같으면 섞이고, 선언 없이 전체 경로로 부르는 것은 빠진다.
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
-import { importTargets, indexedPaths } from './deps.ts';
+import { importTargets } from './deps.ts';
+import { resolveContext } from './packages.ts';
 import { languageById } from './languages/index.ts';
 import { withTree, type Parsers } from './parser.ts';
 import { readCodeText } from './source.ts';
@@ -64,7 +65,7 @@ export function findCalls(db: Db, root: string, parsers: Parsers, path: string, 
   });
   if (!used.size) return { supported: true, calls: [] };
 
-  const files = [path, ...(importTargets(parsers, file.lang!, text, path, indexedPaths(db)) ?? [])];
+  const files = [path, ...(importTargets(parsers, file.lang!, text, path, resolveContext(db)) ?? [])];
   const marks = files.map(() => '?').join(',');
   const candidates = db
     .all<SymRow>(`SELECT file, qualified_name, start_line, end_line FROM symbols WHERE file IN (${marks}) ORDER BY file, start_line`, ...files)

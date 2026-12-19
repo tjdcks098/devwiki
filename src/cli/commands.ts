@@ -17,6 +17,8 @@ import {
   getBrief,
   getFileContext,
   getIndexStatus,
+  getPackages,
+  renderPackageList,
   getIntentStatus,
   INIT_MODES,
   initWiki,
@@ -171,6 +173,7 @@ function reportRefresh(ctx: CommandContext, { code: s, intent: i }: RefreshResul
   ctx.out(ctx.t('update.done', { scanned: s.scanned, ms: s.durationMs, changed: s.changed, removed: s.removed, symbols: s.symbols }));
   if (s.partial.length > 0) ctx.out(ctx.t('update.partial', { count: s.partial.length, files: listSome(s.partial, ctx.t) }));
   if (s.unreadable.length > 0) ctx.out(ctx.t('update.unreadable', { count: s.unreadable.length, files: listSome(s.unreadable, ctx.t) }));
+  if (s.manifestErrors.length > 0) ctx.out(ctx.t('update.manifestErrors', { count: s.manifestErrors.length, files: listSome(s.manifestErrors.map(e => `${e.path} (${e.message})`), ctx.t) }));
   ctx.out(ctx.t('sync.done', { docs: i.docs, links: i.links, stale: i.stale, broken: i.broken, warnings: i.warnings.length }));
 }
 
@@ -341,6 +344,16 @@ const updateCommand: Command = {
       reportRefresh(ctx, await refreshWiki(wiki, positionals.length > 0 ? { paths: positionals } : {}));
       for (const file of syncFallbackFiles(wiki)) ctx.out(ctx.t('fallback.written', { file }));
       return EXIT.ok;
+    }),
+};
+
+const packagesCommand: Command = {
+  name: 'packages',
+  summary: 'cmd.packages.summary',
+  run: ctx =>
+    withWiki(ctx.root, async wiki => {
+      ctx.out(renderPackageList(await getPackages(wiki), ctx.t));
+      return 0;
     }),
 };
 
@@ -799,6 +812,7 @@ export const COMMANDS: readonly Command[] = [
   initCommand,
   updateCommand,
   statusCommand,
+  packagesCommand,
   briefCommand,
   contextCommand,
   acceptCommand,

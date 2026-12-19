@@ -36,12 +36,12 @@ DEC-005:
     note: reviews.yaml 형식은 그대로이고 저장만 writeFileAtomic으로 바뀌었다.
 DEC-007:
   package.json:
-    hash: 4349931714f29513c1c112900f7424660d406cc7
-    reviewed_at: 2026-12-19
+    hash: 12e567435d70c74f45e5e93ce1a182c92e74c9c3
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json에 optionalDependencies로 @anthropic-ai/sdk 1.23.0(정확한 판)만 더했다.
-      필수 의존성은 그대로이고, 실행기를 켤 때만 dynamic import한다. 선택 의존성은 MS-003 설계에서 사용자가 골랐고
-      DEC-109로 제안했다. 문법 WASM 동봉 방식은 바뀌지 않았다.
+    note: package.json 변경은 실행 의존성 smol-toml 1.9.1(정확 고정) 추가뿐이다. 사용자가 2026-12-20
+      MS-004 설계에서 "TOML 파서 의존성 추가"를 골랐다. 순수 JS이고 설치 스크립트·네이티브 빌드가 없어 "필수만, 설치 실패
+      위험 줄이기"와 맞는다. 문법 WASM 동봉 방식은 그대로다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -115,10 +115,11 @@ DEC-016:
     note: resolveLinks가 drift도 해소하게 됐고, AI 해소는 여전히 note 필수·주체 기록
     confirmed_at: 2026-12-19
   src/mcp/server.ts:
-    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    hash: 8532c28a86d6383f445bca5f60bd304b023925ff
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP run 감싸개는 옛 판 알림을 결과 앞에 붙일 뿐, stale 해소의 note 필수·해소 주체 기록은 바뀌지 않았다.
+    note: src/mcp/server.ts 변경은 wiki_packages 도구 등록과 import 추가뿐이다.
+      wiki_resolve_stale의 note 필수·해소 주체 기록 경로는 바뀌지 않았다.
 DEC-018:
   src/core/push/push.ts:
     hash: 7084fa5de5217415ffae339ca8e0bcee93d4d1ad
@@ -162,11 +163,12 @@ DEC-019:
       함수(ids.ts)로 바뀌었다(번호 형식 같음).
 DEC-020:
   src/web/server.ts:
-    hash: 5abd9b9dfd38c2048a73ce4ce188036449e0383c
-    reviewed_at: 2026-12-19
+    hash: 6a0232cfb04d9c7e0db0b2fc434451c872e208be
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 모델 설정 API(GET /api/settings/models, POST /api/settings/model)만 더했고 쓰기 요청은
-      기존 Origin·토큰 검사를 그대로 거친다.
+    note: src/web/server.ts에는 읽기 전용 경로 /api/packages·/api/package-graph를 기존 GET 자원
+      분기(dir-graph 옆)에 더했을 뿐이다. 127.0.0.1 전용·Host·Origin·토큰 검사는 그 분기 앞에서 그대로
+      거친다.
   src/web/ui/api.ts#get:
     hash: b04278931cdad5b60703dd6160fc74cf753d0456
     reviewed_at: 2026-12-19
@@ -297,10 +299,11 @@ DEC-035:
     reviewed_by: ai
     note: SSE 반영은 그대로이고 watchWiki 지문에 approvals.yaml을 더하고 잠금·임시 파일을 무시하게 했다.
   src/web/server.ts:
-    hash: 5abd9b9dfd38c2048a73ce4ce188036449e0383c
-    reviewed_at: 2026-12-19
+    hash: 6a0232cfb04d9c7e0db0b2fc434451c872e208be
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 설정 API 추가뿐이고 SSE 반영 구조는 바꾸지 않았다.
+    note: server.ts 변경은 읽기 경로 2개 추가뿐이고 SSE 변경 알림은 그대로다. 패키지 화면도 같은 useLoad로 읽어 변경 알림
+      때 다시 그린다.
   src/web/ui/api.ts#onWikiChange:
     hash: 3d0881732ec76d5086645d5a7a91f2ec92169aac
     reviewed_at: 2026-12-19
@@ -390,10 +393,10 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: d8fedaa1c89dbc48aacc2226d4c2e9da1afaa771
-    reviewed_at: 2026-12-19
+    hash: ef9beadb6b796964d2f39291a3e056fb7c8a026e
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: startServer 라우팅에 모델 설정 API만 더했고 문서 이전·이미지 경로는 그대로다.
+    note: startServer 변경은 패키지 읽기 경로 2개 추가뿐이고 문서 이전·이미지 읽기 경로는 그대로다.
   src/web/ui/markdown.tsx:
     hash: 3065c53caecc095464c15ca5c2d52b47ac098147
     reviewed_at: 2026-12-19
@@ -507,12 +510,11 @@ DEC-053:
       목록을 읽는다.
     confirmed_at: 2026-12-18
   src/core/code/languages/rust.ts:
-    hash: df362dddde968928b76d086bfc6334e0a4961d78
-    reviewed_at: 2026-12-19
+    hash: b9ba267f1e99cbcf63dd2b4c55287f2493335e88
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: "src/core/code/languages/rust.ts: Rust 규칙을 queries/rust.scm으로 옮겼고
-      Type::method 이름과 최상위·impl·trait 함수 기준이 옛 추출기와 같다(CivilSim 사본 포함 차이 0)"
-    confirmed_at: 2026-12-19
+    note: rust.ts 변경은 import 해석(walkModules 분리, resolveCratePath 추가)과 packages 훅뿐이다.
+      심볼 이름(Type::method)과 추출 기준은 그대로다.
   src/core/code/parser.ts:
     hash: 5aa3a053874a6884d77b1488e6ce7cf8610b77a6
     reviewed_at: 2026-12-19
@@ -539,10 +541,11 @@ DEC-054:
     note: missingReason에 excluded 이유를 더했고 coverIssue는 그 경우 후보를 비운다. 적은 대로 저장하고 이유와
       후보로 알리는 결정과 맞다(이유 하나가 늘었을 뿐).
   src/mcp/server.ts:
-    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    hash: 8532c28a86d6383f445bca5f60bd304b023925ff
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP 결과에 옛 판 알림이 붙을 뿐 연결 제안의 이유·후보 알림과 저장 방식은 그대로다.
+    note: src/mcp/server.ts 변경은 wiki_packages 도구 등록뿐이고 wiki_propose의 covers 검사·저장
+      경로는 그대로다.
 DEC-055:
   src/core/link/links.ts#coverIssue:
     hash: 267bfd37cf1357ef3686305c4da493858d3a08a0
@@ -601,8 +604,12 @@ DEC-057:
       더했다"
     confirmed_at: 2026-12-19
   structure:src/core/code/languages/**:
-    hash: 03b9c78e17d0bee415d04ff0d2fda7e170c71743
-    reviewed_at: 2026-12-19
+    hash: 766b0fc885a63439f24af90d4340e36c3baf157b
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: languages/에 npm.ts·cargo.ts를 더하고 LanguageModule에 선택 칸 packages를 둬, 패키지 지식도
+      언어 모듈 쪽에 모았다. packages.ts는 LANGUAGES 목록만 읽어 생태계별로 부른다. 결정의 "언어 지식은 언어 모듈,
+      나머지는 목록만 읽는다"와 맞다.
 DEC-058:
   src/core/code/source.ts:
     hash: b3ca38019059c6e7b3eb35224efb9ca23f5a2791
@@ -691,10 +698,11 @@ DEC-064:
       색인 경로를 gitChangedFiles에 넘긴다.
 DEC-065:
   src/mcp/server.ts:
-    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    hash: 8532c28a86d6383f445bca5f60bd304b023925ff
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: instructions는 그대로 연결 때 보낸다. 바뀐 곳은 도구 결과 감싸개뿐이다.
+    note: instructions(mcp.instructions)에 "다른 패키지의 진입점·공개 API를 바꾸기 전에 wiki_packages"
+      한 줄을 더했을 뿐, 연결할 때 push 모드와 상관없이 보내는 방식은 그대로다.
 DEC-066:
   src/core/link/links.ts#CROWDED_SYMBOL_DOCS:
     hash: 31670589e1a596237c67e0e71fa7d2af8687d7d9
@@ -754,10 +762,11 @@ DEC-072:
     note: dev 감시가 서버를 다시 띄우면 여전히 새로 고친다. dev가 아닌 재시작만 토큰을 다시 받는다.
 DEC-074:
   src/web/ui/style.css:
-    hash: a1012b59f3911d420b970377451fed7487e7808d
-    reviewed_at: 2026-12-19
+    hash: 2468ad61e12ba4ad0a6d518382dfcf412c252062
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 새로 더한 것은 select 스타일(.settings select)뿐이고 버튼 커서·호버 규칙은 그대로다.
+    note: style.css에는 .package-card(테두리·여백·제목 크기)만 더했다. 버튼 규칙(호버 효과, 손가락 커서 없음)은
+      건드리지 않았다.
 DEC-075:
   structure:src/core/usage/**:
     hash: 98b36d89a88e8ab5de3ff3963158b206d822083a
@@ -796,10 +805,11 @@ DEC-077:
       합치고, 쓰지 않던 HubProject 별칭을 지웠다.
 DEC-078:
   src/web/ui/style.css:
-    hash: a1012b59f3911d420b970377451fed7487e7808d
-    reviewed_at: 2026-12-19
+    hash: 2468ad61e12ba4ad0a6d518382dfcf412c252062
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 모델·effort 선택은 버튼 묶음이 아닌 선택칸 줄(.settings-row)이라 배치 규칙 대상이 아니다.
+    note: style.css에는 .package-card만 더했다. 구조 탭의 "패키지 의존" 버튼은 기존 보기 전환 버튼 줄(왼쪽)에 같은
+      모양으로 붙였다.
 DEC-079:
   src/core/code/source.ts#isBinaryContent:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
@@ -822,23 +832,17 @@ DEC-080:
     reviewed_at: 2026-12-19
 DEC-081:
   src/core/code/languages/rust.ts:
-    hash: df362dddde968928b76d086bfc6334e0a4961d78
-    reviewed_at: 2026-12-19
+    hash: b9ba267f1e99cbcf63dd2b4c55287f2493335e88
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: "src/core/code/languages/rust.ts: 비공개 const·static을 남기는 규칙이
-      queries/rust.scm에 그대로 있다(결과 차이 0) / src/core/code/languages/typescript.ts:
-      내부 대문자 상수 const 규칙이 queries/ecmascript.scm에 그대로 있다(결과 차이 0). Python도 같은
-      대문자 상수꼴을 뽑는다"
-    confirmed_at: 2026-12-19
+    note: rust.ts·typescript.ts 변경은 import 해석과 packages 훅뿐이고, 비공개 상수 색인 규칙은 건드리지
+      않았다(심볼 수 그대로).
   src/core/code/languages/typescript.ts:
-    hash: a5dc42424fa599ad4d8b9f7d8ebaa4944f988894
-    reviewed_at: 2026-12-19
+    hash: b355db2305028799221eb552b913238fc4c14fa7
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: "src/core/code/languages/rust.ts: 비공개 const·static을 남기는 규칙이
-      queries/rust.scm에 그대로 있다(결과 차이 0) / src/core/code/languages/typescript.ts:
-      내부 대문자 상수 const 규칙이 queries/ecmascript.scm에 그대로 있다(결과 차이 0). Python도 같은
-      대문자 상수꼴을 뽑는다"
-    confirmed_at: 2026-12-19
+    note: rust.ts·typescript.ts 변경은 import 해석과 packages 훅뿐이고, 비공개 상수 색인 규칙은 건드리지
+      않았다(심볼 수 그대로).
   src/core/link/links.ts#computeLinks:
     hash: c7337ec15af9cb60853410a60c9d480aad267d82
     reviewed_at: 2026-12-19
@@ -956,18 +960,26 @@ DEC-085:
       다시 푼다. 쓰인 곳·부르는 것 계산과 요약 형식은 그대로다.
     confirmed_at: 2026-12-19
   src/core/code/calls.ts:
-    hash: 917fc445670c7ff6e72aa8eca48d98c184612e38
-    reviewed_at: 2026-12-19
-  src/core/code/deps.ts#importTargets:
-    hash: 67bb77a5865cc5f2acf4210b1ba2d660f29047cd
-    reviewed_at: 2026-12-19
-  src/core/code/languages/types.ts:
-    hash: 18e3082746b5c5885a5154137ad49262ce83cbcd
-    reviewed_at: 2026-12-19
+    hash: 18f8a1220aeb87d450470fac70b8baed1dc09779
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: "src/core/code/languages/types.ts: 참조 조회는 그대로 누를 때 이름으로 맞춘다. 새 언어도
-      usage(group·identifierTypes)를 갖는다"
-    confirmed_at: 2026-12-19
+    note: calls.ts·importTargets는 해석 맥락(resolveContext)을 받도록 시그니처만 바뀌었다. 누를 때 계산·이름
+      맞춤·import 확인 구분은 그대로이고, 이제 워크스페이스 패키지 import도 '확인됨'으로 잡힌다. types.ts의
+      resolve 시그니처 변경도 같은 이유다. 전체 시험 355개 통과.
+  src/core/code/deps.ts#importTargets:
+    hash: d1503b59fc59b4db54bbd04e61d78462c9387bb2
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: calls.ts·importTargets는 해석 맥락(resolveContext)을 받도록 시그니처만 바뀌었다. 누를 때 계산·이름
+      맞춤·import 확인 구분은 그대로이고, 이제 워크스페이스 패키지 import도 '확인됨'으로 잡힌다. types.ts의
+      resolve 시그니처 변경도 같은 이유다. 전체 시험 355개 통과.
+  src/core/code/languages/types.ts:
+    hash: 66b003922ae888b7b00af74ee42152c6abbb2ef5
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: calls.ts·importTargets는 해석 맥락(resolveContext)을 받도록 시그니처만 바뀌었다. 누를 때 계산·이름
+      맞춤·import 확인 구분은 그대로이고, 이제 워크스페이스 패키지 import도 '확인됨'으로 잡힌다. types.ts의
+      resolve 시그니처 변경도 같은 이유다. 전체 시험 355개 통과.
   src/core/code/usages.ts:
     hash: 0a2d3a5c5f6bd912c23a19481f97f72b74258951
     reviewed_at: 2026-12-19
@@ -996,14 +1008,20 @@ DEC-089:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
   src/core/code/extract.ts#EXTRACTOR_VERSION:
-    hash: 171f4b72b6058820474ae0f7db8c7f5e38fde7c2
-    reviewed_at: 2026-12-19
+    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: languages/의 새 파일(npm.ts·cargo.ts)은 manifest 읽기와 import 해석이고 심볼 추출이 아니다.
+      심볼·import 자리는 여전히 쿼리 엔진이 뽑고, Rust·TS 추출 결과는 바뀌지 않았다(심볼 수 1800 그대로).
   structure:queries/**:
     hash: f1a548b010998387307d80179605a5869927d4da
     reviewed_at: 2026-12-19
   structure:src/core/code/languages/**:
-    hash: 03b9c78e17d0bee415d04ff0d2fda7e170c71743
-    reviewed_at: 2026-12-19
+    hash: 766b0fc885a63439f24af90d4340e36c3baf157b
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: languages/의 새 파일(npm.ts·cargo.ts)은 manifest 읽기와 import 해석이고 심볼 추출이 아니다.
+      심볼·import 자리는 여전히 쿼리 엔진이 뽑고, Rust·TS 추출 결과는 바뀌지 않았다(심볼 수 1800 그대로).
 DEC-090:
   src/core/code/extract.ts#EXTRACTOR_VERSION:
     hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
@@ -1012,11 +1030,11 @@ DEC-090:
     note: 새 언어 지원 파일 재파싱(forced)은 그대로다. 파싱할 때 import 대상도 담고, 경로 대소문자를 디스크 기준으로 맞추는
       것이 더해졌다.
   src/core/code/indexer.ts#updateIndex:
-    hash: 6d6e4ef19a3a0001ccfa36e19e05892be436e0eb
-    reviewed_at: 2026-12-19
+    hash: 70177e3bc9a55a8abbaaa8d47b589e04a67cd74c
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: updateIndex는 트랜잭션 안에서 meta.index_exclude를 한 줄 더 적을 뿐이다. 언어 지원이 생긴 파일 재파싱은
-      바뀌지 않았다.
+    note: updateIndex의 unsupported 파일 재파싱 규칙은 바뀌지 않았다. 더한 것은 트랜잭션 뒤 패키지 다시
+      읽기(needsPackageRefresh)뿐이고, EXTRACTOR_VERSION도 그대로다.
 DEC-091:
   src/core/config/index.ts:
     hash: 95de301b27a6b6f8f7eced980cb4f44171a14841
@@ -1036,10 +1054,11 @@ DEC-092:
     reviewed_by: ai
     note: 보안 규칙은 그대로다. report-frame의 escapeHtml을 내보내 서버와 함께 쓴다(같은 구현).
   src/web/server.ts#startServer:
-    hash: d8fedaa1c89dbc48aacc2226d4c2e9da1afaa771
-    reviewed_at: 2026-12-19
+    hash: ef9beadb6b796964d2f39291a3e056fb7c8a026e
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 새 API도 같은 Origin 검사를 거치고 파일 경로 처리는 바꾸지 않았다.
+    note: 새 경로 packages·package-graph는 기존 자원 분기 안의 읽기 전용 응답이라, 다른 사이트 요청 거부와 경로 검사가
+      먼저 적용된다. 파일 경로를 받지 않는다.
   src/web/ui/main.tsx#ReportFrame:
     hash: a6ef45b2ba0853b85ae12e26446fba22e9b144e1
     reviewed_at: 2026-12-19
@@ -1132,28 +1151,41 @@ DEC-097:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: 6d6e4ef19a3a0001ccfa36e19e05892be436e0eb
-    reviewed_at: 2026-12-19
+    hash: 70177e3bc9a55a8abbaaa8d47b589e04a67cd74c
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: updateIndex는 meta.index_exclude만 더 적는다. 읽기 실패·큰 파일 처리와 마이그레이션 잠금은 바뀌지 않았다.
+    note: updateIndex는 쓰기 트랜잭션 뒤에 manifest가 바뀐 경우에만 readPackages를 부른다. manifest는
+      readCodeText(저장소 밖·SOURCE_MAX_BYTES 초과·읽기 실패면 null)로 읽고, 생태계마다 try/catch로
+      감싸 오류는 manifestErrors로 알리며 색인 전체는 실패하지 않는다. 디렉터리 건너뛰기·20MiB 규칙·마이그레이션 잠금은
+      그대로다. 시험(형식 오류 manifest 알림) 통과.
   src/core/db/schema.ts#migrate:
     hash: 602d16e841797092b7371a4c022580f82421c945
     reviewed_at: 2026-12-19
 DEC-098:
   src/core/code/deps.ts:
-    hash: 7a05dde953ece3682cce202abd0680c2d7380ec2
-    reviewed_at: 2026-12-19
+    hash: 8e0d9f7cf73d1022773dc116762fba33b055cecc
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: imports 표에는 여전히 specifier만 담고, 해석은 조회 때 한다. 바뀐 것은 해석에 resolveContext(색인 경로
+      + meta에 저장한 패키지·별칭)를 넘기는 것과 indexedEdges를 export해 패키지 의존도 같은 표로 계산하는 것이다.
+      그래프·디렉터리 요약·쓰는 파일이 파일을 다시 파싱하지 않는 점은 그대로다. deps 시험 7개 통과.
   src/core/code/extract.ts#EXTRACTOR_VERSION:
     hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: 6d6e4ef19a3a0001ccfa36e19e05892be436e0eb
-    reviewed_at: 2026-12-19
+    hash: 70177e3bc9a55a8abbaaa8d47b589e04a67cd74c
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: updateIndex는 meta.index_exclude만 더 적는다. imports 표와 조회 방식은 바뀌지 않았다.
+    note: imports 표에는 여전히 specifier만 담고, 해석은 조회 때 한다. 바뀐 것은 해석에 resolveContext(색인 경로
+      + meta에 저장한 패키지·별칭)를 넘기는 것과 indexedEdges를 export해 패키지 의존도 같은 표로 계산하는 것이다.
+      그래프·디렉터리 요약·쓰는 파일이 파일을 다시 파싱하지 않는 점은 그대로다. deps 시험 7개 통과.
   src/core/code/languages/types.ts:
-    hash: 18e3082746b5c5885a5154137ad49262ce83cbcd
-    reviewed_at: 2026-12-19
+    hash: 66b003922ae888b7b00af74ee42152c6abbb2ef5
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: imports 표에는 여전히 specifier만 담고, 해석은 조회 때 한다. 바뀐 것은 해석에 resolveContext(색인 경로
+      + meta에 저장한 패키지·별칭)를 넘기는 것과 indexedEdges를 export해 패키지 의존도 같은 표로 계산하는 것이다.
+      그래프·디렉터리 요약·쓰는 파일이 파일을 다시 파싱하지 않는 점은 그대로다. deps 시험 7개 통과.
   src/core/code/usages.ts#findUsages:
     hash: 8ef82e8d13daa9ed14e5288cfd241de23e99f81d
     reviewed_at: 2026-12-19
@@ -1405,10 +1437,11 @@ DEC-106:
     reviewed_at: 2026-12-19
 DEC-107:
   src/mcp/server.ts#createMcpServer:
-    hash: bfe1f6e3895da4bcf2f9c35175a8be5f9da6c83f
+    hash: d624aa380ddf0c2644137bf9fe5b1eaab489c5ab
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 모든 도구 인자는 여전히 strictObject로 받는다. 바뀐 것은 성공 결과 앞 알림뿐이다.
+    note: 새 도구 wiki_packages는 인자가 없어 wiki_brief와 같은 방식(inputSchema 없이 등록)으로 넣었다. 인자를
+      받는 기존 도구의 args() 검사는 바뀌지 않았다. MCP 시험(도구 목록·읽기 전용 표시 포함) 통과.
 DEC-108:
   src/core/api.ts#addTasks:
     hash: 935e8b4fafea9e77d980444e5d7a166939fbb89d
@@ -1636,10 +1669,63 @@ DEC-116:
   src/core/tasks/run.ts#requestTokens:
     hash: 447c2ccb9fed2cd7a149f7791550862730a94e18
     reviewed_at: 2026-12-20
+DEC-117:
+  src/core/code/languages/cargo.ts#cargoPackages:
+    hash: e950609115fd3fb2e05a4d5cef30c7d5f20df7cf
+    reviewed_at: 2026-12-20
+  src/core/code/languages/npm.ts#npmPackages:
+    hash: 2fed32044ee5b8039f733d91f252ed050dc090f1
+    reviewed_at: 2026-12-20
+  src/core/code/languages/npm.ts#resolveEcma:
+    hash: 5e91476caf5ec863b363fa4a8185c36aa94b35f1
+    reviewed_at: 2026-12-20
+  src/core/code/languages/rust.ts#resolveCratePath:
+    hash: c70ad1c5d9b1d662e5204d835fa7a52871f79972
+    reviewed_at: 2026-12-20
+  src/core/code/packages.ts#PACKAGES_VERSION:
+    hash: fb0806a0f8e35a5b17cf8f254b70a1c4f0e528bd
+    reviewed_at: 2026-12-20
+  src/core/code/packages.ts#needsPackageRefresh:
+    hash: 72078ca4e3a64bcbe11a6405c63d9a37ad185801
+    reviewed_at: 2026-12-20
+  src/core/code/packages.ts#readPackages:
+    hash: 9c9e05ba185ced009f7ce0b6ba5dbff919a53800
+    reviewed_at: 2026-12-20
+  src/core/code/packages.ts#resolveContext:
+    hash: 385445529b680e020c35bdfb7b5c89c7f1b3f60e
+    reviewed_at: 2026-12-20
+  src/core/code/packages.ts#savePackages:
+    hash: 159385cfb2f0f2816e7f99356a900c4059329010
+    reviewed_at: 2026-12-20
+  src/core/db/schema.ts#SCHEMA_VERSION:
+    hash: 57e978d7feced92c42e8406c5b6785bf5275570e
+    reviewed_at: 2026-12-20
+DEC-118:
+  src/core/api.ts#packageContext:
+    hash: a74fe0cdf4556d9aa2236d80db7d0cb92a0d8380
+    reviewed_at: 2026-12-20
+  src/core/api.ts#renderPackageList:
+    hash: aa28cc71fa592eaf969e2d0cd1bb31251fe11f41
+    reviewed_at: 2026-12-20
+  src/core/code/deps.ts#packageGraph:
+    hash: 2c69581d05976930f8b56232e08017f341f49cde
+    reviewed_at: 2026-12-20
+  src/core/code/deps.ts#packageList:
+    hash: b62281704065d5027c40129106a71ac1adf312f1
+    reviewed_at: 2026-12-20
+  src/web/ui/main.tsx#PackageGraphPanel:
+    hash: 6fa5942de2ad02afce91142a13a897bdaf9ee34c
+    reviewed_at: 2026-12-20
+  src/web/ui/main.tsx#PackagePanel:
+    hash: a68f6641cb177ec22ca40c76afc83cac81293662
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
-    hash: da36afe12e7128dbcf9f4385361187cbaed9c335
-    reviewed_at: 2026-12-19
+    hash: ad7ecb5fd53e88e44d232679fbc89ec846f772c4
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: src/core/code/에 packages.ts가 생기고 import가 바뀌었다. 패키지 목록도 색인 갱신 때 프로그램이
+      manifest를 읽어 자동으로 채우고(AI 토큰 없음), manifest가 바뀔 때만 다시 읽는다. 목표와 맞다.
 GOAL-004:
   structure:src/core/api.ts:
     hash: 907bb5894309cfdff1b5d8d1c3851d6551033b74
@@ -1662,11 +1748,11 @@ NOTE-001:
     note: push.ts 행 타입 변경뿐이라 여러 편집 중간 상태 메모와 무관.
 NOTE-002:
   package.json:
-    hash: 4349931714f29513c1c112900f7424660d406cc7
-    reviewed_at: 2026-12-19
+    hash: 12e567435d70c74f45e5e93ce1a182c92e74c9c3
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json은 optionalDependencies만 더했고 scripts(prepare 포함)는 바뀌지 않았다. 메모
-      내용과 맞다.
+    note: package.json의 scripts(prepare·prepack)는 바뀌지 않았고 dependencies에 smol-toml만
+      더해졌다. 메모의 내용(배포 패키지 prepare 문제와 대응)은 그대로 맞다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -1677,11 +1763,12 @@ NOTE-002:
     confirmed_at: 2026-12-19
 TOPIC-001:
   src/cli/commands.ts:
-    hash: 2226a9d21cabb1f59b67a7747211a7a7ad7aa12c
+    hash: 108ace2f40574d81efa00bd11c36a0a205395d12
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
-      용어집 프롬프트 키뿐이다.
+    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
+      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
+      api.ts에 있다. i18n ko·en 1240개로 맞음.
   src/core/format.ts:
     hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
     reviewed_at: 2026-12-20
@@ -1704,17 +1791,19 @@ TOPIC-001:
     note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
       용어집 프롬프트 키뿐이다.
   src/core/i18n/en.ts:
-    hash: 585808cb2deb1e5ca35d66980df8cd8bf1f5b8e8
+    hash: 38b5aed3ff0e90d9a318cc56e06c720349d2132a
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
-      용어집 프롬프트 키뿐이다.
+    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
+      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
+      api.ts에 있다. i18n ko·en 1240개로 맞음.
   src/core/i18n/ko.ts:
-    hash: 7e06c5c89adcaec477930368fd4383f18c158ecb
+    hash: a3af432b4e11a70fded96c2695dae9ded3f015a9
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
-      용어집 프롬프트 키뿐이다.
+    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
+      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
+      api.ts에 있다. i18n ko·en 1240개로 맞음.
   src/core/llm/keystore.ts:
     hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
     reviewed_at: 2026-12-19
@@ -1734,11 +1823,12 @@ TOPIC-001:
     note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
       더했고 hook·MCP 서술은 그대로 맞다.
   src/mcp/server.ts:
-    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    hash: 8532c28a86d6383f445bca5f60bd304b023925ff
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
-      더했고 hook·MCP 서술은 그대로 맞다.
+    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
+      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
+      api.ts에 있다. i18n ko·en 1240개로 맞음.
   src/web/hub.ts:
     hash: dec7bf93ab33a7430ea450e30a9ff901e7f5039f
     reviewed_at: 2026-12-19
@@ -1752,11 +1842,12 @@ TOPIC-001:
     note: 전체 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/web/server.ts:
-    hash: 5abd9b9dfd38c2048a73ce4ce188036449e0383c
-    reviewed_at: 2026-12-19
+    hash: 6a0232cfb04d9c7e0db0b2fc434451c872e208be
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands·i18n·server 변경은 llm model/effort 명령과 모델 설정 API 추가로, 전체 구조 서술(키
-      보관·실행기)과 맞다.
+    note: commands.ts·server.ts(MCP·GUI)·i18n에 패키지 기능 입구와 문구가 더해졌다. 전체 구조(입구들이 core
+      api만 부름, 문구는 i18n)는 그대로다. 새 getPackages·getPackageGraph·renderPackageList도
+      api.ts에 있다. i18n ko·en 1240개로 맞음.
   src/web/ui/main.tsx#App:
     hash: b3d0b03111592f1373827e888eab24db1f35b2ec
     reviewed_at: 2026-12-19
@@ -1767,6 +1858,9 @@ TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
     reviewed_at: 2026-12-18
+  package.json:
+    hash: 12e567435d70c74f45e5e93ce1a182c92e74c9c3
+    reviewed_at: 2026-12-20
   queries/ecmascript.scm:
     hash: 7b80549f93e031764bf0c38ee57b439ca007fc10
     reviewed_at: 2026-12-19
@@ -1801,25 +1895,41 @@ TOPIC-002:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: 6d6e4ef19a3a0001ccfa36e19e05892be436e0eb
-    reviewed_at: 2026-12-19
+    hash: 70177e3bc9a55a8abbaaa8d47b589e04a67cd74c
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: updateIndex가 meta.index_exclude를 적는 것을 항목으로 더해 서술을 맞췄다.
+    note: updateIndex의 패키지 다시 읽기를 새 "패키지" 절에 서술했다(인식 훅·npm·tsconfig·Cargo·해석 순서·meta
+      저장·실패 알림). 나머지 갱신 서술은 그대로 맞다.
   src/core/code/lang.ts:
     hash: 0e97b835b2f207c7fdcd4b1c3406abff9d1ae53d
     reviewed_at: 2026-12-18
     reviewed_by: ai
     note: 언어 모듈(languages/), 목록, lang·parser·copy-grammars가 목록을 읽는다는 것을 적었다.
     confirmed_at: 2026-12-18
+  src/core/code/languages/cargo.ts#cargoPackages:
+    hash: e950609115fd3fb2e05a4d5cef30c7d5f20df7cf
+    reviewed_at: 2026-12-20
   src/core/code/languages/docs.ts:
     hash: 6d1816a2c1ae9ff8c4340ee85b61bb39311c5c45
     reviewed_at: 2026-12-19
   src/core/code/languages/index.ts:
     hash: 499dc3d15f0f92f3db3fec9d3a7316d6d7c120fb
     reviewed_at: 2026-12-19
+  src/core/code/languages/npm.ts#npmPackages:
+    hash: 2fed32044ee5b8039f733d91f252ed050dc090f1
+    reviewed_at: 2026-12-20
+  src/core/code/languages/npm.ts#resolveEcma:
+    hash: 5e91476caf5ec863b363fa4a8185c36aa94b35f1
+    reviewed_at: 2026-12-20
   src/core/code/languages/query.ts:
     hash: 0f4133575ae0bc18fba2cc54cd8746a1ca99e6b7
     reviewed_at: 2026-12-19
+  src/core/code/languages/rust.ts#resolveCratePath:
+    hash: c70ad1c5d9b1d662e5204d835fa7a52871f79972
+    reviewed_at: 2026-12-20
+  src/core/code/packages.ts#readPackages:
+    hash: 9c9e05ba185ced009f7ce0b6ba5dbff919a53800
+    reviewed_at: 2026-12-20
   src/core/code/parser.ts:
     hash: 5aa3a053874a6884d77b1488e6ce7cf8610b77a6
     reviewed_at: 2026-12-19
@@ -2075,10 +2185,11 @@ TOPIC-008:
     reviewed_by: ai
     note: GUI 서술은 그대로 맞다. 새 검토 절은 TOPIC-013, 감시 지문의 approvals.yaml은 세부라 적지 않았다.
   src/web/server.ts:
-    hash: 5abd9b9dfd38c2048a73ce4ce188036449e0383c
-    reviewed_at: 2026-12-19
+    hash: 6a0232cfb04d9c7e0db0b2fc434451c872e208be
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 설정 행에 모델·effort 선택과 API를 적었다.
+    note: server.ts에 읽기 경로 /api/packages·/api/package-graph가 생겼다. 화면 서술은 하위
+      주제(TOPIC-011 코드 화면, TOPIC-015 관계 그래프)에 더했고, GUI 서버 개요 서술은 그대로 맞다.
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
@@ -2097,11 +2208,11 @@ TOPIC-009:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: 2226a9d21cabb1f59b67a7747211a7a7ad7aa12c
+    hash: 108ace2f40574d81efa00bd11c36a0a205395d12
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: CLI tasks run 결과 문구에 캐시 읽기·쓰기 토큰이 더 보일 뿐 명령·인자는 그대로다. glossary.ts 변경은
-      프롬프트용 함수 추가다.
+    note: MCP 도구 표에 wiki_packages, context_for의 패키지 한 줄, instructions의 packages 안내,
+      CLI 목록에 packages를 더했다. 나머지 서술은 그대로 맞다.
   src/core/glossary/glossary.ts:
     hash: e5a95bc2817fb4091ffb62cb185486957ef7a6c1
     reviewed_at: 2026-12-20
@@ -2135,15 +2246,17 @@ TOPIC-009:
     reviewed_by: ai
     note: 설치되는 것 절을 settings.local.json으로 바로잡고 command 없는 hook을 두는 것을 적었다.
   src/mcp/server.ts:
-    hash: 9ea17f8fbcfdaa932254594d3f5d161dcb292eca
+    hash: 8532c28a86d6383f445bca5f60bd304b023925ff
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP 도구 목록·인자는 그대로이고 결과 앞 알림만 늘었다.
+    note: MCP 도구 표에 wiki_packages, context_for의 패키지 한 줄, instructions의 packages 안내,
+      CLI 목록에 packages를 더했다. 나머지 서술은 그대로 맞다.
   src/mcp/server.ts#createMcpServer:
-    hash: bfe1f6e3895da4bcf2f9c35175a8be5f9da6c83f
+    hash: d624aa380ddf0c2644137bf9fe5b1eaab489c5ab
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP 도구 목록·인자는 그대로이고 결과 앞 알림만 늘었다.
+    note: MCP 도구 표에 wiki_packages, context_for의 패키지 한 줄, instructions의 packages 안내,
+      CLI 목록에 packages를 더했다. 나머지 서술은 그대로 맞다.
 TOPIC-010:
   scripts/freeze.ts:
     hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
@@ -2162,11 +2275,11 @@ TOPIC-010:
     reviewed_at: 2026-12-18
 TOPIC-011:
   package-lock.json:
-    hash: 20082a8357ebaeac62bd8b8c83bd11c7ef327572
-    reviewed_at: 2026-12-19
+    hash: b0a7661af361210facacbe85f20fe313295eb30d
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package-lock.json은 SDK 선택 의존성 설치로 바뀌었다. 설명 비율 분모 서술(lock 파일은
-      describe.exclude로 뺌)은 그대로 맞다. 실행기 설명 항목은 따로 더했다.
+    note: 디렉터리 절에 패키지 표·카드 항목을 더했다. package-lock.json은 smol-toml 추가, calls.ts는 해석 맥락
+      전달만 바뀌어 기존 서술(설명 비율 분모의 lock 파일, 쓰인 곳 확인됨)은 그대로 맞다.
   src/core/api.ts#PARSE_ERROR_LINES:
     hash: 06bb68109a05026a3f7ffa353f7ed8f6198831b7
     reviewed_at: 2026-12-19
@@ -2178,8 +2291,11 @@ TOPIC-011:
       항목을 더했다.
     confirmed_at: 2026-12-19
   src/core/code/calls.ts:
-    hash: 917fc445670c7ff6e72aa8eca48d98c184612e38
-    reviewed_at: 2026-12-19
+    hash: 18f8a1220aeb87d450470fac70b8baed1dc09779
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 디렉터리 절에 패키지 표·카드 항목을 더했다. package-lock.json은 smol-toml 추가, calls.ts는 해석 맥락
+      전달만 바뀌어 기존 서술(설명 비율 분모의 lock 파일, 쓰인 곳 확인됨)은 그대로 맞다.
   src/core/code/grep.ts:
     hash: 2cafdeea7fcfc497d52061a3101d08b779995615
     reviewed_at: 2026-12-18
@@ -2205,6 +2321,9 @@ TOPIC-011:
       src/web/ui/highlight-languages.ts: 언어별 문법을 처음 쓸 때 받는다는 서술이 맞다. 파일 머리 서술에
       기본 지원 배지를 더했다"
     confirmed_at: 2026-12-19
+  src/web/ui/main.tsx#PackagePanel:
+    hash: a68f6641cb177ec22ca40c76afc83cac81293662
+    reviewed_at: 2026-12-20
   src/web/ui/source.tsx:
     hash: 1ff45c554751e80695cfc71da39f476d489c40aa
     reviewed_at: 2026-12-18
@@ -2242,11 +2361,17 @@ TOPIC-015:
     hash: 7718c462c59b5a0a90a85c957a0751aabeabbba0
     reviewed_at: 2026-12-18
   src/web/ui/dirgraph.tsx:
-    hash: 892c931df006ec08fc1abc359480363f06b60669
-    reviewed_at: 2026-12-18
+    hash: 3d3a106c751910ff54c1828328c3b1e06ba80415
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: dirgraph.tsx의 DirGraphView에 nameOf(노드 이름 바꾸기)를 더했다. 디렉터리 의존 서술은 그대로 맞고, 새
+      "패키지 의존" 절에 이 재사용을 적었다.
   src/web/ui/graph.tsx:
     hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-18
+  src/web/ui/main.tsx#PackageGraphPanel:
+    hash: 6fa5942de2ad02afce91142a13a897bdaf9ee34c
+    reviewed_at: 2026-12-20
 TOPIC-016:
   scripts/freeze.ts:
     hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c

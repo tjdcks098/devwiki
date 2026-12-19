@@ -46,7 +46,7 @@ function backEdges(ids: string[], out: Map<string, string[]>): Set<string> {
   return back;
 }
 
-function layout(graph: DirGraph): { pos: Map<string, Placed>; back: Set<string>; width: number; height: number } {
+function layout(graph: Pick<DirGraph, 'nodes' | 'edges'>): { pos: Map<string, Placed>; back: Set<string>; width: number; height: number } {
   const ids = graph.nodes.map(n => n.dir);
   const out = new Map<string, string[]>(ids.map(id => [id, []]));
   for (const e of graph.edges) out.get(e.from)?.push(e.to);
@@ -98,8 +98,10 @@ function layout(graph: DirGraph): { pos: Map<string, Placed>; back: Set<string>;
 /** 긴 경로는 앞을 줄여 끝(가장 구체적인 부분)이 보이게 한다 */
 const shorten = (dir: string, max = 22) => (dir.length > max ? `…${dir.slice(dir.length - max + 1)}` : dir);
 
-export function DirGraphView({ graph, labels, hrefOf }: { graph: DirGraph; labels: DirGraphLabels; hrefOf: (dir: string) => string }) {
+/** 노드 id는 디렉터리 경로다. 패키지 그래프처럼 id가 경로가 아니면 nameOf로 보일 이름을 준다 */
+export function DirGraphView({ graph, labels, hrefOf, nameOf }: { graph: Pick<DirGraph, 'nodes' | 'edges'>; labels: DirGraphLabels; hrefOf: (dir: string) => string; nameOf?: (id: string) => string }) {
   const { pos, back, width, height } = useMemo(() => layout(graph), [graph]);
+  const name = (id: string) => (nameOf ? nameOf(id) : id || labels.root);
   const [picked, setPicked] = useState<string | null>(null);
   const sizes = new Map(graph.nodes.map(n => [n.dir, n.files]));
   const near = (dir: string) => !picked || dir === picked || graph.edges.some(e => (e.from === picked && e.to === dir) || (e.to === picked && e.from === dir));
@@ -134,7 +136,7 @@ export function DirGraphView({ graph, labels, hrefOf }: { graph: DirGraph; label
                 stroke-width={Math.min(6, 1 + Math.log2(e.links))}
                 marker-end="url(#dg-arrow)"
               >
-                <title>{`${e.from || labels.root} → ${e.to || labels.root} · ${labels.count(e.files, e.links)}`}</title>
+                <title>{`${name(e.from)} → ${name(e.to)} · ${labels.count(e.files, e.links)}`}</title>
               </path>
             );
           })}
@@ -147,9 +149,9 @@ export function DirGraphView({ graph, labels, hrefOf }: { graph: DirGraph; label
                 transform={`translate(${p.x},${p.y})`}
                 onClick={() => setPicked(v => (v === n.dir ? null : n.dir))}
               >
-                <title>{n.dir || labels.root}</title>
+                <title>{name(n.dir)}</title>
                 <rect x={-BOX_W / 2} y={-BOX_H / 2} width={BOX_W} height={BOX_H} rx="6" />
-                <text y="-3" text-anchor="middle" class="dg-name">{shorten(n.dir || labels.root)}</text>
+                <text y="-3" text-anchor="middle" class="dg-name">{shorten(name(n.dir))}</text>
                 <text y="13" text-anchor="middle" class="dg-files">{labels.files(n.files)}</text>
               </g>
             );
@@ -158,7 +160,7 @@ export function DirGraphView({ graph, labels, hrefOf }: { graph: DirGraph; label
         {picked !== null && (
           <aside class="dir-graph-side">
             <p>
-              <strong><code>{picked || labels.root}</code></strong> <span class="muted small">{labels.files(sizes.get(picked) ?? 0)}</span>
+              <strong><code>{name(picked)}</code></strong> <span class="muted small">{labels.files(sizes.get(picked) ?? 0)}</span>
             </p>
             <p class="small"><a href={hrefOf(picked)}>{labels.open}</a></p>
             {[{ title: labels.uses, list: uses, other: (e: DirGraph['edges'][number]) => e.to }, { title: labels.usedBy, list: usedBy, other: (e: DirGraph['edges'][number]) => e.from }].map(g => (
@@ -167,7 +169,7 @@ export function DirGraphView({ graph, labels, hrefOf }: { graph: DirGraph; label
                 <ul class="plain dep-list">
                   {g.list.map(e => (
                     <li key={g.other(e)}>
-                      <button class="link-button" onClick={() => setPicked(g.other(e))}><code>{g.other(e) || labels.root}</code></button>{' '}
+                      <button class="link-button" onClick={() => setPicked(g.other(e))}><code>{name(g.other(e))}</code></button>{' '}
                       <span class="muted small">{labels.count(e.files, e.links)}</span>
                     </li>
                   ))}

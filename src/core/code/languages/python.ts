@@ -18,7 +18,7 @@ export const python: LanguageModule = {
     usage: { group: 'python', identifierTypes: ['identifier'] },
     deps: {
       imports: queryImports(QUERIES, pythonSpecs),
-      resolve: resolvePythonModule,
+      resolve: (from, spec, ctx) => resolvePythonModule(from, spec, ctx.has),
       // 패키지(__init__.py)는 디렉터리 이름으로 가리킨다
       needles: target => [stemOf(target) === '__init__' ? stemOf(dirOf(target)) : stemOf(target)],
     },

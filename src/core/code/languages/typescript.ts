@@ -1,7 +1,8 @@
 // TypeScript·TSX·JavaScript: 규칙은 queries/typescript.scm(TS 전용)과 queries/ecmascript.scm(공통)에 있고, 문법(wasm)만 다르다.
 import type { Node } from 'web-tree-sitter';
 import { jsdocBefore } from './docs.ts';
-import { dirOf, joinRepo, stemOf } from './paths.ts';
+import { npmPackages, resolveEcma } from './npm.ts';
+import { dirOf, stemOf } from './paths.ts';
 import { queryImports, querySymbols } from './query.ts';
 import type { DepsSupport, LanguageModule } from './types.ts';
 
@@ -23,17 +24,9 @@ function ecmaSpecs(n: Node): string[] {
   return str ? [str.text.slice(1, -1)] : [];
 }
 
-/** 상대 경로(./, ../)만 저장소 안 파일로 푼다. 패키지 이름과 tsconfig paths 별칭은 외부로 둔다 */
-const ECMA_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'];
+/** 상대 경로, tsconfig paths 별칭, 저장소 안 패키지(워크스페이스 멤버) 이름을 저장소 안 파일로 푼다 (npm.ts) */
 const ECMA_DEPS: Omit<DepsSupport, 'imports'> = {
-  resolve(from, spec, has) {
-    if (!spec.startsWith('./') && !spec.startsWith('../')) return null;
-    const base = joinRepo(dirOf(from), spec);
-    // ESM TypeScript는 './x.js'로 적고 x.ts를 가리킨다
-    const swapped = base.replace(/\.js$/, '.ts').replace(/\.jsx$/, '.tsx').replace(/\.mjs$/, '.mts').replace(/\.cjs$/, '.cts');
-    const candidates = [base, swapped, swapped.replace(/\.ts$/, '.tsx'), ...ECMA_EXTS.map(e => base + e), ...ECMA_EXTS.map(e => joinRepo(base, 'index' + e))];
-    return candidates.find(c => c && has(c)) ?? null;
-  },
+  resolve: resolveEcma,
   needles(target) {
     const stem = stemOf(target).replace(/\.d$/, '');
     return [stem === 'index' ? stemOf(dirOf(target)) || stem : stem];
@@ -46,16 +39,19 @@ export const typescript: LanguageModule = {
   id: 'typescript',
   extensions: ['.ts', '.mts', '.cts'],
   parse: { package: 'tree-sitter-typescript', wasm: 'tree-sitter-typescript.wasm', extract: symbolsOf(TS_QUERIES), usage: ECMA_USAGE, deps: depsOf(TS_QUERIES) },
+  packages: npmPackages,
 };
 
 export const tsx: LanguageModule = {
   id: 'tsx',
   extensions: ['.tsx'],
   parse: { package: 'tree-sitter-typescript', wasm: 'tree-sitter-tsx.wasm', extract: symbolsOf(TS_QUERIES), usage: ECMA_USAGE, deps: depsOf(TS_QUERIES) },
+  packages: npmPackages,
 };
 
 export const javascript: LanguageModule = {
   id: 'javascript',
   extensions: ['.js', '.mjs', '.cjs', '.jsx'],
   parse: { package: 'tree-sitter-javascript', wasm: 'tree-sitter-javascript.wasm', extract: symbolsOf(JS_QUERIES), usage: ECMA_USAGE, deps: depsOf(JS_QUERIES) },
+  packages: npmPackages,
 };

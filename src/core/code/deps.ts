@@ -4,7 +4,9 @@ import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import { languageById } from './languages/index.ts';
 import { dirOf } from './languages/paths.ts';
-import type { DepsSupport, ImportRef } from './languages/types.ts';
+import type { DepsSupport, ImportRef, ResolveContext } from './languages/types.ts';
+import { packageOf } from './languages/paths.ts';
+import { ecosystemOfLang, entryOf, loadPackages, packageKey, resolveContext } from './packages.ts';
 import { withTree, type Parsers } from './parser.ts';
 import { readCodeText } from './source.ts';
 
@@ -34,17 +36,11 @@ function importsOf(parsers: Parsers, lang: string, deps: DepsSupport, text: stri
   return withTree(parsers, lang, text, root => deps.imports(root));
 }
 
-/** 인덱스에 있는 경로인지 (resolve가 대상 파일을 고를 때 쓴다) */
-export function indexedPaths(db: Db): (path: string) => boolean {
-  const all = new Set(db.all<{ path: string }>('SELECT path FROM files').map(f => f.path));
-  return p => all.has(p);
-}
-
 /** 이 파일의 import·use·mod가 가리키는 저장소 안 파일들 (자기 자신 제외). 의존 관계를 지원하지 않는 언어면 null */
-export function importTargets(parsers: Parsers, lang: string, text: string, from: string, has: (path: string) => boolean): Set<string> | null {
+export function importTargets(parsers: Parsers, lang: string, text: string, from: string, ctx: ResolveContext): Set<string> | null {
   const deps = languageById(lang)?.parse?.deps;
   if (!deps) return null;
-  const targets = importsOf(parsers, lang, deps, text).map(r => deps.resolve(from, r.spec, has));
+  const targets = importsOf(parsers, lang, deps, text).map(r => deps.resolve(from, r.spec, ctx));
   return new Set(targets.filter((p): p is string => p !== null && p !== from));
 }
 
@@ -68,9 +64,8 @@ export interface DirDeps {
  * 색인이 담아 둔 import 대상(imports 표)을 파일별로 푼 연결. 파싱하지 않는다 (DEC-098).
  * from을 주면 그 파일만, 없으면 의존 관계를 지원하는 파일 전부다
  */
-function indexedEdges(db: Db, from?: string): Map<string, Set<string>> {
-  const indexed = new Set(db.all<{ path: string }>('SELECT path FROM files').map(f => f.path));
-  const has = (p: string) => indexed.has(p);
+export function indexedEdges(db: Db, from?: string): Map<string, Set<string>> {
+  const ctx = resolveContext(db);
   const rows = db.all<{ from_file: string; specifier: string; lang: string | null }>(
     `SELECT i.from_file, i.specifier, f.lang FROM imports i JOIN files f ON f.path = i.from_file${from === undefined ? '' : ' WHERE i.from_file = ?'}`,
     ...(from === undefined ? [] : [from]),
@@ -78,7 +73,7 @@ function indexedEdges(db: Db, from?: string): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const r of rows) {
     const deps = r.lang ? languageById(r.lang)?.parse?.deps : undefined;
-    const to = deps?.resolve(r.from_file, r.specifier, has);
+    const to = deps?.resolve(r.from_file, r.specifier, ctx);
     if (!to || to === r.from_file) continue;
     out.set(r.from_file, (out.get(r.from_file) ?? new Set()).add(to));
   }
@@ -128,10 +123,9 @@ export function fileDeps(db: Db, root: string, parsers: Parsers, path: string): 
   const text = readCodeText(root, path);
   if (!parse || !deps || text === null) return { supported: false, uses: [], external: [], usedBy: [] };
   const all = db.all<{ path: string; lang: string | null }>('SELECT path, lang FROM files ORDER BY path');
-  const indexed = new Set(all.map(f => f.path));
-  const has = (p: string) => indexed.has(p);
+  const ctx = resolveContext(db, new Set(all.map(f => f.path)));
 
-  const resolved = importsOf(parsers, file.lang!, deps, text).map(r => ({ ...r, target: deps.resolve(path, r.spec, has) }));
+  const resolved = importsOf(parsers, file.lang!, deps, text).map(r => ({ ...r, target: deps.resolve(path, r.spec, ctx) }));
   const uses = group(resolved.filter(r => r.target && r.target !== path).map(r => ({ key: r.target!, line: r.line }))).map(g => ({ path: g.key, lines: g.lines }));
   const external = group(resolved.filter(r => !r.target).map(r => ({ key: r.spec, line: r.line }))).map(g => ({ spec: g.key, lines: g.lines }));
 
@@ -145,7 +139,7 @@ export function fileDeps(db: Db, root: string, parsers: Parsers, path: string): 
     const src = readCodeText(root, f.path);
     if (src === null) continue;
     const lines = importsOf(parsers, f.lang, other.deps, src)
-      .filter(r => other.deps!.resolve(f.path, r.spec, has) === path)
+      .filter(r => other.deps!.resolve(f.path, r.spec, ctx) === path)
       .map(r => r.line);
     if (lines.length) usedBy.push({ path: f.path, lines: [...new Set(lines)].sort((a, b) => a - b) });
   }
@@ -193,5 +187,111 @@ export function dirGraph(db: Db, depth: number): DirGraph {
     nodes: [...sizes].map(([dir, files]) => ({ dir, files })).sort((a, b) => a.dir.localeCompare(b.dir)),
     edges: [...by.values()].map(x => ({ from: x.from, to: x.to, links: x.links, files: x.files.size })).sort((a, b) => b.links - a.links),
     scanned,
+  };
+}
+
+/** 패키지 사이 연결 하나: 상대 패키지와, 걸린 파일 수(쓰는 쪽은 그쪽 파일, 쓰이는 쪽도 그쪽 파일)·파일 쌍 수 */
+export interface PackageEdge {
+  key: string;
+  name: string;
+  dir: string;
+  files: number;
+  links: number;
+}
+
+/** 코드 탭의 패키지 목록·카드와 wiki_packages가 보이는 패키지 하나 */
+export interface PackageView {
+  key: string;
+  ecosystem: string;
+  dir: string;
+  name: string;
+  manifest: string;
+  version?: string;
+  description?: string;
+  /** 진입점 파일 (색인에 없으면 null) */
+  entry: string | null;
+  /** 이 패키지에 속한 파일 수 (더 깊은 패키지의 파일은 뺀다) */
+  files: number;
+  uses: PackageEdge[];
+  usedBy: PackageEdge[];
+}
+
+export interface PackageList {
+  packages: PackageView[];
+  errors: { path: string; message: string }[];
+}
+
+/** 구조 탭의 패키지 의존 그래프. 노드 id는 packageKey */
+export interface PackageGraph {
+  nodes: { key: string; name: string; dir: string; ecosystem: string; files: number }[];
+  edges: { from: string; to: string; links: number; files: number }[];
+}
+
+/** 파일이 속한 패키지: 그 언어의 생태계 안에서 고른다. 생태계 없는 파일(문서·설정)은 가장 깊은 패키지 */
+function packageOfFile(index: ReturnType<typeof loadPackages>, path: string, lang: string | null) {
+  const eco = ecosystemOfLang(lang);
+  return eco ? packageOf(index, path, eco) : packageOf(index, path);
+}
+
+/** 패키지 쌍마다의 연결 (쓰는 패키지 → 쓰이는 패키지). 같은 패키지 안 연결은 뺀다 */
+function packageEdges(db: Db) {
+  const index = loadPackages(db);
+  const langs = new Map(db.all<{ path: string; lang: string | null }>('SELECT path, lang FROM files').map(f => [f.path, f.lang]));
+  const by = new Map<string, { from: string; to: string; links: number; fromFiles: Set<string>; toFiles: Set<string> }>();
+  for (const [from, targets] of indexedEdges(db)) {
+    const pf = packageOfFile(index, from, langs.get(from) ?? null);
+    if (!pf) continue;
+    for (const to of targets) {
+      const pt = packageOfFile(index, to, langs.get(to) ?? null);
+      if (!pt || packageKey(pt) === packageKey(pf)) continue;
+      const k = `${packageKey(pf)}>${packageKey(pt)}`;
+      const e = by.get(k) ?? { from: packageKey(pf), to: packageKey(pt), links: 0, fromFiles: new Set<string>(), toFiles: new Set<string>() };
+      e.links++;
+      e.fromFiles.add(from);
+      e.toFiles.add(to);
+      by.set(k, e);
+    }
+  }
+  const files = new Map<string, number>();
+  for (const [path, lang] of langs) {
+    const p = packageOfFile(index, path, lang);
+    if (p) files.set(packageKey(p), (files.get(packageKey(p)) ?? 0) + 1);
+  }
+  return { index, edges: [...by.values()], files };
+}
+
+export function packageList(db: Db): PackageList {
+  const { index, edges, files } = packageEdges(db);
+  const has = resolveContext(db).has;
+  const byKey = new Map(index.packages.map(p => [packageKey(p), p]));
+  const edge = (key: string, fileCount: number, links: number): PackageEdge => {
+    const p = byKey.get(key)!;
+    return { key, name: p.name, dir: p.dir, files: fileCount, links };
+  };
+  const order = (a: PackageEdge, b: PackageEdge) => b.links - a.links || a.dir.localeCompare(b.dir);
+  const packages = index.packages.map((p): PackageView => {
+    const key = packageKey(p);
+    return {
+      key,
+      ecosystem: p.ecosystem,
+      dir: p.dir,
+      name: p.name,
+      manifest: p.manifest,
+      ...(p.version && { version: p.version }),
+      ...(p.description && { description: p.description }),
+      entry: entryOf(p, has),
+      files: files.get(key) ?? 0,
+      uses: edges.filter(e => e.from === key).map(e => edge(e.to, e.toFiles.size, e.links)).sort(order),
+      usedBy: edges.filter(e => e.to === key).map(e => edge(e.from, e.fromFiles.size, e.links)).sort(order),
+    };
+  });
+  return { packages, errors: index.errors };
+}
+
+export function packageGraph(db: Db): PackageGraph {
+  const { index, edges, files } = packageEdges(db);
+  return {
+    nodes: index.packages.map(p => ({ key: packageKey(p), name: p.name, dir: p.dir, ecosystem: p.ecosystem, files: files.get(packageKey(p)) ?? 0 })),
+    edges: edges.map(e => ({ from: e.from, to: e.to, links: e.links, files: e.fromFiles.size })).sort((a, b) => b.links - a.links),
   };
 }

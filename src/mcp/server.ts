@@ -8,6 +8,9 @@ import {
   closeUserRequest,
   getBrief,
   getFileContext,
+  getPackages,
+  refreshWiki,
+  renderPackageList,
   getSymbolRefs,
   untermedCodeNames,
   addTasks,
@@ -84,6 +87,13 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       inputSchema: args({ paths: z.array(z.string()).min(1).describe(t('mcp.arg.paths')) }),
     },
     ({ paths }) => run('wiki_context_for', async () => (await getFileContext(wiki, paths, { source: 'mcp' })).text ?? t('context.none'))(),
+  );
+
+  server.registerTool('wiki_packages', { description: t('mcp.tool.packages'), annotations: READ_ONLY }, () =>
+    run('wiki_packages', async () => {
+      await refreshWiki(wiki);
+      return renderPackageList(await getPackages(wiki), t);
+    })(),
   );
 
   server.registerTool(

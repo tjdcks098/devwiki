@@ -30,6 +30,65 @@ export interface LanguageModule {
      */
     basic?: true;
   };
+  /**
+   * 이 언어 생태계의 패키지 읽기 (package.json·Cargo.toml 등). 같은 ecosystem의 훅은 한 번만 돈다
+   * (TypeScript·TSX·JavaScript가 npm을 같이 쓴다). 결과는 색인 갱신 때 meta에 담는다 (packages.ts)
+   */
+  packages?: PackageSupport;
+}
+
+/** 저장소 안의 패키지 하나 (npm 패키지, Cargo 패키지) */
+export interface PackageInfo {
+  /** 'npm' | 'cargo'. 같은 생태계 언어의 import만 이 패키지로 푼다 */
+  ecosystem: string;
+  /** 패키지 디렉터리 (루트는 '') */
+  dir: string;
+  /** manifest의 이름. 없으면 '' (import로 가리킬 수 없다) */
+  name: string;
+  manifest: string;
+  version?: string;
+  description?: string;
+  /** 진입점 후보 (저장소 경로, 앞의 것부터). 확장자 규칙을 거쳐 색인에 있는 첫 파일이 진입점이다 */
+  entries: string[];
+  /** npm exports의 하위 경로 ('./sub', './*') → 후보 경로 ('*'는 그대로) */
+  subpaths?: Record<string, string[]>;
+  /** Cargo: use에 쓰는 크레이트 이름 (- → _) */
+  crate?: string;
+  /** Cargo: 의존 이름을 바꾼 것 (use에 쓰는 이름 → 패키지 이름) */
+  renames?: Record<string, string>;
+}
+
+/** tsconfig.json의 paths 별칭. dir 아래 파일에 가장 깊은 것 하나가 적용된다 */
+export interface PathAliases {
+  /** tsconfig가 있는 디렉터리 (적용 범위) */
+  dir: string;
+  /** paths 대상의 기준 디렉터리 (baseUrl, 없으면 paths를 적은 설정의 디렉터리) */
+  base: string;
+  paths: Record<string, string[]>;
+  config: string;
+}
+
+export interface PackageIndex {
+  packages: PackageInfo[];
+  aliases: PathAliases[];
+  /** 읽지 못한 manifest (형식 오류 등). 그 패키지만 빠진다 */
+  errors: { path: string; message: string }[];
+}
+
+/** import 해석에 주는 맥락: 인덱스에 있는 경로인지와 저장소의 패키지·별칭 */
+export interface ResolveContext {
+  has: (path: string) => boolean;
+  packages: PackageIndex;
+}
+
+export interface PackageSupport {
+  ecosystem: string;
+  /** 이 파일이 바뀌면 패키지를 다시 읽는다 */
+  isManifest: (path: string) => boolean;
+  /** 진입점 후보 중 색인에 있는 파일 (확장자 규칙이 있는 생태계만 둔다. 없으면 후보와 정확히 같은 경로) */
+  entry?: (p: PackageInfo, has: (path: string) => boolean) => string | null;
+  /** files는 인덱스의 모든 경로, readText는 저장소 경로의 글 (못 읽으면 null) */
+  read: (files: readonly string[], readText: (path: string) => string | null) => PackageIndex;
 }
 
 /** 다른 파일이나 패키지를 가리키는 자리 하나 (import·use·mod) */
@@ -41,8 +100,8 @@ export interface ImportRef {
 
 export interface DepsSupport {
   imports: (root: Node) => ImportRef[];
-  /** spec이 가리키는 저장소 안 파일. 외부 패키지이거나 찾지 못하면 null. has는 인덱스에 있는 경로인지 */
-  resolve: (from: string, spec: string, has: (path: string) => boolean) => string | null;
+  /** spec이 가리키는 저장소 안 파일. 외부 패키지이거나 찾지 못하면 null */
+  resolve: (from: string, spec: string, ctx: ResolveContext) => string | null;
   /**
    * 이 파일을 쓰는 파일을 찾을 때, 파싱하기 전에 글자로 거를 낱말들 (하나라도 있어야 후보).
    * 다른 파일이 이 파일을 가리키려면 이 중 하나를 적어야 한다

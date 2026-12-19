@@ -120,6 +120,9 @@ ul.plain > li:last-child { border-bottom: none; }
 .vision { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
 .vision-title { font-size: 1.15rem; font-weight: 600; margin: 0; }
 .all-clear { color: var(--ok); font-weight: 600; }
+.package-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin: 8px 0 16px; }
+.package-card h3 { margin: 0 0 6px; }
+.package-card h4 { margin: 8px 0 4px; font-size: 0.9rem; }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 32px; }
 
 .badge { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--code-bg); color: var(--muted); vertical-align: 1px; }

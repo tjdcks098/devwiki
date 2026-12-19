@@ -603,6 +603,39 @@ export interface DirGraph {
   scanned: number;
 }
 
+/** 패키지 사이 연결 하나 (src/core/code/deps.ts의 PackageEdge) */
+export interface PackageEdge {
+  key: string;
+  name: string;
+  dir: string;
+  files: number;
+  links: number;
+}
+
+export interface PackageView {
+  key: string;
+  ecosystem: string;
+  dir: string;
+  name: string;
+  manifest: string;
+  version?: string;
+  description?: string;
+  entry: string | null;
+  files: number;
+  uses: PackageEdge[];
+  usedBy: PackageEdge[];
+}
+
+export interface PackageList {
+  packages: PackageView[];
+  errors: { path: string; message: string }[];
+}
+
+export interface PackageGraph {
+  nodes: { key: string; name: string; dir: string; ecosystem: string; files: number }[];
+  edges: { from: string; to: string; links: number; files: number }[];
+}
+
 export interface WorkingChanges {
   available: boolean;
   files: {

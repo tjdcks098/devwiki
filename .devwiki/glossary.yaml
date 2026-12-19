@@ -43,6 +43,10 @@ broadCover:
 brokenKeys:
   term: 끊긴 연결 목록
   def: 지금 끊긴 연결들. 갱신 전에 잡아 두어 이번 편집이 끊은 것을 가른다.
+cargoPackages:
+  term: Cargo 패키지 인식
+  def: Cargo.toml의 [package]와 [workspace] 멤버를 읽어 크레이트 이름·진입점·의존 이름 바꾸기를 정하는 패키지 인식
+    훅.
 checkLlm:
   term: 실행기 연결 확인
   def: 요금이 들지 않는 호출로 인증만 확인한다. 코드는 보내지 않는다.
@@ -91,6 +95,9 @@ describeProjects:
 dirGraph:
   term: 디렉터리 의존 그래프
   def: 색인의 import 대상으로 디렉터리 사이 의존을 모은 그래프.
+DirGraphView:
+  term: 의존 그래프 그림
+  def: 노드를 층으로 배치하고 순환을 점선으로 그리는 SVG 의존 그래프. 디렉터리 의존과 패키지 의존(nameOf로 이름 표시)이 같이 쓴다.
 DocChip:
   term: 문서 칩
   def: 종류 색 점과 ID·제목을 한 줄로 보이는 작은 문서 링크.
@@ -188,6 +195,10 @@ hubCli:
 importTargets:
   term: import 대상
   def: 파일의 import·use·mod가 가리키는 저장소 안 파일들.
+indexedEdges:
+  term: import 연결 풀기
+  def: 색인 imports 표의 specifier를 지금 해석 규칙으로 풀어 파일→파일 연결 목록을 만든다. 디렉터리 의존과 패키지 의존이
+    함께 쓴다.
 indexExclude:
   term: 색인 제외 목록
   def: 설정의 제외에 지시 파일을 더한 것. 색인과 hook이 다루지 않는다.
@@ -204,6 +215,10 @@ isIndexExcluded:
   term: 색인 제외 확인
   def: 경로가 마지막 색인의 제외 목록(설정 exclude, 파일 폴백의 지시 파일)에 걸렸는지 본다. 색인에 없는 파일이 지워진 것인지
     제외된 것인지 가른다.
+isManifest:
+  term: manifest 판정
+  def: 경로가 패키지 목록에 영향을 주는 파일(package.json, pnpm-workspace.yaml, tsconfig,
+    Cargo.toml)인지 본다. 이 파일이 바뀌어야 패키지를 다시 읽는다.
 isWikiRoot:
   term: 위키 루트 판정
   def: init이 만든 설정 파일이 있으면 DevWiki 프로젝트로 본다.
@@ -258,6 +273,9 @@ MilestoneConfirm:
 needsLinkApproval:
   term: 연결 승인 필요
   def: 사람이 승인한 비전·목표·비목표·결정·마일스톤인가. 그러면 연결 변경은 제안으로 담긴다.
+needsPackageRefresh:
+  term: 패키지 다시 읽기 판정
+  def: 전체 색인, 패키지 판(PACKAGES_VERSION) 바뀜, manifest가 바뀌거나 지워진 갱신일 때만 패키지를 다시 읽게 한다.
 newerFormat:
   term: 더 새 판 기록 찾기
   def: 위키에 이 프로세스보다 새 판이 적혀 있으면 두 판을 글로 돌려준다.
@@ -267,6 +285,10 @@ nextId:
 nextTask:
   term: 다음 작업 꺼내기
   def: 큐에서 다음에 처리할 작업을 고른다. 초기 적재를 먼저 내고, 묶음으로 보낸 작업은 건너뛴다.
+npmPackages:
+  term: npm 패키지 인식
+  def: package.json·워크스페이스 설정·pnpm-workspace.yaml로 npm 패키지를, tsconfig로 경로 별칭을 읽는
+    패키지 인식 훅.
 olderVersionNotice:
   term: 옛 판 알림
   def: 더 새 판이 고친 위키면 다시 시작하라는 한 줄. MCP 결과와 hook 출력 앞에 붙는다.
@@ -300,6 +322,19 @@ openProject:
 openWiki:
   term: 위키 열기
   def: 프로젝트 루트의 .devwiki를 열어 위키 핸들을 만든다. 색인 DB 스키마도 이때 올린다.
+packageGraph:
+  term: 패키지 의존 그래프
+  def: 패키지를 노드로, 패키지 사이 import를 선으로 하는 그래프 자료. 구조 탭 "패키지 의존"이 그린다.
+packageList:
+  term: 패키지 목록
+  def: 패키지마다 진입점·파일 수와 쓰는·쓰이는 패키지(파일 쌍 수)를 계산한다. 코드 탭과 wiki_packages가 쓴다.
+packageOf:
+  term: 소속 패키지 찾기
+  def: 경로를 품은 패키지 중 가장 깊은 것을 고른다. 생태계를 주면 그 생태계 안에서만 고른다.
+PackageSupport:
+  term: 패키지 인식 훅
+  def: 언어 모듈이 내보내는 패키지 처리 묶음. 생태계 이름, manifest인지 보는 isManifest, manifest를 읽어 패키지
+    목록을 내는 read, 진입점 파일을 고르는 entry를 둔다.
 pathsMatcher:
   term: glob 묶음 맞춤
   def: 경로 여럿 중 하나라도 glob에 맞는지 빠르게 묻는 함수를 만든다.
@@ -330,6 +365,9 @@ pushAfterShell:
 PushContext:
   term: push 문맥
   def: "push 판단에 필요한 것: 경로, 색인 DB, 번역, 모드, 세션, 시각."
+readPackages:
+  term: 패키지 읽기
+  def: 생태계마다 패키지 인식 훅을 불러 패키지·별칭·읽기 오류를 모은다. 한 생태계가 실패해도 나머지는 계속한다.
 realInside:
   term: 저장소 안 실제 경로
   def: 링크를 따라가도 저장소 안에 있는 실제 경로. 밖으로 나가면 읽지 않게 막는 관문이다.
@@ -369,6 +407,15 @@ requestTokens:
 resolutionDiff:
   term: 해소 근거 diff
   def: 해소하기 전 검토한 판에서 해소한 판까지 바뀐 내용. 사람이 AI 해소를 확인할 때 본다.
+resolveContext:
+  term: import 해석 맥락
+  def: import 해석에 필요한 것(색인에 있는 경로인지 보는 has, 저장한 패키지·별칭 목록)을 묶어 언어 모듈의 resolve에 넘긴다.
+resolveCratePath:
+  term: 크레이트 경로 해석
+  def: Rust use 경로의 첫 이름을 워크스페이스 크레이트(이름 바꾼 의존 포함)로 찾아, 그 진입점에서 모듈을 따라가 파일을 찾는다.
+resolveEcma:
+  term: JS·TS import 해석
+  def: ECMAScript import를 상대 경로, tsconfig 별칭, 워크스페이스 패키지 이름 순으로 저장소 안 파일로 푼다.
 resolveStale:
   term: stale 해소
   def: 문서의 stale 연결을 검토 완료로 처리한다. AI가 해소하면 사유를 요구하고 기록한다.

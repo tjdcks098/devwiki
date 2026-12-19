@@ -15,7 +15,7 @@ import { newerFormat } from './format.ts';
 import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
-import { dirDeps, dirGraph, fileDeps, type DirDeps, type DirGraph, type FileDeps } from './code/deps.ts';
+import { dirDeps, dirGraph, fileDeps, packageGraph, packageList, type DirDeps, type DirGraph, type FileDeps, type PackageGraph, type PackageList, type PackageView } from './code/deps.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
 import { codeActivity, fileBlame, lastCodeChanges, recentInDir, symbolChangesOfTexts, symbolHistory, workingLineChanges, workingSymbolCounts, type LineChanges, type SymbolCommit, symbolChanges, type SymbolChanges, type CodeActivity, type FileBlame, type LastCodeChange } from './code/history.ts';
@@ -774,6 +774,40 @@ export async function getDirGraph(wiki: Wiki, depth: number): Promise<DirGraph> 
   return dirGraph(wiki.db, depth);
 }
 
+/** 저장소의 패키지(워크스페이스 멤버, 단일 패키지 저장소의 루트)와 패키지 사이 연결 */
+export async function getPackages(wiki: Wiki): Promise<PackageList> {
+  return packageList(wiki.db);
+}
+
+/** 구조 탭의 패키지 의존 그래프 */
+export async function getPackageGraph(wiki: Wiki): Promise<PackageGraph> {
+  return packageGraph(wiki.db);
+}
+
+/** AI·CLI용 패키지 목록 글 (wiki_packages, devwiki packages) */
+export function renderPackageList(list: PackageList, t: Translate): string {
+  if (!list.packages.length && !list.errors.length) return t('packages.none');
+  const names = (edges: PackageView['uses']) => edges.map(e => `${e.name || e.dir || t('packages.root')} (${e.links})`).join(', ') || '-';
+  const lines = list.packages.map(p => {
+    const head = `- ${p.name || t('packages.unnamed')} [${p.ecosystem}${p.version ? ` ${p.version}` : ''}] ${p.dir || t('packages.root')}`;
+    const desc = p.description ? ` — ${p.description}` : '';
+    return `${head}${desc}\n  ${t('packages.detail', { entry: p.entry ?? '-', files: p.files, uses: names(p.uses), usedBy: names(p.usedBy) })}`;
+  });
+  if (list.errors.length) lines.push('', t('packages.errors', { list: list.errors.map(e => `${e.path}: ${e.message}`).join('; ') }));
+  return lines.join('\n');
+}
+
+/** wiki_context_for 끝에 붙이는 한 줄: 파일들이 속한 패키지와 그 패키지가 쓰는·쓰이는 패키지. 패키지가 둘 이상일 때만 */
+function packageContext(wiki: Wiki, paths: readonly string[]): string | null {
+  const list = packageList(wiki.db);
+  if (list.packages.length < 2) return null;
+  const deepest = (path: string) => list.packages.filter(p => !p.dir || path === p.dir || path.startsWith(`${p.dir}/`)).sort((a, b) => b.dir.length - a.dir.length)[0];
+  const hits = [...new Map(paths.map(deepest).filter((p): p is PackageView => !!p).map(p => [p.key, p])).values()];
+  if (!hits.length) return null;
+  const names = (edges: PackageView['uses']) => edges.map(e => e.name || e.dir || wiki.t('packages.root')).join(', ') || '-';
+  return hits.map(p => wiki.t('context.package', { name: p.name || p.dir || wiki.t('packages.root'), dir: p.dir || '.', uses: names(p.uses), usedBy: names(p.usedBy) })).join('\n');
+}
+
 /** 코드 본문 검색: 낱말이 든 줄을 파일·줄 번호로 (대소문자 무시, 정규식 아님). path로 범위를 좁힌다 */
 export async function searchCodeLines(wiki: Wiki, query: string, opts: TextSearchOptions = {}): Promise<TextSearch> {
   await refreshWiki(wiki);
@@ -1504,7 +1538,9 @@ export async function getFileContext(wiki: Wiki, paths: readonly string[], optio
   if (options.refresh !== false) await refreshWiki(wiki, { paths: rel });
   const context = renderFileContext(wiki.db, wiki.t, rel, { reconfirmDays: wiki.config.lifecycle.reconfirmDays, glossary: loadGlossary(wiki.paths.glossary) });
   logUsage(wiki.paths.usageLog, { type: 'context', source: options.source, files: rel, docs: context.docIds });
-  return context;
+  // 편집 전 주입(push)에는 넣지 않는다: 편집마다 토큰을 쓰고, 패키지 경계는 결정처럼 지킬 규칙이 아니다
+  const pkg = packageContext(wiki, rel);
+  return pkg ? { ...context, text: context.text ? `${context.text}\n\n${pkg}` : pkg } : context;
 }
 
 /** 위키 페이지 전문(서술 + 합성한 자동 부분). AI용 wiki_page 도구가 쓴다 */

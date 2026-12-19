@@ -41,6 +41,9 @@ import {
   type FileHistory,
   type FilePatch,
   type DirGraph,
+  type PackageEdge,
+  type PackageGraph,
+  type PackageList,
   type WorkingChanges,
   type TextSearch,
   type CodeActivity,
@@ -1245,9 +1248,45 @@ function DirGraphPanel() {
   );
 }
 
+/** 구조 탭의 패키지 의존 그래프. 디렉터리 의존 그래프와 같은 배치를 쓰고, 노드는 패키지다 */
+function PackageGraphPanel() {
+  const { data, error, reload } = useLoad(() => get<PackageGraph>('package-graph'), []);
+  if (!data) return <Loading error={error} retry={reload} />;
+  const byKey = new Map(data.nodes.map(n => [n.key, n]));
+  const label = (key: string) => {
+    const n = byKey.get(key);
+    return n ? n.name || n.dir || t('gui.dirGraph.root') : key;
+  };
+  return (
+    <Section title={t('gui.structure.packages')}>
+      <p class="small muted">{t('gui.packages.graphHint')}</p>
+      {data.nodes.length < 2 ? (
+        <p class="muted">{t('gui.packages.graphFew')}</p>
+      ) : data.edges.length === 0 ? (
+        <p class="muted">{t('gui.packages.graphEmpty', { count: data.nodes.length })}</p>
+      ) : (
+        <DirGraphView
+          graph={{ nodes: data.nodes.map(n => ({ dir: n.key, files: n.files })), edges: data.edges }}
+          nameOf={label}
+          hrefOf={key => codeHref(byKey.get(key)?.dir ?? '')}
+          labels={{
+            files: n => t('gui.dirGraph.files', { n }),
+            count: (files, links) => t('gui.code.dirDepsItem', { files, links }),
+            uses: t('gui.packages.uses'),
+            usedBy: t('gui.packages.usedBy'),
+            open: t('gui.doc.openInCode'),
+            cycleHint: t('gui.packages.cycle'),
+            root: t('gui.dirGraph.root'),
+          }}
+        />
+      )}
+    </Section>
+  );
+}
+
 function Structure() {
   const { data, error, reload } = useLoad(() => Promise.all([get<Overview>('overview'), get<WikiGraph>('graph')]), []);
-  const [view, setView] = useViewState<'tree' | 'graph' | 'deps'>('structure.view', 'tree');
+  const [view, setView] = useViewState<'tree' | 'graph' | 'deps' | 'packages'>('structure.view', 'tree');
   if (!data) return <Loading error={error} retry={reload} />;
   const [ov, graph] = data;
   const docList = (docs: DocSummary[]) =>
@@ -1265,9 +1304,12 @@ function Structure() {
       <p class="toggle">
         <button class={view === 'tree' ? 'primary' : ''} onClick={() => setView('tree')}>{t('gui.structure.tree')}</button>{' '}
         <button class={view === 'graph' ? 'primary' : ''} onClick={() => setView('graph')}>{t('gui.structure.graph')}</button>{' '}
-        <button class={view === 'deps' ? 'primary' : ''} onClick={() => setView('deps')}>{t('gui.structure.deps')}</button>
+        <button class={view === 'deps' ? 'primary' : ''} onClick={() => setView('deps')}>{t('gui.structure.deps')}</button>{' '}
+        <button class={view === 'packages' ? 'primary' : ''} onClick={() => setView('packages')}>{t('gui.structure.packages')}</button>
       </p>
-      {view === 'deps' ? (
+      {view === 'packages' ? (
+        <PackageGraphPanel />
+      ) : view === 'deps' ? (
         <DirGraphPanel />
       ) : view === 'tree' ? (
         <Section title={t('gui.home.topics')} count={ov.topicCount}>
@@ -2638,6 +2680,80 @@ function formatSize(bytes: number): string {
  * 경로 아래에서 주제·자료 페이지가 설명하지 않는 파일 전부를 한 표로. 디렉터리를 하나씩 열지 않고 사각지대를 본다.
  * 기본 정렬은 심볼이 많은 순: 큰 사각지대가 먼저 보인다
  */
+/**
+ * 코드 탭 디렉터리 화면의 패키지: 패키지 디렉터리면 카드(이름·진입점·쓰는·쓰이는 패키지),
+ * 루트에서 패키지가 둘 이상이면 목록. 단일 패키지 저장소는 루트에 카드 하나가 보인다
+ */
+function PackagePanel({ path }: { path: string }) {
+  const { data } = useLoad(() => get<PackageList>('packages'), []);
+  if (!data) return null;
+  const list = path === '' && data.packages.length >= 2;
+  const cards = list ? [] : data.packages.filter(p => p.dir === path);
+  const errors = path === '' && data.errors.length > 0;
+  if (!list && !cards.length && !errors) return null;
+  const nameOf = (e: { name: string; dir: string }) => e.name || e.dir || t('gui.dirGraph.root');
+  const edges = (title: string, list: PackageEdge[]) => (
+    <div>
+      <h4>{title} <span class="count">{list.length}</span></h4>
+      {list.length ? (
+        <ul class="plain dep-list">
+          {list.map(e => (
+            <li key={e.key}>
+              <a href={codeHref(e.dir)}><code>{nameOf(e)}</code></a> <span class="muted small">{t('gui.code.dirDepsItem', { files: e.files, links: e.links })}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p class="muted small">{t('gui.none')}</p>}
+    </div>
+  );
+  return (
+    <>
+      {cards.map(p => (
+        <section class="package-card" key={p.key}>
+          <h3>
+            {p.name || t('gui.packages.unnamed')} <Tag tone="info">{p.ecosystem}</Tag>
+            {p.version && <span class="muted small"> {p.version}</span>}
+          </h3>
+          {p.description && <p>{p.description}</p>}
+          <p class="small">
+            {t('gui.packages.manifest')} <a href={codeHref(p.manifest)}><code>{p.manifest}</code></a>
+            {' · '}{t('gui.packages.entry')} {p.entry ? <a href={codeHref(p.entry)}><code>{p.entry}</code></a> : <span class="muted">-</span>}
+            {' · '}{t('gui.code.files', { count: p.files })}
+          </p>
+          <div class="columns">
+            {edges(t('gui.packages.uses'), p.uses)}
+            {edges(t('gui.packages.usedBy'), p.usedBy)}
+          </div>
+        </section>
+      ))}
+      {list && (
+        <Section title={t('gui.packages.title')} count={data.packages.length}>
+          <div class="db-wrap">
+            <table class="db-table">
+              <thead>
+                <tr><th>{t('gui.packages.name')}</th><th>{t('gui.packages.dir')}</th><th>{t('gui.packages.ecosystem')}</th><th>{t('gui.code.fileCount')}</th><th>{t('gui.packages.uses')}</th><th>{t('gui.packages.usedBy')}</th></tr>
+              </thead>
+              <tbody>
+                {data.packages.map(p => (
+                  <tr key={p.key}>
+                    <td><a href={codeHref(p.dir)}>{p.name || t('gui.packages.unnamed')}</a>{p.version && <span class="muted small"> {p.version}</span>}</td>
+                    <td><code>{p.dir || '/'}</code></td>
+                    <td class="small">{p.ecosystem}</td>
+                    <td class="muted small">{p.files}</td>
+                    <td class="small">{p.uses.map(nameOf).join(', ') || '-'}</td>
+                    <td class="small">{p.usedBy.map(nameOf).join(', ') || '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+      {errors && <p class="muted small">{t('gui.packages.errors', { list: data.errors.map(e => `${e.path} (${e.message})`).join(', ') })}</p>}
+    </>
+  );
+}
+
 function CodeGapList({ path }: { path: string }) {
   const { data, error, reload } = useLoad(() => get<CodeGapsView>(`code-gaps?path=${enc(path)}`), [path]);
   if (!data) return <Loading error={error} retry={reload} />;
@@ -2780,6 +2896,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
       <>
         {crumbs}
         {toolbar}
+        <PackagePanel path={data.path} />
         {dirDepsPanel}
         <div class="db-wrap">
         <table class="db-table code-table">

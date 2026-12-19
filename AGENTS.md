@@ -23,6 +23,7 @@ AI와 사람이 함께 보는, 방향을 잃지 않게 하는 프로젝트 위�
 - GOAL-004 AI용 인터페이스와 사람용 GUI가 같은 데이터를 본다
 
 ### 지켜야 할 결정 (must)
+- DEC-117 패키지는 언어 모듈의 packages 훅이 manifest를 읽어 인식하고, 색인 meta에 JSON으로 저장하며, import 해석은 상대 경로·tsconfig 별칭·패키지 이름 순으로 그 목록을 쓴다
 - DEC-114 옛 판 DevWiki는 더 새 판이 고친 위키를 고치지 않는다: 판 묶음(INTENT_RULES_VERSION·EXTRACTOR_VERSION·SCHEMA_VERSION)을 .devwiki/format.yaml에 적고, writeFileAtomic이 쓰기 전에 비교해 옛 판이면 쓰기를 거부하며 읽기는 알림과 함께 계속한다
 - DEC-112 실행기는 src/core/llm의 제공자 인터페이스(LlmProvider)로 LLM을 부르고, 첫 제공자는 선택 의존성 @anthropic-ai/sdk로 부르는 Claude다. 설정 llm.provider가 none(기본)이면 돌지 않으며(GUI 설정 화면이나 CLI에서 동의를 받고 켠다), API 키는 위키 밖 OS 암호화 보관소에 사용자 전체로 두고, 한 번에 하나만 돈다
 - DEC-111 색인 제외 경로는 지워진 것이 아니라 추적하지 않는 것이다: 본문 연결은 예전 기록이 있어도 끊김 없이 빼고, covers에 적은 연결은 "색인에서 제외된 경로"라는 이유로 알린다
@@ -42,6 +43,5 @@ AI와 사람이 함께 보는, 방향을 잃지 않게 하는 프로젝트 위�
 - DEC-090 언어 지원이 새로 생긴 파일(전에 파싱하지 않고 기록한 파일)은 EXTRACTOR_VERSION과 상관없이 다음 갱신에서 다시 파싱한다
 - DEC-089 언어 처리는 tree-sitter 쿼리 기반 공통 엔진으로 한다: 지원 언어는 자체 쿼리(queries/<언어>.scm), 자체 쿼리가 없는 언어는 문법 패키지 tags.scm으로 기본 지원(비공개·주석 없음)하고, 기존 Rust·TS는 결과가 완전히 같을 때만 바꾼다
 - DEC-084 결정 수명 관리: 최근 30일에 쓰인 결정은 쓸 때 AI가 지금 흐름과 비교하고, 안 쓰인 결정만 AI가 흐름 요약을 보고 골라 사람에게 재확인받는다. 폐기는 retired 상태로 남긴다
-- DEC-082 장기 계획은 마일스톤 문서로 두고, 진행은 AI가 기록하되 만들기·순서 변경·완료는 사람이 정한다. GUI는 할 일 탭을 검토(판정할 것)와 작업(마일스톤·요청)으로 나눈다
-- 외 11개는 `wiki_brief`로 보세요.
+- 외 12개는 `wiki_brief`로 보세요.
 <!-- devwiki:end -->
