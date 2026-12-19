@@ -1,8 +1,12 @@
 // 지원 언어 목록. 언어별 처리는 각 모듈에 있고, 나머지 코드는 이 목록으로만 언어를 안다.
 import type { Node } from 'web-tree-sitter';
 import type { ExtractedSymbol } from '../extract.ts';
+import { c, cpp } from './cfamily.ts';
+import { csharp } from './csharp.ts';
+import { go } from './go.ts';
+import { java } from './java.ts';
+import { kotlin } from './kotlin.ts';
 import { python } from './python.ts';
-import { basic } from './query.ts';
 import { rust } from './rust.ts';
 import { named, type LanguageModule } from './types.ts';
 import { javascript, tsx, typescript } from './typescript.ts';
@@ -15,17 +19,18 @@ export const LANGUAGES: readonly LanguageModule[] = [
   javascript,
   rust,
   python,
-  // 기본 지원 (문법 패키지의 tags.scm): 이름과 종류만, 공개 여부·문서 주석 없음
-  basic('java', 'tree-sitter-java', 'tree-sitter-java.wasm', ['identifier', 'type_identifier'], '.java'),
-  basic('csharp', 'tree-sitter-c-sharp', 'tree-sitter-c_sharp.wasm', ['identifier'], '.cs'),
-  basic('cpp', 'tree-sitter-cpp', 'tree-sitter-cpp.wasm', ['identifier', 'type_identifier', 'field_identifier', 'namespace_identifier'], '.cpp', '.cc', '.cxx', '.hpp', '.hh', '.hxx', '.h'),
+  go,
+  kotlin,
+  // 기본 지원 (문법 패키지의 tags.scm): 이름과 종류만, 공개 여부·문서 주석 없음. 의존 관계는 보충 쿼리로 더한다
+  java,
+  csharp,
+  cpp,
+  c,
   named('markdown', '.md'),
   named('json', '.json'),
   named('yaml', '.yaml', '.yml'),
   named('css', '.css'),
   named('html', '.html'),
-  named('go', '.go'),
-  named('kotlin', '.kt'),
 ];
 
 const BY_EXTENSION = new Map(LANGUAGES.flatMap(l => l.extensions.map(ext => [ext, l] as const)));

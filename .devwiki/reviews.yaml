@@ -36,12 +36,13 @@ DEC-005:
     note: reviews.yaml 형식은 그대로이고 저장만 writeFileAtomic으로 바뀌었다.
 DEC-007:
   package.json:
-    hash: 12e567435d70c74f45e5e93ce1a182c92e74c9c3
+    hash: d9b5c4b440c80336d0cd14d7230f6084828f4220
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json 변경은 실행 의존성 smol-toml 1.9.1(정확 고정) 추가뿐이다. 사용자가 2026-12-20
-      MS-004 설계에서 "TOML 파서 의존성 추가"를 골랐다. 순수 JS이고 설치 스크립트·네이티브 빌드가 없어 "필수만, 설치 실패
-      위험 줄이기"와 맞는다. 문법 WASM 동봉 방식은 그대로다.
+    note: REQ-099에서 문법 개발 의존성 셋(tree-sitter-go 0.25.0, tree-sitter-c 0.24.1,
+      @tree-sitter-grammars/tree-sitter-kotlin 1.1.0)을 devDependencies에만 더했고
+      allowScripts는 false다. 런타임 의존성은 그대로이며 copy-grammars.mjs가 .wasm과 tags.scm만
+      grammars/로 복사한다. 결정과 맞다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -69,10 +70,11 @@ DEC-010:
     reviewed_at: 2026-12-19
 DEC-011:
   src/core/code/extract.ts:
-    hash: db2e80f59332638749493c7c5d41583c9d13e7f2
-    reviewed_at: 2026-12-19
+    hash: 1ad3029b61f9cffd920b8f006fe295b828ebad19
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: import 대상을 새로 담는 추출 규칙 변경이라 EXTRACTOR_VERSION을 3에서 4로 올렸다. 결정 그대로다.
+    note: Java·C#·C++ 파일에 보충 쿼리로 module 심볼과 import가 새로 생겨 추출 결과가 바뀌므로
+      EXTRACTOR_VERSION을 4에서 5로 올리고 extract.ts에 판 설명 주석을 달았다. 결정 그대로다.
 DEC-012:
   src/core/intent/store.ts#loadDocs:
     hash: 7742b96ea90f7e7089084d5f322feee39f6263d6
@@ -205,12 +207,11 @@ DEC-021:
     hash: 4b0268caed266da3c279382b605adf816810bacf
     reviewed_at: 2026-12-19
   structure:src/web/**:
-    hash: 034a979663362fd0dce8b75a7b88b0c3d35ecc0c
+    hash: 4170eda83f42134a5823c0c0228ce83522b8a61e
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 이웃 계산은 core(src/core/code/callGraph.ts)와 api.ts getCallNeighbors에 두고, 서버는
-      그 결과를 돌려주기만 하며, UI(src/web/ui/callgraph.tsx)는 배치·그리기만 한다. 도메인 로직이 어댑터에
-      들어가지 않았다.
+    note: src/web 변경은 highlight-languages.ts에 C 강조 로더 한 줄 추가뿐이다. 새 import는
+      highlight.js 문법이고 core를 부르지 않는다. 경계 규칙과 맞다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: 26e669ecffd368177a26b85ea76625f747ff250e
@@ -295,11 +296,11 @@ DEC-032:
     reviewed_by: ai
     note: model.ts에 구조 연결 해석, context.ts 행 타입. 주제 페이지 뼈대·결정 끌어오기와 무관.
   structure:src/web/ui/**:
-    hash: 55a711a2eef5b800fb90883689c6b164039d9028
+    hash: 5f49bfc29cf5d16f19db936bda0744e9d222ee1d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: src/web/ui에 callgraph.tsx를 더했다. 주제 페이지가 뼈대라는 위키 구조와 무관한 코드 탭 화면이며 문서 표시
-      방식은 바뀌지 않았다.
+    note: src/web/ui 변경은 highlight-languages.ts의 C 강조 로더 한 줄이다. 주제 페이지·결정 구조와 무관한 언어
+      강조 추가라 결정과 맞다.
 DEC-035:
   src/core/watch.ts:
     hash: c7db4253a373229618abdf86ba74c590586f2118
@@ -591,11 +592,12 @@ DEC-057:
       더했다"
     confirmed_at: 2026-12-19
   src/core/code/extract.ts#EXTRACTOR_VERSION:
-    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
-    reviewed_at: 2026-12-19
+    hash: 9cc79e549da11b9a41c8a94841803f15ec52f6d8
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: parser.ts 변경은 로드 실패 캐시뿐이고 언어 모듈 목록 구조는 그대로다. 색인이 언어 모듈의 deps.imports를 쓰는
-      것도 목록을 읽는 방식 그대로다.
+    note: Go·Kotlin·Java·C#·C는 각자 src/core/code/languages/<언어>.ts 모듈로 두고 LANGUAGES
+      목록에 한 줄씩 올렸다(cfamily.ts는 C·C++ 둘). 강조 로더는 C 한 줄을 더했다. named(id, ...확장자)
+      시그니처는 그대로이고 문법 없는 언어만 named로 남는다. 결정과 맞다.
   src/core/code/lang.ts:
     hash: 0e97b835b2f207c7fdcd4b1c3406abff9d1ae53d
     reviewed_at: 2026-12-18
@@ -606,23 +608,19 @@ DEC-057:
     note: parser.ts 변경은 로드 실패 캐시뿐이고 언어 모듈 목록 구조는 그대로다. 색인이 언어 모듈의 deps.imports를 쓰는
       것도 목록을 읽는 방식 그대로다.
   src/web/ui/highlight-languages.ts:
-    hash: de8b2144a6876d6508933bd41d87d73eeca91c3f
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: "scripts/copy-grammars.mjs: 여전히 언어 목록(parsedLanguages)만 읽어 복사 대상을 정한다.
-      basic 언어의 tags.scm도 목록에서 정한다 / src/core/code/languages/**: 언어마다 모듈
-      하나(python.ts 추가), 목록은 index.ts 하나다. 기본 지원 언어는 named()처럼 목록에서 basic()으로
-      올린다. 공통 도우미 query.ts·docs.ts는 paths.ts처럼 언어 모듈이 같이 쓴다 /
-      src/web/ui/highlight-languages.ts: 같은 언어 id(cpp)의 highlight.js 로더 한 줄을
-      더했다"
-    confirmed_at: 2026-12-19
-  structure:src/core/code/languages/**:
-    hash: 766b0fc885a63439f24af90d4340e36c3baf157b
+    hash: af04d9061a564404498390007374acec623a3f08
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: languages/에 npm.ts·cargo.ts를 더하고 LanguageModule에 선택 칸 packages를 둬, 패키지 지식도
-      언어 모듈 쪽에 모았다. packages.ts는 LANGUAGES 목록만 읽어 생태계별로 부른다. 결정의 "언어 지식은 언어 모듈,
-      나머지는 목록만 읽는다"와 맞다.
+    note: Go·Kotlin·Java·C#·C는 각자 src/core/code/languages/<언어>.ts 모듈로 두고 LANGUAGES
+      목록에 한 줄씩 올렸다(cfamily.ts는 C·C++ 둘). 강조 로더는 C 한 줄을 더했다. named(id, ...확장자)
+      시그니처는 그대로이고 문법 없는 언어만 named로 남는다. 결정과 맞다.
+  structure:src/core/code/languages/**:
+    hash: 831ffedd6ac4186fca08788e5ebe171dc0349bfb
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: Go·Kotlin·Java·C#·C는 각자 src/core/code/languages/<언어>.ts 모듈로 두고 LANGUAGES
+      목록에 한 줄씩 올렸다(cfamily.ts는 C·C++ 둘). 강조 로더는 C 한 줄을 더했다. named(id, ...확장자)
+      시그니처는 그대로이고 문법 없는 언어만 named로 남는다. 결정과 맞다.
 DEC-058:
   src/core/code/source.ts:
     hash: b3ca38019059c6e7b3eb35224efb9ca23f5a2791
@@ -965,48 +963,6 @@ DEC-084:
   structure:src/core/lifecycle/**:
     hash: 3baff84a8950d812d39b0835c4b6b309586025df
     reviewed_at: 2026-12-19
-DEC-085:
-  src/core/api.ts#getSymbolRefs:
-    hash: 1c7587a562292c4e5a415195c2f5ef1dc943c0e7
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: getSymbolRefs는 resolveRefTarget에 용어집을 넘겨, 심볼 이름에 없을 때만 말·다른 말로 코드 이름을 찾아
-      다시 푼다. 쓰인 곳·부르는 것 계산과 요약 형식은 그대로다.
-    confirmed_at: 2026-12-19
-  src/core/code/calls.ts:
-    hash: 18f8a1220aeb87d450470fac70b8baed1dc09779
-    reviewed_at: 2026-12-20
-    reviewed_by: ai
-    note: calls.ts·importTargets는 해석 맥락(resolveContext)을 받도록 시그니처만 바뀌었다. 누를 때 계산·이름
-      맞춤·import 확인 구분은 그대로이고, 이제 워크스페이스 패키지 import도 '확인됨'으로 잡힌다. types.ts의
-      resolve 시그니처 변경도 같은 이유다. 전체 시험 355개 통과.
-  src/core/code/deps.ts#importTargets:
-    hash: d1503b59fc59b4db54bbd04e61d78462c9387bb2
-    reviewed_at: 2026-12-20
-    reviewed_by: ai
-    note: calls.ts·importTargets는 해석 맥락(resolveContext)을 받도록 시그니처만 바뀌었다. 누를 때 계산·이름
-      맞춤·import 확인 구분은 그대로이고, 이제 워크스페이스 패키지 import도 '확인됨'으로 잡힌다. types.ts의
-      resolve 시그니처 변경도 같은 이유다. 전체 시험 355개 통과.
-  src/core/code/languages/types.ts:
-    hash: 66b003922ae888b7b00af74ee42152c6abbb2ef5
-    reviewed_at: 2026-12-20
-    reviewed_by: ai
-    note: calls.ts·importTargets는 해석 맥락(resolveContext)을 받도록 시그니처만 바뀌었다. 누를 때 계산·이름
-      맞춤·import 확인 구분은 그대로이고, 이제 워크스페이스 패키지 import도 '확인됨'으로 잡힌다. types.ts의
-      resolve 시그니처 변경도 같은 이유다. 전체 시험 355개 통과.
-  src/core/code/usages.ts:
-    hash: 0a2d3a5c5f6bd912c23a19481f97f72b74258951
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 참조 조회는 여전히 누를 때 이름으로 맞춘다. '확인됨' 판정만 다시 파싱하지 않고 색인의 import 대상으로 본다(DEC-098
-      제안). 결과는 같다(쓰인 곳 시험 통과).
-  src/core/render/symbolRefs.ts:
-    hash: 1eca9165e9438510fd75a8520b4c6c7216af7d61
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: getSymbolRefs는 resolveRefTarget에 용어집을 넘겨, 심볼 이름에 없을 때만 말·다른 말로 코드 이름을 찾아
-      다시 푼다. 쓰인 곳·부르는 것 계산과 요약 형식은 그대로다.
-    confirmed_at: 2026-12-19
 DEC-088:
   src/core/api.ts#getGlossary:
     hash: 94a4b8785d7921d09846a412a4d2ee3512a96491
@@ -1022,20 +978,26 @@ DEC-089:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
   src/core/code/extract.ts#EXTRACTOR_VERSION:
-    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
+    hash: 9cc79e549da11b9a41c8a94841803f15ec52f6d8
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: languages/의 새 파일(npm.ts·cargo.ts)은 manifest 읽기와 import 해석이고 심볼 추출이 아니다.
-      심볼·import 자리는 여전히 쿼리 엔진이 뽑고, Rust·TS 추출 결과는 바뀌지 않았다(심볼 수 1800 그대로).
+    note: Go·Kotlin은 자체 쿼리(queries/go.scm·kotlin.scm)로 정식 지원, C는 tags.scm 기본 지원이다.
+      기본 지원에 보충 쿼리를 tags.scm 뒤에 붙이는 것은 지원 수준 둘의 틀 안에서 import 자리와 module 심볼만 더하는
+      확장이라 DEC-123으로 따로 제안했다. 기존 Rust·TS 결과는 바뀌지 않았다(extract 시험 통과).
   structure:queries/**:
-    hash: f1a548b010998387307d80179605a5869927d4da
-    reviewed_at: 2026-12-19
-  structure:src/core/code/languages/**:
-    hash: 766b0fc885a63439f24af90d4340e36c3baf157b
+    hash: d2e9fe96e1a5418704d10f5e7558fd08aef1eba1
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: languages/의 새 파일(npm.ts·cargo.ts)은 manifest 읽기와 import 해석이고 심볼 추출이 아니다.
-      심볼·import 자리는 여전히 쿼리 엔진이 뽑고, Rust·TS 추출 결과는 바뀌지 않았다(심볼 수 1800 그대로).
+    note: Go·Kotlin은 자체 쿼리(queries/go.scm·kotlin.scm)로 정식 지원, C는 tags.scm 기본 지원이다.
+      기본 지원에 보충 쿼리를 tags.scm 뒤에 붙이는 것은 지원 수준 둘의 틀 안에서 import 자리와 module 심볼만 더하는
+      확장이라 DEC-123으로 따로 제안했다. 기존 Rust·TS 결과는 바뀌지 않았다(extract 시험 통과).
+  structure:src/core/code/languages/**:
+    hash: 831ffedd6ac4186fca08788e5ebe171dc0349bfb
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: Go·Kotlin은 자체 쿼리(queries/go.scm·kotlin.scm)로 정식 지원, C는 tags.scm 기본 지원이다.
+      기본 지원에 보충 쿼리를 tags.scm 뒤에 붙이는 것은 지원 수준 둘의 틀 안에서 import 자리와 module 심볼만 더하는
+      확장이라 DEC-123으로 따로 제안했다. 기존 Rust·TS 결과는 바뀌지 않았다(extract 시험 통과).
 DEC-090:
   src/core/code/extract.ts#EXTRACTOR_VERSION:
     hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
@@ -1176,15 +1138,19 @@ DEC-097:
     reviewed_at: 2026-12-19
 DEC-098:
   src/core/code/deps.ts:
-    hash: 8e0d9f7cf73d1022773dc116762fba33b055cecc
+    hash: 8b42994f92ec9673f5775267fb615eb724931cba
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: imports 표에는 여전히 specifier만 담고, 해석은 조회 때 한다. 바뀐 것은 해석에 resolveContext(색인 경로
-      + meta에 저장한 패키지·별칭)를 넘기는 것과 indexedEdges를 export해 패키지 의존도 같은 표로 계산하는 것이다.
-      그래프·디렉터리 요약·쓰는 파일이 파일을 다시 파싱하지 않는 점은 그대로다. deps 시험 7개 통과.
+    note: imports 표에 소스 그대로 담고 조회 때 resolve로 푸는 방식은 그대로다. resolve가 파일 목록을 돌려줄 수 있게 된
+      것(resolveTargets)과 같은 패키지 확인은 DEC-124·DEC-125로 제안했다. 표만 쓰는 곳·줄 번호 파싱 규칙은
+      바뀌지 않았다.
   src/core/code/extract.ts#EXTRACTOR_VERSION:
-    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
-    reviewed_at: 2026-12-19
+    hash: 9cc79e549da11b9a41c8a94841803f15ec52f6d8
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: imports 표에 소스 그대로 담고 조회 때 resolve로 푸는 방식은 그대로다. resolve가 파일 목록을 돌려줄 수 있게 된
+      것(resolveTargets)과 같은 패키지 확인은 DEC-124·DEC-125로 제안했다. 표만 쓰는 곳·줄 번호 파싱 규칙은
+      바뀌지 않았다.
   src/core/code/indexer.ts#updateIndex:
     hash: 70177e3bc9a55a8abbaaa8d47b589e04a67cd74c
     reviewed_at: 2026-12-20
@@ -1193,15 +1159,19 @@ DEC-098:
       + meta에 저장한 패키지·별칭)를 넘기는 것과 indexedEdges를 export해 패키지 의존도 같은 표로 계산하는 것이다.
       그래프·디렉터리 요약·쓰는 파일이 파일을 다시 파싱하지 않는 점은 그대로다. deps 시험 7개 통과.
   src/core/code/languages/types.ts:
-    hash: 66b003922ae888b7b00af74ee42152c6abbb2ef5
+    hash: 606b7ef3f5dc27657fbe0f9e95114e9e54e3fbc6
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: imports 표에는 여전히 specifier만 담고, 해석은 조회 때 한다. 바뀐 것은 해석에 resolveContext(색인 경로
-      + meta에 저장한 패키지·별칭)를 넘기는 것과 indexedEdges를 export해 패키지 의존도 같은 표로 계산하는 것이다.
-      그래프·디렉터리 요약·쓰는 파일이 파일을 다시 파싱하지 않는 점은 그대로다. deps 시험 7개 통과.
+    note: imports 표에 소스 그대로 담고 조회 때 resolve로 푸는 방식은 그대로다. resolve가 파일 목록을 돌려줄 수 있게 된
+      것(resolveTargets)과 같은 패키지 확인은 DEC-124·DEC-125로 제안했다. 표만 쓰는 곳·줄 번호 파싱 규칙은
+      바뀌지 않았다.
   src/core/code/usages.ts#findUsages:
-    hash: 8ef82e8d13daa9ed14e5288cfd241de23e99f81d
-    reviewed_at: 2026-12-19
+    hash: 89703fa8a053af6b7cfc1eb8a981e317486d35bb
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: imports 표에 소스 그대로 담고 조회 때 resolve로 푸는 방식은 그대로다. resolve가 파일 목록을 돌려줄 수 있게 된
+      것(resolveTargets)과 같은 패키지 확인은 DEC-124·DEC-125로 제안했다. 표만 쓰는 곳·줄 번호 파싱 규칙은
+      바뀌지 않았다.
 DEC-099:
   src/core/code/files.ts#gitChangedFiles:
     hash: 1e5365a1b7caef3ae72bede93ca6543dff664ff4
@@ -1714,8 +1684,12 @@ DEC-117:
     hash: 9c9e05ba185ced009f7ce0b6ba5dbff919a53800
     reviewed_at: 2026-12-20
   src/core/code/packages.ts#resolveContext:
-    hash: 385445529b680e020c35bdfb7b5c89c7f1b3f60e
+    hash: d96d12f85a4f35ca435c2f14c2f92c280f5d2d6b
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: resolveContext에 지연 조회(inDir·named·declaring·declaredBy·symbolsOf)를 더했을 뿐
+      패키지 인식 훅·저장·해석 순서는 그대로다. Go는 같은 packages 훅(goPackages, 생태계 go)으로 더했다. 결정과
+      맞다.
   src/core/code/packages.ts#savePackages:
     hash: 159385cfb2f0f2816e7f99356a900c4059329010
     reviewed_at: 2026-12-20
@@ -1774,13 +1748,67 @@ DEC-122:
   src/web/ui/callgraph.tsx#CallGraphView:
     hash: f7ab0a5e65b87baace57572967cdf933af9a58ff
     reviewed_at: 2026-12-20
+DEC-123:
+  src/core/code/extract.ts#EXTRACTOR_VERSION:
+    hash: 9cc79e549da11b9a41c8a94841803f15ec52f6d8
+    reviewed_at: 2026-12-20
+  src/core/code/languages/index.ts#LANGUAGES:
+    hash: a70f255cb5903ad7eccb50fb803f8562e3156069
+    reviewed_at: 2026-12-20
+  src/core/code/languages/query.ts#basic:
+    hash: 2e1d52f2464cf2e705cd940e9ee26aa432732bc2
+    reviewed_at: 2026-12-20
+  src/core/code/languages/query.ts#tagsSymbols:
+    hash: c489ff534fd97cefcdb015ebbd16407ea8bc2f5e
+    reviewed_at: 2026-12-20
+DEC-124:
+  src/core/code/deps.ts#resolveTargets:
+    hash: e822ba3f896cb8932d6d34f83e883554db804ff8
+    reviewed_at: 2026-12-20
+  src/core/code/languages/declared.ts#resolveDeclared:
+    hash: 2dc9800f04ee56e2286105e8238b2523de806069
+    reviewed_at: 2026-12-20
+  src/core/code/languages/go.ts#resolveGoImport:
+    hash: 7b095b2ffdaf05cfafe4c3852c55ecaac650d53a
+    reviewed_at: 2026-12-20
+  src/core/code/languages/gomod.ts#goPackages:
+    hash: a2c9bd6111932f009e815f402b06398716b005b2
+    reviewed_at: 2026-12-20
+  src/core/code/languages/include.ts#resolveInclude:
+    hash: 6948d8da45c0d580b56a04698dd15ec4bf9e333c
+    reviewed_at: 2026-12-20
+  src/core/code/packages.ts#resolveContext:
+    hash: d96d12f85a4f35ca435c2f14c2f92c280f5d2d6b
+    reviewed_at: 2026-12-20
+DEC-125:
+  src/core/api.ts#getSymbolRefs:
+    hash: 1c7587a562292c4e5a415195c2f5ef1dc943c0e7
+    reviewed_at: 2026-12-20
+  src/core/code/calls.ts:
+    hash: 725be00e0591c6d3051a6fb6925ee57e3dec7b5d
+    reviewed_at: 2026-12-20
+  src/core/code/deps.ts#importTargets:
+    hash: e701e409d37e0bfc558dbe6b7daa571bd018870c
+    reviewed_at: 2026-12-20
+  src/core/code/languages/declared.ts#declaredMates:
+    hash: 75f107b735eb7537e67b7ee2a5ce274b4c6848a0
+    reviewed_at: 2026-12-20
+  src/core/code/languages/types.ts:
+    hash: 606b7ef3f5dc27657fbe0f9e95114e9e54e3fbc6
+    reviewed_at: 2026-12-20
+  src/core/code/usages.ts:
+    hash: 1b6a838109f2145a9058ec74bc98db39f6377b06
+    reviewed_at: 2026-12-20
+  src/core/render/symbolRefs.ts:
+    hash: 1eca9165e9438510fd75a8520b4c6c7216af7d61
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
-    hash: 27d9d779e7f1a44758b992c5341e47e3841dbd2d
+    hash: 48aa37465c8c4b3e7587c36492b538a469b8ff42
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: src/core/code/callGraph.ts는 누를 때 기존 쓰인 곳·부르는 것을 묶어 계산하고 색인이나 위키를 새로 쓰지
-      않는다. 위키 갱신 자동화와 충돌하지 않는다.
+    note: src/core/code 구조 변경은 언어 모듈·해석기 추가(declared.ts·include.ts·go.ts 등)다. 위키 갱신은
+      그대로 프로그램이 색인으로 하고 AI 호출은 늘지 않았다.
 GOAL-004:
   structure:src/core/api.ts:
     hash: e55fc59609978dda1be4b23c1acae39eeb474952
@@ -1804,11 +1832,11 @@ NOTE-001:
     note: push.ts 행 타입 변경뿐이라 여러 편집 중간 상태 메모와 무관.
 NOTE-002:
   package.json:
-    hash: 12e567435d70c74f45e5e93ce1a182c92e74c9c3
+    hash: d9b5c4b440c80336d0cd14d7230f6084828f4220
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json의 scripts(prepare·prepack)는 바뀌지 않았고 dependencies에 smol-toml만
-      더해졌다. 메모의 내용(배포 패키지 prepare 문제와 대응)은 그대로 맞다.
+    note: package.json 변경은 문법 개발 의존성 셋과 allowScripts 항목 추가뿐이다. prepare/prepack 스크립트는
+      바뀌지 않아 이 메모의 내용과 대응은 그대로 맞다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -1847,15 +1875,17 @@ TOPIC-001:
     note: 작업 큐 항목 다음에 설명 프롬프트의 용어집 항목(DEC-115)을 따로 더했다. CLI·i18n 변경은 결과 문구의 캐시 토큰과
       용어집 프롬프트 키뿐이다.
   src/core/i18n/en.ts:
-    hash: 7a00801349a01309d4a818d5399b747f51788865
+    hash: 5fac5fb74f00421261320a6d3bb9593b32f80ff6
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: i18n에는 호출 그래프 문구 3개(크게 보기, 짧은 안내, 코드 보기)를 더하고 돌아가기 문구를 바꿨다. 전체 구조 서술과 무관하다.
+    note: i18n 변경은 의존·쓰인 곳·호출 그래프·wiki_refs 안내 문구를 새 언어(#include, 패키지 단위 import, 같은
+      패키지 확인)에 맞춘 것이다. 전체 구조 서술과 무관하다.
   src/core/i18n/ko.ts:
-    hash: c1470e1cd285d334ca96addeb304f01724462946
+    hash: c7fe4611b29f9e61027b321b812b8ae9f1925dd2
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: i18n에는 호출 그래프 문구 3개(크게 보기, 짧은 안내, 코드 보기)를 더하고 돌아가기 문구를 바꿨다. 전체 구조 서술과 무관하다.
+    note: i18n 변경은 의존·쓰인 곳·호출 그래프·wiki_refs 안내 문구를 새 언어(#include, 패키지 단위 import, 같은
+      패키지 확인)에 맞춘 것이다. 전체 구조 서술과 무관하다.
   src/core/llm/keystore.ts:
     hash: 9b698ace02a27eca8e04735246b9ee39dbeb9123
     reviewed_at: 2026-12-19
@@ -1910,11 +1940,29 @@ TOPIC-002:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
     reviewed_at: 2026-12-18
   package.json:
-    hash: 12e567435d70c74f45e5e93ce1a182c92e74c9c3
+    hash: d9b5c4b440c80336d0cd14d7230f6084828f4220
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 언어 지원 절(Go·Kotlin 정식, C 기본, 보충 쿼리), 패키지 단위 import 항목, Go 패키지 훅, 테스트 절을 이번에
+      고쳐 docs.ts·index.ts·query.ts·package.json 변경과 맞췄다.
+  queries/csharp.scm:
+    hash: e3cec8ea22cec3d1a65a0dacacecbf5f7afc6e74
     reviewed_at: 2026-12-20
   queries/ecmascript.scm:
     hash: 7b80549f93e031764bf0c38ee57b439ca007fc10
     reviewed_at: 2026-12-19
+  queries/go.scm:
+    hash: e9e02336f4bfc5b8ebc0211a451d96e1c9041f16
+    reviewed_at: 2026-12-20
+  queries/include.scm:
+    hash: 7bbd35efeaa058530bd6858f43c1f1f74a3044b6
+    reviewed_at: 2026-12-20
+  queries/java.scm:
+    hash: ae153d5e69063e587daaaaeb70589bd126bd8c61
+    reviewed_at: 2026-12-20
+  queries/kotlin.scm:
+    hash: c3a09c96b2648f55c9173d43a47420fc7fff541d
+    reviewed_at: 2026-12-20
   queries/python.scm:
     hash: 455fc445a77c0603b3bd6189d62f88a1704f0702
     reviewed_at: 2026-12-19
@@ -1933,10 +1981,11 @@ TOPIC-002:
       다시 파싱' 항목을 더했다"
     confirmed_at: 2026-12-19
   src/core/code/extract.ts#EXTRACTOR_VERSION:
-    hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
-    reviewed_at: 2026-12-19
+    hash: 9cc79e549da11b9a41c8a94841803f15ec52f6d8
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 갱신 절에 import 대상 담기를, 새 견고성 절에 대소문자 맞추기·파서 실패를 적었다. files.ts의 매처 분리는 결과가 같다.
+    note: 언어 지원 절(Go·Kotlin 정식, C 기본, 보충 쿼리), 패키지 단위 import 항목, Go 패키지 훅, 테스트 절을 이번에
+      고쳐 docs.ts·index.ts·query.ts·package.json 변경과 맞췄다.
   src/core/code/files.ts:
     hash: acd3ecbe2b6619b83c810a835dab005592d4c86e
     reviewed_at: 2026-12-19
@@ -1961,11 +2010,17 @@ TOPIC-002:
     hash: e950609115fd3fb2e05a4d5cef30c7d5f20df7cf
     reviewed_at: 2026-12-20
   src/core/code/languages/docs.ts:
-    hash: 6d1816a2c1ae9ff8c4340ee85b61bb39311c5c45
-    reviewed_at: 2026-12-19
+    hash: aa89d827cf0732d7e976f8ec136589cf099b9289
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 언어 지원 절(Go·Kotlin 정식, C 기본, 보충 쿼리), 패키지 단위 import 항목, Go 패키지 훅, 테스트 절을 이번에
+      고쳐 docs.ts·index.ts·query.ts·package.json 변경과 맞췄다.
   src/core/code/languages/index.ts:
-    hash: 499dc3d15f0f92f3db3fec9d3a7316d6d7c120fb
-    reviewed_at: 2026-12-19
+    hash: 733b5306ca5871d6025c8970bcc5eba49f8a9294
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 언어 지원 절(Go·Kotlin 정식, C 기본, 보충 쿼리), 패키지 단위 import 항목, Go 패키지 훅, 테스트 절을 이번에
+      고쳐 docs.ts·index.ts·query.ts·package.json 변경과 맞췄다.
   src/core/code/languages/npm.ts#npmPackages:
     hash: 2fed32044ee5b8039f733d91f252ed050dc090f1
     reviewed_at: 2026-12-20
@@ -1973,8 +2028,11 @@ TOPIC-002:
     hash: 5e91476caf5ec863b363fa4a8185c36aa94b35f1
     reviewed_at: 2026-12-20
   src/core/code/languages/query.ts:
-    hash: 0f4133575ae0bc18fba2cc54cd8746a1ca99e6b7
-    reviewed_at: 2026-12-19
+    hash: 17196fb013da8fb0af8a247edd3521b79c2c69f8
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 언어 지원 절(Go·Kotlin 정식, C 기본, 보충 쿼리), 패키지 단위 import 항목, Go 패키지 훅, 테스트 절을 이번에
+      고쳐 docs.ts·index.ts·query.ts·package.json 변경과 맞췄다.
   src/core/code/languages/rust.ts#resolveCratePath:
     hash: c70ad1c5d9b1d662e5204d835fa7a52871f79972
     reviewed_at: 2026-12-20
@@ -1996,6 +2054,12 @@ TOPIC-002:
     note: TOPIC-002 갱신 절에 dirs_baseline 기록을 더했다. search.ts 정렬 변경은 서술(효력 있는 문서 먼저)과
       맞다.
     confirmed_at: 2026-12-19
+  test/core/code/extract.test.ts:
+    hash: eed3095e548ebbb4cc9f42de3468b4870db49fbd
+    reviewed_at: 2026-12-20
+  test/core/code/langdeps.test.ts:
+    hash: ba8f072518a7e85e4bdc89d4ef244350f9c77693
+    reviewed_at: 2026-12-20
 TOPIC-003:
   src/core/format.ts:
     hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
@@ -2340,11 +2404,11 @@ TOPIC-010:
     reviewed_at: 2026-12-18
 TOPIC-011:
   package-lock.json:
-    hash: b0a7661af361210facacbe85f20fe313295eb30d
+    hash: ea2d033f7146e1f8985eee5a2fc99709618d732c
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 디렉터리 절에 패키지 표·카드 항목을 더했다. package-lock.json은 smol-toml 추가, calls.ts는 해석 맥락
-      전달만 바뀌어 기존 서술(설명 비율 분모의 lock 파일, 쓰인 곳 확인됨)은 그대로 맞다.
+    note: 쓰인 곳·부르는 것 서술에 같은 패키지 파일을 확인됨으로 넣었다(calls.ts·usages.ts 변경과 맞음).
+      highlight-languages.ts는 C 로더 추가, package-lock은 문법 의존성 설치뿐이다.
   src/core/api.ts#PARSE_ERROR_LINES:
     hash: 06bb68109a05026a3f7ffa353f7ed8f6198831b7
     reviewed_at: 2026-12-19
@@ -2365,14 +2429,17 @@ TOPIC-011:
     hash: 3decbfe8eb3f3c96e907ec67529ec00c18ca3d93
     reviewed_at: 2026-12-20
   src/core/code/calls.ts:
-    hash: 18f8a1220aeb87d450470fac70b8baed1dc09779
+    hash: 725be00e0591c6d3051a6fb6925ee57e3dec7b5d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 디렉터리 절에 패키지 표·카드 항목을 더했다. package-lock.json은 smol-toml 추가, calls.ts는 해석 맥락
-      전달만 바뀌어 기존 서술(설명 비율 분모의 lock 파일, 쓰인 곳 확인됨)은 그대로 맞다.
+    note: 쓰인 곳·부르는 것 서술에 같은 패키지 파일을 확인됨으로 넣었다(calls.ts·usages.ts 변경과 맞음).
+      highlight-languages.ts는 C 로더 추가, package-lock은 문법 의존성 설치뿐이다.
   src/core/code/calls.ts#findCalls:
-    hash: 15baeb2d56303023d9a48277f7825a3dd7b118ae
+    hash: c5d32e60998d3651b0ea053c42ed174d74aaa91f
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 쓰인 곳·부르는 것 서술에 같은 패키지 파일을 확인됨으로 넣었다(calls.ts·usages.ts 변경과 맞음).
+      highlight-languages.ts는 C 로더 추가, package-lock은 문법 의존성 설치뿐이다.
   src/core/code/grep.ts:
     hash: 2cafdeea7fcfc497d52061a3101d08b779995615
     reviewed_at: 2026-12-18
@@ -2380,14 +2447,17 @@ TOPIC-011:
     hash: 08f46417ea62ae4f7f3314f8e1e3297d5be6a7aa
     reviewed_at: 2026-12-19
   src/core/code/usages.ts:
-    hash: 0a2d3a5c5f6bd912c23a19481f97f72b74258951
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 의존 관계 절을 색인의 import 대상 기반(DEC-098)으로, 쉬운 말 설명에 오버로드 해시를 적었다. history.ts
-      변경은 하위 폴더 경로 기준이라 화면 서술은 그대로다.
-  src/core/code/usages.ts#findUsages:
-    hash: 8ef82e8d13daa9ed14e5288cfd241de23e99f81d
+    hash: 1b6a838109f2145a9058ec74bc98db39f6377b06
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 쓰인 곳·부르는 것 서술에 같은 패키지 파일을 확인됨으로 넣었다(calls.ts·usages.ts 변경과 맞음).
+      highlight-languages.ts는 C 로더 추가, package-lock은 문법 의존성 설치뿐이다.
+  src/core/code/usages.ts#findUsages:
+    hash: 89703fa8a053af6b7cfc1eb8a981e317486d35bb
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 쓰인 곳·부르는 것 서술에 같은 패키지 파일을 확인됨으로 넣었다(calls.ts·usages.ts 변경과 맞음).
+      highlight-languages.ts는 C 로더 추가, package-lock은 문법 의존성 설치뿐이다.
   src/core/config/index.ts#writeConfigSection:
     hash: daf9f3c791f3bf3d276333a8155f99aa4df7b5b4
     reviewed_at: 2026-12-19
@@ -2399,13 +2469,11 @@ TOPIC-011:
     reviewed_by: ai
     note: 호출 그래프 절 "여는 곳"을 그 자리 펼치기, 가운데 맞춤 스크롤, 크게 보기, 뒤로가기 돌아가기로 고쳐 썼다.
   src/web/ui/highlight-languages.ts:
-    hash: de8b2144a6876d6508933bd41d87d73eeca91c3f
-    reviewed_at: 2026-12-19
+    hash: af04d9061a564404498390007374acec623a3f08
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: "package-lock.json: lock 파일은 설명 분모에서 빠지는 생성물이라는 서술 그대로다(문법 패키지 4개가 더해짐) /
-      src/web/ui/highlight-languages.ts: 언어별 문법을 처음 쓸 때 받는다는 서술이 맞다. 파일 머리 서술에
-      기본 지원 배지를 더했다"
-    confirmed_at: 2026-12-19
+    note: 쓰인 곳·부르는 것 서술에 같은 패키지 파일을 확인됨으로 넣었다(calls.ts·usages.ts 변경과 맞음).
+      highlight-languages.ts는 C 로더 추가, package-lock은 문법 의존성 설치뿐이다.
   src/web/ui/main.tsx#PackagePanel:
     hash: a68f6641cb177ec22ca40c76afc83cac81293662
     reviewed_at: 2026-12-20

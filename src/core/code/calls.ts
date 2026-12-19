@@ -1,5 +1,5 @@
-// 코드 화면과 wiki_refs의 "부르는 것": 심볼 본문에 쓰인 이름 가운데, 같은 파일이나 이 파일이 import·use한 파일의
-// 심볼과 이름이 맞는 것. 누를 때 계산하고 인덱스에는 저장하지 않는다(DEC-059와 같은 방식).
+// 코드 화면과 wiki_refs의 "부르는 것": 심볼 본문에 쓰인 이름 가운데, 같은 파일, 이 파일이 import·use한 파일,
+// import 없이 쓰는 같은 패키지의 파일(Go·Java·Kotlin·C#)의 심볼과 이름이 맞는 것. 누를 때 계산하고 인덱스에는 저장하지 않는다(DEC-059와 같은 방식).
 // 이름으로만 맞추므로 지역 변수가 다른 파일의 심볼과 이름이 같으면 섞이고, 선언 없이 전체 경로로 부르는 것은 빠진다.
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
@@ -65,7 +65,8 @@ export function findCalls(db: Db, root: string, parsers: Parsers, path: string, 
   });
   if (!used.size) return { supported: true, calls: [] };
 
-  const files = [path, ...(importTargets(parsers, file.lang!, text, path, resolveContext(db)) ?? [])];
+  const ctx = resolveContext(db);
+  const files = [...new Set([path, ...(parse.deps?.packageMates?.(path, ctx) ?? []), ...(importTargets(parsers, file.lang!, text, path, ctx) ?? [])])];
   const marks = files.map(() => '?').join(',');
   const candidates = db
     .all<SymRow>(`SELECT file, qualified_name, start_line, end_line FROM symbols WHERE file IN (${marks}) ORDER BY file, start_line`, ...files)

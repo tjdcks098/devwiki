@@ -1,10 +1,12 @@
 // 코드 화면의 "이름이 같은 곳": 심볼 이름이 쓰인 줄을 저장소에서 찾는다. 누를 때 계산하고 인덱스에는 저장하지 않는다.
 // 이름으로만 맞추므로(타입을 풀지 않는다) 이름이 같은 다른 것도 섞인다. 화면에 그렇게 밝힌다.
-// 정의 파일 자신이거나 정의 파일을 import·use한 파일의 줄은 confirmed로 표시하고 먼저 보인다.
+// 정의 파일 자신, 정의 파일을 import·use한 파일, import 없이 쓰는 같은 패키지의 파일(Go·Java·Kotlin·C#)의 줄은
+// confirmed로 표시하고 먼저 보인다.
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import { indexedImportTargets } from './deps.ts';
 import { languageById } from './languages/index.ts';
+import { resolveContext } from './packages.ts';
 import { withTree, type Parsers } from './parser.ts';
 import { readCodeText } from './source.ts';
 
@@ -49,6 +51,8 @@ export function findUsages(db: Db, root: string, parsers: Parsers, path: string,
   // 서로 부를 수 있는 언어(같은 group)의 파일만 본다
   const langs = new Set(db.all<{ lang: string }>('SELECT DISTINCT lang FROM files WHERE lang IS NOT NULL').map(r => r.lang).filter(l => languageById(l)?.parse?.usage.group === usage.group));
   const files = db.all<{ path: string; lang: string }>('SELECT path, lang FROM files WHERE lang IS NOT NULL ORDER BY path').filter(f => langs.has(f.lang));
+  const ctx = resolveContext(db);
+  const mates = new Set(languageById(file.lang!)?.parse?.deps?.packageMates?.(path, ctx) ?? []);
   const matched: { path: string; text: string; rows: number[]; confirmed: boolean }[] = [];
   for (const f of files) {
     const text = readCodeText(root, f.path);
@@ -65,7 +69,7 @@ export function findUsages(db: Db, root: string, parsers: Parsers, path: string,
     rows = rows.filter(r => !defLines.has(r));
     if (!rows.length) continue;
     // import로 이 파일을 가리키는지는 색인에 담아 둔 import 대상으로 본다 (다시 파싱하지 않음)
-    const confirmed = f.path === path || indexedImportTargets(db, f.path).has(path);
+    const confirmed = f.path === path || mates.has(f.path) || indexedImportTargets(db, f.path, ctx).has(path);
     matched.push({ path: f.path, text, rows, confirmed });
   }
   // 확인된 파일을 먼저: 한도에 걸려 잘려도 확실한 쪽이 남게

@@ -2,10 +2,13 @@
 import type { Node } from 'web-tree-sitter';
 import { clipDoc } from '../extract.ts';
 
-/** 바로 위에 붙은 '/** ... *\/' 주석만 문서로 본다. 한 줄 이상 떨어진 주석은 다른 맥락일 수 있다. */
+/**
+ * 바로 위에 붙은 '/** ... *\/' 주석만 문서로 본다. 한 줄 이상 떨어진 주석은 다른 맥락일 수 있다.
+ * TS·JS 문법은 주석을 comment, Kotlin 문법은 block_comment로 낸다 (KDoc)
+ */
 export function jsdocBefore(node: Node): string | null {
   const prev = node.previousNamedSibling;
-  if (prev?.type !== 'comment' || !prev.text.startsWith('/**')) return null;
+  if ((prev?.type !== 'comment' && prev?.type !== 'block_comment') || !prev.text.startsWith('/**')) return null;
   if (node.startPosition.row - prev.endPosition.row > 1) return null;
   const text = prev.text
     .replace(/^\/\*\*\s?/, '')
@@ -50,6 +53,33 @@ function lastRow(node: Node): number {
 
 function isOuterDoc(node: Node): boolean {
   return (node.type === 'line_comment' || node.type === 'block_comment') && node.namedChildren.some(c => c.type === 'outer_doc_comment_marker');
+}
+
+/**
+ * Go: 바로 위에 붙은 '//' 줄들이나 '/* *\/' 하나를 문서로 본다 (godoc 관례). type·const·var 선언의 항목은
+ * 위에 주석이 없으면 선언('type X …', 'const ( … )') 위의 주석을 쓴다
+ */
+export function goDocBefore(node: Node): string | null {
+  const own = commentLinesBefore(node);
+  if (own !== null) return own;
+  let group = node.parent;
+  if (group?.type === 'var_spec_list') group = group.parent;
+  return group && /^(type|const|var)_declaration$/.test(group.type) ? commentLinesBefore(group) : null;
+}
+
+function commentLinesBefore(node: Node): string | null {
+  const lines: string[] = [];
+  let top = node.startPosition.row;
+  for (let prev = node.previousNamedSibling; prev?.type === 'comment' && top - prev.endPosition.row === 1; prev = prev.previousNamedSibling) {
+    if (prev.text.startsWith('/*')) {
+      if (lines.length) break;
+      lines.unshift(...prev.text.replace(/^\/\*\s?/, '').replace(/\s*\*\/$/, '').split('\n'));
+      break;
+    }
+    lines.unshift(prev.text.replace(/^\/\/ ?/, ''));
+    top = prev.startPosition.row;
+  }
+  return lines.length ? clipDoc(lines.join('\n').trim()) : null;
 }
 
 /**

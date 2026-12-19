@@ -11,11 +11,12 @@
 // 같은 이름 노드를 여러 패턴이 잡으면 앞 패턴이 이긴다. 그래서 좁은 패턴(private 멤버, 함수 값 변수)을 앞에 둔다.
 //
 // 자체 쿼리가 없는 언어는 문법 패키지의 tags.scm으로 이름과 종류만 뽑는다 (기본 지원, tagsSymbols).
+// 기본 지원 언어도 보충 쿼리(queries/<이름>.scm)를 tags.scm 뒤에 이어 붙여 package·namespace 선언과 @import 자리를 더할 수 있다.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Query, type Language, type Node, type QueryMatch } from 'web-tree-sitter';
 import { clip, sha1, type ExtractedSymbol, type SymbolKind } from '../extract.ts';
-import type { ImportRef, LanguageModule } from './types.ts';
+import type { DepsSupport, ImportRef, LanguageModule } from './types.ts';
 
 // src/core/code/languages/와 dist/core/code/languages/ 모두 네 단계 위가 패키지 루트다.
 const QUERY_DIR = fileURLToPath(new URL('../../../../queries/', import.meta.url));
@@ -158,15 +159,23 @@ export function querySymbols(rules: SymbolRules): (root: Node) => ExtractedSymbo
 
 /**
  * 문법 패키지의 tags.scm으로 이름과 종류만 뽑는다 (기본 지원). 함수 안의 선언은 버리고, 클래스 안의 선언은 'Class.name'으로 둔다.
- * 공개 여부를 알 수 없어 모두 비공개로 둔다: 설명 작업의 자동 선별이 고르지 않게 하려는 것이다. 문서 주석도 없다
+ * 공개 여부를 알 수 없어 모두 비공개로 둔다: 설명 작업의 자동 선별이 고르지 않게 하려는 것이다. 문서 주석도 없다.
+ * 모듈(namespace·package) 안의 모듈은 'Outer.Inner'로 둔다. import가 그 전체 이름을 쓰기 때문이다
+ * @param extra tags.scm 뒤에 이어 붙일 보충 쿼리 (queries/ 아래 이름)
  */
-export function tagsSymbols(id: string): (root: Node) => ExtractedSymbol[] {
+export function tagsSymbols(id: string, extra: readonly string[] = []): (root: Node) => ExtractedSymbol[] {
   return root => {
-    const query = compiled(`tags:${id}`, () => [GRAMMAR_DIR + tagsFileOf(id)], root.tree.language);
+    const query = compiled(['tags', id, ...extra].join(':'), () => [GRAMMAR_DIR + tagsFileOf(id), ...extra.map(f => `${QUERY_DIR}${f}.scm`)], root.tree.language);
     const hits = hitsOf(query.matches(root), k => (KINDS.has(k) ? (k as SymbolKind) : TAG_KINDS.get(k)));
     const byDefinition = new Map(hits.map(h => [h.definition.id, h]));
+    const moduleNames = new Map<number, string>();
     const out: ExtractedSymbol[] = [];
     for (const hit of hits) {
+      if (hit.kind === 'module') {
+        let outer: string | undefined;
+        for (let p = hit.definition.parent; p && outer === undefined; p = p.parent) outer = moduleNames.get(p.id);
+        moduleNames.set(hit.definition.id, outer ? `${outer}.${hit.name.text}` : hit.name.text);
+      }
       let owner: string | undefined;
       let local = false;
       // 소속은 가장 가까운 클래스, 바깥 어디에든 함수가 있으면 지역 선언이다 (메서드 안의 지역 클래스 멤버 포함)
@@ -178,18 +187,31 @@ export function tagsSymbols(id: string): (root: Node) => ExtractedSymbol[] {
       }
       if (local) continue;
       const name = hit.name.text;
-      out.push(symbolOf(hit, owner ? `${owner}.${name}` : name, signatureOf(hit.definition, undefined, name, {}), null, false));
+      const qualified = moduleNames.get(hit.definition.id) ?? (owner ? `${owner}.${name}` : name);
+      // 본문 없는 모듈 선언('package a.b;', C# 'namespace A;')은 뒤의 파일 전체를 품으므로 첫 줄만 쓴다
+      const props = hit.kind === 'module' && !hit.definition.childForFieldName('body') ? { signature: 'line', trim: ';' } : {};
+      out.push(symbolOf(hit, qualified, signatureOf(hit.definition, undefined, name, props), null, false));
     }
     return out;
   };
 }
 
+export interface BasicOptions {
+  /** 서로 부를 수 있는 언어 묶음 (usage.group). 없으면 언어 이름 */
+  group?: string;
+  /** tags.scm 뒤에 이어 붙일 보충 쿼리: tags.scm이 못 잡는 선언(package, 점이 든 namespace)과 @import 자리 */
+  queries?: readonly string[];
+  /** 의존 관계. 없으면 그 언어 파일은 의존 관계를 보이지 않는다 */
+  deps?: DepsSupport;
+}
+
 /**
- * 기본 지원 언어 (문법 패키지의 tags.scm). 의존 관계는 보이지 않는다
+ * 기본 지원 언어 (문법 패키지의 tags.scm)
  * @param identifierTypes 이름이 쓰인 곳 찾기에서 이름으로 볼 노드 종류
  */
-export function basic(id: string, pkg: string, wasm: string, identifierTypes: readonly string[], ...extensions: string[]): LanguageModule {
-  return { id, extensions, parse: { package: pkg, wasm, extract: tagsSymbols(id), usage: { group: id, identifierTypes }, basic: true } };
+export function basic(id: string, pkg: string, wasm: string, identifierTypes: readonly string[], extensions: readonly string[], options: BasicOptions = {}): LanguageModule {
+  const usage = { group: options.group ?? id, identifierTypes };
+  return { id, extensions, parse: { package: pkg, wasm, extract: tagsSymbols(id, options.queries), usage, basic: true, ...(options.deps && { deps: options.deps }) } };
 }
 
 /**

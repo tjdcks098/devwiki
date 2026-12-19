@@ -75,10 +75,20 @@ export interface PackageIndex {
   errors: { path: string; message: string }[];
 }
 
-/** import 해석에 주는 맥락: 인덱스에 있는 경로인지와 저장소의 패키지·별칭 */
+/** import 해석에 주는 맥락: 인덱스에 있는 경로인지와 저장소의 패키지·별칭. 뒤의 셋은 처음 부를 때 색인에서 읽는다 */
 export interface ResolveContext {
   has: (path: string) => boolean;
   packages: PackageIndex;
+  /** 디렉터리 바로 아래 파일 (하위 디렉터리 제외) */
+  inDir: (dir: string) => readonly string[];
+  /** 파일 이름이 같은 파일 ('b.h' → 'a/b.h', 'c/b.h') */
+  named: (fileName: string) => readonly string[];
+  /** 이 언어 묶음(usage.group) 파일 가운데 이 이름의 package·namespace를 선언한 파일 (색인의 module 심볼) */
+  declaring: (group: string, name: string) => readonly string[];
+  /** 이 파일이 선언한 package·namespace 이름 */
+  declaredBy: (path: string) => readonly string[];
+  /** 이 파일의 심볼 이름 (qualified_name) */
+  symbolsOf: (path: string) => ReadonlySet<string>;
 }
 
 export interface PackageSupport {
@@ -100,8 +110,16 @@ export interface ImportRef {
 
 export interface DepsSupport {
   imports: (root: Node) => ImportRef[];
-  /** spec이 가리키는 저장소 안 파일. 외부 패키지이거나 찾지 못하면 null */
-  resolve: (from: string, spec: string, ctx: ResolveContext) => string | null;
+  /**
+   * spec이 가리키는 저장소 안 파일. 외부 패키지이거나 찾지 못하면 null.
+   * 패키지 하나를 가리키는 import(Go import, Java 'a.b.*', C# using)는 그 패키지의 파일 전부다
+   */
+  resolve: (from: string, spec: string, ctx: ResolveContext) => string | readonly string[] | null;
+  /**
+   * import 없이 서로 쓰는 같은 패키지의 파일 (자기 포함). 쓰인 곳·부르는 것에서 import한 파일처럼 확인된 것으로 본다.
+   * 없으면 같은 패키지라는 개념이 없는 언어다 (TS·Rust·Python은 파일마다 import한다)
+   */
+  packageMates?: (path: string, ctx: ResolveContext) => readonly string[];
   /**
    * 이 파일을 쓰는 파일을 찾을 때, 파싱하기 전에 글자로 거를 낱말들 (하나라도 있어야 후보).
    * 다른 파일이 이 파일을 가리키려면 이 중 하나를 적어야 한다

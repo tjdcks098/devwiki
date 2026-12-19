@@ -2,8 +2,9 @@
 // 생태계별 manifest 읽기는 언어 모듈의 packages 훅에 있고, 여기는 그것을 모아 색인 meta에 담고 꺼낸다.
 // 스키마를 바꾸지 않으려고 표 대신 meta의 JSON 하나로 둔다 (고정본이 db.tooNew로 멈추지 않게, DEC-098과 같은 이유)
 import type { Db } from '../db/adapter.ts';
-import { LANGUAGES } from './languages/index.ts';
-import { packageOf } from './languages/paths.ts';
+import { LANGUAGES, languageById } from './languages/index.ts';
+import { posix } from 'node:path';
+import { dirOf, packageOf } from './languages/paths.ts';
 import type { PackageIndex, PackageInfo, PackageSupport, ResolveContext } from './languages/types.ts';
 import { readCodeText } from './source.ts';
 
@@ -86,7 +87,57 @@ export function indexedPathSet(db: Db): Set<string> {
   return new Set(db.all<{ path: string }>('SELECT path FROM files').map(f => f.path));
 }
 
+/** 한 번만 계산해 두는 값 */
+function lazy<T>(make: () => T): () => T {
+  let value: T | undefined;
+  let made = false;
+  return () => {
+    if (!made) {
+      value = make();
+      made = true;
+    }
+    return value as T;
+  };
+}
+
+const NONE: readonly string[] = [];
+
 /** import 해석 맥락. 같은 조회 안에서는 한 번 만들어 쓴다 */
 export function resolveContext(db: Db, paths: Set<string> = indexedPathSet(db)): ResolveContext {
-  return { has: p => paths.has(p), packages: loadPackages(db) };
+  const groupBy = (key: (p: string) => string) =>
+    lazy(() => {
+      const by = new Map<string, string[]>();
+      for (const p of paths) by.set(key(p), [...(by.get(key(p)) ?? []), p]);
+      return by;
+    });
+  const dirs = groupBy(dirOf);
+  const names = groupBy(p => posix.basename(p));
+  // package·namespace 선언은 module 심볼로 색인된다 (Java·Kotlin·C#). 언어 묶음별로 나눈다
+  const modules = lazy(() => {
+    const byName = new Map<string, string[]>();
+    const byFile = new Map<string, string[]>();
+    const rows = db.all<{ file: string; qualified_name: string; lang: string | null }>("SELECT s.file, s.qualified_name, f.lang FROM symbols s JOIN files f ON f.path = s.file WHERE s.kind = 'module'");
+    for (const r of rows) {
+      const group = r.lang ? languageById(r.lang)?.parse?.usage.group : undefined;
+      if (!group) continue;
+      const key = `${group}\0${r.qualified_name}`;
+      byName.set(key, [...(byName.get(key) ?? []), r.file]);
+      byFile.set(r.file, [...(byFile.get(r.file) ?? []), r.qualified_name]);
+    }
+    return { byName, byFile };
+  });
+  const symbols = new Map<string, Set<string>>();
+  return {
+    has: p => paths.has(p),
+    packages: loadPackages(db),
+    inDir: dir => dirs().get(dir) ?? NONE,
+    named: fileName => names().get(fileName) ?? NONE,
+    declaring: (group, name) => modules().byName.get(`${group}\0${name}`) ?? NONE,
+    declaredBy: path => modules().byFile.get(path) ?? NONE,
+    symbolsOf(path) {
+      let s = symbols.get(path);
+      if (!s) symbols.set(path, (s = new Set(db.all<{ qualified_name: string }>('SELECT qualified_name FROM symbols WHERE file = ?', path).map(r => r.qualified_name))));
+      return s;
+    },
+  };
 }

@@ -270,3 +270,133 @@ public class A {
   const cpp = (await extract('class A { public: int g() { return 1; } };\nint top() { return 0; }\n', 'cpp')).symbols;
   assert.deepEqual(cpp.map(s => [s.qualifiedName, s.kind]), [['A', 'class'], ['A.g', 'function'], ['top', 'function']]);
 });
+
+test('Go: 최상위 선언과 리시버 메서드를 Type.Method로 뽑고, 첫 글자 대문자로 공개를 가리며 // 주석을 문서로 붙인다', async () => {
+  const { symbols, hasError } = await extract(`// Package demo does things.
+package demo
+
+import "fmt"
+
+// Max is the limit.
+const Max = 3
+
+var count, other int
+
+// Store keeps items.
+type Store struct{ items []int }
+
+type (
+	// Reader reads.
+	Reader interface{ Read() int }
+	id = string
+)
+
+// Add puts one.
+func (s *Store) Add(x int) error { return nil }
+
+func (s store[T]) Len() int { return 0 }
+
+func helper[T any](v T) string {
+	type local struct{}
+	return fmt.Sprint(v)
+}
+`, 'go');
+  assert.equal(hasError, false);
+  assert.deepEqual(
+    symbols.map(s => [s.qualifiedName, s.kind, s.exported]),
+    [
+      ['Max', 'variable', true],
+      ['count', 'variable', false],
+      ['other', 'variable', false],
+      ['Store', 'struct', true],
+      ['Reader', 'interface', true],
+      ['Reader.Read', 'method', true],
+      ['id', 'type', false],
+      ['Store.Add', 'method', true],
+      ['store.Len', 'method', false],
+      ['helper', 'function', false],
+    ],
+    '함수 안의 지역 타입은 뽑지 않고, 소문자 타입의 대문자 메서드는 비공개다',
+  );
+  assert.equal(byName(symbols, 'Store.Add').signature, 'func (s *Store) Add(x int) error');
+  assert.equal(byName(symbols, 'Store.Add').doc, 'Add puts one.');
+  assert.equal(byName(symbols, 'Store').signature, 'type Store struct');
+  assert.equal(byName(symbols, 'Store').doc, 'Store keeps items.');
+  assert.equal(byName(symbols, 'Reader').doc, 'Reader reads.', '묶음 안 항목은 자기 위 주석을 쓴다');
+  assert.equal(byName(symbols, 'Max').signature, 'Max = 3');
+});
+
+test('Kotlin: 최상위 선언과 클래스·object·companion 함수를 뽑고, private·internal로 공개를 가리며 KDoc을 붙인다', async () => {
+  const { symbols, hasError } = await extract(`package com.example.demo
+
+import com.example.util.Helper
+
+/** Keeps items. */
+class Store(private val size: Int) : Base(), Reader {
+    /** Adds one. */
+    fun add(x: Int): Boolean {
+        return true
+    }
+
+    private fun hidden() {}
+
+    companion object {
+        fun create(): Store = Store(1)
+    }
+}
+
+interface Reader {
+    fun read(): Int
+}
+
+enum class Color {
+    RED, GREEN;
+    fun lower() = name
+}
+
+private object Registry {
+    fun get(): Int = 1
+}
+
+typealias Id = String
+
+internal val VERSION = "1"
+`, 'kotlin');
+  assert.equal(hasError, false);
+  assert.deepEqual(
+    symbols.map(s => [s.qualifiedName, s.kind, s.exported]),
+    [
+      ['com.example.demo', 'module', false],
+      ['Store', 'class', true],
+      ['Store.add', 'method', true],
+      ['Store.hidden', 'method', false],
+      ['Store.create', 'method', true],
+      ['Reader', 'interface', true],
+      ['Reader.read', 'method', true],
+      ['Color', 'enum', true],
+      ['Color.lower', 'method', true],
+      ['Registry', 'class', false],
+      ['Registry.get', 'method', false],
+      ['Id', 'type', true],
+      ['VERSION', 'variable', false],
+    ],
+    'package는 module 심볼로 남기고 공개로 보지 않는다',
+  );
+  assert.equal(byName(symbols, 'Store').signature, 'class Store(private val size: Int) : Base(), Reader');
+  assert.equal(byName(symbols, 'Store').doc, 'Keeps items.');
+  assert.equal(byName(symbols, 'Store.add').doc, 'Adds one.');
+  assert.equal(byName(symbols, 'Store.add').signature, 'fun add(x: Int): Boolean');
+});
+
+test('기본 지원 보충: Java package·C# 점 이름과 중첩 namespace를 module로 남기고, C도 tags로 뽑는다', async () => {
+  const java = (await extract('package com.ex.app;\nimport com.ex.util.Helper;\npublic class A {}\n', 'java')).symbols;
+  assert.deepEqual(java.map(s => [s.qualifiedName, s.kind, s.signature]), [['com.ex.app', 'module', 'package com.ex.app'], ['A', 'class', 'public class A']]);
+
+  const fileScoped = (await extract('namespace App.Core;\nclass A {}\n', 'csharp')).symbols;
+  assert.deepEqual(fileScoped.map(s => [s.qualifiedName, s.signature]), [['App.Core', 'namespace App.Core'], ['A', 'class A']], '파일 범위 namespace의 시그니처는 첫 줄이다');
+  const nested = (await extract('namespace X { namespace Y.Z { class C {} } }', 'csharp')).symbols;
+  assert.deepEqual(nested.map(s => s.qualifiedName), ['X', 'X.Y.Z', 'C'], '안쪽 namespace는 바깥 이름을 앞에 붙인다');
+
+  const c = (await extract('#include "a.h"\nstruct P { int x; };\ntypedef int id;\nint add(int a, int b) { return a + b; }\n', 'c')).symbols;
+  assert.deepEqual(c.map(s => [s.qualifiedName, s.kind]), [['P', 'class'], ['id', 'type'], ['add', 'function']]);
+});

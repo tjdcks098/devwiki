@@ -31,6 +31,10 @@ Applicability:
 ApprovalEdits:
   term: 승인 뒤 바뀐 문서
   def: 승인 뒤 직접 바뀐 문서를 diff로 보고 받아들이거나 되돌리는 검토 탭 영역.
+basic:
+  term: 기본 지원 언어 만들기
+  def: 문법 패키지의 tags.scm으로 이름과 종류만 뽑는 언어 모듈을 만든다. 보충 쿼리로 package·namespace 선언과
+    import 자리를 더할 수 있다.
 bodyCodeNames:
   term: 검사할 본문 코드 이름
   def: "본문 백틱 중 코드 이름 꼴인 것. old:·ext: 표시, 값 인용 상수(대문자 이름), 코드 블록 안은 뺀다."
@@ -103,6 +107,9 @@ DataTable:
 decide:
   term: 판단 기록
   def: push 판단을 사용 기록에 남기고, observe 모드면 출력할 글을 지운다.
+declaredMates:
+  term: 같은 package 파일
+  def: 같은 package·namespace를 선언한 파일들(자기 포함). Java·Kotlin·C#의 쓰인 곳에서 확인된 것으로 본다.
 describeProjects:
   term: 프로젝트 목록
   def: 등록된 프로젝트와 각 GUI 서버가 떠 있는지.
@@ -208,6 +215,12 @@ Glossary:
 GlossaryContext:
   term: 화면 용어집
   def: GUI가 백틱 코드 이름을 말로 바꿔 보이려고 나눠 쓰는 용어집.
+goDocBefore:
+  term: Go 문서 주석
+  def: 선언 바로 위의 // 줄들이나 /* */ 하나를 문서로 본다. 묶음 선언 항목은 위에 주석이 없으면 선언 위 주석을 쓴다.
+goPackages:
+  term: Go 모듈 읽기
+  def: 저장소 안 go.mod마다 module 경로를 읽어 패키지(ecosystem go) 하나로 올린다.
 groupReviews:
   term: 검토 묶기
   def: 같은 날 같은 문서를 같은 주체가 같은 메모로 검토한 기록을 한 줄로 묶는다.
@@ -441,12 +454,26 @@ resolveContext:
 resolveCratePath:
   term: 크레이트 경로 해석
   def: Rust use 경로의 첫 이름을 워크스페이스 크레이트(이름 바꾼 의존 포함)로 찾아, 그 진입점에서 모듈을 따라가 파일을 찾는다.
+resolveDeclared:
+  term: 선언 이름으로 import 풀기
+  def: Java·Kotlin·C#의 import를 파일이 선언한 package·namespace로 찾아 파일로 푼다. 이름 전체가
+    package면 그 파일 전부, 아니면 다음 조각을 정의한 파일이다.
 resolveEcma:
   term: JS·TS import 해석
   def: ECMAScript import를 상대 경로, tsconfig 별칭, 워크스페이스 패키지 이름 순으로 저장소 안 파일로 푼다.
+resolveGoImport:
+  term: Go import 풀기
+  def: Go import 경로를 go.mod 모듈 경로가 가장 길게 맞는 모듈의 하위 디렉터리 .go 파일 전부로 푼다(_test.go 제외).
+resolveInclude:
+  term: "#include 풀기"
+  def: "C·C++ #include를 이 파일 기준 경로, 그다음 경로 꼬리가 맞는 파일로 푼다. 후보가 여럿이면 디렉터리를 가장 많이 같이
+    쓰는 것 하나다."
 resolveStale:
   term: stale 해소
   def: 문서의 stale 연결을 검토 완료로 처리한다. AI가 해소하면 사유를 요구하고 기록한다.
+resolveTargets:
+  term: import 대상 파일들
+  def: import 하나가 가리키는 저장소 안 파일들. 패키지를 가리키면 여럿, 못 찾으면 빈 목록이다.
 restoreScroll:
   term: 스크롤 되살리기
   def: 뒤로 왔을 때 내용이 그려지면 보던 자리로 돌아간다.

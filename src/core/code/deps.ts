@@ -32,6 +32,12 @@ function group<K extends string>(items: { key: K; line: number }[]): { key: K; l
   return [...by].map(([key, lines]) => ({ key, lines: [...lines].sort((a, b) => a - b) }));
 }
 
+/** import 하나가 가리키는 저장소 안 파일들 (패키지를 가리키면 여럿, 못 찾으면 빈 목록) */
+export function resolveTargets(deps: DepsSupport, from: string, spec: string, ctx: ResolveContext): readonly string[] {
+  const r = deps.resolve(from, spec, ctx);
+  return r === null ? [] : typeof r === 'string' ? [r] : r;
+}
+
 function importsOf(parsers: Parsers, lang: string, deps: DepsSupport, text: string): ImportRef[] {
   return withTree(parsers, lang, text, root => deps.imports(root));
 }
@@ -40,8 +46,8 @@ function importsOf(parsers: Parsers, lang: string, deps: DepsSupport, text: stri
 export function importTargets(parsers: Parsers, lang: string, text: string, from: string, ctx: ResolveContext): Set<string> | null {
   const deps = languageById(lang)?.parse?.deps;
   if (!deps) return null;
-  const targets = importsOf(parsers, lang, deps, text).map(r => deps.resolve(from, r.spec, ctx));
-  return new Set(targets.filter((p): p is string => p !== null && p !== from));
+  const targets = importsOf(parsers, lang, deps, text).flatMap(r => resolveTargets(deps, from, r.spec, ctx));
+  return new Set(targets.filter(p => p !== from));
 }
 
 /** 디렉터리 화면의 의존 요약: 이 디렉터리 밖으로 나가는 연결과 밖에서 들어오는 연결을 상대 디렉터리별로 센다 */
@@ -64,8 +70,7 @@ export interface DirDeps {
  * 색인이 담아 둔 import 대상(imports 표)을 파일별로 푼 연결. 파싱하지 않는다 (DEC-098).
  * from을 주면 그 파일만, 없으면 의존 관계를 지원하는 파일 전부다
  */
-export function indexedEdges(db: Db, from?: string): Map<string, Set<string>> {
-  const ctx = resolveContext(db);
+export function indexedEdges(db: Db, from?: string, ctx: ResolveContext = resolveContext(db)): Map<string, Set<string>> {
   const rows = db.all<{ from_file: string; specifier: string; lang: string | null }>(
     `SELECT i.from_file, i.specifier, f.lang FROM imports i JOIN files f ON f.path = i.from_file${from === undefined ? '' : ' WHERE i.from_file = ?'}`,
     ...(from === undefined ? [] : [from]),
@@ -73,9 +78,10 @@ export function indexedEdges(db: Db, from?: string): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   for (const r of rows) {
     const deps = r.lang ? languageById(r.lang)?.parse?.deps : undefined;
-    const to = deps?.resolve(r.from_file, r.specifier, ctx);
-    if (!to || to === r.from_file) continue;
-    out.set(r.from_file, (out.get(r.from_file) ?? new Set()).add(to));
+    if (!deps) continue;
+    for (const to of resolveTargets(deps, r.from_file, r.specifier, ctx)) {
+      if (to !== r.from_file) out.set(r.from_file, (out.get(r.from_file) ?? new Set()).add(to));
+    }
   }
   return out;
 }
@@ -88,8 +94,8 @@ function allEdges(db: Db): { edges: { from: string; to: string }[]; scanned: num
 }
 
 /** 색인 기준으로 이 파일이 import하는 저장소 안 파일들 (자기 자신 제외) */
-export function indexedImportTargets(db: Db, path: string): Set<string> {
-  return indexedEdges(db, path).get(path) ?? new Set();
+export function indexedImportTargets(db: Db, path: string, ctx?: ResolveContext): Set<string> {
+  return indexedEdges(db, path, ctx).get(path) ?? new Set();
 }
 
 export function dirDeps(db: Db, path: string): DirDeps {
@@ -125,12 +131,12 @@ export function fileDeps(db: Db, root: string, parsers: Parsers, path: string): 
   const all = db.all<{ path: string; lang: string | null }>('SELECT path, lang FROM files ORDER BY path');
   const ctx = resolveContext(db, new Set(all.map(f => f.path)));
 
-  const resolved = importsOf(parsers, file.lang!, deps, text).map(r => ({ ...r, target: deps.resolve(path, r.spec, ctx) }));
-  const uses = group(resolved.filter(r => r.target && r.target !== path).map(r => ({ key: r.target!, line: r.line }))).map(g => ({ path: g.key, lines: g.lines }));
-  const external = group(resolved.filter(r => !r.target).map(r => ({ key: r.spec, line: r.line }))).map(g => ({ spec: g.key, lines: g.lines }));
+  const resolved = importsOf(parsers, file.lang!, deps, text).map(r => ({ ...r, targets: resolveTargets(deps, path, r.spec, ctx) }));
+  const uses = group(resolved.flatMap(r => r.targets.filter(t => t !== path).map(t => ({ key: t, line: r.line })))).map(g => ({ path: g.key, lines: g.lines }));
+  const external = group(resolved.filter(r => !r.targets.length).map(r => ({ key: r.spec, line: r.line }))).map(g => ({ spec: g.key, lines: g.lines }));
 
   // 색인의 import 대상으로 이 파일을 쓰는 파일을 고르고, 줄 번호를 보일 그 파일들만 파싱한다 (DEC-098)
-  const users = new Set([...indexedEdges(db)].filter(([from, targets]) => from !== path && targets.has(path)).map(([from]) => from));
+  const users = new Set([...indexedEdges(db, undefined, ctx)].filter(([from, targets]) => from !== path && targets.has(path)).map(([from]) => from));
   const usedBy: DepLink[] = [];
   for (const f of all) {
     if (!users.has(f.path) || !f.lang) continue;
@@ -139,7 +145,7 @@ export function fileDeps(db: Db, root: string, parsers: Parsers, path: string): 
     const src = readCodeText(root, f.path);
     if (src === null) continue;
     const lines = importsOf(parsers, f.lang, other.deps, src)
-      .filter(r => other.deps!.resolve(f.path, r.spec, ctx) === path)
+      .filter(r => resolveTargets(other.deps!, f.path, r.spec, ctx).includes(path))
       .map(r => r.line);
     if (lines.length) usedBy.push({ path: f.path, lines: [...new Set(lines)].sort((a, b) => a - b) });
   }
