@@ -54,6 +54,13 @@ test('MCP 서버는 도구 10개를 제공하고 core와 같은 결과를 준다
     const typo = text(await client.callTool({ name: 'wiki_propose', arguments: { type: 'glossary', title: 'Typo', covers: ['src/auth/service.ts#AuthService.loginUser'] } }));
     assert.match(typo, /not found in the current code[\s\S]*- src\/auth\/service\.ts#AuthService\.loginUser: no symbol with that name in this file Did you mean: src\/auth\/service\.ts#AuthService\.login/);
     assert.match(text(await client.callTool({ name: 'wiki_propose', arguments: { type: 'note', title: 'A note' } })), /Recorded NOTE-001/);
+    const strayFields = (await client.callTool({
+      name: 'wiki_propose',
+      arguments: { type: 'decision', title: 'Body in wrong fields', decision: 'Use X', rationale: 'Because' },
+    })) as TextResult;
+    assert.equal(strayFields.isError, true, '없는 칸에 넣은 본문을 버리고 제목만 저장하지 않는다');
+    assert.match(text(strayFields), /Unknown argument\(s\) decision, rationale\. This tool takes: type, title, body,/);
+    assert.doesNotMatch(text(await client.callTool({ name: 'wiki_search', arguments: { query: 'wrong fields' } })), /DEC-/);
 
     assert.match(text(await client.callTool({ name: 'wiki_resolve_stale', arguments: { id: dec.id, note: 'checked' } })), /Resolved 0 stale/);
 

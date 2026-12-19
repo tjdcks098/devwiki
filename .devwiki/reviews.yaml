@@ -115,10 +115,10 @@ DEC-016:
     note: resolveLinks가 drift도 해소하게 됐고, AI 해소는 여전히 note 필수·주체 기록
     confirmed_at: 2026-12-19
   src/mcp/server.ts:
-    hash: 70b1ed2bcdf76df8ad7508472f035f07b20649e2
+    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: server.ts는 제안 응답에 넓은 연결 경고 줄을 더했다. AI 해소의 사유 필수·주체 기록은 그대로.
+    note: server.ts 변경은 인자 엄격 검사(args)뿐이다. wiki_resolve_stale의 note 필수·해소 주체 기록은 그대로.
 DEC-018:
   src/core/push/push.ts:
     hash: 7084fa5de5217415ffae339ca8e0bcee93d4d1ad
@@ -536,11 +536,10 @@ DEC-054:
     note: "구조 연결도 대상이 없으면 이유(noMatch/noFile)와 structure: 후보를 알리고, 적은 대로 저장한다. 넓은 연결도
       같은 방식(알리고 저장)이라 결정과 맞다."
   src/mcp/server.ts:
-    hash: 70b1ed2bcdf76df8ad7508472f035f07b20649e2
+    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "구조 연결도 대상이 없으면 이유(noMatch/noFile)와 structure: 후보를 알리고, 적은 대로 저장한다. 넓은 연결도
-      같은 방식(알리고 저장)이라 결정과 맞다."
+    note: 모르는 칸만 거부하고 covers 값 검사는 그대로라, 없는 대상은 여전히 이유·후보와 함께 적은 대로 저장한다.
 DEC-055:
   src/core/link/links.ts#coverIssue:
     hash: bbecbad5bad0fc7cbeedbc3151e04d27679c43d5
@@ -689,10 +688,10 @@ DEC-064:
       색인 경로를 gitChangedFiles에 넘긴다.
 DEC-065:
   src/mcp/server.ts:
-    hash: 70b1ed2bcdf76df8ad7508472f035f07b20649e2
+    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: instructions 안내에 구조 연결과 넓은 연결 피하기를 더했다. 연결 때 보내는 방식은 그대로.
+    note: instructions 전달은 그대로이고 도구 인자 검사만 엄격해졌다.
 DEC-066:
   src/core/link/links.ts#CROWDED_SYMBOL_DOCS:
     hash: 31670589e1a596237c67e0e71fa7d2af8687d7d9
@@ -1417,6 +1416,10 @@ DEC-106:
   src/core/wiki/refs.ts#broadBodyLinkWarnings:
     hash: 5cc4cfb6c61f5ea064f74554ed88743f00c07edd
     reviewed_at: 2026-12-19
+DEC-107:
+  src/mcp/server.ts#createMcpServer:
+    hash: 6b7495c3958c5b69d17ba4276eee9d34caea6b00
+    reviewed_at: 2026-12-19
 GOAL-003:
   structure:src/core/code/**:
     hash: da36afe12e7128dbcf9f4385361187cbaed9c335
@@ -1481,15 +1484,17 @@ TOPIC-001:
     note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
       범위 안이다.
   src/core/i18n/en.ts:
-    hash: 19c2625e2f934b1f45aad1816592693213091066
+    hash: 0def8c1b9ba14df3f714bdc1b79392a742db68b0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: i18n에 경고 문구 하나(intent.warn.broadBodyLink)를 더했다. 전체 구조 서술 그대로.
+    note: MCP 인자 엄격 검사와 문구 2개(mcp.unknownArgs, body 설명) 추가. 서술은 TOPIC-009에 적었고 전체
+      구조는 그대로.
   src/core/i18n/ko.ts:
-    hash: 9fc61d01420fb7506dd097d782414922abde76c8
+    hash: e2b3d473634b952647f9f75c32f838795cfefc7c
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: i18n에 경고 문구 하나(intent.warn.broadBodyLink)를 더했다. 전체 구조 서술 그대로.
+    note: MCP 인자 엄격 검사와 문구 2개(mcp.unknownArgs, body 설명) 추가. 서술은 TOPIC-009에 적었고 전체
+      구조는 그대로.
   src/core/wiki/page.ts#git:
     hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
     reviewed_at: 2026-12-19
@@ -1506,10 +1511,11 @@ TOPIC-001:
     note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
       범위 안이다.
   src/mcp/server.ts:
-    hash: 70b1ed2bcdf76df8ad7508472f035f07b20649e2
+    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 구조 연결·넓은 연결 경고는 TOPIC-004에 적었다. 전체 구조(모듈 나눔)는 그대로.
+    note: MCP 인자 엄격 검사와 문구 2개(mcp.unknownArgs, body 설명) 추가. 서술은 TOPIC-009에 적었고 전체
+      구조는 그대로.
   src/web/hub.ts:
     hash: dec7bf93ab33a7430ea450e30a9ff901e7f5039f
     reviewed_at: 2026-12-19
@@ -1898,10 +1904,13 @@ TOPIC-009:
     reviewed_by: ai
     note: 설치되는 것 절을 settings.local.json으로 바로잡고 command 없는 hook을 두는 것을 적었다.
   src/mcp/server.ts:
-    hash: 70b1ed2bcdf76df8ad7508472f035f07b20649e2
+    hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 응답에 넓은 연결 경고 줄을 더했다. 입구 구성 서술은 그대로.
+    note: MCP 도구 절에 모르는 인자 거부 서술을 더했다.
+  src/mcp/server.ts#createMcpServer:
+    hash: 6b7495c3958c5b69d17ba4276eee9d34caea6b00
+    reviewed_at: 2026-12-19
 TOPIC-010:
   scripts/freeze.ts:
     hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c

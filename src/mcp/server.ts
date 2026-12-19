@@ -49,6 +49,13 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
   const { t } = wiki;
   const server = new McpServer({ name: 'devwiki', version }, { instructions: t('mcp.instructions') });
 
+  /** 도구 인자는 모르는 칸을 거부한다. 버리면 AI가 본문을 없는 칸에 넣었을 때 오류 없이 제목만 저장된다 */
+  const args = <S extends z.ZodRawShape>(shape: S) =>
+    z.strictObject(shape, {
+      error: issue =>
+        issue.code === 'unrecognized_keys' ? t('mcp.unknownArgs', { keys: issue.keys.join(', '), allowed: Object.keys(shape).join(', ') }) : undefined,
+    });
+
   /** 오류를 도구 결과로 돌려준다. 사용자용 오류는 번역하고, 그 밖의 오류는 메시지만 준다. */
   const run = (tool: string, fn: () => Promise<string> | string) => async (): Promise<ToolResult> => {
     try {
@@ -71,7 +78,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.context'),
       annotations: READ_ONLY,
-      inputSchema: z.object({ paths: z.array(z.string()).min(1).describe(t('mcp.arg.paths')) }),
+      inputSchema: args({ paths: z.array(z.string()).min(1).describe(t('mcp.arg.paths')) }),
     },
     ({ paths }) => run('wiki_context_for', async () => (await getFileContext(wiki, paths, { source: 'mcp' })).text ?? t('context.none'))(),
   );
@@ -81,7 +88,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.page'),
       annotations: READ_ONLY,
-      inputSchema: z.object({ id: z.string() }),
+      inputSchema: args({ id: z.string() }),
     },
     ({ id }) => run('wiki_page', () => getWikiPage(wiki, id, { source: 'mcp' }))(),
   );
@@ -91,7 +98,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.search'),
       annotations: READ_ONLY,
-      inputSchema: z.object({ query: z.string().describe(t('mcp.arg.query')), limit: z.number().int().min(1).max(50).optional() }),
+      inputSchema: args({ query: z.string().describe(t('mcp.arg.query')), limit: z.number().int().min(1).max(50).optional() }),
     },
     ({ query, limit }) =>
       run('wiki_search', () => {
@@ -107,7 +114,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.refs'),
       annotations: READ_ONLY,
-      inputSchema: z.object({ target: z.string().min(1).describe(t('mcp.arg.refTarget')) }),
+      inputSchema: args({ target: z.string().min(1).describe(t('mcp.arg.refTarget')) }),
     },
     ({ target }) => run('wiki_refs', () => getSymbolRefs(wiki, target, { source: 'mcp' }))(),
   );
@@ -117,7 +124,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.propose'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         type: z.enum(DOC_TYPES),
         title: z.string(),
         body: z.string().optional().describe(t('mcp.arg.body')),
@@ -169,7 +176,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.proposeLink'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         id: z.string().min(1).describe(t('mcp.arg.linkDoc')),
         add: z.array(z.string()).optional().describe(t('mcp.arg.linkAdd')),
         remove: z.array(z.string()).optional().describe(t('mcp.arg.linkRemove')),
@@ -194,7 +201,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.tasksAdd'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         kind: z.enum(TASK_KINDS),
         path: z.string().optional().describe(t('mcp.arg.taskPath')),
         part: z.enum(BOOTSTRAP_PARTS).optional().describe(t('mcp.arg.taskPart')),
@@ -212,7 +219,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.tasksNext'),
       annotations: READ_ONLY,
-      inputSchema: z.object({ kind: z.enum(TASK_KINDS).optional().describe(t('mcp.arg.taskKind')) }),
+      inputSchema: args({ kind: z.enum(TASK_KINDS).optional().describe(t('mcp.arg.taskKind')) }),
     },
     input =>
       run('wiki_tasks_next', async () => {
@@ -226,7 +233,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.taskSubmit'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         task_id: z.string().min(1),
         explanations: z.record(z.string(), z.string()).optional().describe(t('mcp.arg.taskExplanations')),
         note: z.string().optional().describe(t('mcp.arg.taskNote')),
@@ -252,7 +259,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.term'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         code: z.string().min(1).describe(t('mcp.arg.termCode')),
         term: z.string().optional().describe(t('mcp.arg.term')),
         def: z.string().optional().describe(t('mcp.arg.termDef')),
@@ -284,7 +291,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.requestAdd'),
       annotations: WRITES,
-      inputSchema: z.object({ text: z.string().min(1).describe(t('mcp.arg.requestText')), milestone: z.string().optional().describe(t('mcp.arg.requestMilestone')) }),
+      inputSchema: args({ text: z.string().min(1).describe(t('mcp.arg.requestText')), milestone: z.string().optional().describe(t('mcp.arg.requestMilestone')) }),
     },
     ({ text, milestone }) => run('wiki_request_add', () => {
       const item = addUserRequest(wiki, text, new Date(), milestone);
@@ -297,7 +304,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.requestUpdate'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         id: z.string(),
         status: z.enum(['done', 'deferred']),
         note: z.string().min(1).describe(t('mcp.arg.requestNote')),
@@ -314,7 +321,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.milestone'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         id: z.string(),
         note: z.string().min(1).describe(t('mcp.arg.milestoneNote')),
         done: z.boolean().optional().describe(t('mcp.arg.milestoneDone')),
@@ -332,7 +339,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.reconfirm'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         id: z.string(),
         action: z.enum(['keep', 'raise', 'applies', 'excepts']).describe(t('mcp.arg.reconfirmAction')),
         note: z.string().min(1).describe(t('mcp.arg.reconfirmNote')),
@@ -351,9 +358,9 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.reconfirmTriage'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         reviewed: z.array(z.string()).optional().describe(t('mcp.arg.triageReviewed')),
-        picks: z.array(z.object({ id: z.string(), reason: z.string().min(1) })).optional().describe(t('mcp.arg.triagePicks')),
+        picks: z.array(args({ id: z.string(), reason: z.string().min(1) })).optional().describe(t('mcp.arg.triagePicks')),
       }),
     },
     ({ reviewed, picks }) =>
@@ -369,7 +376,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.resolve'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         id: z.string(),
         note: z.string().min(1).describe(t('mcp.arg.note')),
         target: z.string().optional().describe(t('mcp.arg.target')),
@@ -386,13 +393,13 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.report'),
       annotations: WRITES,
-      inputSchema: z.object({
+      inputSchema: args({
         title: z.string().min(1).describe(t('mcp.arg.reportTitle')),
         html: z.string().min(1).describe(t('mcp.arg.reportHtml')),
         verification: z
           .object({
-            ran: z.array(z.object({ command: z.string(), ok: z.boolean(), result: z.string() })).default([]).describe(t('mcp.arg.reportRan')),
-            notRun: z.array(z.object({ what: z.string(), reason: z.string() })).default([]).describe(t('mcp.arg.reportNotRun')),
+            ran: z.array(args({ command: z.string(), ok: z.boolean(), result: z.string() })).default([]).describe(t('mcp.arg.reportRan')),
+            notRun: z.array(args({ what: z.string(), reason: z.string() })).default([]).describe(t('mcp.arg.reportNotRun')),
           })
           .describe(t('mcp.arg.reportVerification')),
       }),
