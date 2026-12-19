@@ -26,6 +26,10 @@ import {
   addTasks,
   clearTasks,
   listTasks,
+  estimateRun,
+  reviewExplanation,
+  runTasks,
+  type RunTasksResult,
   TASK_KINDS,
   type TaskKind,
   getFileDeps,
@@ -189,6 +193,12 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   const token = randomBytes(24).toString('hex');
   let allowedHosts: Set<string> = new Set();
 
+  /**
+   * 실행기 (MS-003): 몇 분 걸릴 수 있어 요청은 바로 돌려주고, 화면은 진행 상태를 물어 본다.
+   * 서버 하나에 하나만 돌고, 다른 프로세스(CLI)와는 실행 잠금이 막는다. 바로 호출만 한다(묶음은 CLI)
+   */
+  let taskRun: { running: boolean; index?: number; total?: number; current?: string; result?: RunTasksResult; error?: string } = { running: false };
+
   /** 쓰기 API. 성공하면 결과 객체를 돌려준다. */
   const mutate = async (method: string, parts: string[], req: IncomingMessage): Promise<unknown> => {
     if (method !== 'POST') throw new HttpError(405, 'method not allowed');
@@ -232,6 +242,32 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       return addTasks(wiki, { kind: kind as TaskKind, ...(path !== undefined && { path }), source: 'gui' });
     }
     if (resource === 'tasks' && id === 'clear') return { cleared: clearTasks(wiki) };
+    if (resource === 'tasks' && id === 'run') {
+      if (taskRun.running) throw new HttpError(409, 'already running');
+      const limit = body['limit'];
+      if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) > 0)) throw new HttpError(400, 'limit must be a positive integer');
+      if (!(await estimateRun(wiki)).enabled) throw new DevWikiError('llm.disabled');
+      taskRun = { running: true };
+      runTasks(wiki, {
+        source: 'gui',
+        ...(typeof limit === 'number' && { limit }),
+        onProgress: p => Object.assign(taskRun, { index: p.index, total: p.total, current: p.path }),
+      }).then(
+        result => (taskRun = { running: false, result }),
+        e => (taskRun = { running: false, error: e instanceof DevWikiError ? e.format(wiki.t) : (e as Error).message }),
+      );
+      return { started: true };
+    }
+    // 사람이 실행기가 쓴 설명을 본다: 확인·고치기·지우기 (MS-003)
+    if (resource === 'explanations' && !id) {
+      const key = str(body['key']);
+      const action = str(body['action']);
+      if (!key) throw new HttpError(400, 'key required');
+      if (action === 'accept' || action === 'remove') reviewExplanation(wiki, key, { action });
+      else if (action === 'edit') reviewExplanation(wiki, key, { action, text: str(body['text']) ?? '' });
+      else throw new HttpError(400, 'action must be accept, edit or remove');
+      return { ok: true };
+    }
     if (resource === 'requests' && id && action === 'close') {
       const status = str(body['status']);
       if (status !== 'done' && status !== 'deferred') throw new HttpError(400, 'status must be done or deferred');
@@ -429,6 +465,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'usages') {
       return getSymbolUsages(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
     }
+    if (resource === 'tasks' && id === 'estimate') return estimateRun(wiki);
+    if (resource === 'tasks' && id === 'run') return taskRun;
     if (resource === 'tasks') {
       return listTasks(wiki);
     }

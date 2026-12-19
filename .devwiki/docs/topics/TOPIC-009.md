@@ -41,7 +41,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 core의 api 모
 
 ## CLI (`src/cli/commands.ts`)
 
-`init`, `update`, `status`, `brief`, `context`, `mcp`, `hooks`, `serve`, `app`·`hub`·`projects`(GUI 런처와 프로젝트 목록 → [[GUI#앱과 허브]]), `accept`, `reject`(문서 ID 또는 연결 제안 `LINK-NNN`), `resolve`, `log`, `report`, `migrate`(기존 문서 옮기기 → [[위키 페이지#기존 문서 옮기기]]), `tasks`(AI 작업 큐: `list`·`clear`·`add explain [경로]`·`add bootstrap [갈래] [경로]`). `devwiki init`이 `.devwiki/`를 만들고(모드 `light`는 의도·주제 적재, `full`(기본)은 과거 결정 적재와 자동 선별 설명까지 큐에 담고 처리 요청 방법을 알린다, `code-only`는 담지 않는다), `devwiki hooks install`이 Claude Code hook과 git post-commit을 넣는다.
+`init`, `update`, `status`, `brief`, `context`, `mcp`, `hooks`, `serve`, `app`·`hub`·`projects`(GUI 런처와 프로젝트 목록 → [[GUI#앱과 허브]]), `accept`, `reject`(문서 ID 또는 연결 제안 `LINK-NNN`), `resolve`, `log`, `report`, `migrate`(기존 문서 옮기기 → [[위키 페이지#기존 문서 옮기기]]), `tasks`(AI 작업 큐: `list`·`clear`·`add explain [경로]`·`add bootstrap [갈래] [경로]`·`run [--limit N] [--batch]`. `run`은 설명 작업을 실행기로 처리하고, `--batch`는 묶음으로 보내 다음 `run`에서 거둔다, [[DEC-109]]·[[DEC-110]] 제안). `devwiki init`이 `.devwiki/`를 만들고(모드 `light`는 의도·주제 적재, `full`(기본)은 과거 결정 적재와 자동 선별 설명까지 큐에 담고 처리 요청 방법을 알린다, `code-only`는 담지 않는다), `devwiki hooks install`이 Claude Code hook과 git post-commit을 넣는다.
 
 ## 설치되는 것
 

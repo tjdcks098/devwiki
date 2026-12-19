@@ -33,15 +33,12 @@ DEC-005:
     note: reviews.yaml 형식은 그대로이고 저장만 writeFileAtomic으로 바뀌었다.
 DEC-007:
   package.json:
-    hash: 3f468dbbe73f5c31b80b547a34edff5b82ad44b2
+    hash: 4349931714f29513c1c112900f7424660d406cc7
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "package.json: 문법 패키지 4개(tree-sitter-python·java·c-sharp·cpp)를 개발 의존성으로 판을
-      고정해 더했고 allowScripts false로 네이티브 빌드를 막았다. 런타임 의존성은 그대로다 /
-      scripts/copy-grammars.mjs: 여전히 wasm만 복사하고 네이티브 빌드는 없다. 기본 지원 언어는 패키지의
-      queries/tags.scm(쿼리 글자 파일)도 grammars/<언어>.tags.scm으로 같이 복사한다(DEC-089 제안이
-      넓힌 부분)"
-    confirmed_at: 2026-12-19
+    note: package.json에 optionalDependencies로 @anthropic-ai/sdk 1.23.0(정확한 판)만 더했다.
+      필수 의존성은 그대로이고, 실행기를 켤 때만 dynamic import한다. 선택 의존성은 MS-003 설계에서 사용자가 골랐고
+      DEC-109로 제안했다. 문법 WASM 동봉 방식은 바뀌지 않았다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -162,11 +159,12 @@ DEC-019:
       함수(ids.ts)로 바뀌었다(번호 형식 같음).
 DEC-020:
   src/web/server.ts:
-    hash: 30b3520b24301baadccee162d38c2a8e6aa5ec62
+    hash: f5287250d0a3d9500959d014064d414d686c6561
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 라우트 links/:id/accept|reject도 같은 쓰기 경로(토큰·Origin 검사)를 지난다. 화면은 HTML 문자열
-      없이 그린다.
+    note: server.ts에 실행기 경로(POST tasks/run, GET tasks/run·tasks/estimate, POST
+      explanations)를 기존 mutate·query 안에 더했다. 쓰기는 같은 토큰·Origin 검사를 거치고, 127.0.0.1
+      전용·Host 검사·HTML 문자열 없는 그리기는 그대로다.
   src/web/ui/api.ts#get:
     hash: b04278931cdad5b60703dd6160fc74cf753d0456
     reviewed_at: 2026-12-19
@@ -183,10 +181,10 @@ DEC-020:
     note: markdown.tsx는 주석 문구만 바꿨다(점선 밑줄→형광펜). 여전히 HTML 문자열 없이 Preact 요소로 그린다.
 DEC-021:
   structure:src/cli/**:
-    hash: 62996935141c2c4a296178f3fcbde66a7be74800
+    hash: 89653156f0ce9a6314753130c39aa804e6836acf
     reviewed_at: 2026-12-19
   structure:src/core/api.ts:
-    hash: 44d6e9c2899814391709bb0faecd7238190975fc
+    hash: 5f4a6fd8261a3b986f2ecde0564c9eac6137c3fd
     reviewed_at: 2026-12-19
   structure:src/git/**:
     hash: e785daa541448d7ddcb063dc4f4dd4bc5dc436dc
@@ -291,10 +289,11 @@ DEC-035:
     reviewed_by: ai
     note: SSE 반영은 그대로이고 watchWiki 지문에 approvals.yaml을 더하고 잠금·임시 파일을 무시하게 했다.
   src/web/server.ts:
-    hash: 30b3520b24301baadccee162d38c2a8e6aa5ec62
+    hash: f5287250d0a3d9500959d014064d414d686c6561
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: server.ts·ui/api.ts 변경은 라우트·타입 추가뿐이고 SSE 반영 방식은 그대로.
+    note: server.ts의 SSE는 바뀌지 않았다. 실행 진행은 위키 변경이 아니라 서버 메모리 상태라 화면이 GET tasks/run을
+      묻고, 저장된 설명은 기존처럼 다시 불러온다. 결정과 맞다.
   src/web/ui/api.ts#onWikiChange:
     hash: 3d0881732ec76d5086645d5a7a91f2ec92169aac
     reviewed_at: 2026-12-19
@@ -382,10 +381,10 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: b36e1dc1f121ece8d443d1cd8da07fb8d5d366b9
+    hash: c3b4476e3ba168b9ec3ecff961fde515bcbe0970
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: startServer의 이전·이미지 처리 경로는 바꾸지 않았다(라우트 추가만).
+    note: startServer에 실행기 경로만 더했다. 이전(migrate)과 저장소 이미지 읽기 경로는 바뀌지 않았다.
   src/web/ui/markdown.tsx:
     hash: 3065c53caecc095464c15ca5c2d52b47ac098147
     reviewed_at: 2026-12-19
@@ -719,10 +718,10 @@ DEC-069:
     reviewed_by: ai
     note: snapshots.ts·page.ts에 새 spawn 호출은 없다(구조 글은 DB만 읽음).
   src/core/wiki/page.ts:
-    hash: 0a868826e3f876f01019749e326a4b770dbb6173
+    hash: 40a89b25b6f607d211f2c7766a85de26f8b7f10b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: snapshots.ts·page.ts에 새 spawn 호출은 없다(구조 글은 DB만 읽음).
+    note: page.ts는 코드 화면 설명 타입에 unreviewed 필드만 더했다. 자식 프로세스 호출은 바뀌지 않았다.
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -804,10 +803,11 @@ DEC-079:
     hash: 623e7ff3e2b63bd18b04389605225d060cc43eef
     reviewed_at: 2026-12-19
   src/core/config/index.ts:
-    hash: 8b433c9ee5091554bddbe62530269f13ccd4b179
+    hash: c3030a8c4e4e4fd5a6fdd2c4f0ae943db0a4d405
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: config에 fallback.files만 더했다. describe.exclude와 설명 비율 분모 규칙은 그대로.
+    note: config/index.ts에 llm 설정(provider·model·effort)만 더했다. describe.exclude와 설명
+      비율 분모는 바뀌지 않았다.
   src/core/wiki/page.ts#codeGaps:
     hash: 4bb803d3f0ea900169cb8eea4d1795b49c166a3a
     reviewed_at: 2026-12-19
@@ -977,37 +977,6 @@ DEC-085:
     note: getSymbolRefs는 resolveRefTarget에 용어집을 넘겨, 심볼 이름에 없을 때만 말·다른 말로 코드 이름을 찾아
       다시 푼다. 쓰인 곳·부르는 것 계산과 요약 형식은 그대로다.
     confirmed_at: 2026-12-19
-DEC-087:
-  src/core/api.ts#addTasks:
-    hash: 935e8b4fafea9e77d980444e5d7a166939fbb89d
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 큐·설명 흐름은 그대로이고 addTasks·submitTask·clearTasks가 잠금 안에서 읽고 쓴다.
-    confirmed_at: 2026-12-19
-  src/core/api.ts#nextTaskFor:
-    hash: e417d8f15d3b0448b1841cd984b852a97d3efe30
-    reviewed_at: 2026-12-19
-  src/core/api.ts#proposalOrigin:
-    hash: c0824905d65ba64e062dd9b2cdd2005db70f5015
-    reviewed_at: 2026-12-19
-  src/core/api.ts#queueInitTasks:
-    hash: 2f7d4462b5c60d053c1694bddeb8c67e3e37f14f
-    reviewed_at: 2026-12-19
-  src/core/api.ts#submitTask:
-    hash: faf2a59e633b3c69bb996a317a2cf7dd7b14d02e
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: 큐·설명 흐름은 그대로이고 addTasks·submitTask·clearTasks가 잠금 안에서 읽고 쓴다.
-    confirmed_at: 2026-12-19
-  src/core/tasks/explain.ts#EXPLAIN_LINES:
-    hash: dbbd4f7f8e50d8513f9ca10504aeed5b146da20e
-    reviewed_at: 2026-12-19
-  src/core/tasks/queue.ts#TASK_BATCH:
-    hash: b9cb1701087a2d8efa77f657925108b6b89f0b09
-    reviewed_at: 2026-12-19
-  structure:src/core/tasks/**:
-    hash: a8a6e24782e48eb853b580a342533199e28e4b5e
-    reviewed_at: 2026-12-19
 DEC-088:
   src/core/api.ts#getGlossary:
     hash: 94a4b8785d7921d09846a412a4d2ee3512a96491
@@ -1046,10 +1015,10 @@ DEC-090:
       것이 더해졌다.
 DEC-091:
   src/core/config/index.ts:
-    hash: 8b433c9ee5091554bddbe62530269f13ccd4b179
+    hash: c3030a8c4e4e4fd5a6fdd2c4f0ae943db0a4d405
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: config에 fallback.files만 더했다. review.watch 동작은 그대로.
+    note: config/index.ts에 llm 설정만 더했다. review.watch 검사와 기본값은 바뀌지 않았다.
   src/core/intent/sync.ts#aiResolutions:
     hash: 76aa83d25c624adf8e72b9c7170da6038e2b13bd
     reviewed_at: 2026-12-19
@@ -1063,10 +1032,11 @@ DEC-092:
     reviewed_by: ai
     note: 보안 규칙은 그대로다. report-frame의 escapeHtml을 내보내 서버와 함께 쓴다(같은 구현).
   src/web/server.ts#startServer:
-    hash: b36e1dc1f121ece8d443d1cd8da07fb8d5d366b9
+    hash: c3b4476e3ba168b9ec3ecff961fde515bcbe0970
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 GUI 동작은 파일 경로를 받지 않는 POST뿐이고 요청 검사·경로 검사는 그대로.
+    note: startServer에 더한 경로는 파일 경로를 받지 않는다(explanations의 key는 explanations.yaml의 항목
+      이름이고 파일 시스템에 묻지 않는다). cross-site 거부·경로 글자 검사는 그대로다.
   src/web/ui/main.tsx#ReportFrame:
     hash: a6ef45b2ba0853b85ae12e26446fba22e9b144e1
     reviewed_at: 2026-12-19
@@ -1423,13 +1393,91 @@ DEC-107:
   src/mcp/server.ts#createMcpServer:
     hash: 6b7495c3958c5b69d17ba4276eee9d34caea6b00
     reviewed_at: 2026-12-19
+DEC-108:
+  src/core/api.ts#addTasks:
+    hash: 935e8b4fafea9e77d980444e5d7a166939fbb89d
+    reviewed_at: 2026-12-19
+  src/core/api.ts#listUnreviewedExplanations:
+    hash: 0f0ab477f13086ccfc0671ef8889cbbed184ccd3
+    reviewed_at: 2026-12-19
+  src/core/api.ts#nextTaskFor:
+    hash: e417d8f15d3b0448b1841cd984b852a97d3efe30
+    reviewed_at: 2026-12-19
+  src/core/api.ts#proposalOrigin:
+    hash: c0824905d65ba64e062dd9b2cdd2005db70f5015
+    reviewed_at: 2026-12-19
+  src/core/api.ts#queueInitTasks:
+    hash: 2f7d4462b5c60d053c1694bddeb8c67e3e37f14f
+    reviewed_at: 2026-12-19
+  src/core/api.ts#reviewExplanation:
+    hash: 7347ff95de167704c3711f02eca643d891a8e6a9
+    reviewed_at: 2026-12-19
+  src/core/api.ts#saveExplainResult:
+    hash: 4299fd388e999fd4d0baf6f235e14ce51b9dceab
+    reviewed_at: 2026-12-19
+  src/core/api.ts#submitTask:
+    hash: 1ef22e6547bd9650eb0d9387c50d6d6c7523a096
+    reviewed_at: 2026-12-19
+  src/core/tasks/explain.ts#EXPLAIN_LINES:
+    hash: dbbd4f7f8e50d8513f9ca10504aeed5b146da20e
+    reviewed_at: 2026-12-19
+  src/core/tasks/explain.ts#isUnreviewed:
+    hash: 7e5e2f368a566b559d4adc609dcf5b38d80d7a61
+    reviewed_at: 2026-12-19
+  src/core/tasks/queue.ts#TASK_BATCH:
+    hash: b9cb1701087a2d8efa77f657925108b6b89f0b09
+    reviewed_at: 2026-12-19
+  src/web/ui/main.tsx#ExplanationReview:
+    hash: ad7bcd15f670984c95788a1a93a40f06f926a7d6
+    reviewed_at: 2026-12-19
+  src/web/ui/main.tsx#TaskRunner:
+    hash: d8d3b8e2bfe8a887957419ee59ec48c6627c1690
+    reviewed_at: 2026-12-19
+DEC-109:
+  src/core/api.ts#estimateRun:
+    hash: 0ccc47940b61ef5cde328b1b95d843555fb9880b
+    reviewed_at: 2026-12-19
+  src/core/api.ts#runTasks:
+    hash: 630acb473a41bc0c762fa157fc5a6c49970a3fa5
+    reviewed_at: 2026-12-19
+  src/core/config/index.ts#LLM_EFFORTS:
+    hash: c315d6465a5e9aaf24a6e807c5a798141bff7100
+    reviewed_at: 2026-12-19
+  src/core/config/index.ts#LLM_PROVIDERS:
+    hash: af5735687ea1ed8c309a8bcb8e1b3869c5e5b91b
+    reviewed_at: 2026-12-19
+  src/core/llm/claude.ts:
+    hash: a3c50a78e49a006436fe61867b029ae394614c71
+    reviewed_at: 2026-12-19
+  src/core/llm/claude.ts#CLAUDE_DEFAULT_MODEL:
+    hash: f754067c4772f5881b401c3eaa8d4992b05a7b87
+    reviewed_at: 2026-12-19
+  src/core/llm/provider.ts:
+    hash: 85b32e606d7e59986dd81e2bbb0c57ebfb696c62
+    reviewed_at: 2026-12-19
+  src/core/tasks/run.ts:
+    hash: a9789a143ccf33e123d8db967ae85455327cf937
+    reviewed_at: 2026-12-19
+DEC-110:
+  src/core/api.ts#runTasks:
+    hash: 630acb473a41bc0c762fa157fc5a6c49970a3fa5
+    reviewed_at: 2026-12-19
+  src/core/llm/claude.ts#claudeProvider:
+    hash: 572d9d0fc19b3e9a016eae14bd6a2736523547b7
+    reviewed_at: 2026-12-19
+  src/core/tasks/queue.ts#enqueue:
+    hash: 71515c3870eff32db18b2fc2c52274e9bea1d24d
+    reviewed_at: 2026-12-19
+  src/core/tasks/queue.ts#nextTask:
+    hash: d9a065bdf3b7b3f04d16ca3b529be2c89f5cee44
+    reviewed_at: 2026-12-19
 GOAL-003:
   structure:src/core/code/**:
     hash: da36afe12e7128dbcf9f4385361187cbaed9c335
     reviewed_at: 2026-12-19
 GOAL-004:
   structure:src/core/api.ts:
-    hash: 44d6e9c2899814391709bb0faecd7238190975fc
+    hash: 5f4a6fd8261a3b986f2ecde0564c9eac6137c3fd
     reviewed_at: 2026-12-19
 NOGO-001:
   src/core/search.ts:
@@ -1446,13 +1494,11 @@ NOTE-001:
     note: push.ts 행 타입 변경뿐이라 여러 편집 중간 상태 메모와 무관.
 NOTE-002:
   package.json:
-    hash: 3f468dbbe73f5c31b80b547a34edff5b82ad44b2
+    hash: 4349931714f29513c1c112900f7424660d406cc7
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "package.json: prepare 스크립트는 그대로다. 배포 files에 queries/를 더했을 뿐이고, 설치된 쪽은
-      prepare를 건너뛴다 / scripts/copy-grammars.mjs: copy-grammars는 개발 체크아웃에서만
-      prepare로 돈다. 설치된 패키지에는 grammars/(tags.scm 포함)가 이미 들어 있다"
-    confirmed_at: 2026-12-19
+    note: package.json은 optionalDependencies만 더했고 scripts(prepare 포함)는 바뀌지 않았다. 메모
+      내용과 맞다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -1463,11 +1509,11 @@ NOTE-002:
     confirmed_at: 2026-12-19
 TOPIC-001:
   src/cli/commands.ts:
-    hash: 6af946718dc9f4d4134b37268fd6dde7040dfb44
+    hash: e5efd55daf970fed565da6ddda67773717710141
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 모듈(linkProposals.ts, fallback.ts)과 MCP 도구·CLI·GUI 추가는
-      TOPIC-003·004·009·013에 서술했고 전체 구조 설명은 그대로 맞다.
+    note: commands.ts(tasks run)·i18n(실행기 문구)·server.ts(실행기 경로)가 바뀌었다. AI 작업 큐와 설명
+      항목에 실행기·LlmProvider·llm.provider를 더해 서술을 맞췄다.
   src/core/fsx.ts:
     hash: a66d89c076eeaa241ce083312b874ddcc0e98ad6
     reviewed_at: 2026-12-19
@@ -1487,17 +1533,17 @@ TOPIC-001:
     note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
       범위 안이다.
   src/core/i18n/en.ts:
-    hash: 0def8c1b9ba14df3f714bdc1b79392a742db68b0
+    hash: 8a4b0eca28317cf13ac31e1d1dda88102d27b701
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 인자 엄격 검사와 문구 2개(mcp.unknownArgs, body 설명) 추가. 서술은 TOPIC-009에 적었고 전체
-      구조는 그대로.
+    note: commands.ts(tasks run)·i18n(실행기 문구)·server.ts(실행기 경로)가 바뀌었다. AI 작업 큐와 설명
+      항목에 실행기·LlmProvider·llm.provider를 더해 서술을 맞췄다.
   src/core/i18n/ko.ts:
-    hash: e2b3d473634b952647f9f75c32f838795cfefc7c
+    hash: 0df69bdb42f4ee0359bd36724011cc73386a30c9
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 인자 엄격 검사와 문구 2개(mcp.unknownArgs, body 설명) 추가. 서술은 TOPIC-009에 적었고 전체
-      구조는 그대로.
+    note: commands.ts(tasks run)·i18n(실행기 문구)·server.ts(실행기 경로)가 바뀌었다. AI 작업 큐와 설명
+      항목에 실행기·LlmProvider·llm.provider를 더해 서술을 맞췄다.
   src/core/wiki/page.ts#git:
     hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
     reviewed_at: 2026-12-19
@@ -1532,11 +1578,11 @@ TOPIC-001:
     note: 전체 구조 서술에 영향 없다.
     confirmed_at: 2026-12-19
   src/web/server.ts:
-    hash: 30b3520b24301baadccee162d38c2a8e6aa5ec62
+    hash: f5287250d0a3d9500959d014064d414d686c6561
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 모듈(linkProposals.ts, fallback.ts)과 MCP 도구·CLI·GUI 추가는
-      TOPIC-003·004·009·013에 서술했고 전체 구조 설명은 그대로 맞다.
+    note: commands.ts(tasks run)·i18n(실행기 문구)·server.ts(실행기 경로)가 바뀌었다. AI 작업 큐와 설명
+      항목에 실행기·LlmProvider·llm.provider를 더해 서술을 맞췄다.
   src/web/ui/main.tsx#App:
     hash: e7bfa47f74d53267833b27b856005ab5b79d75d1
     reviewed_at: 2026-12-19
@@ -1851,10 +1897,11 @@ TOPIC-008:
     reviewed_by: ai
     note: GUI 서술은 그대로 맞다. 새 검토 절은 TOPIC-013, 감시 지문의 approvals.yaml은 세부라 적지 않았다.
   src/web/server.ts:
-    hash: 30b3520b24301baadccee162d38c2a8e6aa5ec62
+    hash: f5287250d0a3d9500959d014064d414d686c6561
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: server.ts·main.tsx 변경(연결 제안 라우트·영역)은 TOPIC-013에 적었고 GUI 서버 설명은 그대로 맞다.
+    note: server.ts에 실행기 경로가 생겼다. 작업 탭 행에 실행기로 처리(TaskRunner)와 estimate·run 경로를 더해
+      서술을 맞췄다.
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
@@ -1867,15 +1914,18 @@ TOPIC-008:
     reviewed_by: ai
     note: markdown.tsx 변경은 주석뿐이고, 용어 표시 방식은 TOPIC-013에 적었다.
 TOPIC-009:
+  AGENTS.md:
+    hash: 50ab277049849dacf68ec9f3356244298eeb7d8c
+    reviewed_at: 2026-12-19
   scripts/prepare.mjs:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: 6af946718dc9f4d4134b37268fd6dde7040dfb44
+    hash: e5efd55daf970fed565da6ddda67773717710141
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 표에 wiki_propose_link, CLI에 LINK-NNN accept/reject, 설치되는 것에 AI 지시 파일(파일
-      폴백)을 적었다.
+    note: commands.ts에 tasks run [--limit N] [--batch]가 생겼다. CLI 명령 목록의 tasks 설명에
+      run과 --batch를 더해 서술을 맞췄다.
   src/core/glossary/glossary.ts:
     hash: 7c84e1d9e76160f18e0b52bb282b03f53b66cf03
     reviewed_at: 2026-12-19
@@ -1933,13 +1983,11 @@ TOPIC-010:
     reviewed_at: 2026-12-18
 TOPIC-011:
   package-lock.json:
-    hash: 178e10a19dd2ec2a0bdee9c4c9fedfc925915b4a
+    hash: 20082a8357ebaeac62bd8b8c83bd11c7ef327572
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "package-lock.json: lock 파일은 설명 분모에서 빠지는 생성물이라는 서술 그대로다(문법 패키지 4개가 더해짐) /
-      src/web/ui/highlight-languages.ts: 언어별 문법을 처음 쓸 때 받는다는 서술이 맞다. 파일 머리 서술에
-      기본 지원 배지를 더했다"
-    confirmed_at: 2026-12-19
+    note: package-lock.json은 SDK 선택 의존성 설치로 바뀌었다. 설명 비율 분모 서술(lock 파일은
+      describe.exclude로 뺌)은 그대로 맞다. 실행기 설명 항목은 따로 더했다.
   src/core/api.ts#PARSE_ERROR_LINES:
     hash: 06bb68109a05026a3f7ffa353f7ed8f6198831b7
     reviewed_at: 2026-12-19

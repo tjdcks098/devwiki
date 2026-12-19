@@ -10,6 +10,9 @@ acceptIntentDoc:
 acceptLinkProposal:
   term: 연결 제안 승인
   def: 사람이 연결 제안을 승인해 문서의 covers를 바꾸고 기준점을 옮긴다.
+acquireRunLock:
+  term: 실행 잠금
+  def: 실행기가 한 번에 하나만 돌도록 run.lock에 pid를 쓰는 함수. 잠근 프로세스가 죽었으면 넘겨받는다.
 activityFeed:
   term: 최근 활동
   def: 문서 상태 변화와 사람·AI 검토를 최신 순으로 모은 목록.
@@ -40,6 +43,9 @@ broadCover:
 brokenKeys:
   term: 끊긴 연결 목록
   def: 지금 끊긴 연결들. 갱신 전에 잡아 두어 이번 편집이 끊은 것을 가른다.
+claudeProvider:
+  term: Claude 제공자
+  def: Anthropic SDK로 Claude를 부르는 제공자. 바로 호출과 묶음 처리를 둘 다 한다.
 closeRequest:
   term: 요청 닫기
   def: 요청을 완료나 보류로 닫고 메모와 바뀐 파일을 남긴다.
@@ -88,12 +94,27 @@ docTable:
 DocType:
   term: 문서 종류
   def: 의도 문서의 종류(vision, goal, decision, topic, milestone 등).
+enqueue:
+  term: 큐에 담기
+  def: 작업을 큐에 넣는다. 같은 파일의 설명은 합치고 넘치면 나누며, 묶음으로 보낸 작업에는 합치지 않는다.
 ensureLine:
   term: 줄 채우기
   def: 줄 단위 파일(.gitignore 등)에 그 줄이 없으면 끝에 더한다.
 errorLines:
   term: 못 읽은 줄
   def: 파서가 읽지 못한 자리의 줄 번호. 일부만 파싱된 파일에서 사람이 확인하게 한다.
+estimateRun:
+  term: 실행 어림
+  def: 실행하기 전에 보낼 설명 작업 수·심볼 수·예상 입력 토큰을 세는 함수. 큐는 바꾸지 않는다.
+ExplainOutput:
+  term: 설명 응답 형식
+  def: LLM이 돌려줄 구조화 출력의 모양. 심볼 이름과 설명의 짝 목록이다.
+explainRequest:
+  term: 설명 요청 만들기
+  def: 설명 작업을 LLM에 보낼 시스템 지시와 작업 글로 바꾼다. AI 세션용 제출 안내는 싣지 않는다.
+ExplanationReview:
+  term: 실행기 설명 판정
+  def: 실행기가 쓴 설명을 확인·고치기·지우기 하는 화면 부품. 검토 탭과 코드 탭에 같이 둔다.
 extractDocRefs:
   term: 문서 링크 뽑기
   def: 본문의 [[ID]] 문서 링크 대상들을 처음 나온 순서로 뽑는다. 코드 안은 건너뛴다.
@@ -172,12 +193,21 @@ lineDiff:
 LinkProposals:
   term: 연결 제안 목록
   def: 검토 탭에서 연결 제안의 더함·뺌과 이유를 보고 승인·거절하는 영역.
+listUnreviewedExplanations:
+  term: 미검토 설명 목록
+  def: 실행기가 써서 사람이 아직 안 본 설명을 검토 탭에 내준다.
+LlmProvider:
+  term: LLM 제공자
+  def: 실행기가 LLM을 부르는 공통 모양. 설명 한 건 보내기와 선택 기능인 묶음 보내기·거두기를 가진다.
 loadDocs:
   term: 문서 읽기
   def: docs/와 proposals/의 의도 문서를 모두 읽는다. ID가 겹치면 docs/ 쪽을 남기고 경고한다.
 loadParsers:
   term: 파서 불러오기
   def: tree-sitter 문법들을 불러온다. 실패하면 다음에 다시 시도한다.
+loadProvider:
+  term: 제공자 고르기
+  def: 설정 llm.provider에 맞는 제공자를 돌려준다. none이면 실행기를 멈춘다.
 markSeen:
   term: 봤음 기록
   def: 문서를 본 때의 내용을 브라우저에 기억해 '본 뒤 바뀜'을 판단한다.
@@ -196,6 +226,9 @@ needsLinkApproval:
 nextId:
   term: 다음 문서 ID
   def: 종류별 접두어(DEC 등)의 가장 큰 번호 다음 ID. 문서 파일 이름도 번호로 본다.
+nextTask:
+  term: 다음 작업 꺼내기
+  def: 큐에서 다음에 처리할 작업을 고른다. 초기 적재를 먼저 내고, 묶음으로 보낸 작업은 건너뛴다.
 onBeforeEdit:
   term: 편집 전 push
   def: 아직 못 본 결정이 걸린 파일의 첫 편집을 한 번 막고 결정을 보여준다.
@@ -295,9 +328,18 @@ restoreScroll:
 reviewAiRecord:
   term: AI 재확인 검토
   def: 사람이 AI의 재확인 기록을 받아들이거나 되돌린다. 되돌리면 그 전 사람 판단으로 돌아간다.
+reviewExplanation:
+  term: 설명 판정
+  def: 사람이 실행기 설명을 확인하거나 고치거나 지운다.
 revPath:
   term: 커밋 파일 지정
   def: 커밋의 파일 내용을 루트 기준 경로로 집는 git 표기(rev:./경로).
+runTasks:
+  term: 실행기 실행
+  def: 설명 작업을 설정한 LLM 제공자로 처리하는 흐름. 끝난 묶음을 거두고, 낡은 설명을 다시 담고, 보내고, 미검토로 저장한다.
+saveExplainResult:
+  term: 설명 결과 저장
+  def: 받은 설명을 저장하고 큐를 줄인다. 빠진 심볼은 작업에 남기고, 실행기 것이면 미검토로 표시한다.
 scrollToPageTop:
   term: 맨 위로
   def: 페이지 맨 위로 스크롤한다.
@@ -322,6 +364,9 @@ similarTargets:
 snapshotReviewed:
   term: 검토 판 보관
   def: 정상 연결의 대상 내용을 담아 둔다. 나중에 무엇이 바뀌었는지 diff로 보여주기 위해서다.
+staleExplainTargets:
+  term: 낡은 설명 찾기
+  def: 쓴 뒤 코드가 바뀐 설명을 파일별 심볼 목록으로 모은다. 실행기가 다시 담을 때 쓴다.
 startHub:
   term: 허브 서버
   def: 사용자 전체 프로젝트 목록을 보여주는 허브 서버를 띄운다.

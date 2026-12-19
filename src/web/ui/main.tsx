@@ -30,6 +30,8 @@ import {
   type CallResult,
   type GlossaryItem,
   type TaskView,
+  type RunEstimate,
+  type TaskRunState,
   type CodeGapsView,
   type FileDeps,
   type DirDeps,
@@ -606,7 +608,7 @@ function WorkReports({ focus }: { focus: boolean }) {
 }
 
 /**
- * 쉬운 말 설명 요청: AI 작업 큐에 담기만 한다(GUI는 LLM을 부르지 않는다). 처리는 사용자가 AI에게 요청할 때 한다 (DEC-087).
+ * 쉬운 말 설명 요청: AI 작업 큐에 담기만 한다. 처리는 사용자가 AI에게 요청하거나 작업 탭에서 실행기를 돌릴 때 한다.
  * 디렉터리는 export된 심볼 중 주석이 설명 노릇을 못 하는 것만, 파일·심볼은 고른 그대로 담는다
  */
 function ExplainRequest({ path, compact = false }: { path: string; compact?: boolean }) {
@@ -669,7 +671,106 @@ function AiWatchNote({ watch, outside }: { watch: string[]; outside: number }) {
   );
 }
 
-/** 작업 탭의 AI 작업 큐 현황: 무엇이 기다리는지와 비우기. 처리 방법을 함께 알린다 */
+/**
+ * 실행기로 설명 작업 처리 (MS-003): 무엇을 얼마나 보내는지 보이고 확인을 받은 뒤 서버가 돌린다.
+ * 몇 분 걸릴 수 있어 서버는 바로 돌려주고, 여기서 진행 상태를 물어 본다. 자동으로 돌지 않는다
+ */
+function TaskRunner({ done }: { done: () => void }) {
+  const [plan, setPlan] = useState<RunEstimate | null>(null);
+  const [run, setRun] = useState<TaskRunState | null>(null);
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const poll = () =>
+    get<TaskRunState>('tasks/run').then(
+      s => {
+        setRun(s);
+        if (s.running) setTimeout(poll, RUN_POLL_MS);
+        else if (s.result || s.error) done();
+      },
+      (e: Error) => setState({ busy: false, error: e.message }),
+    );
+  // 다른 창에서 시작했거나 화면을 새로 연 사이 도는 실행을 이어 본다
+  useEffect(() => {
+    get<TaskRunState>('tasks/run').then(s => s.running && (setRun(s), setTimeout(poll, RUN_POLL_MS)), () => undefined);
+  }, []);
+  const estimate = () => {
+    setState({ busy: true });
+    get<RunEstimate>('tasks/estimate').then(
+      p => (setPlan(p), setState({ busy: false })),
+      (e: Error) => setState({ busy: false, error: e.message }),
+    );
+  };
+  const start = () => {
+    setState({ busy: true });
+    post('tasks/run', {}).then(
+      () => (setPlan(null), setState({ busy: false }), setRun({ running: true }), setTimeout(poll, RUN_POLL_MS)),
+      (e: Error) => setState({ busy: false, error: e.message }),
+    );
+  };
+  if (run?.running) {
+    return <p class="small">{run.total ? t('gui.tasks.running', { n: (run.index ?? 0) + 1, total: run.total, path: run.current ?? '' }) : t('gui.tasks.starting')}</p>;
+  }
+  const r = run?.result;
+  return (
+    <div class="task-runner">
+      {r && (
+        <div class="small">
+          {t('gui.tasks.runDone', { saved: r.saved, done: r.done.length, partial: r.partial.length, failed: r.failed.length, input: r.usage.input, output: r.usage.output })}
+          {r.failed.map(f => <div key={f.id} class="error">{f.id}: {f.error}</div>)}
+          {r.saved > 0 && <div class="muted"><a href="#/review/explanations">{t('gui.tasks.runReview')}</a></div>}
+        </div>
+      )}
+      {run?.error && <p class="error small">{run.error}</p>}
+      {plan ? (
+        plan.enabled ? (
+          plan.tasks ? (
+            <div class="card">
+              <p class="small">{t('gui.tasks.runConfirm', { model: plan.model, tasks: plan.tasks, symbols: plan.symbols, stale: plan.staleSymbols, tokens: plan.inputTokens })}</p>
+              <div class="buttons">
+                <button class="primary" disabled={state.busy} onClick={start}>{t('gui.tasks.runSend')}</button>{' '}
+                <button onClick={() => setPlan(null)}>{t('gui.action.cancel')}</button>
+              </div>
+            </div>
+          ) : <p class="muted small">{t('gui.tasks.runNothing')}</p>
+        ) : <p class="muted small">{t('gui.tasks.runDisabled')}</p>
+      ) : (
+        <button disabled={state.busy} title={t('gui.tasks.runHint')} onClick={estimate}>{t('gui.tasks.run')}</button>
+      )}
+      {state.error && <span class="error small"> {state.error}</span>}
+    </div>
+  );
+}
+
+/** 실행 상태를 묻는 간격 */
+const RUN_POLL_MS = 1500;
+
+/**
+ * 실행기가 쓴 설명 판정: 확인, 고치기(사람이 쓴 설명이 됨), 지우기.
+ * 검토 탭과 코드 탭 심볼 옆에 같은 컴포넌트로 둔다 (DEC-105)
+ */
+function ExplanationReview({ explainKey, text, done }: { explainKey: string; text: string; done: () => void }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const review = (body: Record<string, string>) => post('explanations', { key: explainKey, ...body });
+  if (editing !== null) {
+    return (
+      <div class="explain-edit">
+        <textarea rows={3} value={editing} onInput={e => setEditing((e.target as HTMLTextAreaElement).value)} />
+        <div class="buttons">
+          <ActionButton label={t('gui.action.save')} kind="primary" run={() => review({ action: 'edit', text: editing })} done={() => (setEditing(null), done())} />
+          <button onClick={() => setEditing(null)}>{t('gui.action.cancel')}</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <span class="buttons explain-review">
+      <ActionButton label={t('gui.explain.accept')} kind="primary" run={() => review({ action: 'accept' })} done={done} />
+      <button onClick={() => setEditing(text)}>{t('gui.explain.edit')}</button>
+      <ActionButton label={t('gui.explain.remove')} run={() => review({ action: 'remove' })} done={done} />
+    </span>
+  );
+}
+
+/** 작업 탭의 AI 작업 큐 현황: 무엇이 기다리는지와 비우기, 실행기. 처리 방법을 함께 알린다 */
 function TaskQueue() {
   const { data, error, reload } = useLoad(() => get<TaskView[]>('tasks'), []);
   const [busy, setBusy] = useState(false);
@@ -681,6 +782,7 @@ function TaskQueue() {
   const label = (x: TaskView) => (x.kind === 'bootstrap' ? t(`gui.tasks.bootstrap.${x.part ?? 'intent'}`) : t('gui.tasks.explain'));
   return (
     <Section id="work-tasks" title={t('gui.tasks.title')} count={data.length}>
+      <TaskRunner done={reload} />
       {data.length === 0 ? (
         <p class="muted">{t('gui.tasks.empty')}</p>
       ) : (
@@ -2802,6 +2904,12 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                       <div class={`sym-explain small${s.explanation.stale ? ' stale' : ''}`} title={s.explanation.stale ? t('gui.explain.staleHint') : t('gui.explain.hint')}>
                         {s.explanation.text}
                         {s.explanation.stale && <> <Tag tone="warn">{t('gui.explain.stale')}</Tag></>}
+                        {s.explanation.unreviewed && (
+                          <>
+                            {' '}<span title={t('gui.explain.unreviewedHint')}><Tag tone="info">{t('gui.explain.unreviewed')}</Tag></span>{' '}
+                            <ExplanationReview explainKey={`${data.path}#${s.qualifiedName}`} text={s.explanation.text} done={reload} />
+                          </>
+                        )}
                       </div>
                     )}
                   </td>
@@ -3213,6 +3321,7 @@ function TodoPage({ focus }: { focus: string | null }) {
     edited: data.edited.length,
     links: data.links.length,
     ai: data.ai.length,
+    explanations: data.explanations.length,
     milestones: data.milestones.length,
     reconfirm: data.reconfirm.queue.length + data.reconfirm.ai.length,
     stale: data.stale.length,
@@ -3249,6 +3358,21 @@ function TodoPage({ focus }: { focus: string | null }) {
           <AiWatchNote watch={data.aiWatch} outside={data.aiOutside} />
           {counts.ai > 1 && <div class="buttons"><ConfirmAll items={data.ai} done={reload} /></div>}
           <AiList items={data.ai} done={reload} />
+        </Section>
+      )}
+      {counts.explanations > 0 && (
+        <Section id="todo-explanations" title={t('gui.todo.explanations')} count={counts.explanations}>
+          <p class="muted small">{t('gui.todo.explanationsHint')}</p>
+          <ul class="plain">
+            {data.explanations.map(e => (
+              <li key={e.key}>
+                <a class="code-link" href={codeHref(e.path, e.symbol)}><code>{e.key}</code></a>
+                {e.stale && <> <Tag tone="warn">{t('gui.explain.stale')}</Tag></>}
+                <div class="sym-explain small">{e.text}</div>
+                <ExplanationReview explainKey={e.key} text={e.text} done={reload} />
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
       {counts.stale > 0 && (

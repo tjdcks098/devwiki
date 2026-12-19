@@ -54,5 +54,8 @@
     "tree-sitter-java": false,
     "tree-sitter-c-sharp": false,
     "tree-sitter-cpp": false
+  },
+  "optionalDependencies": {
+    "@anthropic-ai/sdk": "1.23.0"
   }
 }

@@ -391,7 +391,7 @@ export interface CodeFileView {
     startLine: number;
     endLine: number;
     /** 쉬운 말 설명 (tasks/explain.ts). stale은 쓴 뒤 코드가 바뀜 */
-    explanation?: { text: string; stale: boolean };
+    explanation?: { text: string; stale: boolean; unreviewed: boolean };
   }[];
   docs: CodeLinkInfo[];
   /** 기능이 몰린 심볼(qualifiedName)과 직접 건 문서 수 (crowdedSymbols) */

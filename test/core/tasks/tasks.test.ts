@@ -59,7 +59,7 @@ test('설명을 제출하면 저장하고 빠진 심볼만 남기며, 코드가 
 
   const view = await getCodeView(wiki, 'src/util/helpers.ts');
   assert.ok(view.kind === 'file');
-  assert.deepEqual(view.symbols.find(s => s.qualifiedName === 'ids')!.explanation, { text: '0부터 1씩 늘어나는 번호를 끝없이 만든다.', stale: false });
+  assert.deepEqual(view.symbols.find(s => s.qualifiedName === 'ids')!.explanation, { text: '0부터 1씩 늘어나는 번호를 끝없이 만든다.', stale: false, unreviewed: false }, 'AI 세션이 낸 설명은 미검토가 아니다');
 
   const file = join(root, 'src/util/helpers.ts');
   writeFileSync(file, readFileSync(file, 'utf8').replace('let i = 0;', 'let i = 1;'));

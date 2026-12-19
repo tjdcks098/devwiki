@@ -251,8 +251,8 @@ export type CodeView =
         exported: boolean;
         startLine: number;
         endLine: number;
-        /** 쉬운 말 설명. stale이면 쓴 뒤 코드가 바뀜 */
-        explanation?: { text: string; stale: boolean };
+        /** 쉬운 말 설명. stale이면 쓴 뒤 코드가 바뀜, unreviewed면 실행기가 써서 사람이 아직 안 봄 */
+        explanation?: { text: string; stale: boolean; unreviewed: boolean };
       }[];
       docs: CodeLinkInfo[];
       crowded: { name: string; docs: number }[];
@@ -363,6 +363,46 @@ export interface Todo {
   }[];
   /** 사람의 승인을 기다리는 연결 제안 (DEC-102) */
   links: LinkProposalView[];
+  /** 실행기가 써서 사람이 아직 안 본 설명 */
+  explanations: UnreviewedExplanation[];
+}
+
+/** 실행기가 쓴 설명 하나 (서버 UnreviewedExplanation). key는 "파일#심볼" */
+export interface UnreviewedExplanation {
+  key: string;
+  path: string;
+  symbol: string;
+  text: string;
+  stale: boolean;
+}
+
+/** 실행하기 전 어림 (서버 RunEstimate) */
+export interface RunEstimate {
+  provider: string;
+  model: string;
+  enabled: boolean;
+  tasks: number;
+  symbols: number;
+  staleSymbols: number;
+  inputTokens: number;
+  waitingBatches: number;
+}
+
+/** GUI 서버가 들고 있는 실행 상태 (GET tasks/run) */
+export interface TaskRunState {
+  running: boolean;
+  index?: number;
+  total?: number;
+  current?: string;
+  result?: {
+    saved: number;
+    done: string[];
+    partial: string[];
+    failed: { id: string; error: string }[];
+    usage: { input: number; output: number };
+    remaining: number;
+  };
+  error?: string;
 }
 
 /** 승인 때(또는 지금)의 제목·본문·covers. covers가 없으면 covers를 넣기 전에 담은 기준점이다 */

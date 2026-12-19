@@ -17,6 +17,10 @@ export interface Explanation {
   text: string;
   /** 설명을 쓸 때의 심볼 내용 해시 */
   hash: string;
+  /** 누가 썼는지. 없으면 사용자의 AI 세션(wiki_task_submit) */
+  by?: 'runner' | 'human';
+  /** 실행기가 쓴 설명은 사람이 볼 때까지 false (MS-003). 본 뒤나 다른 쓴 이는 없다 */
+  reviewed?: boolean;
 }
 
 /** '경로#qualified_name' → 설명 */
@@ -39,7 +43,13 @@ export function loadExplanations(file: string): Explanations {
   const out: Explanations = {};
   for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
     const e = v as Partial<Explanation> | null;
-    if (k.includes('#') && e && typeof e.text === 'string' && e.text.trim() && typeof e.hash === 'string') out[k] = { text: e.text.trim(), hash: e.hash };
+    if (!(k.includes('#') && e && typeof e.text === 'string' && e.text.trim() && typeof e.hash === 'string')) continue;
+    out[k] = {
+      text: e.text.trim(),
+      hash: e.hash,
+      ...((e.by === 'runner' || e.by === 'human') && { by: e.by }),
+      ...(e.reviewed === false && { reviewed: false }),
+    };
   }
   return out;
 }
@@ -121,8 +131,11 @@ export function selectExplainTargets(db: Db, explanations: Explanations, lang: L
   return out;
 }
 
-/** AI에게 줄 설명 작업: 시그니처·주석·본문 줄을 함께 실어 파일을 따로 읽지 않게 한다 */
-export function renderExplainTask(db: Db, root: string, t: Translate, task: Task): string {
+/**
+ * AI에게 줄 설명 작업: 시그니처·주석·본문 줄을 함께 실어 파일을 따로 읽지 않게 한다.
+ * submit: AI 세션용 제출 안내(wiki_task_submit)를 붙일지. 실행기는 답 모양을 따로 정하므로 붙이지 않는다
+ */
+export function renderExplainTask(db: Db, root: string, t: Translate, task: Task, submit = true): string {
   const path = task.path ?? '';
   let lines: string[] = [];
   try {
@@ -130,7 +143,7 @@ export function renderExplainTask(db: Db, root: string, t: Translate, task: Task
   } catch {
     // 파일이 사라졌으면 시그니처만 보인다
   }
-  const out = [t('tasks.explain.head', { id: task.id, path, n: task.symbols?.length ?? 0 }), ''];
+  const out = [t('tasks.explain.head', { id: task.id, path, n: task.symbols?.length ?? 0 }), ...(submit ? [t('tasks.explain.submit', { id: task.id })] : []), ''];
   for (const name of task.symbols ?? []) {
     const s = db.get<SymbolRow>(`SELECT ${SYMBOL_COLUMNS} FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line`, path, name);
     if (!s) {
@@ -181,9 +194,30 @@ export function acceptExplanations(db: Db, task: Task, submitted: Record<string,
   return { entries, missing: [...wanted], unknown };
 }
 
-/** 코드 화면용: 그 파일 심볼의 설명과 낡았는지 */
-export function explanationsOfFile(db: Db, explanations: Explanations, path: string): Map<string, { text: string; stale: boolean }> {
-  const out = new Map<string, { text: string; stale: boolean }>();
+/** 쓴 뒤 코드가 바뀐 설명의 심볼을 파일별로 (실행기가 다시 쓰려고 담는다) */
+export function staleExplainTargets(db: Db, explanations: Explanations, exclude: readonly string[]): Map<string, string[]> {
+  const files = [...new Set(Object.keys(explanations).map(k => k.slice(0, k.indexOf('#'))))].filter(f => !isExcluded(f, exclude));
+  const out = new Map<string, string[]>();
+  for (const file of files) {
+    const hashes = nameHashes(db.all<{ file: string; qualified_name: string; hash: string }>('SELECT file, qualified_name, hash FROM symbols WHERE file = ? ORDER BY start_line', file));
+    for (const [key, hash] of hashes) {
+      const e = explanations[key];
+      if (e && e.hash !== hash) out.set(file, [...(out.get(file) ?? []), key.slice(file.length + 1)]);
+    }
+  }
+  return out;
+}
+
+/** 지금 코드의 심볼 해시 (사람이 고친 설명을 지금 코드 기준으로 저장할 때). 심볼이 없으면 undefined */
+export function currentExplanationHash(db: Db, path: string, name: string): string | undefined {
+  return nameHashes(db.all<{ file: string; qualified_name: string; hash: string }>('SELECT file, qualified_name, hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', path, name)).get(explanationKey(path, name));
+}
+
+export const isUnreviewed = (e: Explanation) => e.by === 'runner' && e.reviewed === false;
+
+/** 코드 화면용: 그 파일 심볼의 설명과 낡았는지, 사람이 아직 안 봤는지 */
+export function explanationsOfFile(db: Db, explanations: Explanations, path: string): Map<string, { text: string; stale: boolean; unreviewed: boolean }> {
+  const out = new Map<string, { text: string; stale: boolean; unreviewed: boolean }>();
   const prefix = `${path}#`;
   const keys = Object.keys(explanations).filter(k => k.startsWith(prefix));
   if (!keys.length) return out;
@@ -191,7 +225,7 @@ export function explanationsOfFile(db: Db, explanations: Explanations, path: str
   for (const k of keys) {
     const name = k.slice(prefix.length);
     const e = explanations[k]!;
-    out.set(name, { text: e.text, stale: hashes.has(k) && hashes.get(k) !== e.hash });
+    out.set(name, { text: e.text, stale: hashes.has(k) && hashes.get(k) !== e.hash, unreviewed: isUnreviewed(e) });
   }
   return out;
 }

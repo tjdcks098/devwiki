@@ -1,5 +1,5 @@
-// AI 작업 큐: 사람이나 init이 쌓아 두고, 사용자가 AI에게 처리를 요청할 때 AI가 하나씩 꺼내 처리한다.
-// GUI는 LLM을 부르지 않으므로(LLM 직접 호출은 MS-003) 큐는 "할 일 목록"일 뿐이다. 평소 작업 중에는 알리지 않는다.
+// AI 작업 큐: 사람이나 init이 쌓아 두고, 사용자가 처리를 요청할 때만 처리한다. 평소 작업 중에는 알리지 않는다.
+// 처리하는 쪽은 둘이다: 사용자의 AI 세션(wiki_tasks_next)과, 설명 작업만 맡는 실행기(devwiki tasks run·GUI 실행 버튼, MS-003).
 // 파일은 .devwiki/tasks.yaml이고 커밋하지 않는다(처리하면 지워지는 일시 상태). DB를 다시 만들어도 남게 파일에 둔다.
 import { existsSync, readFileSync } from 'node:fs';
 import { writeFileAtomic } from '../fsx.ts';
@@ -26,6 +26,8 @@ export interface Task {
   files?: string[];
   source: TaskSource;
   created_at: string;
+  /** 실행기가 묶음(batch)으로 보내 결과를 기다리는 중이면 그 묶음 ID. 그동안은 꺼내지도 합치지도 않는다 */
+  batch?: string;
 }
 
 /** 작업 하나에 담는 심볼·파일 수. 한 번에 꺼내는 양(토큰)을 묶는 기준이다 */
@@ -58,7 +60,7 @@ export function enqueue(tasks: Task[], fresh: readonly Omit<Task, 'id' | 'create
       // 같은 파일의 설명 작업은 심볼을 합쳐, 한 작업이 넘치면 새 작업으로 나눈다
       const have = new Set(tasks.filter(x => x.kind === 'explain' && x.path === f.path).flatMap(x => x.symbols ?? []));
       let rest = (f.symbols ?? []).filter(s => !have.has(s));
-      for (const open of tasks.filter(x => x.kind === 'explain' && x.path === f.path && (x.symbols?.length ?? 0) < TASK_BATCH)) {
+      for (const open of tasks.filter(x => x.kind === 'explain' && x.path === f.path && !x.batch && (x.symbols?.length ?? 0) < TASK_BATCH)) {
         const room = TASK_BATCH - (open.symbols?.length ?? 0);
         open.symbols = [...(open.symbols ?? []), ...rest.slice(0, room)];
         rest = rest.slice(room);
@@ -80,7 +82,7 @@ export function enqueue(tasks: Task[], fresh: readonly Omit<Task, 'id' | 'create
 
 /** 다음 작업: 초기 적재(위키의 뼈대)를 먼저, 그 안에서는 쌓인 순서 */
 export function nextTask(tasks: readonly Task[], kind?: TaskKind): Task | undefined {
-  const pool = kind ? tasks.filter(x => x.kind === kind) : tasks;
+  const pool = tasks.filter(x => !x.batch && (!kind || x.kind === kind));
   return pool.find(x => x.kind === 'bootstrap') ?? pool[0];
 }
 

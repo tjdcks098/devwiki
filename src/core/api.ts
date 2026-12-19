@@ -8,7 +8,9 @@ import { findUsages, type UsageResult } from './code/usages.ts';
 import { findCalls, type CallResult } from './code/calls.ts';
 import { renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
 import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
-import { acceptExplanations, explanationsOfFile, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets } from './tasks/explain.ts';
+import { acceptExplanations, currentExplanationHash, explanationKey, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
+import { acquireRunLock, estimateTokens, explainRequest } from './tasks/run.ts';
+import { effectiveModel, loadProvider, type LlmProvider, type LlmUsage } from './llm/provider.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { loadGlossary, missingTerms, removeTerm, saveGlossary, setTerm, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
 import { dirDeps, dirGraph, fileDeps, type DirDeps, type DirGraph, type FileDeps } from './code/deps.ts';
@@ -498,6 +500,8 @@ export interface Todo {
   edited: ApprovalChange[];
   /** 사람의 승인을 기다리는 연결 제안 (DEC-102) */
   links: LinkProposalView[];
+  /** 실행기가 써서 사람이 아직 안 본 설명 (MS-003) */
+  explanations: UnreviewedExplanation[];
 }
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
@@ -606,6 +610,7 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
     reconfirm: getReconfirm(wiki),
     edited: approvalChanges(approvalCtx(wiki)),
     links: listLinkProposals(wiki),
+    explanations: listUnreviewedExplanations(wiki),
   };
 }
 
@@ -1061,18 +1066,258 @@ export async function submitTask(wiki: Wiki, id: string, input: SubmitTaskInput)
     const task = findTask(tasks, id);
     if (task.kind === 'explain') {
       if (!input.explanations || !Object.keys(input.explanations).length) throw new DevWikiError('tasks.needExplanations', { id });
-      const r = acceptExplanations(wiki.db, task, input.explanations);
-      const saved = Object.keys(r.entries).length;
-      if (saved) updateFile(wiki.paths.explanations, () => saveExplanations(wiki.paths.explanations, { ...loadExplanations(wiki.paths.explanations), ...r.entries }, wiki.t('explanations.header')));
-      const rest = r.missing.length ? tasks.map(x => (x.id === id ? { ...x, symbols: r.missing } : x)) : tasks.filter(x => x.id !== id);
-      saveQueue(wiki, rest);
-      return { done: !r.missing.length, saved, missing: r.missing, unknown: r.unknown, remaining: rest.length };
+      return saveExplainResult(wiki, tasks, task, input.explanations);
     }
     if (!input.note?.trim()) throw new DevWikiError('tasks.needNote', { id });
     const rest = tasks.filter(x => x.id !== id);
     saveQueue(wiki, rest);
     return { done: true, saved: 0, missing: [], unknown: [], remaining: rest.length };
   });
+}
+
+const withoutBatch = ({ batch: _batch, ...task }: Task): Task => task;
+
+/**
+ * 설명 작업의 결과를 저장하고 큐를 줄인다 (tasks 잠금 안에서 부른다). 빠진 심볼은 작업에 남긴다.
+ * by가 runner면 사람이 볼 때까지 미검토로 둔다 (MS-003)
+ */
+function saveExplainResult(wiki: Wiki, tasks: readonly Task[], task: Task, submitted: Record<string, string>, by?: 'runner') {
+  const r = acceptExplanations(wiki.db, task, submitted);
+  const entries: Explanations = by ? Object.fromEntries(Object.entries(r.entries).map(([k, e]) => [k, { ...e, by, reviewed: false }])) : r.entries;
+  const saved = Object.keys(entries).length;
+  if (saved) updateFile(wiki.paths.explanations, () => saveExplanations(wiki.paths.explanations, { ...loadExplanations(wiki.paths.explanations), ...entries }, wiki.t('explanations.header')));
+  const rest = r.missing.length ? tasks.map(x => (x.id === task.id ? withoutBatch({ ...x, symbols: r.missing }) : x)) : tasks.filter(x => x.id !== task.id);
+  saveQueue(wiki, rest);
+  return { done: !r.missing.length, saved, missing: r.missing, unknown: r.unknown, remaining: rest.length };
+}
+
+/** 낡은 설명을 큐에 담을 작업 모양으로 (이미 담긴 심볼은 enqueue가 건너뛴다) */
+function staleExplainInputs(wiki: Wiki, source: TaskSource): Omit<Task, 'id' | 'created_at'>[] {
+  const stale = staleExplainTargets(wiki.db, loadExplanations(wiki.paths.explanations), wiki.config.describe.exclude);
+  return [...stale].map(([path, symbols]) => ({ kind: 'explain' as const, path, symbols, source }));
+}
+
+const pendingExplain = (tasks: readonly Task[]) => tasks.filter(x => x.kind === 'explain' && !x.batch);
+
+export interface RunEstimate {
+  provider: Config['llm']['provider'];
+  model: string;
+  /** 이 설정으로 실행할 수 있는지 (provider가 none이면 false) */
+  enabled: boolean;
+  /** 실행하면 보낼 설명 작업 수와 심볼 수 (낡은 설명 포함) */
+  tasks: number;
+  symbols: number;
+  /** 그중 실행할 때 새로 담길 낡은 설명 수 */
+  staleSymbols: number;
+  /** 보낼 글 길이로 어림한 입력 토큰. 출력과 생각 토큰은 들어 있지 않다 */
+  inputTokens: number;
+  /** 결과를 기다리는 묶음 수 */
+  waitingBatches: number;
+}
+
+/** 실행하기 전에 보여줄 어림: 무엇을 얼마나 보내는지. 큐는 바꾸지 않는다 */
+export async function estimateRun(wiki: Wiki, now = new Date()): Promise<RunEstimate> {
+  await refreshWiki(wiki);
+  const tasks = loadTasks(wiki.paths.tasks);
+  const before = pendingExplain(tasks).reduce((n, x) => n + taskItems(x), 0);
+  enqueue(tasks, staleExplainInputs(wiki, 'cli'), now);
+  const pending = pendingExplain(tasks);
+  const symbols = pending.reduce((n, x) => n + taskItems(x), 0);
+  return {
+    provider: wiki.config.llm.provider,
+    model: effectiveModel(wiki.config.llm),
+    enabled: wiki.config.llm.provider !== 'none',
+    tasks: pending.length,
+    symbols,
+    staleSymbols: symbols - before,
+    inputTokens: pending.reduce((n, x) => n + estimateTokens(explainRequest(wiki.db, wiki.root, wiki.t, x).prompt), 0),
+    waitingBatches: new Set(tasks.flatMap(x => (x.batch ? [x.batch] : []))).size,
+  };
+}
+
+export interface RunTasksInput {
+  /** 보낼 작업 수 상한. 없으면 모두 */
+  limit?: number;
+  /** 묶음(batch)으로 보내고 결과는 다음 실행에서 거둔다 */
+  batch?: boolean;
+  source: TaskSource;
+  /** 시험용: 설정 대신 쓸 제공자 */
+  provider?: LlmProvider;
+  onProgress?: (p: { index: number; total: number; id: string; path: string }) => void;
+}
+
+export interface RunTasksResult {
+  provider: string;
+  model: string;
+  /** 거둔 묶음 결과 중 저장한 작업 수 */
+  collected: number;
+  /** 새로 담은 낡은 설명 수 */
+  staleQueued: number;
+  done: string[];
+  /** 일부 심볼이 빠져 남은 작업 */
+  partial: string[];
+  failed: { id: string; error: string }[];
+  saved: number;
+  submitted?: { batch: string; tasks: number };
+  waitingBatches: number;
+  usage: LlmUsage;
+  /** 남은 설명 작업 수 (묶음으로 기다리는 것 제외) */
+  remaining: number;
+}
+
+/** 이 오류는 다음 작업도 똑같이 실패하니 거기서 멈춘다 */
+const FATAL_LLM_ERRORS = new Set(['llm.auth', 'llm.sdkMissing', 'llm.disabled']);
+
+/**
+ * 실행기 (MS-003): 설명 작업을 설정의 LLM 제공자로 처리한다. 사람이 CLI나 GUI에서 요청할 때만 돈다.
+ * 순서: 끝난 묶음 거두기 → 낡은 설명 담기 → 보내기(바로 또는 묶음) → 저장. 저장한 설명은 미검토로 표시한다
+ */
+export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date()): Promise<RunTasksResult> {
+  const provider = input.provider ?? loadProvider(wiki.config.llm);
+  if (input.batch && !provider.submitBatch) throw new DevWikiError('llm.noBatch', { provider: provider.name });
+  const release = acquireRunLock(wiki.paths.runLock);
+  try {
+    await refreshWiki(wiki);
+    const fmt = (e: unknown) => (e instanceof DevWikiError ? e.format(wiki.t) : e instanceof Error ? e.message : String(e));
+    const res: RunTasksResult = { provider: provider.name, model: provider.model, collected: 0, staleQueued: 0, done: [], partial: [], failed: [], saved: 0, waitingBatches: 0, usage: { input: 0, output: 0 }, remaining: 0 };
+    const addUsage = (u: LlmUsage) => {
+      res.usage.input += u.input;
+      res.usage.output += u.output;
+    };
+    const save = (id: string, explanations: Record<string, string>) =>
+      updateFile(wiki.paths.tasks, () => {
+        const tasks = loadTasks(wiki.paths.tasks);
+        const task = tasks.find(x => x.id === id);
+        // 그 사이 사람이 큐를 비웠으면 버린다
+        if (!task || task.kind !== 'explain') return false;
+        const r = saveExplainResult(wiki, tasks, task, explanations, 'runner');
+        res.saved += r.saved;
+        (r.done ? res.done : res.partial).push(id);
+        return true;
+      });
+    const unbatch = (batchId: string) =>
+      updateFile(wiki.paths.tasks, () => saveQueue(wiki, loadTasks(wiki.paths.tasks).map(x => (x.batch === batchId ? withoutBatch(x) : x))));
+
+    // 1. 끝난 묶음 거두기. 결과가 없거나 실패한 작업은 묶음 표시를 지워 다시 보낼 수 있게 한다
+    for (const batchId of new Set(loadTasks(wiki.paths.tasks).flatMap(x => (x.batch ? [x.batch] : [])))) {
+      if (!provider.collectBatch) {
+        unbatch(batchId);
+        continue;
+      }
+      try {
+        const c = await provider.collectBatch(batchId);
+        if (!c.ended) {
+          res.waitingBatches++;
+          continue;
+        }
+        for (const [taskId, reply] of c.replies) {
+          if ('error' in reply) res.failed.push({ id: taskId, error: fmt(reply.error) });
+          else if (save(taskId, reply.explanations)) {
+            addUsage(reply.usage);
+            res.collected++;
+          }
+        }
+        unbatch(batchId);
+      } catch (e) {
+        res.failed.push({ id: batchId, error: fmt(e) });
+        if (e instanceof DevWikiError && FATAL_LLM_ERRORS.has(e.key)) throw e;
+      }
+    }
+
+    // 2. 코드가 바뀌어 낡은 설명을 다시 쓰려고 담는다
+    res.staleQueued = updateFile(wiki.paths.tasks, () => {
+      const tasks = loadTasks(wiki.paths.tasks);
+      const count = () => tasks.reduce((n, x) => n + (x.kind === 'explain' ? taskItems(x) : 0), 0);
+      const before = count();
+      enqueue(tasks, staleExplainInputs(wiki, input.source), now);
+      if (count() !== before) saveQueue(wiki, tasks);
+      return count() - before;
+    });
+
+    // 3. 보내기
+    const pick = pendingExplain(loadTasks(wiki.paths.tasks)).slice(0, input.limit ?? Infinity);
+    if (input.batch) {
+      if (pick.length) {
+        const batchId = await provider.submitBatch!(pick.map(x => explainRequest(wiki.db, wiki.root, wiki.t, x)));
+        const ids = new Set(pick.map(x => x.id));
+        updateFile(wiki.paths.tasks, () => saveQueue(wiki, loadTasks(wiki.paths.tasks).map(x => (ids.has(x.id) ? { ...x, batch: batchId } : x))));
+        res.submitted = { batch: batchId, tasks: pick.length };
+        res.waitingBatches++;
+      }
+    } else {
+      for (const [index, task] of pick.entries()) {
+        input.onProgress?.({ index, total: pick.length, id: task.id, path: task.path ?? '' });
+        try {
+          const reply = await provider.explain(explainRequest(wiki.db, wiki.root, wiki.t, task));
+          addUsage(reply.usage);
+          save(task.id, reply.explanations);
+        } catch (e) {
+          res.failed.push({ id: task.id, error: fmt(e) });
+          if (e instanceof DevWikiError && FATAL_LLM_ERRORS.has(e.key)) break;
+        }
+      }
+    }
+    res.remaining = pendingExplain(loadTasks(wiki.paths.tasks)).length;
+    recordUsage(wiki, {
+      type: 'llm.run',
+      provider: provider.name,
+      model: provider.model,
+      source: input.source,
+      batch: !!input.batch,
+      done: res.done.length + res.partial.length,
+      failed: res.failed.length,
+      saved: res.saved,
+      input: res.usage.input,
+      output: res.usage.output,
+    });
+    return res;
+  } finally {
+    release();
+  }
+}
+
+export interface UnreviewedExplanation {
+  key: string;
+  path: string;
+  symbol: string;
+  text: string;
+  /** 쓴 뒤 코드가 또 바뀌었는지 */
+  stale: boolean;
+}
+
+/** 실행기가 써서 사람이 아직 안 본 설명 (검토 탭) */
+export function listUnreviewedExplanations(wiki: Wiki): UnreviewedExplanation[] {
+  const all = loadExplanations(wiki.paths.explanations);
+  return Object.entries(all)
+    .filter(([, e]) => isUnreviewed(e))
+    .map(([key, e]) => {
+      const cut = key.indexOf('#');
+      const path = key.slice(0, cut);
+      const symbol = key.slice(cut + 1);
+      const now = currentExplanationHash(wiki.db, path, symbol);
+      return { key, path, symbol, text: e.text, stale: now !== undefined && now !== e.hash };
+    });
+}
+
+export type ExplanationReview = { action: 'accept' } | { action: 'remove' } | { action: 'edit'; text: string };
+
+/** 사람이 설명을 본다: 맞으면 확인, 고치면 사람이 쓴 설명(지금 코드 기준), 틀리면 지운다 */
+export function reviewExplanation(wiki: Wiki, key: string, review: ExplanationReview): void {
+  updateFile(wiki.paths.explanations, () => {
+    const all = loadExplanations(wiki.paths.explanations);
+    const e = all[key];
+    if (!e) throw new DevWikiError('explain.notFound', { key });
+    if (review.action === 'remove') delete all[key];
+    else if (review.action === 'accept') all[key] = { text: e.text, hash: e.hash, ...(e.by && { by: e.by }) };
+    else {
+      const text = review.text.trim();
+      if (!text) throw new DevWikiError('explain.emptyText');
+      const cut = key.indexOf('#');
+      all[key] = { text, hash: currentExplanationHash(wiki.db, key.slice(0, cut), key.slice(cut + 1)) ?? e.hash, by: 'human' };
+    }
+    saveExplanations(wiki.paths.explanations, all, wiki.t('explanations.header'));
+  });
+  logUsage(wiki.paths.usageLog, { type: 'explanation.review', action: review.action, key });
 }
 
 /** wiki_propose에 넘긴 작업 ID가 초기 적재 작업이면 제안에 출처 표시를 단다 */

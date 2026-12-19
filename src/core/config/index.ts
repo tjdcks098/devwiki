@@ -39,7 +39,19 @@ export interface Config {
     /** 관리 구역(지시문과 방향 요약)을 둘 AI 지시 파일 (루트 기준). hook이 없는 AI 도구용이다. 비우면 쓰지 않는다 (DEC-103) */
     files: string[];
   };
+  llm: {
+    /** 작업 큐를 직접 처리할 LLM 제공자. none이면 실행기가 돌지 않는다: 코드를 밖으로 보내는 일이라 사람이 켠다 (MS-003) */
+    provider: LlmProviderName;
+    /** 모델 ID. 비우면 제공자의 기본 모델 */
+    model: string;
+    effort: LlmEffort;
+  };
 }
+
+export const LLM_PROVIDERS = ['none', 'claude'] as const;
+export type LlmProviderName = (typeof LLM_PROVIDERS)[number];
+export const LLM_EFFORTS = ['low', 'medium', 'high'] as const;
+export type LlmEffort = (typeof LLM_EFFORTS)[number];
 
 export const PUSH_MODES = ['inject', 'observe'] as const;
 export type PushMode = (typeof PUSH_MODES)[number];
@@ -56,6 +68,7 @@ export const DEFAULT_CONFIG: Config = {
   review: { watch: [] },
   gui: { port: 'auto' },
   fallback: { files: ['AGENTS.md'] },
+  llm: { provider: 'none', model: '', effort: 'medium' },
 };
 
 export interface LoadedConfig {
@@ -103,6 +116,13 @@ export function loadConfig(file: string): LoadedConfig {
     // 루트 밖 파일을 고치지 않게 루트 기준 상대 경로만 받는다
     'fallback.files': (v, k) => {
       if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || !x || /^([a-zA-Z]:)?[\\/]/.test(x) || x.split(/[\\/]/).includes('..'))) fail(k, { key: 'config.expected.relativePaths' });
+    },
+    'llm.provider': (v, k) => {
+      if (!LLM_PROVIDERS.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: LLM_PROVIDERS.join(', ') } });
+    },
+    'llm.model': (v, k) => { if (typeof v !== 'string') fail(k, { key: 'config.expected.string' }); },
+    'llm.effort': (v, k) => {
+      if (!LLM_EFFORTS.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: LLM_EFFORTS.join(', ') } });
     },
   };
 
@@ -174,6 +194,12 @@ export function renderConfigTemplate(t: Translate): string {
     'fallback:',
     '  files:',
     ...d.fallback.files.map(p => `    - "${p}"`),
+    '',
+    `# ${t('config.template.llm')}`,
+    'llm:',
+    `  provider: ${d.llm.provider}    # ${t('config.template.llmProvider')}`,
+    `  model: ""    # ${t('config.template.llmModel')}`,
+    `  effort: ${d.llm.effort}    # ${t('config.template.llmEffort')}`,
     '',
   ].join('\n');
 }

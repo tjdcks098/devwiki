@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ParseArgsConfig } from 'node:util';
+import { DevWikiError } from '../core/errors.ts';
 import {
   HUB_PORT,
   listProjects,
@@ -23,6 +24,8 @@ import {
   BOOTSTRAP_PARTS,
   clearTasks,
   listTasks,
+  estimateRun,
+  runTasks,
   queueInitTasks,
   type BootstrapPart,
   isWikiRoot,
@@ -156,15 +159,46 @@ const initCommand: Command = {
   },
 };
 
-/** AI 작업 큐 (DEC-087): 사람이 담거나 보고 비운다. 처리는 사용자가 AI에게 요청할 때 AI가 한다 */
+/**
+ * AI 작업 큐 (DEC-087): 사람이 담거나 보고 비운다. 처리는 사용자가 AI에게 요청하거나,
+ * 설명 작업이면 run으로 실행기(LLM 직접 호출, MS-003)에 맡긴다
+ */
 const tasksCommand: Command = {
   name: 'tasks',
   summary: 'cmd.tasks.summary',
   positionals: true,
-  optionHelp: ['cmd.tasks.args'],
-  run: (ctx, _values, positionals) =>
+  options: { limit: { type: 'string' }, batch: { type: 'boolean' } },
+  optionHelp: ['cmd.tasks.args', 'cmd.tasks.optRun'],
+  run: (ctx, values, positionals) =>
     withWiki(ctx.root, async wiki => {
       const [action, kind, arg, arg2] = positionals;
+      if (action === 'run') {
+        const limit = values['limit'] === undefined ? undefined : Number(values['limit']);
+        if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) {
+          ctx.err(ctx.t('tasks.run.badLimit'));
+          return EXIT.usage;
+        }
+        const plan = await estimateRun(wiki);
+        if (!plan.enabled) throw new DevWikiError('llm.disabled');
+        ctx.out(ctx.t('tasks.run.plan', { provider: plan.provider, model: plan.model, tasks: plan.tasks, symbols: plan.symbols, stale: plan.staleSymbols, tokens: plan.inputTokens }));
+        if (!plan.tasks && !plan.waitingBatches) {
+          ctx.out(ctx.t('tasks.run.nothing'));
+          return EXIT.ok;
+        }
+        const r = await runTasks(wiki, {
+          source: 'cli',
+          ...(limit !== undefined && { limit }),
+          ...(values['batch'] === true && { batch: true }),
+          onProgress: p => ctx.out(ctx.t('tasks.run.progress', { n: p.index + 1, total: p.total, id: p.id, path: p.path })),
+        });
+        if (r.collected) ctx.out(ctx.t('tasks.run.collected', { n: r.collected }));
+        if (r.submitted) ctx.out(ctx.t('tasks.run.submitted', { batch: r.submitted.batch, n: r.submitted.tasks }));
+        ctx.out(ctx.t('tasks.run.result', { saved: r.saved, done: r.done.length, partial: r.partial.length, failed: r.failed.length, input: r.usage.input, output: r.usage.output }));
+        for (const f of r.failed) ctx.err(ctx.t('tasks.run.failed', { id: f.id, error: f.error }));
+        if (r.waitingBatches) ctx.out(ctx.t('tasks.run.waiting', { n: r.waitingBatches }));
+        if (r.saved) ctx.out(ctx.t('tasks.run.reviewHint'));
+        return r.failed.length && !r.saved && !r.submitted ? EXIT.error : EXIT.ok;
+      }
       if (action === 'list' || action === undefined) {
         const list = listTasks(wiki);
         if (!list.length) ctx.out(ctx.t('tasks.cli.empty'));

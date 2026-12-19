@@ -5,7 +5,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, refreshWiki, resolveStaleLinks, writeIntentDoc, writeWikiReport } from '../../src/core/api.ts';
+import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, refreshWiki, resolveStaleLinks, runTasks, writeIntentDoc, writeWikiReport } from '../../src/core/api.ts';
 import { startServer } from '../../src/web/server.ts';
 import { setupFixtureWiki } from '../helpers.ts';
 
@@ -177,6 +177,35 @@ test('AI 작업 큐 API: 담기·목록·비우기 (처리는 AI 몫)', async ()
   assert.deepEqual(list.map(x => [x.kind, x.path]), [['explain', 'src/util/helpers.ts']]);
   assert.equal((await write('/api/tasks', { kind: 'nope' })).status, 400);
   assert.equal((await write('/api/tasks/clear')).json()['cleared'], 1);
+});
+
+test('실행기 API: 어림·시작·상태, 실행기 설명 판정', async () => {
+  const { port, wiki, write } = await serve();
+  await write('/api/tasks', { kind: 'explain', path: 'src/util/helpers.ts' });
+  const plan = JSON.parse((await call(port, 'GET', '/api/tasks/estimate')).body) as { enabled: boolean; tasks: number; inputTokens: number };
+  assert.deepEqual([plan.enabled, plan.tasks], [false, 1], '기본 설정은 실행기가 꺼져 있다');
+  assert.ok(plan.inputTokens > 0);
+  const off = await write('/api/tasks/run', {});
+  assert.equal(off.status, 400);
+  assert.equal(off.json()['key'], 'llm.disabled', '꺼져 있으면 시작하지 않는다');
+  assert.equal((await write('/api/tasks/run', { limit: 0 })).status, 400);
+  assert.deepEqual(JSON.parse((await call(port, 'GET', '/api/tasks/run')).body), { running: false });
+
+  await runTasks(wiki, {
+    source: 'cli',
+    provider: {
+      name: 'fake',
+      model: 'fake-1',
+      explain: async req => ({ explanations: Object.fromEntries([...req.prompt.matchAll(/^### (\S+)/gm)].map(m => [m[1]!, 'x'])), usage: { input: 1, output: 1 } }),
+    },
+  });
+  const list = async () => (JSON.parse((await call(port, 'GET', '/api/todo')).body) as { explanations: { key: string }[] }).explanations.map(e => e.key);
+  const keys = await list();
+  assert.ok(keys.includes('src/util/helpers.ts#hashPassword'));
+  assert.equal((await write('/api/explanations', { key: 'src/util/helpers.ts#hashPassword', action: 'nope' })).status, 400);
+  assert.equal((await write('/api/explanations', { key: 'src/util/helpers.ts#hashPassword', action: 'accept' })).status, 200);
+  assert.equal((await write('/api/explanations', { key: 'src/util/helpers.ts#ids', action: 'edit', text: '' })).status, 400);
+  assert.ok(!(await list()).includes('src/util/helpers.ts#hashPassword'));
 });
 
 test('다른 사이트에서 온 요청과 다른 Host로 온 요청은 거부한다', async () => {

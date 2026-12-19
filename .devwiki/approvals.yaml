@@ -245,10 +245,6 @@ DEC-085:
   hash: 9aa5fb2b5063be76
   at: 2026-12-19
   v: 2
-DEC-087:
-  hash: eb07c9bf04fcaf21
-  at: 2026-12-19
-  v: 2
 DEC-088:
   hash: 25c3e12d4c716ed1
   at: 2026-12-19
@@ -327,6 +323,18 @@ DEC-106:
   v: 2
 DEC-107:
   hash: 669c8a8e635bad09
+  at: 2026-12-19
+  v: 2
+DEC-108:
+  hash: 39a3f9d5f54e6a47
+  at: 2026-12-19
+  v: 2
+DEC-109:
+  hash: 28f1eae4bd4dcf86
+  at: 2026-12-19
+  v: 2
+DEC-110:
+  hash: 378fc063ba4e7ee8
   at: 2026-12-19
   v: 2
 GOAL-001:

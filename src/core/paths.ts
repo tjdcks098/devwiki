@@ -33,6 +33,8 @@ export interface WikiPaths {
   explanations: string;
   /** AI 작업 큐 (tasks/queue.ts, 커밋하지 않음) */
   tasks: string;
+  /** 실행기가 도는 동안의 잠금 (tasks/run.ts). .gitignore의 *.lock에 걸린다 */
+  runLock: string;
   db: string;
   usageLog: string;
   sessions: string;
@@ -54,6 +56,7 @@ export function wikiPaths(root: string): WikiPaths {
     glossary: join(dir, 'glossary.yaml'),
     explanations: join(dir, 'explanations.yaml'),
     tasks: join(dir, 'tasks.yaml'),
+    runLock: join(dir, 'run.lock'),
     db: join(dir, 'index.db'),
     usageLog: join(dir, 'usage.log'),
     sessions: join(dir, 'sessions'),

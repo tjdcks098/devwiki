@@ -19,6 +19,12 @@ test('설정 파일이 없거나 비어 있으면 기본값을 쓴다', () => {
   assert.deepEqual(loadConfig(write('')).config, DEFAULT_CONFIG);
 });
 
+test('LLM 실행기는 기본으로 꺼져 있고, 켜면 나머지는 기본값을 쓴다', () => {
+  assert.equal(DEFAULT_CONFIG.llm.provider, 'none');
+  const { config } = loadConfig(write('llm:\n  provider: claude\n'));
+  assert.deepEqual(config.llm, { provider: 'claude', model: '', effort: 'medium' });
+});
+
 test('일부만 지정하면 나머지는 기본값을 유지한다', () => {
   const { config } = loadConfig(write('brief:\n  tokens: 1500\nexclude: ["vendor/**"]\n'));
   assert.equal(config.brief.tokens, 1500);
@@ -40,6 +46,9 @@ test('잘못된 값은 키와 이유를 담은 오류를 낸다', () => {
     ['brief: 3\n', 'brief', /mapping/],
     ['lifecycle:\n  changeRatio: 1.5\n', 'lifecycle.changeRatio', /at most 1/],
     ['exclude: [1, 2]\n', 'exclude', /list of strings/],
+    ['llm:\n  provider: openai\n', 'llm.provider', /one of: none, claude/],
+    ['llm:\n  effort: max\n', 'llm.effort', /one of: low, medium, high/],
+    ['llm:\n  model: 3\n', 'llm.model', /string/],
   ];
   for (const [yaml, key, reason] of cases) {
     assert.throws(() => loadConfig(write(yaml)), (e: unknown) => {

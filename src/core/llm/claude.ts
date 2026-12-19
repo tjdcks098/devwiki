@@ -1,0 +1,120 @@
+// Claude 제공자: 공식 SDK(@anthropic-ai/sdk, 선택 의존성)로 부른다.
+// 인증은 SDK가 찾는 순서를 그대로 쓴다(ANTHROPIC_API_KEY, `ant auth login` 프로필 등). 키를 위키에 저장하지 않는다.
+import type Anthropic from '@anthropic-ai/sdk';
+import type { Config } from '../config/index.ts';
+import { DevWikiError } from '../errors.ts';
+import { ExplainOutput, toExplanations, type BatchCollect, type ExplainReply, type ExplainRequest, type LlmProvider } from './provider.ts';
+// provider.ts가 이 파일을 불러오고 이 파일은 provider.ts의 값(ExplainOutput)을 쓴다. 둘 다 함수 안에서만 쓰여 순환이 문제되지 않는다
+
+export const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
+const MAX_TOKENS = 16000;
+/** 거절(refusal)되면 서버가 다른 모델로 이어 처리한다. 이 기능을 받는 모델에만 붙인다(Haiku 등은 400) */
+const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+const FALLBACK_MODELS = /^claude-(sonnet-5-5|opus-5|fable-5)/;
+
+type Sdk = typeof import('@anthropic-ai/sdk');
+
+async function loadSdk(): Promise<Sdk> {
+  try {
+    return await import('@anthropic-ai/sdk');
+  } catch {
+    throw new DevWikiError('llm.sdkMissing', { pkg: '@anthropic-ai/sdk' });
+  }
+}
+
+/** SDK 오류를 사람이 고칠 수 있는 말로 바꾼다. 인증 문제는 안내를 붙인다 */
+function wrap(sdk: Sdk, e: unknown): never {
+  if (e instanceof DevWikiError) throw e;
+  if (e instanceof sdk.default.AuthenticationError || e instanceof sdk.default.PermissionDeniedError) throw new DevWikiError('llm.auth', { detail: e.message });
+  if (e instanceof sdk.default.APIError) throw new DevWikiError('llm.apiError', { status: String(e.status ?? ''), detail: e.message });
+  throw new DevWikiError('llm.apiError', { status: '', detail: e instanceof Error ? e.message : String(e) });
+}
+
+function usageOf(u: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }) {
+  return { input: u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens };
+}
+
+/** 응답 본문의 JSON을 모양에 맞춰 읽는다 (묶음 결과는 SDK가 대신 읽어 주지 않는다) */
+function parseText(content: readonly { type: string; text?: string }[]): Record<string, string> {
+  const text = content.find(b => b.type === 'text')?.text ?? '';
+  const parsed = ExplainOutput.safeParse((() => { try { return JSON.parse(text); } catch { return null; } })());
+  if (!parsed.success) throw new DevWikiError('llm.badOutput', { detail: text.slice(0, 200) });
+  return toExplanations(parsed.data);
+}
+
+export function claudeProvider(config: Config['llm']): LlmProvider {
+  const model = config.model || CLAUDE_DEFAULT_MODEL;
+  let client: Anthropic | undefined;
+  let sdk: Sdk | undefined;
+  const ready = async () => {
+    sdk ??= await loadSdk();
+    client ??= new sdk.default();
+    return { sdk, client };
+  };
+
+  return {
+    name: 'claude',
+    model,
+    async explain(req: ExplainRequest): Promise<ExplainReply> {
+      const { sdk, client } = await ready();
+      const { betaZodOutputFormat } = await import('@anthropic-ai/sdk/helpers/beta/zod');
+      try {
+        const r = await client.beta.messages.parse({
+          model,
+          max_tokens: MAX_TOKENS,
+          system: req.system,
+          messages: [{ role: 'user', content: req.prompt }],
+          output_config: { effort: config.effort, format: betaZodOutputFormat(ExplainOutput) },
+          ...(FALLBACK_MODELS.test(model) && { betas: [FALLBACK_BETA], fallbacks: 'default' as const }),
+        });
+        if (r.stop_reason === 'refusal') throw new DevWikiError('llm.refused', { id: req.id });
+        if (r.stop_reason === 'max_tokens') throw new DevWikiError('llm.truncated', { id: req.id });
+        if (!r.parsed_output) throw new DevWikiError('llm.badOutput', { detail: '' });
+        return { explanations: toExplanations(r.parsed_output), usage: usageOf(r.usage) };
+      } catch (e) {
+        wrap(sdk, e);
+      }
+    },
+    // 묶음은 서버 쪽 fallbacks를 받지 않는다. 거절된 작업은 오류로 돌아와 큐에 남는다
+    async submitBatch(reqs: readonly ExplainRequest[]): Promise<string> {
+      const { sdk, client } = await ready();
+      const { zodOutputFormat } = await import('@anthropic-ai/sdk/helpers/zod');
+      const format = zodOutputFormat(ExplainOutput);
+      try {
+        const batch = await client.messages.batches.create({
+          requests: reqs.map(req => ({
+            custom_id: req.id,
+            params: { model, max_tokens: MAX_TOKENS, system: req.system, messages: [{ role: 'user' as const, content: req.prompt }], output_config: { effort: config.effort, format } },
+          })),
+        });
+        return batch.id;
+      } catch (e) {
+        wrap(sdk, e);
+      }
+    },
+    async collectBatch(batchId: string): Promise<BatchCollect> {
+      const { sdk, client } = await ready();
+      const replies: BatchCollect['replies'] = new Map();
+      try {
+        const batch = await client.messages.batches.retrieve(batchId);
+        if (batch.processing_status !== 'ended') return { ended: false, replies };
+        for await (const item of await client.messages.batches.results(batchId)) {
+          const res = item.result;
+          if (res.type !== 'succeeded') {
+            replies.set(item.custom_id, { error: res.type === 'errored' ? res.error.error.message : res.type });
+            continue;
+          }
+          try {
+            if (res.message.stop_reason === 'refusal') throw new DevWikiError('llm.refused', { id: item.custom_id });
+            replies.set(item.custom_id, { explanations: parseText(res.message.content), usage: usageOf(res.message.usage) });
+          } catch (e) {
+            replies.set(item.custom_id, { error: e instanceof Error ? e : String(e) });
+          }
+        }
+        return { ended: true, replies };
+      } catch (e) {
+        wrap(sdk, e);
+      }
+    },
+  };
+}
