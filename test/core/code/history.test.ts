@@ -113,10 +113,13 @@ test('줄별 커밋·코드 활동·최근 코드 변경: git 한 번으로 줄 
 test('바뀐 심볼 요약(커밋 전·커밋)과 디렉터리 항목별 최근 변경', { skip: !hasGit && 'git이 없음' }, async () => {
   const { root, wiki } = setupFixtureWiki();
   const g = (...args: string[]) => spawnSync('git', ['-c', 'user.name=tester', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+  const file = join(root, 'src/types.ts');
+  // Windows에서 autocrlf로 받은 저장소는 예제가 CRLF다. 아래 줄 단위 수정이 맞도록 첫 커밋 전에 LF로 맞춘다
+  writeFileSync(file, readFileSync(file, 'utf8').replaceAll('\r\n', '\n'));
   g('init', '-q');
+  g('config', 'core.autocrlf', 'false');
   g('add', '-A');
   g('commit', '-qm', 'first');
-  const file = join(root, 'src/types.ts');
   // User 수정, UserId 삭제, Added 추가, Role은 그대로 (위치만 옮김)
   writeFileSync(file, readFileSync(file, 'utf8').replace('  name: string;\n', '  name: string;\n  email: string;\n').replace("export type UserId = User['id'];\n", '') + 'export type Added = 1;\n');
   await refreshWiki(wiki);

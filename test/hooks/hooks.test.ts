@@ -41,7 +41,9 @@ test('hook 진입점은 Claude Code 입력을 받아 형식에 맞는 출력을 
   const start = runHook(root, { session_id: 'h1', hook_event_name: 'SessionStart' }) as { hookSpecificOutput: { additionalContext: string } };
   assert.match(start.hookSpecificOutput.additionalContext, /Auth is required/);
 
-  const file = join(root, 'src', 'auth', 'service.ts').replaceAll('/', '\\');
+  // Windows에서는 Claude Code가 주는 역슬래시 경로도 알아보는지 본다. 다른 OS에서 역슬래시는 파일 이름 글자라 바꾸지 않는다
+  const native = join(root, 'src', 'auth', 'service.ts');
+  const file = process.platform === 'win32' ? native.replaceAll('/', '\\') : native;
   const deny = runHook(root, { session_id: 'h1', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: file } }) as {
     hookSpecificOutput: { permissionDecision: string };
   };
