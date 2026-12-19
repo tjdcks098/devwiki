@@ -18,13 +18,11 @@ DEC-001:
     confirmed_at: 2026-12-18
 DEC-004:
   src/core/db/schema.ts:
-    hash: 73465e57e000f260bf782b912773f7e8a9daf102
+    hash: 86d123595473c84fecf93887bc42a7232a232f2b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: schema v9는 applicability 열과 meta.dirs_baseline만 더했고 index.db는 문서·색인에서 다시
-      만든다. 재확인 상태는 Markdown(재확인 기록·applicability)과 reconfirm.yaml에 있고 후보는 매번
-      계산한다.
-    confirmed_at: 2026-12-19
+    note: schema.ts는 migrate가 쓰기 잠금 안에서 버전을 다시 읽게만 바뀌었다(DEC-097 제안). index.db는 여전히
+      다시 만들 수 있는 캐시이고 스키마·표는 그대로다.
   src/core/intent/**:
     hash: 7ed8f66729d4d4ca8ab7ca6bf3eaf461931becf6
     reviewed_at: 2026-12-19
@@ -78,11 +76,11 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 32eeb17008aa4eef609218f71cfc7de545175f89
+    hash: 377e15e765ce26d85be77bda14cd91c845f0d51f
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 문구(fs.lockTimeout, reviews.emptyFile, approvals.*, gui.todo.edited*,
-      gui.work.reports 등)를 두 카탈로그에 함께 넣었고 i18n 짝 검사가 통과했다. core는 키만 던진다.
+    note: 새 문구 update.unreadable을 ko/en에 함께 넣었고 i18n 짝 검사가 통과했다. core는 요약에 경로만 담고
+      문구는 CLI가 키로 낸다.
 DEC-011:
   src/core/code/extract.ts:
     hash: a4eb8dbb94765a74531b05489c550986db197cec
@@ -203,13 +201,10 @@ DEC-020:
       좁혔다(DEC-092 제안). markdown.tsx는 역슬래시를 /로 바꿀 뿐 여전히 HTML 문자열 없이 그린다.
 DEC-021:
   src/cli/**:
-    hash: d47b62572038b407cee0907772cde73eb2139d24
+    hash: 14fb8c471e89d3a8d27d3194c97b949921985a8a
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 작업 큐 도메인 로직은 src/core/tasks/*와
-      core/api.ts(addTasks·queueInitTasks·nextTaskFor·submitTask·proposalOrigin)에만
-      있고, CLI tasks 명령·MCP 도구 3개·웹 엔드포인트·GUI 버튼은 api만 부르는 어댑터다.
-    confirmed_at: 2026-12-19
+    note: commands.ts는 core 요약의 unreadable을 키로 출력만 한다. 판단은 core indexer에 있다.
   src/core/api.ts:
     hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
     reviewed_at: 2026-12-19
@@ -348,12 +343,10 @@ DEC-035:
     note: SSE 반영은 그대로이고 watchWiki 지문에 approvals.yaml을 더하고 잠금·임시 파일을 무시하게 했다.
 DEC-037:
   src/core/db/schema.ts:
-    hash: 73465e57e000f260bf782b912773f7e8a9daf102
+    hash: 86d123595473c84fecf93887bc42a7232a232f2b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: wiki 모듈 구조와 doc_refs·links 스키마는 그대로다. v9는 intent_docs.applicability 열만
-      더했다. refs.ts는 효력 끝난 상태 목록을 ENDED_STATUSES로 바꿨다.
-    confirmed_at: 2026-12-19
+    note: 스키마 v3 이후 표 구조는 바뀌지 않았고 migrate의 버전 확인 방식만 바뀌었다.
   src/core/intent/model.ts:
     hash: 5224fdcc796cf745f53ca8bf27ea9675f617cb8b
     reviewed_at: 2026-12-19
@@ -515,12 +508,10 @@ DEC-050:
       상관없이 그대로 저장한다.
     confirmed_at: 2026-12-19
   src/core/db/schema.ts:
-    hash: 73465e57e000f260bf782b912773f7e8a9daf102
+    hash: 86d123595473c84fecf93887bc42a7232a232f2b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: getIntentDoc은 retired도 '추적 안 함'으로 본다(ENDED_STATUSES). sync는 covers를 상태와
-      상관없이 그대로 저장한다.
-    confirmed_at: 2026-12-19
+    note: schema.ts의 표·열은 그대로라 검토 화면 표시와 무관하다(migrate 잠금만 바뀜).
   src/core/intent/sync.ts:
     hash: 83a436f39d7759c2469da88235aa40bfccd93058
     reviewed_at: 2026-12-19
@@ -719,11 +710,10 @@ DEC-061:
     reviewed_at: 2026-12-18
 DEC-062:
   src/core/db/schema.ts:
-    hash: 73465e57e000f260bf782b912773f7e8a9daf102
+    hash: 86d123595473c84fecf93887bc42a7232a232f2b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 검토 기준 내용 담기 스키마는 그대로다. v9는 applicability 열과 meta 키만 더했다.
-    confirmed_at: 2026-12-19
+    note: 담아 둔 내용 표는 그대로다. migrate의 버전 재확인만 바뀌었다.
   src/core/link/snapshots.ts:
     hash: 6c3164e0e1c14823e2f6fd8fb027e9dbd3f976f9
     reviewed_at: 2026-12-19
@@ -732,11 +722,10 @@ DEC-062:
     confirmed_at: 2026-12-19
 DEC-063:
   src/core/db/schema.ts:
-    hash: 73465e57e000f260bf782b912773f7e8a9daf102
+    hash: 86d123595473c84fecf93887bc42a7232a232f2b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: review_prev 스키마는 그대로다.
-    confirmed_at: 2026-12-19
+    note: review_prev 표는 그대로다. migrate의 버전 재확인만 바뀌었다.
   src/core/intent/sync.ts#resolveStale:
     hash: 58c5a90111afa2dbb9b1d7af7760f36df94ccb71
     reviewed_at: 2026-12-19
@@ -1147,8 +1136,11 @@ DEC-090:
     hash: 171f4b72b6058820474ae0f7db8c7f5e38fde7c2
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: cccf292e543720256554f6f01397d651aa1018a7
+    hash: 858fdba7f8b9f745c3aca1998f0d3c1d8f8ccb01
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 새 언어 지원 파일 재파싱(forced)은 그대로다. 큰 파일은 파싱하지 않으므로 forced와 무관하게 크기·시각이 같으면
+      건너뛰고, 읽기 실패·디렉터리는 파싱 전에 걸러진다.
 DEC-091:
   src/core/config/index.ts:
     hash: 1f759c5eb6189cc69bb4f089b11fafccd3c87a1c
@@ -1235,12 +1227,22 @@ DEC-096:
   src/web/ui/main.tsx#WorkReports:
     hash: be57f20a2cc8c9e863180d9dcbb79031ef07b5d9
     reviewed_at: 2026-12-19
+DEC-097:
+  src/core/code/indexer.ts#INDEX_MAX_BYTES:
+    hash: f35c6cda00cd75c12297cccf05bc3e119a023881
+    reviewed_at: 2026-12-19
+  src/core/code/indexer.ts#updateIndex:
+    hash: 858fdba7f8b9f745c3aca1998f0d3c1d8f8ccb01
+    reviewed_at: 2026-12-19
+  src/core/db/schema.ts#migrate:
+    hash: 602d16e841797092b7371a4c022580f82421c945
+    reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
-    hash: 7d76258f2b9fbaab8b465235fa4181ee0b8baa07
+    hash: e46994343b6797396fec1ea0ca60c27a354ad59b
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: code/source.ts의 경로 검사 순서만 바꿨고 위키 자동 갱신 흐름은 그대로다.
+    note: 색인이 서브모듈·큰 파일·잠긴 파일 하나로 실패하지 않게 해 자동 갱신이 멈추지 않는다. 목표에 더 맞는다.
 GOAL-004:
   src/core/api.ts:
     hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
@@ -1281,11 +1283,10 @@ NOTE-002:
     confirmed_at: 2026-12-19
 TOPIC-001:
   src/cli/commands.ts:
-    hash: 76335f587f69a2a5a46d3777033aa9b48f86b50c
+    hash: 9aefc530699ec74a5223393296db89f29ad9fd06
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 데이터 목록에 tasks.yaml·explanations.yaml 항목을 더했다(ed332). 바뀐 파일은 그 기능의 어댑터·문구다.
-    confirmed_at: 2026-12-19
+    note: CLI 출력 한 줄과 문구 키 하나가 늘었을 뿐 전체 구조 서술은 그대로 맞다.
   src/core/api.ts:
     hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
     reviewed_at: 2026-12-19
@@ -1307,15 +1308,15 @@ TOPIC-001:
     reviewed_by: ai
     note: 코드 배치 절에 fsx.ts(원자적 쓰기·잠금)를 적었다. 나머지 서술은 그대로 맞다.
   src/core/i18n/en.ts:
-    hash: 8a54b9a015186da64fa03043a8ae34f6f2145157
+    hash: 976284b1cc1ed5935252fc0b502314abed30ebae
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 코드 배치 절에 fsx.ts(원자적 쓰기·잠금)를 적었다. 나머지 서술은 그대로 맞다.
+    note: CLI 출력 한 줄과 문구 키 하나가 늘었을 뿐 전체 구조 서술은 그대로 맞다.
   src/core/i18n/ko.ts:
-    hash: e963de9135178d3e55996f9c00c3de356a9132a8
+    hash: 4861fc45096b7ac8fe7b25207a7bda5621dc19fd
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 코드 배치 절에 fsx.ts(원자적 쓰기·잠금)를 적었다. 나머지 서술은 그대로 맞다.
+    note: CLI 출력 한 줄과 문구 키 하나가 늘었을 뿐 전체 구조 서술은 그대로 맞다.
   src/git/install.ts:
     hash: 60b0135f43c74974b27f368eaebae984ad697fe3
     reviewed_at: 2026-12-19
@@ -1390,14 +1391,14 @@ TOPIC-002:
     reviewed_by: ai
     note: files.ts는 literalPrefix를 export만 했다. 스캔·제외·파싱 서술은 그대로 맞다.
     confirmed_at: 2026-12-19
+  src/core/code/indexer.ts#INDEX_MAX_BYTES:
+    hash: f35c6cda00cd75c12297cccf05bc3e119a023881
+    reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: cccf292e543720256554f6f01397d651aa1018a7
+    hash: 858fdba7f8b9f745c3aca1998f0d3c1d8f8ccb01
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "scripts/copy-grammars.mjs: 파싱 절을 쿼리 엔진·지원 수준(정식·기본·이름만)과 tags.scm 복사로 고쳐
-      썼다 / src/core/code/indexer.ts#updateIndex: 갱신 절에 '언어 지원이 새로 생긴 파일은 버전이 같아도
-      다시 파싱' 항목을 더했다"
-    confirmed_at: 2026-12-19
+    note: 갱신 절에 디렉터리 항목·20MiB 상한(INDEX_MAX_BYTES)·읽기 실패 처리와 migrate 잠금을 적었다.
   src/core/code/lang.ts:
     hash: 0e97b835b2f207c7fdcd4b1c3406abff9d1ae53d
     reviewed_at: 2026-12-18
@@ -1419,6 +1420,9 @@ TOPIC-002:
     reviewed_by: ai
     note: tree-sitter-rust 한계 서술을 사용자 타입 조건과 errorLines로 고쳤다(ed340).
     confirmed_at: 2026-12-19
+  src/core/db/schema.ts#migrate:
+    hash: 602d16e841797092b7371a4c022580f82421c945
+    reviewed_at: 2026-12-19
   src/core/search.ts:
     hash: 544918890b8e0c5a17fa67278764aa722dbb56aa
     reviewed_at: 2026-12-19
@@ -1673,11 +1677,10 @@ TOPIC-009:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: 76335f587f69a2a5a46d3777033aa9b48f86b50c
+    hash: 9aefc530699ec74a5223393296db89f29ad9fd06
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 표에 도구 3개, CLI에 tasks와 init 모드별 큐 담기, instructions 서술에 작업 큐를 더했다(ed332).
-    confirmed_at: 2026-12-19
+    note: devwiki update가 읽지 못한 파일을 알리는 줄이 늘었을 뿐 CLI 서술은 그대로 맞다.
   src/core/api.ts:
     hash: 09d3ff3c3799bba2ca574c7a5c8f9aa29a40b9de
     reviewed_at: 2026-12-19

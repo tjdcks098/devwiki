@@ -9,6 +9,12 @@ import { langOf, parseLangOf } from './lang.ts';
 import { isBinaryContent, realInside } from './source.ts';
 import { loadParsers, type Parsers } from './parser.ts';
 
+/**
+ * 이보다 큰 파일은 내용을 읽지 않는다: 해시는 크기·수정 시각으로 대신하고 글자 파일이 아닌 것으로 기록한다.
+ * 큰 생성물·데이터 파일 하나로 메모리가 넘치거나(2GiB 넘으면 readFileSync가 실패) 갱신이 느려지지 않게 한다 (DEC-097)
+ */
+export const INDEX_MAX_BYTES = 20 * 1024 * 1024;
+
 export interface IndexContext {
   root: string;
   db: Db;
@@ -32,6 +38,8 @@ export interface UpdateSummary {
   removedPaths: string[];
   /** 이번에 다시 파싱했는데 문법 오류가 있던 파일 */
   partial: string[];
+  /** 읽지 못한 파일(다른 프로그램이 잠금 등). 인덱스의 기존 기록을 그대로 두고 다음 갱신에서 다시 본다 */
+  unreadable: string[];
   /** 갱신 후 인덱스 전체의 심볼 수 */
   symbols: number;
   durationMs: number;
@@ -74,6 +82,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const reparseAll = recordedVersion !== String(EXTRACTOR_VERSION);
 
   const changed: ChangedFile[] = [];
+  const unreadable: string[] = [];
   const touched: { path: string; size: number; mtimeMs: number; text: boolean }[] = [];
   let parsers: Parsers | undefined;
 
@@ -83,6 +92,8 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
       // 링크(중간 디렉터리의 junction 포함)를 따라 저장소 밖으로 나가는 파일은 없는 파일처럼 다룬다
       if (realInside(root, path) === null) throw new Error('outside');
       stat = statSync(join(root, path));
+      // 서브모듈처럼 목록에 디렉터리가 섞여 오면 파일이 아니다
+      if (!stat.isFile()) throw new Error('not a file');
     } catch {
       // 목록을 만든 뒤 지워진 파일이다.
       if (existing.has(path)) removed.push(path);
@@ -94,7 +105,21 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     const forced = parseLang !== undefined && (reparseAll || prev?.parse_status === 'unsupported');
     // 크기와 수정 시각이 같으면 내용을 읽지 않는다. 글자 파일 여부를 아직 모르면(v7 이전 행) 한 번 읽어 채운다.
     if (!forced && prev && prev.text !== null && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
-    const content = readFileSync(join(root, path));
+    if (stat.size > INDEX_MAX_BYTES) {
+      const hash = `size:${stat.size}:${stat.mtimeMs}`;
+      // 파싱하지 않으므로 추출 규칙이 바뀌어도 다시 쓸 것이 없다
+      if (prev?.hash === hash) continue;
+      changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text: false, lang: langOf(path), parseStatus: 'unsupported', symbols: [] });
+      continue;
+    }
+    let content: Buffer;
+    try {
+      content = readFileSync(join(root, path));
+    } catch {
+      // 잠긴 파일 하나 때문에 전체 갱신이 실패하지 않게 건너뛴다. 기존 기록은 지우지 않는다
+      unreadable.push(path);
+      continue;
+    }
     const hash = sha1(content);
     const text = !isBinaryContent(content);
     if (!forced && prev && prev.hash === hash) {
@@ -140,6 +165,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     changedPaths: changed.map(f => f.path),
     removedPaths: [...removed],
     partial: changed.filter(f => f.parseStatus === 'partial').map(f => f.path),
+    unreadable,
     symbols: db.get<{ n: number }>('SELECT count(*) AS n FROM symbols')?.n ?? 0,
     durationMs: Math.round(performance.now() - started),
   };

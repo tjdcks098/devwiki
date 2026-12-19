@@ -120,6 +120,7 @@ async function withWiki<T>(root: string, fn: (wiki: Wiki) => T | Promise<T>): Pr
 function reportRefresh(ctx: CommandContext, { code: s, intent: i }: RefreshResult): void {
   ctx.out(ctx.t('update.done', { scanned: s.scanned, ms: s.durationMs, changed: s.changed, removed: s.removed, symbols: s.symbols }));
   if (s.partial.length > 0) ctx.out(ctx.t('update.partial', { count: s.partial.length, files: listSome(s.partial, ctx.t) }));
+  if (s.unreadable.length > 0) ctx.out(ctx.t('update.unreadable', { count: s.unreadable.length, files: listSome(s.unreadable, ctx.t) }));
   ctx.out(ctx.t('sync.done', { docs: i.docs, links: i.links, stale: i.stale, broken: i.broken, warnings: i.warnings.length }));
 }
 

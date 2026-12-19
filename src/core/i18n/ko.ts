@@ -27,6 +27,7 @@ export const ko: Record<MessageKey, string> = {
   'cmd.update.args': '[paths...]  지정한 파일만 다시 확인 (기본값: 전체 스캔)',
   'update.done': '파일 {scanned}개를 {ms}ms에 확인했습니다: 변경 {changed}, 삭제 {removed}. 인덱스의 심볼은 {symbols}개입니다.',
   'update.partial': '{count}개 파일은 일부만 파싱됐습니다 (문법이 지원하지 않는 구문): {files}',
+  'update.unreadable': '{count}개 파일을 읽지 못해 건너뛰었습니다 (다른 프로그램이 쓰는 중일 수 있음, 다음 갱신에서 다시 봄): {files}',
   'status.files': '파일: {files}개 (코드 {code}, 일부만 파싱 {partial})',
   'status.symbols': '심볼: {symbols}개',
   'status.lastScan': '마지막 전체 스캔: {time}',

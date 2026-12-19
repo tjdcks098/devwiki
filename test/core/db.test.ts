@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { Db } from '../../src/core/db/adapter.ts';
 import { MIGRATIONS, migrate, SCHEMA_VERSION } from '../../src/core/db/schema.ts';
@@ -99,4 +101,26 @@ test('읽기 전용으로 열면 쓰기를 거부한다', () => {
   const r = new Db(path, { readOnly: true });
   assert.throws(() => r.run("INSERT INTO meta VALUES ('x', '1')"));
   r.close();
+});
+
+test('여러 프로세스가 새 인덱스를 동시에 열어도 마이그레이션을 한 번씩만 하고 실패하지 않는다', async () => {
+  const src = (rel: string) => pathToFileURL(join(import.meta.dirname, '../../src/core/db', rel)).href;
+  const child = `const { Db } = await import(process.argv[1]);
+const { migrate } = await import(process.argv[2]);
+const db = new Db(process.argv[3]);
+migrate(db);
+db.close();`;
+  for (let round = 0; round < 3; round++) {
+    const file = join(tempDir(), 'index.db');
+    const results = await Promise.all(Array.from({ length: 5 }, () => new Promise<{ code: number | null; err: string }>(done => {
+      const p = spawn(process.execPath, ['--input-type=module', '-e', child, src('adapter.ts'), src('schema.ts'), file]);
+      let err = '';
+      p.stderr.on('data', d => (err += d));
+      p.on('exit', code => done({ code, err }));
+    })));
+    assert.deepEqual(results.filter(r => r.code !== 0).map(r => r.err.split('\n').find(l => /Error/.test(l))), [], `round ${round}`);
+    const db = new Db(file);
+    assert.equal(db.get<{ user_version: number }>('PRAGMA user_version')?.user_version, SCHEMA_VERSION);
+    db.close();
+  }
 });

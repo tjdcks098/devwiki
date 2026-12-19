@@ -26,6 +26,7 @@ export const en = {
   'cmd.update.args': '[paths...]  Re-check only these files (default: full scan)',
   'update.done': 'Checked {scanned} files in {ms} ms: {changed} changed, {removed} removed. The index has {symbols} symbols.',
   'update.partial': '{count} file(s) parsed only partly (syntax the grammar does not support): {files}',
+  'update.unreadable': 'Skipped {count} file(s) that could not be read (another program may be using them; retried on the next update): {files}',
   'status.files': 'Files: {files} ({code} code, {partial} partly parsed)',
   'status.symbols': 'Symbols: {symbols}',
   'status.lastScan': 'Last full scan: {time}',

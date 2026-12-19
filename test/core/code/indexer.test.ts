@@ -6,7 +6,7 @@ import test from 'node:test';
 import { getCodeView, getIndexStatus, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
 import { errorLines, loadParsers, withTree } from '../../../src/core/code/parser.ts';
 import { isExcluded, matchesPattern } from '../../../src/core/code/files.ts';
-import { ancestors } from '../../../src/core/code/indexer.ts';
+import { ancestors, INDEX_MAX_BYTES } from '../../../src/core/code/indexer.ts';
 import { DEFAULT_CONFIG } from '../../../src/core/config/index.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 
@@ -245,4 +245,38 @@ test('언어 지원이 새로 생긴 파일은 추출기 버전이 같아도 다
   const py = await getCodeView(wiki, 'src/tool.py');
   assert.ok(java.kind === 'file' && java.basicSupport === true);
   assert.ok(py.kind === 'file' && py.basicSupport === undefined);
+});
+
+test('목록에 디렉터리(서브모듈)가 섞여도 전체 색인이 실패하지 않고 그 항목만 건너뛴다', { skip: !hasGit && 'git이 없음' }, async () => {
+  const { root, wiki } = setup();
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  mkdirSync(join(root, 'vendor/lib'), { recursive: true });
+  // 서브모듈 항목(gitlink)은 git ls-files에 경로로 나오지만 작업 트리에서는 디렉터리다
+  const gitlink = spawnSync('git', ['update-index', '--add', '--cacheinfo', '160000,' + '1'.repeat(40) + ',vendor/lib'], { cwd: root });
+  assert.equal(gitlink.status, 0, String(gitlink.stderr));
+  const s = await updateCodeIndex(wiki);
+  const paths = wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path);
+  assert.ok(!paths.includes('vendor/lib'));
+  assert.ok(paths.includes('src/auth/service.ts'), '다른 파일은 그대로 색인한다');
+  assert.deepEqual(s.unreadable, []);
+});
+
+test('상한보다 큰 파일은 읽지 않고 크기·시각으로 바뀜만 잡는다', async () => {
+  const { root, wiki } = setup();
+  const big = join(root, 'data/huge.ts');
+  mkdirSync(join(root, 'data'), { recursive: true });
+  writeFileSync(big, Buffer.alloc(INDEX_MAX_BYTES + 1, 'a'));
+  await updateCodeIndex(wiki);
+  const row = () => wiki.db.get<{ hash: string; text: number; parse_status: string }>('SELECT hash, text, parse_status FROM files WHERE path = ?', 'data/huge.ts');
+  const first = { ...row()! };
+  assert.match(first.hash, /^size:/);
+  assert.deepEqual([first.text, first.parse_status], [0, 'unsupported']);
+  assert.equal((await updateCodeIndex(wiki)).changed, 0, '그대로면 다시 쓰지 않는다');
+
+  writeFileSync(big, Buffer.alloc(INDEX_MAX_BYTES + 2, 'b'));
+  const t = new Date(Date.now() + 10_000);
+  utimesSync(big, t, t);
+  const s = await updateCodeIndex(wiki);
+  assert.deepEqual(s.changedPaths, ['data/huge.ts']);
+  assert.notEqual(row()?.hash, first.hash);
 });

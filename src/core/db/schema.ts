@@ -194,14 +194,23 @@ export const MIGRATIONS: readonly string[] = [
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
 export function migrate(db: Db): void {
-  const current = db.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
-  if (current > SCHEMA_VERSION) {
-    throw new DevWikiError('db.tooNew', { file: db.path, found: current, supported: SCHEMA_VERSION });
-  }
-  for (let version = current; version < SCHEMA_VERSION; version++) {
-    db.transaction(() => {
+  const versionOf = () => db.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
+  const check = (found: number) => {
+    if (found > SCHEMA_VERSION) throw new DevWikiError('db.tooNew', { file: db.path, found, supported: SCHEMA_VERSION });
+  };
+  // 최신이면 쓰기 잠금 없이 끝낸다 (hook처럼 자주 여는 쪽)
+  check(versionOf());
+  for (;;) {
+    // 버전은 쓰기 잠금(BEGIN IMMEDIATE)을 잡은 뒤 다시 읽는다. 다른 프로세스가 그사이 같은 단계를 끝냈으면
+    // 그 단계를 또 돌리다 "table already exists"로 실패하기 때문이다 (DEC-097)
+    const done = db.transaction(() => {
+      const version = versionOf();
+      check(version);
+      if (version >= SCHEMA_VERSION) return true;
       db.exec(MIGRATIONS[version]!);
       db.exec(`PRAGMA user_version = ${version + 1}`);
+      return false;
     });
+    if (done) return;
   }
 }
