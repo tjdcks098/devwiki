@@ -178,6 +178,9 @@ matchesPattern:
 maxSerial:
   term: 가장 큰 번호
   def: PREFIX-NNN 꼴 ID들 가운데 가장 큰 번호.
+MilestoneConfirm:
+  term: 마일스톤 완료 확인 버튼
+  def: 완료 확인을 기다리는 마일스톤을 확정하거나 이유와 함께 되돌리는 버튼 묶음. 검토 탭·마일스톤 문서 페이지·작업 탭 카드가 같이 쓴다.
 needsLinkApproval:
   term: 연결 승인 필요
   def: 사람이 승인한 비전·목표·비목표·결정·마일스톤인가. 그러면 연결 변경은 제안으로 담긴다.
@@ -226,6 +229,9 @@ projectGuiPort:
 ProjectMenu:
   term: 프로젝트 메뉴
   def: 화면 상단의 프로젝트 이름 메뉴. 허브 없이 다른 프로젝트로 간다.
+ProposalActions:
+  term: 제안 승인·거절 버튼
+  def: 제안 문서를 승인하거나 이유와 함께 거절하는 버튼 묶음. 검토 탭과 문서 페이지가 같이 쓴다.
 proposeLinkChange:
   term: 연결 제안
   def: 문서의 연결 대상을 더하거나 뺀다. 승인된 문서는 제안으로 담고 나머지는 바로 반영한다.

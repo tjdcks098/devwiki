@@ -354,6 +354,19 @@ function Supersession({ doc }: { doc: DocDetail }) {
   );
 }
 
+/**
+ * 마일스톤 완료 확정·되돌리기. 검토 탭은 판정할 것을 모아 보는 곳일 뿐이라, 마일스톤이 보이는 곳(문서 페이지·작업 탭 카드)에서도 같은 버튼으로 판정한다
+ */
+function MilestoneConfirm({ id, done }: { id: string; done: () => void }) {
+  return (
+    <div class="buttons">
+      <ActionButton label={t('gui.action.confirmDone')} kind="primary" run={() => post(`milestones/${enc(id)}/confirm`, { accept: true })} done={done} />
+      <TextAction label={t('gui.action.notDone')} prompt={t('gui.prompt.notDoneReason')} required={false}
+        run={reason => post(`milestones/${enc(id)}/confirm`, { accept: false, ...(reason ? { reason } : {}) })} done={done} />
+    </div>
+  );
+}
+
 function ProposalActions({ id, done }: { id: string; done: () => void }) {
   return (
     <div class="buttons">
@@ -532,6 +545,7 @@ function MilestoneItem({ m, done }: { m: WorkMilestone; done: () => void }) {
         {m.requests.length > 0 && <span class="muted small">{t('gui.work.requestProgress', { closed: closed.length, total: m.requests.length })}</span>}
       </div>
       {m.summary && <div class="muted small">{m.summary}</div>}
+      {m.status === 'accepted' && m.progress === 'review' && <MilestoneConfirm id={m.id} done={done} />}
       {open.length > 0 && <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={done} />)}</ul>}
       {closed.length > 0 && (
         <details>
@@ -1287,6 +1301,12 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
         <p class="muted small">{t('gui.doc.file', { path: data.path })}</p>
         <Supersession doc={data} />
         {data.status === 'proposed' && <ProposalActions id={data.id} done={reload} />}
+        {data.status === 'accepted' && data.progress === 'review' && (
+          <div class="notice warn">
+            <div>{t('gui.milestone.reviewHint')}</div>
+            <MilestoneConfirm id={data.id} done={reload} />
+          </div>
+        )}
       </header>
       {summary && <div class="doc-summary-inline">{summary}</div>}
       {changed && (
@@ -3265,11 +3285,7 @@ function TodoPage({ focus }: { focus: string | null }) {
               <li key={m.id} class="milestone-confirm">
                 <DocLink doc={m} />
                 {m.summary && <div class="muted small">{m.summary}</div>}
-                <div class="buttons">
-                  <ActionButton label={t('gui.action.confirmDone')} kind="primary" run={() => post(`milestones/${enc(m.id)}/confirm`, { accept: true })} done={reload} />
-                  <TextAction label={t('gui.action.notDone')} prompt={t('gui.prompt.notDoneReason')} required={false}
-                    run={reason => post(`milestones/${enc(m.id)}/confirm`, { accept: false, ...(reason ? { reason } : {}) })} done={reload} />
-                </div>
+                <MilestoneConfirm id={m.id} done={reload} />
               </li>
             ))}
           </ul>

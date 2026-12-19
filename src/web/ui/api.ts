@@ -116,6 +116,8 @@ export interface DocDetail extends DocSummary {
   bodyHash: string;
   wiki: PageExtras;
   rejection?: { reason: string; at: string | null };
+  /** 마일스톤만: 진행 */
+  progress?: WorkMilestone['progress'];
 }
 
 export interface DocBrief {

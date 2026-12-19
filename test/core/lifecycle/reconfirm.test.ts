@@ -99,7 +99,7 @@ test('안 쓰인 결정: 주기가 지나면 AI 선별 후보가 되고, 고른 
   humanReconfirm(wiki, a, { action: 'keep', note: 'still REST for public API' }, now);
   const textA = fileOf(root, wiki, a);
   assert.match(textA, new RegExp(`last_confirmed: ${today}`));
-  assert.match(textA, /## Reconfirmation log\n\n- .*kept \(human\) — still REST for public API/);
+  assert.match(textA, /## Reconfirmation log\n\n- .*kept \(user\) — still REST for public API/);
   // 수정 요청은 AI가 대체 결정을 제안할 때까지 brief에 남는다
   humanReconfirm(wiki, b, { action: 'revise', reason: 'use Redis' }, now);
   assert.match((await getBrief(wiki, { source: 'test' })).text, new RegExp(`${b} the user asked to revise it: use Redis`));

@@ -359,6 +359,8 @@ export interface DocDetail extends DocSummary {
   wiki: PageExtras;
   /** 거절된 문서의 사유와 날짜 (거절 때 필수로 받은 것). 거절된 문서가 아니면 없다 */
   rejection?: { reason: string; at: string | null };
+  /** 마일스톤만: 진행 (planned·active·review·done). 완료 확인 대기(review)면 문서 페이지에서 바로 확정한다 */
+  progress?: MilestoneRow['progress'];
 }
 
 function docSummaries(wiki: Wiki): DocSummary[] {
@@ -415,11 +417,13 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
     links.push({ kind: b.target_kind as CoverTarget['kind'], target: b.target, state: b.state, source: b.source, ...symbolDocOf(wiki.db, b.target_kind, b.target) });
   }
   const rejection = row.status === 'rejected' || row.status === 'retired' ? rejectionOf(wiki.paths.root, row.path, row.status) : null;
+  const progress = row.type === 'milestone' ? milestoneRows(wiki.db).find(m => m.id === row.id)?.progress : undefined;
   return {
     id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
     strength: row.strength, decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, links,
     implementation: row.implementation, bodyHash: bodyHash(row.body), wiki: pageExtras(wiki.db, row.id),
     ...(rejection ? { rejection } : {}),
+    ...(progress ? { progress } : {}),
   };
 }
 

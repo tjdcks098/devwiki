@@ -74,11 +74,10 @@ DEC-010:
     hash: 2f1322385cb543c4f5a3d41fee769503825e0192
     reviewed_at: 2026-12-17
   src/core/i18n/**:
-    hash: 2d044445ced616c377e5a325c306c82997e09cd8
+    hash: 4c6e10aa411229feeef27188825be217ae0811ba
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 문구(links.*, fallback.*, gui.todo.links* 등)를 ko·en 카탈로그에 짝으로 더했고 core는 키만
-      쓴다(짝 검사 1100/1100).
+    note: 진행·재확인 기록 문구의 '사람'을 '사용자'로 바꿨다(ko·en 짝 유지, 1102/1102). 메시지는 여전히 카탈로그에만 있다.
 DEC-011:
   src/core/code/extract.ts:
     hash: db2e80f59332638749493c7c5d41583c9d13e7f2
@@ -180,11 +179,10 @@ DEC-020:
     note: 새 라우트 links/:id/accept|reject도 같은 쓰기 경로(토큰·Origin 검사)를 지난다. 화면은 HTML 문자열
       없이 그린다.
   src/web/ui/api.ts:
-    hash: 9d3c3a103662050a271b0c79bdc0af1af07f25d5
+    hash: 99849d8492ca1d248df6d983251f0d69374e4f80
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 라우트 links/:id/accept|reject도 같은 쓰기 경로(토큰·Origin 검사)를 지난다. 화면은 HTML 문자열
-      없이 그린다.
+    note: ui/api.ts는 DocDetail 타입에 progress만 더했다. 서버 보안 규칙과 무관.
   src/web/ui/markdown.tsx:
     hash: 3065c53caecc095464c15ca5c2d52b47ac098147
     reviewed_at: 2026-12-19
@@ -198,11 +196,10 @@ DEC-021:
     note: 연결 제안·폴백 로직은 core(intent/linkProposals.ts, render/fallback.ts, api.ts)에 두고
       MCP·CLI·GUI 서버는 입출력만 바꾼다.
   src/core/api.ts:
-    hash: e470e4caa703d88e0815275437587f70c2196300
+    hash: b57e304d0ff174b9913e57f5951e16dc07271116
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 연결 제안·폴백 로직은 core(intent/linkProposals.ts, render/fallback.ts, api.ts)에 두고
-      MCP·CLI·GUI 서버는 입출력만 바꾼다.
+    note: progress 계산은 core getIntentDoc(milestoneRows)에 두고, GUI는 받은 값으로 버튼만 그린다.
   src/git/**:
     hash: 0b8ac6da70b1fa976d64b9077dec21d851277c6c
     reviewed_at: 2026-12-19
@@ -222,10 +219,10 @@ DEC-021:
     note: 연결 제안·폴백 로직은 core(intent/linkProposals.ts, render/fallback.ts, api.ts)에 두고
       MCP·CLI·GUI 서버는 입출력만 바꾼다.
   src/web/**:
-    hash: e95161c1e80a79ec9baad9e1a7725b54034eccb7
+    hash: 583d4114abfe70a5b2bce18030aa89212464a804
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: style.css의 용어 표시에서 밑줄만 뺐다. 로직 위치와 무관.
+    note: progress 계산은 core getIntentDoc(milestoneRows)에 두고, GUI는 받은 값으로 버튼만 그린다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
     hash: 26e669ecffd368177a26b85ea76625f747ff250e
@@ -310,10 +307,10 @@ DEC-032:
     note: 주제 페이지 구조는 그대로이고, Markdown 렌더러가 용어집에 있는 인라인 코드를 말로 바꿔 보일 뿐이다.
     confirmed_at: 2026-12-19
   src/web/ui/**:
-    hash: 6a97a78639e1ed3dedb28fba5e9d2de633c00f84
+    hash: 25ef87ce77157b9d684eea57f8fe552ebeb757b1
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 용어 표시 모양(밑줄 제거)만 바뀌었다. 위키 구조는 그대로.
+    note: 마일스톤 완료 버튼을 문서 페이지·작업 카드에 더했을 뿐 위키 구조는 그대로.
 DEC-035:
   src/core/watch.ts:
     hash: c7db4253a373229618abdf86ba74c590586f2118
@@ -326,10 +323,10 @@ DEC-035:
     reviewed_by: ai
     note: server.ts·ui/api.ts 변경은 라우트·타입 추가뿐이고 SSE 반영 방식은 그대로.
   src/web/ui/api.ts:
-    hash: 9d3c3a103662050a271b0c79bdc0af1af07f25d5
+    hash: 99849d8492ca1d248df6d983251f0d69374e4f80
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: server.ts·ui/api.ts 변경은 라우트·타입 추가뿐이고 SSE 반영 방식은 그대로.
+    note: ui/api.ts 타입만 바뀌었다. SSE 반영은 그대로(버튼 뒤 reload).
 DEC-037:
   src/core/db/schema.ts:
     hash: 86d123595473c84fecf93887bc42a7232a232f2b
@@ -489,12 +486,10 @@ DEC-049:
       fsx.ensureLine으로 더한다. escapeHtml을 report-frame에서 내보내 서버도 쓴다.
 DEC-050:
   src/core/api.ts#getIntentDoc:
-    hash: 94d4819924e09e91650e17822653fe2a610815d2
+    hash: be6993a898221755e9c2a540c342125e59ceb7f9
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: getIntentDoc은 retired도 '추적 안 함'으로 본다(ENDED_STATUSES). sync는 covers를 상태와
-      상관없이 그대로 저장한다.
-    confirmed_at: 2026-12-19
+    note: getIntentDoc는 마일스톤일 때 progress만 더 내려 준다. covers 표시 규칙은 그대로.
   src/core/db/schema.ts:
     hash: 86d123595473c84fecf93887bc42a7232a232f2b
     reviewed_at: 2026-12-19
@@ -513,11 +508,10 @@ DEC-051:
     note: searchDocs 정렬은 효력이 끝난 문서(retired 포함)를 뒤로 보낸다. 대체·거절을 뒤로 보내던 규칙의 확장이다.
     confirmed_at: 2026-12-19
   src/web/ui/main.tsx#DocPage:
-    hash: dbebacf71fc1941fa0d34bee3e35b01bfd6ef016
+    hash: 1dfb2192710297376247cea998b27ef4f570390f
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: DocPage는 연결 요약에 drift 배지만 더했고 목록 정렬·대체 문서 처리는 그대로
-    confirmed_at: 2026-12-19
+    note: DocPage에 완료 확인 안내·버튼만 더했다. 목록 정렬·거르기와 무관.
   src/web/ui/main.tsx#statusMatch:
     hash: f1f95fea8a68c09ac2de8045f3a8c5e2bacec930
     reviewed_at: 2026-12-18
@@ -957,10 +951,10 @@ DEC-083:
     hash: f7e86367b0aeedc78eaa59364f3e5d941a1d5c5b
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx:
-    hash: d236efd28ddb8b1869456e0bf8b0e61437b45212
+    hash: 2418810a8ca028ea6c5571735b8c0bead02c7870
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 검토 탭에 연결 제안 섹션, 홈 카드·검토할 것에 수를 더했다. 탭 구성·홈 3개 규칙은 그대로.
+    note: 탭 구성은 그대로. 검토 탭의 완료 확인도 MilestoneConfirm으로 그대로 남는다.
   src/web/ui/main.tsx#HOME_SHOWN:
     hash: c40a3a362f0d4d8dda0257b98f20e4222823c1be
     reviewed_at: 2026-12-19
@@ -1117,10 +1111,10 @@ DEC-092:
     reviewed_by: ai
     note: 새 GUI 동작은 파일 경로를 받지 않는 POST뿐이고 요청 검사·경로 검사는 그대로.
   src/web/ui/main.tsx:
-    hash: d236efd28ddb8b1869456e0bf8b0e61437b45212
+    hash: 2418810a8ca028ea6c5571735b8c0bead02c7870
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 GUI 동작은 파일 경로를 받지 않는 POST뿐이고 요청 검사·경로 검사는 그대로.
+    note: 새 버튼은 기존 milestones/:id/confirm POST를 쓴다. 보안 경로 변경 없음.
   src/web/ui/markdown.tsx:
     hash: 3065c53caecc095464c15ca5c2d52b47ac098147
     reviewed_at: 2026-12-19
@@ -1415,6 +1409,13 @@ DEC-104:
   src/web/ui/markdown.tsx#TermText:
     hash: 6bbcf4ded3077ee1a21c8da906d6fff60a440e3f
     reviewed_at: 2026-12-19
+DEC-105:
+  src/web/ui/main.tsx#MilestoneConfirm:
+    hash: 8105abba07fbbd535f275da8ca0943ff21f42de6
+    reviewed_at: 2026-12-19
+  src/web/ui/main.tsx#ProposalActions:
+    hash: 3a2782d6d1cdd1b2af2c781b333462137c770fd2
+    reviewed_at: 2026-12-19
 GOAL-003:
   src/core/code/**:
     hash: ef01ad2e0127072d4ecd3e6ac3d3418851c849de
@@ -1424,11 +1425,10 @@ GOAL-003:
       목표에 맞다.
 GOAL-004:
   src/core/api.ts:
-    hash: e470e4caa703d88e0815275437587f70c2196300
+    hash: b57e304d0ff174b9913e57f5951e16dc07271116
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 연결 제안은 MCP(wiki_propose_link)·CLI(accept/reject LINK)·GUI(검토 탭)가 같은 core
-      함수와 link-proposals.yaml을 본다.
+    note: 문서 상세의 progress는 core milestoneRows와 같은 값이라 AI(brief)와 GUI가 같은 데이터를 본다.
 NOGO-001:
   src/core/search.ts:
     hash: 544918890b8e0c5a17fa67278764aa722dbb56aa
@@ -1467,11 +1467,10 @@ TOPIC-001:
     note: 새 모듈(linkProposals.ts, fallback.ts)과 MCP 도구·CLI·GUI 추가는
       TOPIC-003·004·009·013에 서술했고 전체 구조 설명은 그대로 맞다.
   src/core/api.ts:
-    hash: e470e4caa703d88e0815275437587f70c2196300
+    hash: b57e304d0ff174b9913e57f5951e16dc07271116
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 모듈(linkProposals.ts, fallback.ts)과 MCP 도구·CLI·GUI 추가는
-      TOPIC-003·004·009·013에 서술했고 전체 구조 설명은 그대로 맞다.
+    note: 구조 변화 없음(core 함수 필드 하나, 문구 하나, UI 컴포넌트 하나). 서술은 TOPIC-013에 적었다.
   src/core/fsx.ts:
     hash: a66d89c076eeaa241ce083312b874ddcc0e98ad6
     reviewed_at: 2026-12-19
@@ -1491,17 +1490,15 @@ TOPIC-001:
     note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
       범위 안이다.
   src/core/i18n/en.ts:
-    hash: c580be1503584fe059019f6ddd397aa72c1c930f
+    hash: 46f1e153123f39ac5fc0ca1ea88e672fb94c8bfa
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 모듈(linkProposals.ts, fallback.ts)과 MCP 도구·CLI·GUI 추가는
-      TOPIC-003·004·009·013에 서술했고 전체 구조 설명은 그대로 맞다.
+    note: i18n 문구 단어만 바뀌었다. 구조 변화 없음.
   src/core/i18n/ko.ts:
-    hash: fdc488db50a143c60d4ca585255191c684cc58a4
+    hash: 32ad6247306ed2a9dcd25279f78c1a5afd039c06
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 모듈(linkProposals.ts, fallback.ts)과 MCP 도구·CLI·GUI 추가는
-      TOPIC-003·004·009·013에 서술했고 전체 구조 설명은 그대로 맞다.
+    note: i18n 문구 단어만 바뀌었다. 구조 변화 없음.
   src/core/wiki/page.ts#git:
     hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
     reviewed_at: 2026-12-19
@@ -1542,11 +1539,10 @@ TOPIC-001:
     note: 새 모듈(linkProposals.ts, fallback.ts)과 MCP 도구·CLI·GUI 추가는
       TOPIC-003·004·009·013에 서술했고 전체 구조 설명은 그대로 맞다.
   src/web/ui/main.tsx:
-    hash: d236efd28ddb8b1869456e0bf8b0e61437b45212
+    hash: 2418810a8ca028ea6c5571735b8c0bead02c7870
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 모듈(linkProposals.ts, fallback.ts)과 MCP 도구·CLI·GUI 추가는
-      TOPIC-003·004·009·013에 서술했고 전체 구조 설명은 그대로 맞다.
+    note: 구조 변화 없음(core 함수 필드 하나, 문구 하나, UI 컴포넌트 하나). 서술은 TOPIC-013에 적었다.
 TOPIC-002:
   .gitignore:
     hash: 2137749b2b0c0ae9f17ce4252e9ac8c322e81838
@@ -1687,16 +1683,16 @@ TOPIC-003:
     reviewed_by: ai
     note: 기록 항목에 AI 기록 되돌리기가 사람 판단으로 돌아간다는 것을 적었다. 새 시험은 그 동작을 본다.
   test/core/lifecycle/reconfirm.test.ts:
-    hash: db0db3c65ad9641691c013d061cd6ff5ed8fa56d
+    hash: f20e27cdb4a459ba805b01ba8be375b73e599ca8
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 기록 항목에 AI 기록 되돌리기가 사람 판단으로 돌아간다는 것을 적었다. 새 시험은 그 동작을 본다.
+    note: 재확인 시험은 기록 문구 기대값만 kept (user)로 맞췄다. 시험 내용·서술은 그대로.
 TOPIC-004:
   src/core/api.ts:
-    hash: e470e4caa703d88e0815275437587f70c2196300
+    hash: b57e304d0ff174b9913e57f5951e16dc07271116
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 연결 대상 절에 wiki_propose_link로 covers를 바꾸는 방법을 적었다.
+    note: 연결·stale 로직은 바뀌지 않았다.
   src/core/fsx.ts#updateFile:
     hash: 3389b0655d1c50d24c2eb1bf81dd70716ce83cea
     reviewed_at: 2026-12-19
@@ -1869,10 +1865,10 @@ TOPIC-008:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
   src/web/ui/main.tsx:
-    hash: d236efd28ddb8b1869456e0bf8b0e61437b45212
+    hash: 2418810a8ca028ea6c5571735b8c0bead02c7870
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: server.ts·main.tsx 변경(연결 제안 라우트·영역)은 TOPIC-013에 적었고 GUI 서버 설명은 그대로 맞다.
+    note: 검토 탭 서술은 그대로 맞다. 다른 화면의 완료 버튼은 TOPIC-013에 적었다.
   src/web/ui/markdown.tsx:
     hash: 3065c53caecc095464c15ca5c2d52b47ac098147
     reviewed_at: 2026-12-19
@@ -1889,11 +1885,10 @@ TOPIC-009:
     note: MCP 표에 wiki_propose_link, CLI에 LINK-NNN accept/reject, 설치되는 것에 AI 지시 파일(파일
       폴백)을 적었다.
   src/core/api.ts:
-    hash: e470e4caa703d88e0815275437587f70c2196300
+    hash: b57e304d0ff174b9913e57f5951e16dc07271116
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: MCP 표에 wiki_propose_link, CLI에 LINK-NNN accept/reject, 설치되는 것에 AI 지시 파일(파일
-      폴백)을 적었다.
+    note: MCP·CLI는 바뀌지 않았다.
   src/core/glossary/glossary.ts:
     hash: 7c84e1d9e76160f18e0b52bb282b03f53b66cf03
     reviewed_at: 2026-12-19
@@ -2073,10 +2068,10 @@ TOPIC-016:
     hash: 6d093a27d8b99fe6bddf143b4f1db379781382f8
     reviewed_at: 2026-12-19
   src/web/ui/api.ts:
-    hash: 9d3c3a103662050a271b0c79bdc0af1af07f25d5
+    hash: 99849d8492ca1d248df6d983251f0d69374e4f80
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: ui/api.ts·main.tsx 변경은 타입·검토 탭 영역뿐이고 앱·허브 동작은 그대로.
+    note: 앱·허브와 무관한 문서 페이지·작업 탭 변경.
   src/web/ui/hub.tsx:
     hash: 3be8eedd428e62ff7bff7124b30a771fa6a99b25
     reviewed_at: 2026-12-19
@@ -2084,7 +2079,7 @@ TOPIC-016:
     note: dev 재시작 문단에 dev가 아닌 재시작은 토큰만 다시 받고 다른 프로젝트면 새로 고친다는 것을 적었다. 허브 화면은 공통
       format·ProjectItem을 쓸 뿐 동작이 같다.
   src/web/ui/main.tsx:
-    hash: d236efd28ddb8b1869456e0bf8b0e61437b45212
+    hash: 2418810a8ca028ea6c5571735b8c0bead02c7870
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: ui/api.ts·main.tsx 변경은 타입·검토 탭 영역뿐이고 앱·허브 동작은 그대로.
+    note: 앱·허브와 무관한 문서 페이지·작업 탭 변경.
