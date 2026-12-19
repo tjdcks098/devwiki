@@ -35,6 +35,11 @@ export function isWikiRoot(root: string): boolean {
 
 const registryFile = () => join(devwikiHome(), 'projects.json');
 
+/** 허브 서버의 접근 기록. 허브는 프로젝트 밖이라 사용자 전체 폴더에 둔다 */
+export function hubAccessLogFile(): string {
+  return join(devwikiHome(), 'access.log');
+}
+
 /** 같은 프로젝트인지 비교할 열쇠. Windows 경로는 대소문자를 가리지 않는다 */
 export function rootKey(root: string): string {
   const abs = resolve(root);

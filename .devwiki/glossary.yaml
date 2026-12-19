@@ -10,6 +10,9 @@ acceptIntentDoc:
 acceptLinkProposal:
   term: 연결 제안 승인
   def: 사람이 연결 제안을 승인해 문서의 covers를 바꾸고 기준점을 옮긴다.
+accessKind:
+  term: 접근 기록 종류 판정
+  def: 요청이 거절(401·403)·쓰기(GET 외)·화면 열기 중 무엇인지, 남기지 않을 요청인지 가린다.
 acquireRunLock:
   term: 실행 잠금
   def: 실행기가 한 번에 하나만 돌도록 run.lock에 pid를 쓰는 함수. 잠근 프로세스가 죽었으면 넘겨받는다.
@@ -28,6 +31,9 @@ aiReconfirm:
 aiResolutions:
   term: AI 해소 목록
   def: AI가 해소했고 사람이 아직 확인하지 않은 검토 기록. 주요 코드에 걸린 것만 고를 수 있다.
+appendAccessLog:
+  term: 접근 기록 쓰기
+  def: access.log에 터미널과 같은 줄 하나를 더한다. 1MiB를 넘으면 지금 파일을 .1로 넘기고, 쓰기 실패는 삼킨다.
 Applicability:
   term: 영역 판단
   def: 결정이 새 영역에 적용되는지(적용·예외)에 대한 판단.
@@ -76,6 +82,9 @@ claudeProvider:
 closeRequest:
   term: 요청 닫기
   def: 요청을 완료나 보류로 닫고 메모와 바뀐 파일을 남긴다.
+CODE_SCAN_INTERVAL_MS:
+  term: 코드 확인 간격
+  def: GUI 서버가 보는 화면이 있는 동안 코드 전체를 다시 확인하는 간격(1분).
 codeNameChecker:
   term: 코드 이름 확인기
   def: 문서 본문의 백틱 이름이 지금 코드에 있는지 색인 심볼, 코드 글자의 이름 사슬, 타입 정의 범위, 모듈 파일 순으로 찾는다. 처음
@@ -194,6 +203,10 @@ findUsages:
 FORMAT:
   term: 위키 형식 판 묶음
   def: 이 프로세스의 색인 규칙·추출기·DB 스키마 판. .devwiki/format.yaml에 적힌 값보다 하나라도 낮으면 옛 판이다.
+formatAccessLine:
+  term: 요청 한 줄 만들기
+  def: "serve·hub 터미널과 access.log가 같이 쓰는 요청 한 줄: 시각·상태·method·경로·걸린 ms·Host와 있으면
+    출처·거절 이유."
 fromTop:
   term: 루트 기준 경로로
   def: git이 낸 저장소 최상위 기준 경로를 위키 루트 기준으로 바꾼다. 루트 밖이면 없음.
@@ -203,6 +216,9 @@ getCallNeighbors:
 getGlossary:
   term: 용어집 보기
   def: 용어집 항목과 각 코드 이름이 맞는 심볼 자리.
+getLanguageSettings:
+  term: 언어 설정 보기
+  def: 설정 화면에 보일 설정값, 지금 쓰는 언어, 그리고 환경 변수 DEVWIKI_LANG이 덮고 있으면 그 값을 돌려준다.
 getLlmSettings:
   term: 실행기 설정 보기
   def: 실행기를 켰는지, 모델·effort, 보관한 키 상태(끝 4자리·보관 방식)를 돌려준다. 키 값은 내보내지 않는다.
@@ -241,6 +257,9 @@ hookCommand:
   term: hook 명령
   def: Claude Code 설정에 적는 DevWiki hook 실행 명령. 런처로 실행 중이면 런처를 --hook으로 부르고, 아니면 지금
     판의 hook 진입 파일을 부른다.
+hubAccessLogFile:
+  term: 허브 접근 기록 파일
+  def: 허브 서버의 접근 기록 경로. 허브는 프로젝트 밖이라 사용자 전체 폴더(~/.devwiki-hub/access.log)에 둔다.
 hubCli:
   term: 앱 CLI
   def: 사람이 앱을 띄운 CLI. 허브·다른 프로젝트 서버를 이것으로 띄워 고정본 판에 묶이지 않게 한다.
@@ -278,10 +297,20 @@ isIndexExcluded:
   term: 색인 제외 확인
   def: 경로가 마지막 색인의 제외 목록(설정 exclude, 파일 폴백의 지시 파일)에 걸렸는지 본다. 색인에 없는 파일이 지워진 것인지
     제외된 것인지 가른다.
+isLoggedRequest:
+  term: 남길 요청 판정
+  def: "터미널·access.log에 남길 요청인가: API(SSE 빼고)와 화면 열기, 그리고 어느 경로든 거절. 정적 파일은 남기지 않는다."
+isLoopbackHost:
+  term: 이 PC 주소 판정
+  def: 요청 Host의 이름이 localhost나 127.0.0.1인지 본다. 포트는 보지 않아 SSH 포워딩으로 다른 로컬 포트에서 붙어도
+    받고, 다른 도메인 이름(DNS 바꿔치기)은 거절한다.
 isManifest:
   term: manifest 판정
   def: 경로가 패키지 목록에 영향을 주는 파일(package.json, pnpm-workspace.yaml, tsconfig,
     Cargo.toml)인지 본다. 이 파일이 바뀌어야 패키지를 다시 읽는다.
+isSameOrigin:
+  term: 같은 출처 판정
+  def: 쓰기 요청의 Origin이 있으면 요청 Host와 같은 출처인지 본다. 같은 PC의 다른 포트 페이지가 보낸 쓰기도 막는다.
 isWikiRoot:
   term: 위키 루트 판정
   def: init이 만든 설정 파일이 있으면 DevWiki 프로젝트로 본다.
@@ -307,6 +336,10 @@ lineDiff:
 LinkProposals:
   term: 연결 제안 목록
   def: 검토 탭에서 연결 제안의 더함·뺌과 이유를 보고 승인·거절하는 영역.
+listFiles:
+  term: 색인 대상 파일 나열
+  def: 색인할 파일 목록을 만든다. git 저장소면 git ls-files로 받아 .gitignore를 따르고, 아니면 폴더를 직접 돌며 설정
+    exclude만 적용한다.
 listLlmModels:
   term: 고를 수 있는 모델 목록
   def: 보관한 인증으로 모델을 조회하고(요금 없음), 안 되면 제공자가 아는 목록과 실패 이유를 돌려준다.
@@ -358,6 +391,9 @@ nextId:
 nextTask:
   term: 다음 작업 꺼내기
   def: 큐에서 다음에 처리할 작업을 고른다. 초기 적재를 먼저 내고, 묶음으로 보낸 작업은 건너뛴다.
+noteAccessReason:
+  term: 거절 이유 적기
+  def: 거절 응답을 보내기 전에 부른다. 그 이유(forbidden host 등)가 접근 기록에 함께 남는다.
 npmPackages:
   term: npm 패키지 인식
   def: package.json·워크스페이스 설정·pnpm-workspace.yaml로 npm 패키지를, tsconfig로 경로 별칭을 읽는
@@ -418,6 +454,9 @@ postCommitBlock:
   term: post-commit 블록
   def: git post-commit hook에 넣는 DevWiki 부분. 커밋 뒤 백그라운드로 색인을 갱신하고, 런처로 실행 중이면 런처를
     부른다.
+prepareAccessLog:
+  term: 접근 기록 준비
+  def: GUI 서버를 띄울 때 위키 .gitignore에 access.log* 줄을 더하고(못 해도 계속) 기록 파일 경로를 돌려준다.
 projectGuiPort:
   term: GUI 포트
   def: 프로젝트의 GUI 포트. 설정이 없으면 경로로 정해 늘 같은 포트를 쓴다.
@@ -442,6 +481,9 @@ pushAfterShell:
 PushContext:
   term: push 문맥
   def: "push 판단에 필요한 것: 경로, 색인 DB, 번역, 모드, 세션, 시각."
+readGuiAccessLog:
+  term: 접근 기록 읽기
+  def: 프로젝트 GUI 서버나 허브의 접근 기록에서 최근 줄을 읽는다. 넘긴 파일(.1)부터 이어 읽는다.
 readPackages:
   term: 패키지 읽기
   def: 생태계마다 패키지 인식 훅을 불러 패키지·별칭·읽기 오류를 모은다. 한 생태계가 실패해도 나머지는 계속한다.
@@ -451,6 +493,9 @@ realInside:
 rebaseApproval:
   term: 기준점 옮기기
   def: 사람이 승인한 연결 변경을 반영한 뒤 승인 기준점을 지금 내용으로 다시 잡는다.
+RefreshButton:
+  term: 코드 다시 확인 버튼
+  def: 상단 막대의 ↻ 버튼. 서버가 1분마다 하는 코드 확인을 지금 한 번 하게 하고, 바뀐 파일 수를 알림으로 보인다.
 refreshWiki:
   term: 위키 갱신
   def: 코드 색인과 의도 문서 동기화를 차례로 해서 연결·stale을 최신으로 만든다. 경로를 주면 그 파일만 본다.
@@ -555,6 +600,10 @@ serialId:
 SessionState:
   term: 세션 상태
   def: "세션마다 기억하는 것: 보여준 문서, 바꾼 파일, 알린 연결, 시작 시각 등."
+setLanguage:
+  term: 언어 바꾸기
+  def: 이 프로젝트의 언어(auto·ko·en)를 config.yaml에 쓰고, 이 프로세스의 문구도 바로 바꾼다. 이미 떠 있는 다른
+    프로세스는 다시 띄워야 바뀐다.
 setLlmModel:
   term: 실행기 모델·effort 정하기
   def: 이 프로젝트 설정의 llm.model·llm.effort를 바꾼다. 빈 모델은 제공자 기본으로 되돌린다.
@@ -629,6 +678,10 @@ termsNotInCode:
 topicTreeOf:
   term: 주제 목차
   def: 주제 페이지를 상위 주제로 엮은 목차 트리.
+trackAccess:
+  term: 접근 기록 걸기
+  def: GUI 서버·허브가 요청마다 맨 먼저 부른다. 응답이 끝나면 남길 요청을 걸린 시간과 함께 한 줄로 access.log에 쓰고
+    터미널에도 찍는다.
 unknownCodeNameWarnings:
   term: 코드에 없는 이름 경고
   def: 대체·거절·폐기되지 않은 문서마다 본문 백틱 이름 중 지금 코드에서 찾지 못한 것을 비슷한 이름과 함께 문서 경고로 만든다.
@@ -660,6 +713,9 @@ WatchToggle:
 Wiki:
   term: 위키 핸들
   def: "열린 프로젝트 위키 하나: 경로, 색인 DB, 설정, 번역 함수를 함께 든다. core의 모든 API가 받는다."
+wikiSignature:
+  term: 위키 지문
+  def: 문서·요청·설정·용어집 등 위키 파일과 연결 상태를 합친 해시. 서버 감시가 이 값이 달라질 때만 화면에 변경을 알린다.
 windowsPowerShellEnv:
   term: Windows PowerShell 환경
   def: powershell.exe(5.1)에 넘길 환경. 물려받은 PSModulePath를 빼서 PowerShell 7에서 실행해도 5.1이
@@ -673,6 +729,9 @@ workingChanges:
 workingSymbolCounts:
   term: 바뀐 심볼 수
   def: 커밋 전 변경 파일마다 더하고 고치고 지운 심볼 수.
+writeConfigSection:
+  term: 설정 한 절 쓰기
+  def: config.yaml에서 한 절(language·llm 등)만 바꿔 쓴다. 나머지 내용·주석·줄바꿈은 그대로 둔다.
 writeFallbackFile:
   term: 지시 파일 쓰기
   def: 파일의 표식 사이 구역만 바꾸고 나머지는 그대로 둔다. 없으면 만든다.

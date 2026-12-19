@@ -418,6 +418,13 @@ export interface RunEstimate {
   waitingBatches: number;
 }
 
+/** 언어 설정 (서버 LanguageSettings) */
+export interface LanguageSettings {
+  setting: 'auto' | 'ko' | 'en';
+  lang: 'ko' | 'en';
+  env?: 'ko' | 'en';
+}
+
 /** 설정 화면 (서버 LlmSettings). 키 값은 오지 않고 끝 4자리만 온다 */
 export interface LlmSettings {
   provider: string;

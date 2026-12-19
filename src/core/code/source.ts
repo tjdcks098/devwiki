@@ -1,6 +1,6 @@
 // 코드 화면의 소스 보기 (GUI). 인덱스에 있는 파일만, 저장소 안의 실제 파일만 읽는다.
-import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 
@@ -18,8 +18,13 @@ const realRoots = new Map<string, string>();
 /**
  * 저장소 안의 실제 경로. 링크를 따라 저장소 밖으로 나가거나 없는 파일이면 null이다.
  * 색인·소스 보기·검색·diff가 링크를 통해 밖 파일(비밀 등)을 읽지 않게 하는 공통 관문이다.
+ *
+ * dirs는 파일을 많이 훑는 한 번의 작업(색인 갱신) 동안 폴더의 실제 경로를 기억하는 곳이다. 주면 파일 자체가 링크가 아닐 때
+ * 부모 폴더의 실제 경로에 이름을 붙여 쓴다. 파일마다 경로 전체를 단계별 lstat으로 따라가면 파일 1만 3천 개에 3.7초가 걸렸다.
+ * 이때 이름 부분은 받은 그대로라 대소문자가 디스크와 다를 수 있다. 그 작업이 끝나면 버려, 오래 떠 있는 서버가 그사이 링크로
+ * 바뀐 폴더를 놓치지 않게 한다
  */
-export function realInside(root: string, path: string): string | null {
+export function realInside(root: string, path: string, dirs?: Map<string, string>): string | null {
   try {
     let realRoot = realRoots.get(root);
     if (realRoot === undefined) {
@@ -32,6 +37,16 @@ export function realInside(root: string, path: string): string | null {
     // 실제 경로를 찾기 전에 글자로 먼저 본다. UNC(\\host\share) 같은 바깥 경로를 realpath가 네트워크로 찾아가
     // 인증 정보를 보내거나 수십 초 멈추지 않게 하기 위해서다. Windows 경로는 대소문자를 가리지 않는다
     if (!(sep === '\\' ? abs.toLowerCase().startsWith(prefix.toLowerCase()) : abs.startsWith(prefix))) return null;
+    if (dirs && !lstatSync(abs).isSymbolicLink()) {
+      const dir = dirname(abs);
+      let realDir = dirs.get(dir);
+      if (realDir === undefined) {
+        realDir = realpathSync(dir);
+        dirs.set(dir, realDir);
+      }
+      const real = join(realDir, basename(abs));
+      return real.startsWith(prefix) ? real : null;
+    }
     const real = realpathSync(abs);
     return real.startsWith(prefix) ? real : null;
   } catch {

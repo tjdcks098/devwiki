@@ -5,9 +5,9 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, refreshWiki, resolveStaleLinks, runTasks, writeIntentDoc, writeWikiReport } from '../../src/core/api.ts';
-import { startServer } from '../../src/web/server.ts';
-import { setupFixtureWiki } from '../helpers.ts';
+import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, readGuiAccessLog, refreshWiki, resolveStaleLinks, runTasks, writeIntentDoc, writeWikiReport } from '../../src/core/api.ts';
+import { accessKind, isLoggedRequest, isLoopbackHost, isSameOrigin, startServer, type ServeOptions } from '../../src/web/server.ts';
+import { runCli, setupFixtureWiki } from '../helpers.ts';
 
 interface Res {
   status: number;
@@ -30,13 +30,13 @@ function call(port: number, method: string, path: string, headers: Record<string
   });
 }
 
-async function serve() {
+async function serve(extra: Partial<ServeOptions> = {}) {
   const { root, wiki } = setupFixtureWiki();
   await refreshWiki(wiki);
   const accepted = writeIntentDoc(wiki, { type: 'decision', title: 'Auth is required', body: '## Decision\n\nCheck tokens.', covers: ['src/auth/**'] });
   acceptIntentDoc(wiki, accepted.id);
   const proposal = writeIntentDoc(wiki, { type: 'goal', title: 'Fast startup' });
-  const handle = await startServer(wiki, { port: 0 });
+  const handle = await startServer(wiki, { port: 0, ...extra });
   after(() => handle.close());
   const port = Number(new URL(handle.url).port);
   const write = (path: string, body: unknown = {}) => call(port, 'POST', path, { 'x-devwiki-token': handle.token, 'content-type': 'application/json' }, body);
@@ -105,7 +105,8 @@ test('쓰기 API는 토큰이 있어야 하고, 승인·거절·stale 해소·�
 test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 한다', async () => {
   const { port, wiki, root, write, accepted } = await serve();
   appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const extra = 1;\n');
-  await refreshWiki(wiki);
+  // 서버는 코드 확인을 미루므로(deferCodeScan) 코드 변경을 색인하는 것은 명시한다
+  await refreshWiki(wiki, { scanCode: true });
   resolveStaleLinks(wiki, accepted, { reviewer: 'ai', note: 'still checks tokens' });
 
   const todo = (await call(port, 'GET', '/api/todo')).json() as { ai: { docId: string; target: string; note: string }[] };
@@ -134,7 +135,7 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
   assert.deepEqual(((await call(port, 'GET', '/api/todo')).json() as { ai: unknown[] }).ai, []);
 
   appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const more = 2;\n');
-  await refreshWiki(wiki);
+  await refreshWiki(wiki, { scanCode: true });
   resolveStaleLinks(wiki, accepted, { reviewer: 'ai', note: 'again' });
   assert.equal((await write('/api/reviews/reopen', { docId: accepted, target: 'src/auth/**' })).status, 200);
   const reopened = (await call(port, 'GET', '/api/todo')).json() as { stale: { target: string }[] };
@@ -143,10 +144,10 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
   // 묶음: 사람은 보이는 대상만 한 요청으로 해소하고, AI 해소 여러 개는 한 요청으로 되돌린다
   const two = writeIntentDoc(wiki, { type: 'decision', title: 'Two areas', body: '## Decision\n\nBoth.', covers: ['src/auth/**', 'src/util/**'] }).id;
   acceptIntentDoc(wiki, two);
-  await refreshWiki(wiki);
+  await refreshWiki(wiki, { scanCode: true });
   appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const evenMore = 3;\n');
   appendFileSync(join(root, 'src', 'util', 'helpers.ts'), '\nexport const evenMore = 3;\n');
-  await refreshWiki(wiki);
+  await refreshWiki(wiki, { scanCode: true });
   const staleOf = async (id: string) => ((await call(port, 'GET', '/api/todo')).json() as { stale: { docId: string; target: string }[] }).stale.filter(s => s.docId === id).map(s => s.target);
   assert.deepEqual(await staleOf(two), ['src/auth/**', 'src/util/**']);
   assert.equal((await write(`/api/docs/${two}/resolve`, { targets: ['src/auth/**'] })).json()['resolved'], 1);
@@ -157,7 +158,7 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
 
   resolveStaleLinks(wiki, two, { reviewer: 'ai', note: 'checked' });
   appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const evenMoreMore = 4;\n');
-  await refreshWiki(wiki);
+  await refreshWiki(wiki, { scanCode: true });
   resolveStaleLinks(wiki, two, { reviewer: 'ai', note: 'checked' });
   const keys = [{ docId: two, target: 'src/auth/**' }, { docId: two, target: 'src/util/**' }];
   const bad = await write('/api/reviews/reopen', { items: [...keys, { docId: two, target: 'src/nope/**' }] });
@@ -236,6 +237,19 @@ test('다른 사이트에서 온 요청과 다른 Host로 온 요청은 거부�
   const same = await call(port, 'POST', `/api/docs/${proposal}/accept`, { origin: `http://127.0.0.1:${port}`, 'x-devwiki-token': handle.token });
   assert.equal(same.status, 200, '같은 출처는 통과');
   assert.equal((await call(port, 'GET', '/api/overview', { host: `localhost:${port}` })).status, 200, 'localhost 이름도 허용');
+  // SSH 포워딩은 로컬 포트를 서버와 다르게 잡을 수 있다: 이름이 루프백이면 포트와 상관없이 받는다
+  assert.equal((await call(port, 'GET', '/api/overview', { host: 'localhost:17900' })).status, 200, '포워딩한 다른 포트');
+  const otherLocal = await call(port, 'POST', `/api/docs/${proposal}/accept`, { host: 'localhost:17900', origin: 'http://localhost:8080', 'x-devwiki-token': handle.token });
+  assert.equal(otherLocal.status, 403, '같은 PC의 다른 포트 페이지가 보낸 쓰기는 거절');
+});
+
+test('Host는 루프백 이름만(포트 무관), 쓰기 Origin은 요청 Host와 같은 출처만 받는다', () => {
+  for (const ok of ['127.0.0.1:7900', 'localhost:17900', 'LOCALHOST:1', 'localhost']) assert.ok(isLoopbackHost(ok), ok);
+  for (const bad of [undefined, '', 'evil.test', 'evil.test:7900', 'localhost.evil.test:7900', '127.0.0.1.nip.io:7900', '127.0.0.2:7900', '[::1]:7900']) assert.ok(!isLoopbackHost(bad), String(bad));
+  assert.ok(isSameOrigin(undefined, 'localhost:17900'), 'Origin 없음(브라우저 아님)');
+  assert.ok(isSameOrigin('http://localhost:17900', 'localhost:17900'));
+  assert.ok(!isSameOrigin('http://localhost:8080', 'localhost:17900'));
+  assert.ok(!isSameOrigin('http://127.0.0.1:17900', 'localhost:17900'), '이름이 다르면 다른 출처');
 });
 
 test('정적 파일은 빌드 폴더 밖으로 나가지 못하고, 첫 페이지에 토큰을 심는다', async () => {
@@ -432,4 +446,86 @@ test('보고서: 목록·상세 API와, 앱과 분리된 CSP로 가둔 본문 �
   assert.ok(!frame.body.includes('devwiki-token'), '토큰을 심지 않는다');
   assert.equal((await call(port, 'GET', '/reports/..%2Fconfig.yaml')).status, 404);
   assert.equal((await call(port, 'POST', '/reports/RPT-001')).status, 405);
+});
+
+test('API·화면 열기·거절 요청은 걸린 시간과 함께 터미널(log)과 access.log에 같은 줄로 남고, SSE·정적 파일은 남지 않는다', async () => {
+  const lines: string[] = [];
+  const { root, port, handle, proposal } = await serve({ log: line => lines.push(line) });
+  assert.match(readFileSync(join(root, '.devwiki', '.gitignore'), 'utf8'), /^access\.log\*$/m);
+  await call(port, 'GET', '/api/overview?x=1', { host: 'localhost:17900' });
+  await call(port, 'GET', '/api/overview', { host: 'evil.test:7900' });
+  await call(port, 'POST', `/api/docs/${proposal}/accept`, { 'x-devwiki-token': 'wrong' });
+  await call(port, 'POST', `/api/docs/${proposal}/accept`, { host: 'localhost:17900', origin: 'http://localhost:17900', 'x-devwiki-token': handle.token });
+  await call(port, 'GET', '/favicon.ico');
+  const page = await call(port, 'GET', '/', { 'sec-fetch-site': 'none' });
+  await new Promise(r => setTimeout(r, 50));
+  const stamp = String.raw`\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}`;
+  const expected = [
+    new RegExp(`^${stamp}  200 GET /api/overview \\d+ms  host=localhost:17900$`),
+    new RegExp(`^${stamp}  403 GET /api/overview \\d+ms  host=evil.test:7900 \\(forbidden host\\)$`),
+    new RegExp(`^${stamp}  403 POST /api/docs/${proposal}/accept \\d+ms  host=127.0.0.1:${port} \\(missing or wrong token\\)$`),
+    new RegExp(`^${stamp}  200 POST /api/docs/${proposal}/accept \\d+ms  host=localhost:17900 origin=http://localhost:17900$`),
+    ...(page.status === 200 ? [new RegExp(`^${stamp}  200 GET / \\d+ms  host=127.0.0.1:${port} site=none$`)] : []),
+  ];
+  assert.equal(lines.length, expected.length, lines.join('\n'));
+  expected.forEach((re, i) => assert.match(lines[i]!, re));
+  assert.deepEqual(readGuiAccessLog(root, 50), lines, '파일에도 같은 줄');
+
+  const cli = runCli(['access', '--root', root, '--limit', '2']);
+  assert.equal(cli.code, 0, cli.stderr);
+  assert.deepEqual(cli.stdout.trim().split('\n'), lines.slice(-2));
+  assert.equal(runCli(['access', '--root', root, '--limit', '0']).code, 2);
+});
+
+test('터미널·파일에 남길 요청: API(SSE 빼고)·화면 열기·어디든 거절, 정적 파일은 아니다', () => {
+  assert.deepEqual(['/api/overview', '/api/docs/X/accept', '/', '/docs/DEC-001'].map(p => isLoggedRequest('GET', 200, p)), [true, true, true, true]);
+  assert.deepEqual(['/api/events', '/assets/index-abc.js', '/files/a.png', '/reports/RPT-001', '/favicon.ico'].map(p => isLoggedRequest('GET', 200, p)), [false, false, false, false, false]);
+  assert.equal(isLoggedRequest('GET', 403, '/assets/x.js'), true);
+  assert.equal(isLoggedRequest('POST', 400, '/api/docs/X/accept'), true);
+});
+
+test('화면 열기는 확장자 없는 화면 주소와 .html만, API·파일·보고서 본문·assets는 아니다', () => {
+  assert.deepEqual(['/', '/docs/DEC-001', '/hub.html'].map(p => accessKind('GET', 200, p)), ['page', 'page', 'page']);
+  assert.deepEqual(['/api/overview', '/files/a.png', '/reports/RPT-001', '/assets/index-abc.js', '/favicon.ico'].map(p => accessKind('GET', 200, p)), [undefined, undefined, undefined, undefined, undefined]);
+  assert.equal(accessKind('GET', 404, '/nope'), undefined);
+  assert.equal(accessKind('GET', 403, '/api/overview'), 'reject');
+  assert.equal(accessKind('POST', 400, '/api/docs/X/accept'), 'write');
+});
+
+test('언어 설정은 config.yaml language에 쓰고 이 서버의 문구도 바로 바꾸며, 모르는 값은 거절한다', async () => {
+  const { root, port, write } = await serve();
+  assert.equal((await call(port, 'GET', '/api/settings/language')).json()['setting'], 'auto');
+  const changed = await write('/api/settings/language', { language: 'ko' });
+  assert.equal(changed.status, 200);
+  assert.equal(changed.json()['setting'], 'ko');
+  assert.match(readFileSync(join(root, '.devwiki', 'config.yaml'), 'utf8'), /^language: ko$/m);
+  if (process.env['DEVWIKI_LANG'] === undefined) assert.equal((await call(port, 'GET', '/api/messages')).json()['lang'], 'ko');
+  const bad = await write('/api/settings/language', { language: 'fr' });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json()['key'], 'settings.badLanguage');
+});
+
+test('GUI 서버는 요청마다 코드 전체를 확인하지 않고, 새로고침(POST /api/refresh)에서 확인해 바뀐 파일 수를 준다', async () => {
+  const { port, wiki, root, write } = await serve();
+  assert.equal(wiki.deferCodeScan, true);
+  const hashOf = () => wiki.db.get<{ hash: string }>('SELECT hash FROM files WHERE path = ?', 'src/auth/service.ts')?.hash;
+  const before = hashOf();
+  appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const later = 2;\n');
+  assert.equal((await call(port, 'GET', '/api/overview')).status, 200);
+  assert.equal(hashOf(), before, '읽기 요청은 코드를 다시 확인하지 않는다');
+  assert.equal((await call(port, 'POST', '/api/refresh')).status, 403, '토큰 없음');
+  const refreshed = await write('/api/refresh', {});
+  assert.equal(refreshed.status, 200);
+  assert.equal(refreshed.json()['changed'], 1);
+  assert.notEqual(hashOf(), before);
+  assert.equal((await write('/api/refresh', {})).json()['changed'], 0);
+});
+
+test('코드 확인을 미뤄도 GUI 조작(승인)은 바로 반영된다: 새로고침 없이 다음 읽기가 승인된 문서를 준다', async () => {
+  const { port, write, proposal } = await serve();
+  assert.equal((await call(port, 'GET', `/api/docs/${proposal}`)).json()['status'], 'proposed');
+  assert.equal((await write(`/api/docs/${proposal}/accept`)).status, 200);
+  assert.equal((await call(port, 'GET', `/api/docs/${proposal}`)).json()['status'], 'accepted');
+  const list = (await call(port, 'GET', '/api/docs')).json() as unknown as { id: string; status: string }[];
+  assert.equal(list.find(d => d.id === proposal)?.status, 'accepted', '목록에서도 바로');
 });

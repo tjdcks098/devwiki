@@ -99,12 +99,13 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const unreadable: string[] = [];
   const touched: { path: string; size: number; mtimeMs: number; text: boolean }[] = [];
   let parsers: Parsers | undefined;
+  const realDirs = new Map<string, string>();
 
   for (const path of candidates) {
     let stat;
     try {
       // 링크(중간 디렉터리의 junction 포함)를 따라 저장소 밖으로 나가는 파일은 없는 파일처럼 다룬다
-      if (realInside(root, path) === null) throw new Error('outside');
+      if (realInside(root, path, realDirs) === null) throw new Error('outside');
       stat = statSync(join(root, path));
       // 서브모듈처럼 목록에 디렉터리가 섞여 오면 파일이 아니다
       if (!stat.isFile()) throw new Error('not a file');

@@ -101,4 +101,10 @@ export async function main(argv: string[]): Promise<number> {
   }
 }
 
+// `devwiki update | head -1`처럼 받는 쪽이 먼저 닫히면 출력 쓰기가 EPIPE로 실패해 처리되지 않은 오류로 죽는다.
+// 더 읽을 쪽이 없으니 조용히 끝낸다
+process.stdout.on('error', e => {
+  if ((e as NodeJS.ErrnoException).code === 'EPIPE') process.exit(process.exitCode ?? 0);
+  throw e;
+});
 process.exitCode = await main(process.argv.slice(2));

@@ -79,6 +79,27 @@ test('중간 디렉터리가 저장소 밖을 가리키는 링크(junction)여�
   assert.equal(wiki.db.get("SELECT 1 AS x FROM symbols WHERE name = 'leakedSecretFn'"), undefined);
 });
 
+test('폴더 실제 경로를 기억하는 모드도 밖을 가리키는 파일 링크·폴더 링크는 null, 저장소 안 파일은 실제 경로를 준다', t => {
+  const root = tempDir();
+  const outside = mkdtempSync(join(tmpdir(), 'devwiki-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'secret.ts'), 'x');
+  writeFileSync(join(root, 'in.ts'), 'x');
+  try {
+    symlinkSync(join(outside, 'secret.ts'), join(root, 'out.ts'), 'file');
+    symlinkSync(outside, join(root, 'ext'), 'junction');
+  } catch {
+    t.skip('이 환경은 링크를 만들 수 없다');
+    return;
+  }
+  const dirs = new Map<string, string>();
+  assert.equal(realInside(root, 'out.ts', dirs), null);
+  assert.equal(realInside(root, 'ext/secret.ts', dirs), null);
+  assert.equal(realInside(root, 'ext/secret.ts', dirs), null, '기억한 폴더로 다시 물어도');
+  assert.equal(realInside(root, 'in.ts', dirs), realInside(root, 'in.ts'));
+  assert.equal(realInside(root, 'none.ts', dirs), null, '없는 파일');
+});
+
 test('UNC·다른 드라이브 경로는 실제 경로를 찾기 전에 글자로 거른다 (네트워크 접속 없이 바로 null)', { skip: process.platform !== 'win32' && 'Windows 전용' }, () => {
   const root = tempDir();
   for (const p of ['\\\\192.0.2.1\\s\\x.ts', '//192.0.2.1/s/x.ts', '\\\\?\\UNC\\192.0.2.1\\s\\x.ts']) {

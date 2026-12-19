@@ -6,3 +6,4 @@ reports/
 *.lock
 *.tmp
 tasks.yaml
+access.log*

@@ -10,6 +10,12 @@ import { fileURLToPath } from 'node:url';
 import {
   CROWDED_SYMBOL_DOCS,
   acceptIntentDoc,
+  appendAccessLog,
+  formatAccessLine,
+  getLanguageSettings,
+  setLanguage,
+  prepareAccessLog,
+  type AccessKind,
   closeUserRequest,
   confirmApprovalEdit,
   confirmWikiMilestone,
@@ -84,8 +90,10 @@ import {
   reopenUserRequest,
   searchCodeNames,
   searchIntentDocs,
+  refreshWiki,
   resolveStaleLinks,
   watchWiki,
+  type RefreshResult,
   type Wiki,
   acceptLinkProposal,
   rejectLinkProposal,
@@ -98,6 +106,8 @@ import { escapeHtml, REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts
 // src/web/와 dist/web/ 모두 두 단계 위가 패키지 루트다.
 export const STATIC_DIR = fileURLToPath(new URL('../../web-dist/', import.meta.url));
 const MAX_BODY = 64 * 1024;
+/** GUI 서버가 코드 전체를 다시 확인하는 간격. 사용자가 1분으로 정했다 (DEC-137 제안) */
+export const CODE_SCAN_INTERVAL_MS = 60_000;
 export const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -117,6 +127,8 @@ const IMAGE_TYPES: Record<string, string> = {
 export interface ServeOptions {
   port: number;
   host?: string;
+  /** 요청 한 줄을 받을 곳 (devwiki serve를 실행한 터미널). 런처·허브가 띄운 서버는 출력을 버린다 */
+  log?: (line: string) => void;
   /** 보는 화면(SSE 연결)이 하나도 없는 채로 이만큼 지나면 onIdle을 부른다. 런처가 띄운 서버만 쓴다 */
   idleExitMs?: number;
   onIdle?: () => void;
@@ -163,12 +175,86 @@ export interface ServeHandle {
   close(): Promise<void>;
 }
 
+/**
+ * 이 PC 안의 주소로 온 요청인가(DNS 바꿔치기 막기). 이름만 보고 포트는 보지 않는다:
+ * SSH 포워딩은 로컬 포트를 서버와 다르게 잡을 수 있고, 서버는 127.0.0.1에만 열려 있어 포트는 이미 정해져 있다
+ */
+export function isLoopbackHost(host: string | undefined): boolean {
+  return /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(host ?? '');
+}
+
+/** 쓰기 요청의 Origin: 있으면 요청을 받은 주소(Host)와 같은 출처여야 한다 (같은 PC의 다른 포트 페이지도 막는다) */
+export function isSameOrigin(origin: string | undefined, host: string | undefined): boolean {
+  return origin === undefined || origin.replace(/^https?:\/\//, '').toLowerCase() === (host ?? '').toLowerCase();
+}
+
 export class HttpError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
   }
+}
+
+const accessReasons = new WeakMap<ServerResponse, string>();
+
+/** 거절 응답을 보내기 전에 부른다. 접근 기록에 거절 이유로 남는다 */
+export function noteAccessReason(res: ServerResponse, reason: string): void {
+  accessReasons.set(res, reason);
+}
+
+/**
+ * 접근 기록에 남길 요청인가: 거절(401·403), 쓰기(GET 외), 화면 열기(API·저장소 파일·보고서 본문이 아니고 확장자 없는 주소나 .html).
+ * 읽기 API·정적 파일(assets)·SSE는 남기지 않는다. 응답 헤더는 writeHead로 보내면 읽을 수 없어 요청 경로로 가린다
+ */
+export function accessKind(method: string, status: number, path: string): AccessKind | undefined {
+  if (status === 401 || status === 403) return 'reject';
+  if (method !== 'GET' && method !== 'HEAD') return 'write';
+  if (status === 200 && !/^\/(api|files|reports)\//.test(path) && (!/\.[A-Za-z0-9]+$/.test(path) || path.endsWith('.html'))) return 'page';
+  return undefined;
+}
+
+const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max) : s);
+
+/** 터미널에 찍을 요청인가: API(SSE 연결 빼고)와 화면 열기, 그리고 어디든 거절. 정적 파일(assets·이미지)은 찍지 않는다 */
+export function isLoggedRequest(method: string, status: number, path: string): boolean {
+  if (status === 401 || status === 403) return true;
+  if (path === '/api/events') return false;
+  return path.startsWith('/api/') || accessKind(method, status, path) === 'page';
+}
+
+/**
+ * 응답이 끝나면 남길 요청(isLoggedRequest)을 한 줄로 접근 기록 파일에 쓰고, log가 있으면 터미널에도 같은 줄을 찍는다.
+ * GUI 서버와 허브가 요청마다 맨 먼저 부른다
+ */
+export function trackAccess(req: IncomingMessage, res: ServerResponse, file: string, log?: (line: string) => void): void {
+  const started = performance.now();
+  res.once('finish', () => {
+    let path = '?';
+    try {
+      path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    } catch {
+      // 경로를 읽지 못해도 거절은 남긴다
+    }
+    const method = req.method ?? '';
+    if (!isLoggedRequest(method, res.statusCode, path)) return;
+    const h = req.headers;
+    const site = h['sec-fetch-site'];
+    const reason = accessReasons.get(res);
+    const line = formatAccessLine({
+      ts: new Date().toISOString(),
+      method,
+      path: clip(path, 300),
+      status: res.statusCode,
+      host: clip(h.host ?? '', 100),
+      ms: Math.round(performance.now() - started),
+      ...(h.origin !== undefined && { origin: clip(h.origin, 100) }),
+      ...(typeof site === 'string' && { site: clip(site, 20) }),
+      ...(reason !== undefined && { reason }),
+    });
+    appendAccessLog(file, line);
+    log?.(line);
+  });
 }
 
 /** GUI가 쓰는 메시지(gui.*)만 현재 언어로 내려준다 (DEC-010). */
@@ -201,7 +287,9 @@ const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : und
 export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHandle> {
   const host = options.host ?? '127.0.0.1';
   const token = randomBytes(24).toString('hex');
-  let allowedHosts: Set<string> = new Set();
+  const accessFile = prepareAccessLog(wiki);
+  // 코드 전체 확인은 요청마다 하지 않고, 보는 화면이 있는 동안 CODE_SCAN_INTERVAL_MS마다와 새로고침 버튼으로 한다
+  wiki.deferCodeScan = true;
 
   /**
    * 실행기 (MS-003): 몇 분 걸릴 수 있어 요청은 바로 돌려주고, 화면은 진행 상태를 물어 본다.
@@ -274,6 +362,17 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       if (!provider) throw new HttpError(400, 'provider required');
       setLlmProvider(wiki, provider, 'gui');
       return getLlmSettings(wiki);
+    }
+    // 새로고침 버튼: 코드 전체를 지금 다시 확인한다. 주기 확인이 돌고 있으면 그 뒤에 한 번 더 한다(그 확인이 방금 고친 파일을 지나쳤을 수 있다)
+    if (resource === 'refresh' && !id) {
+      await scanning?.catch(() => undefined);
+      const r = await scanCode();
+      return { changed: r.code.changed, removed: r.code.removed, scanned: r.code.scanned, durationMs: r.code.durationMs };
+    }
+    if (resource === 'settings' && id === 'language') {
+      const language = str(body['language']);
+      if (!language) throw new HttpError(400, 'language required');
+      return setLanguage(wiki, language, 'gui');
     }
     if (resource === 'settings' && id === 'model') {
       const model = body['model'];
@@ -502,6 +601,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'tasks' && id === 'estimate') return estimateRun(wiki);
     if (resource === 'settings' && !id) return getLlmSettings(wiki);
+    if (resource === 'settings' && id === 'language') return getLanguageSettings(wiki);
     if (resource === 'settings' && id === 'models') return listLlmModels(wiki);
     if (resource === 'tasks' && id === 'run') return taskRun;
     if (resource === 'tasks') {
@@ -536,6 +636,25 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   const broadcast = (chunk: string) => {
     for (const res of listeners) res.write(chunk);
   };
+  // 코드 전체 확인: 한 번에 하나만 돈다. 바뀐 파일이 있으면 열린 화면에 알린다(색인 파일만 바뀌면 위키 지문은 그대로라 감시가 못 잡는다)
+  let scanning: Promise<RefreshResult> | undefined;
+  let lastScan = 0;
+  const scanCode = (): Promise<RefreshResult> => {
+    scanning ??= refreshWiki(wiki, { scanCode: true })
+      .then(r => {
+        lastScan = Date.now();
+        if (r.code.changed + r.code.removed > 0) broadcast('event: change\ndata: {}\n\n');
+        return r;
+      })
+      .finally(() => {
+        scanning = undefined;
+      });
+    return scanning;
+  };
+  const scanTimer = setInterval(() => {
+    if (listeners.size > 0) scanCode().catch(() => undefined);
+  }, CODE_SCAN_INTERVAL_MS);
+  scanTimer.unref();
   // 화면이 하나도 없으면 유휴 타이머를 돌린다. 새로 고침은 끊겼다 바로 다시 이어지므로 타이머가 곧 취소된다.
   let idle: NodeJS.Timeout | undefined;
   const armIdle = () => {
@@ -558,6 +677,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     res.write('retry: 2000\n\n');
     listeners.add(res);
     clearTimeout(idle);
+    // 화면이 없던 동안 확인을 쉬었으면, 붙자마자 한 번 확인한다
+    if (Date.now() - lastScan > CODE_SCAN_INTERVAL_MS) setImmediate(() => scanCode().catch(() => undefined));
     if (!stopWatching) {
       stopWatching = watchWiki(wiki, () => broadcast('event: change\ndata: {}\n\n'));
       // 연결이 오래 조용하면 중간에서 끊길 수 있어 주석 줄을 흘려 보낸다.
@@ -648,9 +769,10 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   const isPageRoute = (path: string) => !/^\/(api|files|reports)\//.test(path);
 
   const server = createServer(async (req, res) => {
+    trackAccess(req, res, accessFile, options.log);
     try {
       // DNS rebinding 방지: 이 서버의 주소로 들어온 요청만 받는다.
-      if (!allowedHosts.has(req.headers.host ?? '')) throw new HttpError(403, 'forbidden host');
+      if (!isLoopbackHost(req.headers.host)) throw new HttpError(403, 'forbidden host');
       const url = new URL(req.url ?? '/', 'http://localhost');
       // 다른 사이트의 페이지가 보낸 요청은 읽기도 받지 않는다 (이미지·스크립트로 읽기 API·파일을 부르거나 사용 기록을 부풀리지 못하게).
       // 바깥에서 GUI 화면으로 옮겨 오는 이동만 받는다. 브라우저가 아닌 호출(헤더 없음)과 같은 사이트(허브의 다른 포트)는 그대로 받는다
@@ -675,12 +797,14 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       }
       // 쓰기 요청: 다른 사이트에서 보낸 요청(CSRF)을 막는다.
       const origin = req.headers.origin;
-      if (origin !== undefined && !allowedHosts.has(origin.replace(/^https?:\/\//, ''))) throw new HttpError(403, 'forbidden origin');
+      if (!isSameOrigin(origin, req.headers.host)) throw new HttpError(403, 'forbidden origin');
       if (req.headers['x-devwiki-token'] !== token) throw new HttpError(403, 'missing or wrong token');
       send(res, 200, await mutate(req.method ?? '', parts, req));
     } catch (e) {
-      if (e instanceof HttpError) send(res, e.status, { error: e.message });
-      else if (e instanceof DevWikiError) send(res, e.key === 'intent.notFound' || e.key === 'requests.notFound' || e.key === 'code.notFound' || e.key === 'workReport.notFound' ? 404 : 400, { error: e.format(wiki.t), key: e.key });
+      if (e instanceof HttpError) {
+        noteAccessReason(res, e.message);
+        send(res, e.status, { error: e.message });
+      } else if (e instanceof DevWikiError) send(res, e.key === 'intent.notFound' || e.key === 'requests.notFound' || e.key === 'code.notFound' || e.key === 'workReport.notFound' ? 404 : 400, { error: e.format(wiki.t), key: e.key });
       else send(res, 500, { error: (e as Error).message });
     }
   });
@@ -689,7 +813,6 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     server.once('error', reject);
     server.listen(options.port, host, () => {
       const { port } = server.address() as AddressInfo;
-      allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
       // 띄운 뒤 창이 한 번도 붙지 않아도 끝나게, 시작할 때부터 잰다
       armIdle();
       resolve({
@@ -702,6 +825,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
             listeners.clear();
             stopEvents();
             clearTimeout(idle);
+            clearInterval(scanTimer);
             server.close(() => done());
           }),
       });

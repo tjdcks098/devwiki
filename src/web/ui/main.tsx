@@ -33,6 +33,7 @@ import {
   type TaskView,
   type RunEstimate,
   type TaskRunState,
+  type LanguageSettings,
   type LlmSettings,
   type LlmModels,
   type CodeGapsView,
@@ -3966,6 +3967,34 @@ const typing = (el: EventTarget | null) =>
   (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName) || (el instanceof HTMLInputElement && !/^(checkbox|radio|button|submit|reset)$/.test(el.type)));
 
 /** 전역 단축키: ? 도움말, g+글자 탭 이동. 입력 중이거나 Ctrl·Alt·Meta를 같이 누르면 받지 않는다 */
+/**
+ * 코드 다시 확인: 서버는 코드 전체를 1분마다 뒤에서 확인한다. 사람이 에디터로 고친 것을 바로 보고 싶을 때 누른다.
+ * 바뀐 파일이 있으면 서버가 변경 알림을 보내 열린 화면이 다시 불러온다
+ */
+function RefreshButton() {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => setNote(''), 4000);
+    return () => clearTimeout(timer);
+  }, [note]);
+  const run = () => {
+    setBusy(true);
+    post<{ changed: number; removed: number }>('refresh', {})
+      .then(r => setNote(t('gui.refresh.done', { count: r.changed + r.removed })), (e: Error) => setNote(e.message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <span class="refresh">
+      <button class="refresh-open" disabled={busy} title={t('gui.refresh.hint')} aria-label={t('gui.refresh.label')} onClick={run}>
+        {busy ? '…' : '↻'}
+      </button>
+      {note && <span class="refresh-note small" role="status">{note}</span>}
+    </span>
+  );
+}
+
 function Shortcuts() {
   const [open, setOpen] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
@@ -4337,6 +4366,7 @@ function SymbolTerm({ qualifiedName, name }: { qualifiedName: string; name: stri
 /** 설정 화면: 실행기 켜기·끄기와 API 키 보관. 키 값은 보내기만 하고 받아 오지 않으며, 보낸 뒤 입력칸을 비운다 */
 function SettingsPage() {
   const [s, setS] = useState<LlmSettings | null>(null);
+  const [language, setLanguage] = useState<LanguageSettings | null>(null);
   // at: 결과 문구를 그 동작을 누른 칸 아래에 보인다
   const [state, setState] = useState<{ busy: boolean; at?: string; error?: string; note?: string }>({ busy: false });
   const [consent, setConsent] = useState(false);
@@ -4348,7 +4378,15 @@ function SettingsPage() {
   useEffect(() => {
     reload().catch((e: Error) => setState({ busy: false, error: e.message }));
     loadModels();
+    get<LanguageSettings>('settings/language').then(setLanguage, () => undefined);
   }, []);
+  // 화면 문구는 처음 열 때 받아 오므로, 언어를 바꾸면 페이지를 새로 연다
+  const changeLanguage = (value: string) => {
+    setState({ busy: true, at: 'settings/language' });
+    post('settings/language', { language: value })
+      .then(() => location.reload())
+      .catch((e: Error) => setState({ busy: false, at: 'settings/language', error: e.message }));
+  };
   const act = (path: string, body: Record<string, unknown>, note?: (r: { model?: string }) => string) => {
     setState({ busy: true, at: path });
     post<{ model?: string }>(path, body)
@@ -4371,6 +4409,19 @@ function SettingsPage() {
   return (
     <div class="settings">
       <h1>{t('gui.settings.title')}</h1>
+      {language && (
+        <section class="card">
+          <h2>{t('gui.settings.language')}</h2>
+          <p class="muted small">{t('gui.settings.languageHint')}</p>
+          <select disabled={state.busy} value={language.setting} aria-label={t('gui.settings.language')} onChange={e => changeLanguage(e.currentTarget.value)}>
+            <option value="auto">{t('gui.settings.languageAuto')}</option>
+            <option value="ko">한국어</option>
+            <option value="en">English</option>
+          </select>
+          {language.env && <p class="small settings-warn">{t('gui.settings.languageEnv', { lang: language.env })}</p>}
+          {result('settings/language')}
+        </section>
+      )}
       <section class="card">
         <h2>{t('gui.settings.llm')}</h2>
         <p class="muted small">{t('gui.settings.llmHint')}</p>
@@ -4507,6 +4558,7 @@ function App() {
         {NAV.map(n => <a key={n.hash} href={n.hash} class={current === n.hash ? 'current' : ''}>{t(n.key)}</a>)}
         <Shortcuts />
         <SearchBox />
+        <RefreshButton />
         <a href="#/settings" class={current === '#/settings' ? 'nav-settings current' : 'nav-settings'} title={t('gui.settings.open')} aria-label={t('gui.settings.open')}>⚙</a>
       </nav>
       <main class={doc ? 'page wide' : 'page'}>{page}</main>

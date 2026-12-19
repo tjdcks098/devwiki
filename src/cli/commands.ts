@@ -41,6 +41,7 @@ import {
   queueInitTasks,
   type BootstrapPart,
   isWikiRoot,
+  readGuiAccessLog,
   listRequests,
   openWiki,
   refreshWiki,
@@ -511,7 +512,7 @@ const serveCommand: Command = {
     let handle;
     let onIdle = () => {};
     try {
-      handle = await startServer(wiki, { port, selfCli: SELF_CLI, ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}) });
+      handle = await startServer(wiki, { port, selfCli: SELF_CLI, log: line => ctx.out(line), ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}) });
     } catch (e) {
       wiki.close();
       if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
@@ -548,7 +549,7 @@ const hubCommand: Command = {
     let handle;
     let onIdle = () => {};
     try {
-      handle = await startHub({ port, selfCli: SELF_CLI, ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}) });
+      handle = await startHub({ port, selfCli: SELF_CLI, log: line => ctx.out(line), ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}) });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
         ctx.err(ctx.t('serve.portInUse', { port }));
@@ -590,6 +591,30 @@ const appCommand: Command = {
     const hub = await ensureHub(SELF_CLI);
     const how = openAppWindow(hub.url);
     ctx.out(ctx.t(how === 'app' ? 'app.opened' : how === 'browser' ? 'app.openedInBrowser' : 'app.noDisplay', { url: hub.url, port: new URL(hub.url).port }));
+    return EXIT.ok;
+  },
+};
+
+/** 접근 기록 시각은 이 PC의 시간대로 보인다 */
+const accessCommand: Command = {
+  name: 'access',
+  summary: 'cmd.access.summary',
+  options: { hub: { type: 'boolean' }, limit: { type: 'string' } },
+  optionHelp: ['cmd.access.opts'],
+  run: (ctx, values) => {
+    const limit = values['limit'] === undefined ? 50 : Number(values['limit']);
+    if (!(Number.isInteger(limit) && limit > 0)) {
+      ctx.err(ctx.t('access.badLimit', { value: String(values['limit']) }));
+      return EXIT.usage;
+    }
+    const hub = values['hub'] === true;
+    if (!hub && !isWikiRoot(ctx.root)) {
+      ctx.err(ctx.t('projects.notWiki', { root: ctx.root }));
+      return EXIT.usage;
+    }
+    const entries = readGuiAccessLog(hub ? undefined : ctx.root, limit);
+    if (entries.length === 0) ctx.out(ctx.t('access.empty'));
+    for (const line of entries) ctx.out(line);
     return EXIT.ok;
   },
 };
@@ -854,6 +879,7 @@ export const COMMANDS: readonly Command[] = [
   appCommand,
   hubCommand,
   projectsCommand,
+  accessCommand,
   logCommand,
   tasksCommand,
   llmCommand,

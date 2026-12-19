@@ -37,6 +37,8 @@ export interface WikiPaths {
   runLock: string;
   db: string;
   usageLog: string;
+  /** GUI 서버 접근 기록 (usage/access.ts, 커밋하지 않음) */
+  accessLog: string;
   sessions: string;
 }
 
@@ -59,6 +61,7 @@ export function wikiPaths(root: string): WikiPaths {
     runLock: join(dir, 'run.lock'),
     db: join(dir, 'index.db'),
     usageLog: join(dir, 'usage.log'),
+    accessLog: join(dir, 'access.log'),
     sessions: join(dir, 'sessions'),
   };
 }

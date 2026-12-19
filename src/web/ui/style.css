@@ -765,6 +765,10 @@ ul.plain.grep-lines > li { padding: 1px 0; border: none; }
 .request-file { margin: 4px 0 8px; padding: 6px 8px; border-left: 2px solid var(--border); }
 
 .keys-open { margin-left: 6px; width: 26px; height: 26px; padding: 0; border-radius: 50%; }
+.refresh-open { margin-left: 6px; width: 26px; height: 26px; padding: 0; border-radius: 50%; line-height: 1; }
+/* 알림은 막대 밖에 띄워, 나타날 때 상단 막대가 밀리지 않게 한다 */
+.refresh { position: relative; }
+.refresh-note { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; white-space: nowrap; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
 .keys-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 45%); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .keys { max-width: 460px; width: calc(100% - 32px); max-height: calc(100vh - 64px); overflow: auto; }
 .keys h2 { margin-top: 0; }

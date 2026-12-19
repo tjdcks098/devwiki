@@ -9,9 +9,9 @@ import { extname } from 'node:path';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
 import { createTranslator, resolveLang } from '../core/i18n/index.ts';
-import { findProject, unregisterProject } from '../core/api.ts';
+import { findProject, hubAccessLogFile, unregisterProject } from '../core/api.ts';
 import { describeProjects, openProject } from './launch.ts';
-import { HttpError, readJson, send, staticFile, TYPES, type ServeHandle } from './server.ts';
+import { HttpError, isLoopbackHost, isSameOrigin, noteAccessReason, readJson, send, staticFile, trackAccess, TYPES, type ServeHandle } from './server.ts';
 
 export interface HubOptions {
   port: number;
@@ -21,12 +21,14 @@ export interface HubOptions {
   onIdle?: () => void;
   /** 새 창으로 열 때 쓸 창. 기본은 앱 창 (테스트가 실제 창을 띄우지 않게 바꾼다) */
   openWindow?: (url: string) => void;
+  /** 요청 한 줄을 받을 곳 (devwiki hub를 실행한 터미널) */
+  log?: (line: string) => void;
 }
 
 export function startHub(options: HubOptions): Promise<ServeHandle> {
   const token = randomBytes(24).toString('hex');
   const t = createTranslator(resolveLang('auto'));
-  let allowedHosts = new Set<string>();
+  const accessFile = hubAccessLogFile();
 
 
   // 허브 화면이 하나도 없으면 유휴 타이머를 돌린다 (프로젝트 GUI 서버와 같은 방식)
@@ -42,8 +44,9 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
   }, 25_000);
 
   const server = createServer(async (req, res) => {
+    trackAccess(req, res, accessFile, options.log);
     try {
-      if (!allowedHosts.has(req.headers.host ?? '')) throw new HttpError(403, 'forbidden host');
+      if (!isLoopbackHost(req.headers.host)) throw new HttpError(403, 'forbidden host');
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
@@ -82,7 +85,7 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
       }
       if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
       const origin = req.headers.origin;
-      if (origin !== undefined && !allowedHosts.has(origin.replace(/^https?:\/\//, ''))) throw new HttpError(403, 'forbidden origin');
+      if (!isSameOrigin(origin, req.headers.host)) throw new HttpError(403, 'forbidden origin');
       if (req.headers['x-devwiki-token'] !== token) throw new HttpError(403, 'missing or wrong token');
       const body = await readJson(req);
       const project = typeof body['root'] === 'string' ? findProject(body['root']) : undefined;
@@ -91,8 +94,10 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
       if (path === 'remove') return send(res, 200, { removed: unregisterProject(project.root) });
       throw new HttpError(404, 'not found');
     } catch (e) {
-      if (e instanceof HttpError) send(res, e.status, { error: e.message });
-      else if (e instanceof DevWikiError) send(res, 400, { error: e.format(t), key: e.key });
+      if (e instanceof HttpError) {
+        noteAccessReason(res, e.message);
+        send(res, e.status, { error: e.message });
+      } else if (e instanceof DevWikiError) send(res, 400, { error: e.format(t), key: e.key });
       else send(res, 500, { error: (e as Error).message });
     }
   });
@@ -101,7 +106,6 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
     server.once('error', reject);
     server.listen(options.port, '127.0.0.1', () => {
       const { port } = server.address() as AddressInfo;
-      allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
       armIdle();
       resolve({
         url: `http://127.0.0.1:${port}/`,

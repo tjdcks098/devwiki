@@ -29,7 +29,7 @@ import { DEFAULT_CONFIG, LLM_EFFORTS, LLM_PROVIDERS, loadConfig, renderConfigTem
 import { Db } from './db/adapter.ts';
 import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
-import { createTranslator, resolveLang, type Lang, type Translate } from './i18n/index.ts';
+import { createTranslator, LANGS, resolveLang, type Lang, type LangSetting, type Translate } from './i18n/index.ts';
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
 import { aiResolutions, confirmResolutions, docWarnings, intentStatus, reopenResolutions, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
@@ -47,6 +47,7 @@ export {
   GUI_PORT_MAX,
   GUI_PORT_MIN,
   HUB_PORT,
+  hubAccessLogFile,
   hubCli,
   isWikiRoot,
   listProjects,
@@ -61,6 +62,9 @@ export { CROWDED_SYMBOL_DOCS, describeBroadCover, describeCoverIssue, type Broad
 export { windowsPowerShellEnv } from './llm/keystore.ts';
 export { activateVersion, currentVersion, installVersion, launcherEntry, RELEASE_REPO, versionCli, versionPaths, type InstallVersionResult, type VersionPaths } from './versions.ts';
 export { ensureLine, writeFileAtomic } from './fsx.ts';
+export { ACCESS_LOG_MAX_BYTES, appendAccessLog, formatAccessLine, readAccessLog, type AccessEntry, type AccessKind } from './usage/access.ts';
+import { readAccessLog, type AccessEntry } from './usage/access.ts';
+import { hubAccessLogFile } from './registry.ts';
 import { ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
@@ -110,12 +114,17 @@ export interface Wiki {
   lang: Lang;
   t: Translate;
   db: Db;
+  /**
+   * 코드 전체 확인을 요청마다 하지 않고 따로(주기적으로·버튼으로) 한다. GUI 서버가 켠다. 켜져 있으면 refreshWiki는
+   * 경로를 받지 않은 호출에서 코드 확인을 건너뛰고 문서만 맞춘다. 파일이 많은 저장소에서 페이지마다 몇 초씩 걸렸다
+   */
+  deferCodeScan?: boolean;
   close(): void;
 }
 
 /** 대상 프로젝트의 .gitignore와 무관하게 재생성 가능한 산출물이 커밋되지 않도록 .devwiki/ 안에 둔다. */
 // *.lock·*.tmp: 상태 파일을 저장하는 동안만 생기는 잠금·임시 파일 (DEC-093)
-const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'sessions/', 'reports/', 'tasks.yaml', '*.lock', '*.tmp', ''].join('\n');
+const WIKI_GITIGNORE = ['index.db', 'index.db-*', 'usage.log', 'access.log*', 'sessions/', 'reports/', 'tasks.yaml', '*.lock', '*.tmp', ''].join('\n');
 
 export interface SkeletonResult {
   created: string[];
@@ -198,11 +207,29 @@ export interface RefreshResult {
  * 코드 인덱스 갱신 → 의도 문서 동기화. stale 판정이 최신 코드 해시를 써야 하므로 이 순서를 지킨다.
  * 코드나 문서가 바뀌었을 때 인터페이스는 이 함수를 부른다.
  */
-export async function refreshWiki(wiki: Wiki, options: UpdateOptions = {}): Promise<RefreshResult> {
-  const code = await updateCodeIndex(wiki, options);
+export async function refreshWiki(wiki: Wiki, options: UpdateOptions & { scanCode?: boolean } = {}): Promise<RefreshResult> {
+  const deferred = wiki.deferCodeScan === true && options.paths === undefined && options.scanCode !== true;
+  const code = deferred ? skippedCodeScan(wiki) : await updateCodeIndex(wiki, options);
   // 코드가 안 바뀌었으면, 의도 문서도 그대로일 때 동기화를 건너뛴다 (매 hook의 고정 비용을 줄이기 위해).
   const codeChanged = code.changed + code.removed > 0;
   return { code, intent: syncIntent(intentCtx(wiki), options.now ?? new Date(), { codeChanged }) };
+}
+
+/** 코드 확인을 건너뛴 갱신의 요약: 바뀐 것 없음으로 둔다 */
+function skippedCodeScan(wiki: Wiki): UpdateSummary {
+  return {
+    full: false,
+    scanned: 0,
+    changed: 0,
+    removed: 0,
+    changedPaths: [],
+    removedPaths: [],
+    partial: [],
+    unreadable: [],
+    manifestErrors: [],
+    symbols: wiki.db.get<{ n: number }>('SELECT count(*) AS n FROM symbols')?.n ?? 0,
+    durationMs: 0,
+  };
 }
 
 /** 의도 문서만 다시 읽어 인덱스와 연결 상태를 갱신한다. */
@@ -1023,6 +1050,24 @@ const taskView = (x: Task): TaskView => ({
   createdAt: x.created_at,
 });
 
+/** GUI 접근 기록의 최근 limit줄. root를 주면 그 프로젝트 GUI 서버, 없으면 허브의 기록이다 (위키를 열지 않는다) */
+export function readGuiAccessLog(root: string | undefined, limit: number): string[] {
+  return readAccessLog(root === undefined ? hubAccessLogFile() : wikiPaths(root).accessLog, limit);
+}
+
+/**
+ * GUI 서버의 접근 기록 파일. 커밋하지 않게, 예전에 만든 위키에도 .gitignore 줄을 더한다.
+ * 줄을 더하지 못해도(읽기 전용, 더 새 판이 고친 위키) 서버는 띄운다
+ */
+export function prepareAccessLog(wiki: Wiki): string {
+  try {
+    ensureLine(wiki.paths.gitignore, 'access.log*');
+  } catch {
+    // 기록은 부가 기능이다
+  }
+  return wiki.paths.accessLog;
+}
+
 /** 큐 파일은 커밋하지 않는다. 골격을 만든 뒤에 생긴 줄이라, 예전에 만든 위키에도 처음 쓸 때 더한다 */
 function saveQueue(wiki: Wiki, tasks: readonly Task[]): void {
   ensureLine(wiki.paths.gitignore, 'tasks.yaml');
@@ -1421,6 +1466,32 @@ export function setLlmModel(wiki: Wiki, change: { model?: string; effort?: strin
   wiki.config.llm = next;
   writeConfigSection(wiki.paths.config, 'llm', next, wiki.t);
   logUsage(wiki.paths.usageLog, { type: 'llm.model', model: next.model, effort: next.effort, source });
+}
+
+/** 언어 설정 화면: 설정값(config.yaml language), 지금 쓰는 언어, 환경 변수 DEVWIKI_LANG이 덮고 있으면 그 값 */
+export interface LanguageSettings {
+  setting: LangSetting;
+  lang: Lang;
+  env?: Lang;
+}
+
+export function getLanguageSettings(wiki: Wiki): LanguageSettings {
+  const env = process.env['DEVWIKI_LANG'];
+  return { setting: wiki.config.language, lang: wiki.lang, ...((env === 'en' || env === 'ko') && { env }) };
+}
+
+/**
+ * 이 프로젝트의 언어(GUI·CLI·AI에게 보내는 글)를 바꾼다. config.yaml에 쓰고, 이 프로세스의 문구도 바로 바꾼다.
+ * 이미 떠 있는 다른 프로세스(MCP 서버 등)는 다시 띄워야 바뀐다
+ */
+export function setLanguage(wiki: Wiki, setting: string, source: 'cli' | 'gui'): LanguageSettings {
+  if (setting !== 'auto' && !(LANGS as readonly string[]).includes(setting)) throw new DevWikiError('settings.badLanguage', { value: setting, allowed: ['auto', ...LANGS].join(', ') });
+  wiki.config.language = setting as LangSetting;
+  writeConfigSection(wiki.paths.config, 'language', setting, wiki.t);
+  wiki.lang = resolveLang(wiki.config.language);
+  wiki.t = createTranslator(wiki.lang);
+  logUsage(wiki.paths.usageLog, { type: 'language', setting, source });
+  return getLanguageSettings(wiki);
 }
 
 /** 실행기 켜기·끄기. 이 프로젝트의 코드를 외부 API로 보내는 데 대한 동의라 사람이 고른다 (CLI·GUI 설정 화면) */
