@@ -5,6 +5,15 @@ import { toRepoRelative } from '../paths.ts';
 import { EXTRACTOR_VERSION, sha1, type ExtractedSymbol } from './extract.ts';
 import { extractSymbols, languageById } from './languages/index.ts';
 import { gitIgnored, isExcluded, listFiles } from './files.ts';
+
+/**
+ * 마지막 색인이 뺀 경로인지. 색인에 없는 까닭이 지워짐이 아니라 제외라는 것을 연결 판정이 알게 한다.
+ * 제외 목록은 설정(exclude)과 파일 폴백의 지시 파일을 합친 것이고, 색인할 때마다 meta에 적는다
+ */
+export function isIndexExcluded(db: Db, path: string): boolean {
+  const raw = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'index_exclude'")?.value;
+  return raw !== undefined && isExcluded(path, JSON.parse(raw) as string[]);
+}
 import { langOf, parseLangOf } from './lang.ts';
 import { isBinaryContent, realInside } from './source.ts';
 import { loadParsers, type Parsers } from './parser.ts';
@@ -157,6 +166,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     // 새 영역 판정의 기준: 첫 색인(도입·색인 재생성) 때 있던 디렉터리는 옛 영역이다 (DEC-084)
     if (changed.length) db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('dirs_baseline', ?)", now);
     db.run("INSERT INTO meta (key, value) VALUES ('last_update', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
+    db.run("INSERT INTO meta (key, value) VALUES ('index_exclude', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(ctx.exclude));
     if (full) {
       db.run("INSERT INTO meta (key, value) VALUES ('last_full_scan', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
       db.run("INSERT INTO meta (key, value) VALUES ('extractor_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(EXTRACTOR_VERSION));

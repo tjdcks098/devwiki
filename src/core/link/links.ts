@@ -3,6 +3,7 @@ import { isExcluded, literalPrefix, matchesPattern } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { similarTargets } from '../search.ts';
+import { isIndexExcluded } from '../code/indexer.ts';
 import { ACTIVE_STATUSES, coverScope, STRUCTURE_PREFIX, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import { bodyConstRefs, bodyCovers } from '../wiki/refs.ts';
 import type { Reviewer, Reviews } from './reviews.ts';
@@ -136,16 +137,19 @@ export function describeBroadCover(t: Translate, b: BroadCover): string {
 }
 
 /** 연결 대상이 지금 없는 이유. 무엇을 고쳐야 하는지 사람과 AI에게 알리는 데 쓴다 */
-export type MissingReason = 'noFile' | 'noMatch' | 'unsupported' | 'noSymbol';
+export type MissingReason = 'noFile' | 'noMatch' | 'unsupported' | 'noSymbol' | 'excluded';
 
 /** 대상이 있으면 null. 심볼을 읽지 못하는 언어의 파일에 건 심볼 연결은 'unsupported'다 (언제나 끊긴다) */
 export function missingReason(db: Db, cover: CoverTarget): { reason: MissingReason; lang: string | null } | null {
   if (targetHash(db, cover) !== null) return null;
   if (cover.kind === 'glob') return { reason: 'noMatch', lang: null };
-  if (cover.kind === 'structure') return { reason: coverScope(cover.kind, cover.key).isGlob ? 'noMatch' : 'noFile', lang: null };
+  if (cover.kind === 'structure') {
+    const scope = coverScope(cover.kind, cover.key);
+    return { reason: scope.isGlob ? 'noMatch' : isIndexExcluded(db, scope.path) ? 'excluded' : 'noFile', lang: null };
+  }
   const file = cover.kind === 'symbol' ? cover.key.split('#')[0]! : cover.key;
   const row = db.get<{ lang: string | null; parse_status: string }>('SELECT lang, parse_status FROM files WHERE path = ?', file);
-  if (!row) return { reason: 'noFile', lang: null };
+  if (!row) return { reason: isIndexExcluded(db, file) ? 'excluded' : 'noFile', lang: null };
   if (cover.kind === 'symbol' && row.parse_status === 'unsupported') return { reason: 'unsupported', lang: row.lang };
   return { reason: 'noSymbol', lang: null };
 }
@@ -165,7 +169,8 @@ export function coverIssue(db: Db, cover: CoverTarget): CoverIssue | null {
   const miss = missingReason(db, cover);
   if (!miss) return null;
   const candidates =
-    miss.reason === 'unsupported' ? [cover.key.split('#')[0]!]
+    miss.reason === 'excluded' ? []
+    : miss.reason === 'unsupported' ? [cover.key.split('#')[0]!]
     : cover.kind === 'structure' ? similarTargets(db, coverScope(cover.kind, cover.key).path).filter(c => !c.includes('#')).map(c => STRUCTURE_PREFIX + c)
     : similarTargets(db, cover.key);
   return { target: cover.key, ...miss, candidates };

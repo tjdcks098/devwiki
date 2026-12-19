@@ -6,6 +6,7 @@ import { BROAD_COVER_SYMBOLS, coversPath } from '../link/links.ts';
 import { ACTIVE_STATUSES, ENDED_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import type { DocWarning } from '../intent/parse.ts';
 import { dirOf, stemOf } from '../code/languages/paths.ts';
+import { isIndexExcluded } from '../code/indexer.ts';
 
 /** 펜스 코드 블록을 빈 줄로 바꾼 본문. 예시 코드 안의 [[..]]나 경로는 링크가 아니다. */
 export function stripFences(body: string): string {
@@ -117,6 +118,7 @@ export function extractCodeMentions(body: string, docPath: string): CodeMention[
  * '#' 뒤가 그 파일의 심볼 이름과 정확히 같으면 심볼 연결, 아니면(줄 번호 등) 파일 연결이다. 이름만으로 심볼을 추정하지 않는다.
  * 한 번 연결된 대상은 검토 기록(known: 이 문서의 reviews 키)이 기억한다. 그래서 파일이나 심볼이 지워져도 본문에 남아 있으면
  * 연결을 유지해 broken으로 드러낸다. 한 번도 연결된 적 없는 없는 경로(지난 일을 적은 경로 등)는 연결로 보지 않는다.
+ * 색인 제외 경로(설정 exclude, 파일 폴백의 지시 파일)는 연결된 적이 있어도 연결로 보지 않는다.
  */
 export function bodyCovers(db: Db, doc: IntentDoc, known: ReadonlySet<string> = new Set()): CoverTarget[] {
   if (doc.type !== 'topic') return [];
@@ -129,6 +131,8 @@ export function bodyCovers(db: Db, doc: IntentDoc, known: ReadonlySet<string> = 
       fileExists &&
       m.fragment !== null &&
       db.get<{ x: number }>('SELECT 1 AS x FROM symbols WHERE file = ? AND qualified_name = ? LIMIT 1', m.path, m.fragment) !== undefined;
+    // 색인에서 뺀 파일은 지워진 것이 아니다. 예전 연결 기록이 있어도 끊김으로 드러내지 않고 연결에서 뺀다
+    if (!fileExists && isIndexExcluded(db, m.path)) continue;
     if (symbolKey && (symbolExists || known.has(symbolKey))) add({ kind: 'symbol', key: symbolKey });
     else if (fileExists || known.has(m.path)) add({ kind: 'file', key: m.path });
   }

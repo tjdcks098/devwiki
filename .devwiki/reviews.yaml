@@ -21,11 +21,11 @@ DEC-004:
     reviewed_at: 2026-12-19
 DEC-005:
   src/core/link/links.ts:
-    hash: a633c00a2d344a0728870ce1d750a114ef4cbc86
+    hash: 639b546e8b10083ce7c2664f510a2741ef5efba9
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "links.ts에 구조 연결 해시·넓은 연결 판정을 더했다. 검토 기록은 여전히 reviews.yaml에 있고, 구조 연결은
-      structure: 접두어 키로 같은 파일에 기록된다."
+    note: links.ts는 끊김 이유에 excluded를 더했다. 검토 기록은 그대로 커밋되는 reviews.yaml에 있고, 제외된 본문
+      연결의 기록은 기존 정리(prune)로 지워진다.
   src/core/link/reviews.ts:
     hash: a893039dc6d3d7bbb675b7a78b439b3145dd441c
     reviewed_at: 2026-12-19
@@ -309,7 +309,7 @@ DEC-037:
     reviewed_by: ai
     note: model.ts에 covers 종류 하나(structure)를 더했다. 위키 기능 위치·links 출처 열 규칙은 그대로.
   structure:src/core/wiki/**:
-    hash: 048109b4ea44d4b6522d9bc2151952d19d4518ef
+    hash: 0052c05815b87ccf45fd53896117be7545d26c48
     reviewed_at: 2026-12-19
 DEC-038:
   src/core/wiki/page.ts#recentPages:
@@ -357,8 +357,10 @@ DEC-041:
     hash: 6a79487a7dcabd60685c71da3d8d8dba29deec02
     reviewed_at: 2026-12-18
   src/core/wiki/refs.ts#bodyCovers:
-    hash: 864381b81c38cb7a9c5ec5cc3648b727f482cee0
-    reviewed_at: 2026-12-18
+    hash: 3c0e48a0c28971628649eb9c0e42acaecc3097e1
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: bodyCovers는 제외 경로를 빼는 것만 바뀌었다. 주제 페이지를 막지 않고 알리는 동작과 brief 목차 순서는 그대로다.
 DEC-042:
   src/core/wiki/tree.ts#topicTree:
     hash: fa6eb99ed00b8aa2b260d0071b29d2482133462a
@@ -398,22 +400,20 @@ DEC-045:
     note: refs.ts 변경은 경고 계산을 건너뛰는 인자뿐이라 의도 문서에서 인덱스를 만드는 규칙(연결)은 바뀌지 않아
       INTENT_RULES_VERSION을 올리지 않았다.
   src/core/intent/sync.ts#INTENT_RULES_VERSION:
-    hash: cf17a257c6b1d6593a56810900c14c03d3e48508
+    hash: 92053fb180ebcfd8bbfd537e9ad6798b5aaa89fb
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: refs.ts에 주제 본문 넓은 링크 경고를 더했다. 경고는 상태 조회 때 계산하고 인덱스 결과는 바꾸지 않는다. 이번 작업의
-      covers 해석 변경으로 INTENT_RULES_VERSION은 이미 8로 올렸다.
+    note: refs.ts의 본문 연결 규칙을 바꿔 INTENT_RULES_VERSION을 8에서 9로 올렸다. 결정대로다.
   src/core/intent/sync.ts#syncIntent:
     hash: bcac082da08375b70bc149bbeeb538c4d779d7f8
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: syncIntent의 동기화 규칙은 그대로다(잠금·승인 기준점 추가뿐).
   src/core/wiki/refs.ts:
-    hash: 2eae10616ea97f97427f6e1b7dfc88f2dc1564fc
+    hash: f92c47d991064b697c55b854007cca3c2d74ecef
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: refs.ts에 주제 본문 넓은 링크 경고를 더했다. 경고는 상태 조회 때 계산하고 인덱스 결과는 바꾸지 않는다. 이번 작업의
-      covers 해석 변경으로 INTENT_RULES_VERSION은 이미 8로 올렸다.
+    note: refs.ts의 본문 연결 규칙을 바꿔 INTENT_RULES_VERSION을 8에서 9로 올렸다. 결정대로다.
 DEC-046:
   src/core/intent/parse.ts:
     hash: 06d3ddd6a34eaab0fc757244652680b12a04f637
@@ -459,10 +459,10 @@ DEC-050:
     reviewed_by: ai
     note: schema.ts의 표·열은 그대로라 검토 화면 표시와 무관하다(migrate 잠금만 바뀜).
   src/core/intent/sync.ts:
-    hash: 34badfe44e67ab5c53076683358a077f10d64a7e
+    hash: 12c6da2b4a628529100896a1beb3aac06dcddae5
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: sync.ts docWarnings에 본문 넓은 링크 경고를 더했을 뿐 covers 표시 규칙과 무관.
+    note: sync.ts는 INTENT_RULES_VERSION 값만 올렸다. covers 표시 규칙은 바뀌지 않았다.
 DEC-051:
   src/core/search.ts#searchDocs:
     hash: 4830756c044aea7ef57359714b538dc9d4dc5e42
@@ -525,17 +525,17 @@ DEC-054:
       같은 방식(알리고 저장)이라 결정과 맞다."
     confirmed_at: 2026-12-19
   src/core/link/links.ts#coverIssue:
-    hash: bbecbad5bad0fc7cbeedbc3151e04d27679c43d5
+    hash: 267bfd37cf1357ef3686305c4da493858d3a08a0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "구조 연결도 대상이 없으면 이유(noMatch/noFile)와 structure: 후보를 알리고, 적은 대로 저장한다. 넓은 연결도
-      같은 방식(알리고 저장)이라 결정과 맞다."
+    note: missingReason에 excluded 이유를 더했고 coverIssue는 그 경우 후보를 비운다. 적은 대로 저장하고 이유와
+      후보로 알리는 결정과 맞다(이유 하나가 늘었을 뿐).
   src/core/link/links.ts#missingReason:
-    hash: 6f1d0ca6a4eca01dd1acdde3eba02ce7b612d819
+    hash: a6da56870f65c4ceb279c08ffe963d2dcc5878ee
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: "구조 연결도 대상이 없으면 이유(noMatch/noFile)와 structure: 후보를 알리고, 적은 대로 저장한다. 넓은 연결도
-      같은 방식(알리고 저장)이라 결정과 맞다."
+    note: missingReason에 excluded 이유를 더했고 coverIssue는 그 경우 후보를 비운다. 적은 대로 저장하고 이유와
+      후보로 알리는 결정과 맞다(이유 하나가 늘었을 뿐).
   src/mcp/server.ts:
     hash: b93af0f32b3e56fc057cb12abaea62a972c5a5b0
     reviewed_at: 2026-12-19
@@ -543,10 +543,10 @@ DEC-054:
     note: 모르는 칸만 거부하고 covers 값 검사는 그대로라, 없는 대상은 여전히 이유·후보와 함께 적은 대로 저장한다.
 DEC-055:
   src/core/link/links.ts#coverIssue:
-    hash: bbecbad5bad0fc7cbeedbc3151e04d27679c43d5
+    hash: 267bfd37cf1357ef3686305c4da493858d3a08a0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: coverIssue에 구조 연결 후보 계산을 더했을 뿐 알림 자리는 그대로.
+    note: coverIssue가 excluded 이유를 낼 수 있게 됐다. 편집 뒤 알림이 같은 판정을 쓰는 구조는 그대로다.
   src/core/push/push.ts#brokenLinksFor:
     hash: 0716a3a25e7166f7e8c541af7867b00a12388e4f
     reviewed_at: 2026-12-18
@@ -1008,11 +1008,11 @@ DEC-090:
     note: 새 언어 지원 파일 재파싱(forced)은 그대로다. 파싱할 때 import 대상도 담고, 경로 대소문자를 디스크 기준으로 맞추는
       것이 더해졌다.
   src/core/code/indexer.ts#updateIndex:
-    hash: f07cb92c432855e1394d32e76651213c6f960844
+    hash: 6d6e4ef19a3a0001ccfa36e19e05892be436e0eb
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 새 언어 지원 파일 재파싱(forced)은 그대로다. 파싱할 때 import 대상도 담고, 경로 대소문자를 디스크 기준으로 맞추는
-      것이 더해졌다.
+    note: updateIndex는 트랜잭션 안에서 meta.index_exclude를 한 줄 더 적을 뿐이다. 언어 지원이 생긴 파일 재파싱은
+      바뀌지 않았다.
 DEC-091:
   src/core/config/index.ts:
     hash: c3030a8c4e4e4fd5a6fdd2c4f0ae943db0a4d405
@@ -1059,10 +1059,10 @@ DEC-093:
     hash: 7b2b00630d272fc2e73205ee40f6125071c6f324
     reviewed_at: 2026-12-19
   src/core/intent/sync.ts:
-    hash: 34badfe44e67ab5c53076683358a077f10d64a7e
+    hash: 12c6da2b4a628529100896a1beb3aac06dcddae5
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: sync.ts 변경은 경고 목록 합치기뿐이고 파일 쓰기·잠금과 무관.
+    note: sync.ts는 INTENT_RULES_VERSION 값만 올렸다. 원자적 쓰기·잠금은 바뀌지 않았다.
   src/core/lifecycle/reconfirm.ts#locked:
     hash: 233efd5697e309b2a452d502aa7ba134f78ffcef
     reviewed_at: 2026-12-19
@@ -1128,10 +1128,10 @@ DEC-097:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: f07cb92c432855e1394d32e76651213c6f960844
+    hash: 6d6e4ef19a3a0001ccfa36e19e05892be436e0eb
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 파일 단위 오류 격리·20MiB 상한·마이그레이션 잠금은 그대로다. 받은 경로의 대소문자 맞추기와 import 대상 담기가 더해졌다.
+    note: updateIndex는 meta.index_exclude만 더 적는다. 읽기 실패·큰 파일 처리와 마이그레이션 잠금은 바뀌지 않았다.
   src/core/db/schema.ts#migrate:
     hash: 602d16e841797092b7371a4c022580f82421c945
     reviewed_at: 2026-12-19
@@ -1143,8 +1143,10 @@ DEC-098:
     hash: b08d743cde96e26954fa61df9bf9b15cd72e9c51
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: f07cb92c432855e1394d32e76651213c6f960844
+    hash: 6d6e4ef19a3a0001ccfa36e19e05892be436e0eb
     reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: updateIndex는 meta.index_exclude만 더 적는다. imports 표와 조회 방식은 바뀌지 않았다.
   src/core/code/languages/types.ts:
     hash: 18e3082746b5c5885a5154137ad49262ce83cbcd
     reviewed_at: 2026-12-19
@@ -1471,6 +1473,22 @@ DEC-110:
   src/core/tasks/queue.ts#nextTask:
     hash: d9a065bdf3b7b3f04d16ca3b529be2c89f5cee44
     reviewed_at: 2026-12-19
+DEC-111:
+  src/core/code/indexer.ts#isIndexExcluded:
+    hash: 1f5e8e15a5f0939b3aef1e07d31a28542de0a549
+    reviewed_at: 2026-12-19
+  src/core/intent/sync.ts#INTENT_RULES_VERSION:
+    hash: 92053fb180ebcfd8bbfd537e9ad6798b5aaa89fb
+    reviewed_at: 2026-12-19
+  src/core/link/links.ts#coverIssue:
+    hash: 267bfd37cf1357ef3686305c4da493858d3a08a0
+    reviewed_at: 2026-12-19
+  src/core/link/links.ts#missingReason:
+    hash: a6da56870f65c4ceb279c08ffe963d2dcc5878ee
+    reviewed_at: 2026-12-19
+  src/core/wiki/refs.ts#bodyCovers:
+    hash: 3c0e48a0c28971628649eb9c0e42acaecc3097e1
+    reviewed_at: 2026-12-19
 GOAL-003:
   structure:src/core/code/**:
     hash: da36afe12e7128dbcf9f4385361187cbaed9c335
@@ -1533,17 +1551,15 @@ TOPIC-001:
     note: 구조 서술은 그대로 맞다. 새 파일 src/core/ids.ts(일련번호)와 fsx.ensureLine은 core 공통 도우미로 서술
       범위 안이다.
   src/core/i18n/en.ts:
-    hash: 8a4b0eca28317cf13ac31e1d1dda88102d27b701
+    hash: 35b00ce0d6a280430ed0aa1d6904374081ebcace
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: commands.ts(tasks run)·i18n(실행기 문구)·server.ts(실행기 경로)가 바뀌었다. AI 작업 큐와 설명
-      항목에 실행기·LlmProvider·llm.provider를 더해 서술을 맞췄다.
+    note: i18n에 link.reason.excluded만 더했다. 전체 구조 서술과 맞다.
   src/core/i18n/ko.ts:
-    hash: 0df69bdb42f4ee0359bd36724011cc73386a30c9
+    hash: f406228744a0cdbab336e9aef169407996af3afd
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: commands.ts(tasks run)·i18n(실행기 문구)·server.ts(실행기 경로)가 바뀌었다. AI 작업 큐와 설명
-      항목에 실행기·LlmProvider·llm.provider를 더해 서술을 맞췄다.
+    note: i18n에 link.reason.excluded만 더했다. 전체 구조 서술과 맞다.
   src/core/wiki/page.ts#git:
     hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
     reviewed_at: 2026-12-19
@@ -1624,10 +1640,10 @@ TOPIC-002:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
   src/core/code/indexer.ts#updateIndex:
-    hash: f07cb92c432855e1394d32e76651213c6f960844
+    hash: 6d6e4ef19a3a0001ccfa36e19e05892be436e0eb
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 갱신 절에 import 대상 담기를, 새 견고성 절에 대소문자 맞추기·파서 실패를 적었다. files.ts의 매처 분리는 결과가 같다.
+    note: updateIndex가 meta.index_exclude를 적는 것을 항목으로 더해 서술을 맞췄다.
   src/core/code/lang.ts:
     hash: 0e97b835b2f207c7fdcd4b1c3406abff9d1ae53d
     reviewed_at: 2026-12-18
@@ -1707,16 +1723,15 @@ TOPIC-003:
     note: 흐름 6번(비전 개정)과 '승인 뒤 바뀐 내용' 절을 더했다. doclog·reconfirm 쓰기는 원자적·잠금으로 바뀌었고 서술과
       어긋나지 않는다.
   src/core/intent/sync.ts:
-    hash: 34badfe44e67ab5c53076683358a077f10d64a7e
+    hash: 12c6da2b4a628529100896a1beb3aac06dcddae5
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: sync.ts 변경은 문서 경고 하나 추가다. 의도 문서·승인 서술 그대로이고 서술은 TOPIC-004에 적었다.
+    note: sync.ts는 INTENT_RULES_VERSION 값만 올렸다. 지문에 규칙 판이 섞인다는 서술은 그대로 맞다.
   src/core/intent/sync.ts#INTENT_RULES_VERSION:
-    hash: cf17a257c6b1d6593a56810900c14c03d3e48508
+    hash: 92053fb180ebcfd8bbfd537e9ad6798b5aaa89fb
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: covers 해석에 structure:가 늘었다. 서술은 TOPIC-004 연결 대상 절에 적었고, 이 주제의 승인 흐름 서술은
-      그대로 맞다.
+    note: sync.ts는 INTENT_RULES_VERSION 값만 올렸다. 지문에 규칙 판이 섞인다는 서술은 그대로 맞다.
   src/core/lifecycle/reconfirm.ts#reconfirmStatus:
     hash: ec61527f173d3983a02a99c2c05b53bfa329a785
     reviewed_at: 2026-12-19
@@ -1744,10 +1759,10 @@ TOPIC-004:
     reviewed_by: ai
     note: 연결·stale 서술은 그대로 맞다. 연결 계산이 상수 경고를 건너뛰는 것은 결과가 같다.
   src/core/link/links.ts#coverIssue:
-    hash: bbecbad5bad0fc7cbeedbc3151e04d27679c43d5
+    hash: 267bfd37cf1357ef3686305c4da493858d3a08a0
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 연결 대상 절에 구조 연결·넓은 연결 경고, 검토 뒤 바뀐 내용 절에 구조 글 diff를 적었다.
+    note: 본문 연결의 제외 경로 예외와 끊김 이유 excluded(다섯째)를 서술에 더해 맞췄다.
   src/core/link/links.ts#crowdedSymbols:
     hash: f678a08c91becc962b5fcf2f33f667a3527be238
     reviewed_at: 2026-12-18
@@ -1757,10 +1772,10 @@ TOPIC-004:
     reviewed_by: ai
     note: 연결 대상 절에 구조 연결·넓은 연결 경고, 검토 뒤 바뀐 내용 절에 구조 글 diff를 적었다.
   src/core/link/links.ts#missingReason:
-    hash: 6f1d0ca6a4eca01dd1acdde3eba02ce7b612d819
+    hash: a6da56870f65c4ceb279c08ffe963d2dcc5878ee
     reviewed_at: 2026-12-19
     reviewed_by: ai
-    note: 연결 대상 절에 구조 연결·넓은 연결 경고, 검토 뒤 바뀐 내용 절에 구조 글 diff를 적었다.
+    note: 본문 연결의 제외 경로 예외와 끊김 이유 excluded(다섯째)를 서술에 더해 맞췄다.
   src/core/link/reviews.ts:
     hash: a893039dc6d3d7bbb675b7a78b439b3145dd441c
     reviewed_at: 2026-12-19
@@ -1777,8 +1792,10 @@ TOPIC-004:
     reviewed_by: ai
     note: 연결·stale 서술은 그대로 맞다. 연결 계산이 상수 경고를 건너뛰는 것은 결과가 같다.
   src/core/wiki/refs.ts#bodyCovers:
-    hash: 864381b81c38cb7a9c5ec5cc3648b727f482cee0
-    reviewed_at: 2026-12-18
+    hash: 3c0e48a0c28971628649eb9c0e42acaecc3097e1
+    reviewed_at: 2026-12-19
+    reviewed_by: ai
+    note: 본문 연결의 제외 경로 예외와 끊김 이유 excluded(다섯째)를 서술에 더해 맞췄다.
   src/core/wiki/refs.ts#constRefWarnings:
     hash: e8084a81646b8a4049e7076a1941dffef2982386
     reviewed_at: 2026-12-19
@@ -1914,9 +1931,6 @@ TOPIC-008:
     reviewed_by: ai
     note: markdown.tsx 변경은 주석뿐이고, 용어 표시 방식은 TOPIC-013에 적었다.
 TOPIC-009:
-  AGENTS.md:
-    hash: 50ab277049849dacf68ec9f3356244298eeb7d8c
-    reviewed_at: 2026-12-19
   scripts/prepare.mjs:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18

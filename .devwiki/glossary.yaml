@@ -178,6 +178,10 @@ isBinaryContent:
 isDevCli:
   term: dev 판 판정
   def: 소스(.ts)로 실행한 CLI면 dev 판이라 서버를 감시로 띄운다.
+isIndexExcluded:
+  term: 색인 제외 확인
+  def: 경로가 마지막 색인의 제외 목록(설정 exclude, 파일 폴백의 지시 파일)에 걸렸는지 본다. 색인에 없는 파일이 지워진 것인지
+    제외된 것인지 가른다.
 isWikiRoot:
   term: 위키 루트 판정
   def: init이 만든 설정 파일이 있으면 DevWiki 프로젝트로 본다.

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { acceptIntentDoc, getFileContext, getIntentStatus, pushBeforeEdit, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
+import { acceptIntentDoc, getFileContext, getIntentStatus, getTodo, openWiki, pushBeforeEdit, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
+import { DEFAULT_CONFIG, writeConfigSection } from '../../../src/core/config/index.ts';
+import { loadReviews } from '../../../src/core/link/reviews.ts';
 import type { IntentDoc } from '../../../src/core/intent/model.ts';
 import { parseIntentDoc } from '../../../src/core/intent/parse.ts';
 import { extractCodeMentions, extractDocRefs, resolveRef } from '../../../src/core/wiki/refs.ts';
@@ -136,4 +138,30 @@ test('주제 페이지 본문의 코드 링크는 있는 파일만 연결되고 
   assert.match(context.text ?? '', /TOPIC-001/);
   assert.doesNotMatch(context.text ?? '', /decisions that apply/);
   assert.equal(pushBeforeEdit(wiki, 'S1', join(root, 'src', 'auth', 'service.ts')).kind, 'none', '주제 페이지만 걸린 파일은 막지 않는다');
+});
+
+test('색인에서 뺀 경로는 지워진 것이 아니다: 본문 연결은 끊김 없이 빠지고, covers에 적은 연결은 제외라는 이유로 끊긴다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  const topic = writeIntentDoc(wiki, { type: 'topic', title: '도움 함수', body: '보조 함수 `src/util/helpers.ts`와 `src/auth/service.ts`.' });
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: '해시', body: '## 결정\n\n해시만 저장한다.', covers: ['src/util/helpers.ts#hashPassword'] });
+  acceptIntentDoc(wiki, dec.id);
+  await refreshWiki(wiki);
+  assert.ok(loadReviews(wiki.paths.reviews)[topic.id]?.['src/util/helpers.ts'], '처음에는 연결되어 기준점이 생긴다');
+
+  // 지시 파일(파일 폴백)이나 exclude에 더한 경로는 색인에서 빠진다. 파일은 디스크에 그대로 있다
+  writeConfigSection(wiki.paths.config, 'exclude', [...DEFAULT_CONFIG.exclude, 'src/util/**'], wiki.t);
+  const again = openWiki(root);
+  try {
+    await refreshWiki(again);
+    const rows = again.db.all<{ doc_id: string; target: string; state: string }>('SELECT doc_id, target, state FROM links WHERE doc_id IN (?, ?) ORDER BY doc_id, target', topic.id, dec.id).map(r => ({ ...r }));
+    assert.deepEqual(rows, [
+      { doc_id: dec.id, target: 'src/util/helpers.ts#hashPassword', state: 'broken' },
+      { doc_id: topic.id, target: 'src/auth/service.ts', state: 'ok' },
+    ], '본문의 제외 경로는 연결에서 빠진다');
+    assert.equal(loadReviews(again.paths.reviews)[topic.id]?.['src/util/helpers.ts'], undefined, '빠진 연결의 기준점도 지운다');
+    const broken = (await getTodo(again)).broken.find(b => b.docId === dec.id);
+    assert.deepEqual([broken?.reason, broken?.candidates], ['excluded', []], 'covers에 적은 제외 경로는 이유를 알린다');
+  } finally {
+    again.close();
+  }
 });

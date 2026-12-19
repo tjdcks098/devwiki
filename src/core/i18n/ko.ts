@@ -872,6 +872,7 @@ export const ko: Record<MessageKey, string> = {
   'mcp.tasksAllDone': '큐가 비었습니다.',
   'mcp.coverIssue.candidates': '혹시: {list}',
   'link.reason.noFile': '파일이 없습니다',
+  'link.reason.excluded': '색인에서 제외된 경로입니다(설정 exclude나 파일 폴백의 지시 파일). 추적하지 않으니 covers에서 빼세요',
   'link.reason.noMatch': '맞는 파일이 없습니다',
   'link.reason.noSymbol': '이 파일에 그 이름의 심볼이 없습니다',
   'link.reason.unsupported': '이 언어({lang})는 심볼을 읽지 못해 늘 끊깁니다. 파일 단위로 연결하세요',

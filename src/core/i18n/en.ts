@@ -871,6 +871,7 @@ export const en = {
   'mcp.tasksAllDone': 'The queue is empty.',
   'mcp.coverIssue.candidates': 'Did you mean: {list}',
   'link.reason.noFile': 'no such file',
+  'link.reason.excluded': 'the path is excluded from the index (config exclude or a file-fallback instruction file); it is not tracked, so remove it from covers',
   'link.reason.noMatch': 'no files match',
   'link.reason.noSymbol': 'no symbol with that name in this file',
   'link.reason.unsupported': 'symbols in this language ({lang}) are not read, so this link is always broken. Link the file instead',
