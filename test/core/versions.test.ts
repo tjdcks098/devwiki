@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { activateVersion, currentVersion, installVersion, versionCli, versionPaths } from '../../src/core/api.ts';
@@ -38,8 +38,10 @@ test('판 바꾸기: 런처가 current의 판을 불러오고, --hook이면 hook
   const paths = activateVersion('1.0.0', home);
   assert.equal(currentVersion(home), '1.0.0');
   assert.ok(existsSync(join(paths.bin, 'devwiki.cmd')) && existsSync(join(paths.bin, 'devwiki')));
-  assert.deepEqual(runLauncher(paths.launcher, ['status', '--root', 'R']), { kind: 'cli', version: '1.0.0', argv: ['status', '--root', 'R'], launcher: paths.launcher });
-  assert.deepEqual(runLauncher(paths.launcher, ['--hook', '--root', 'R', '--devwiki']), { kind: 'hook', version: '1.0.0', argv: ['--root', 'R', '--devwiki'], launcher: paths.launcher });
+  // Node는 실행한 파일 경로를 실제 경로로 푼다 (macOS의 임시 폴더 /var는 /private/var로 가는 링크다)
+  const launcher = realpathSync(paths.launcher);
+  assert.deepEqual(runLauncher(paths.launcher, ['status', '--root', 'R']), { kind: 'cli', version: '1.0.0', argv: ['status', '--root', 'R'], launcher });
+  assert.deepEqual(runLauncher(paths.launcher, ['--hook', '--root', 'R', '--devwiki']), { kind: 'hook', version: '1.0.0', argv: ['--root', 'R', '--devwiki'], launcher });
 
   // 판을 바꾸면 같은 런처가 새 판을 부른다 (hook·MCP 설정은 그대로)
   activateVersion('1.1.0-alpha.2', home);
