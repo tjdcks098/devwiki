@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { acceptIntentDoc, getCodeGaps, getCodeView, getIntentDoc, getOverview, listDecisions, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
+import { acceptIntentDoc, getCodeEntryStats, getCodeGaps, getCodeView, getIntentDoc, getOverview, listDecisions, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 async function wikiWithTopics() {
@@ -73,6 +73,28 @@ test('코드 페이지: 디렉터리는 바로 아래 항목과 걸린 문서 �
   assert.equal(file.symbols.find(s => s.qualifiedName === 'AuthService')?.doc, '로그인과 세션을 담당한다.', '심볼의 문서 주석을 함께 준다');
   assert.deepEqual(file.docs.map(d => [d.id, d.source]).sort(), [[newer, 'covers'], ['TOPIC-001', 'body']].sort());
   await assert.rejects(getCodeView(wiki, 'src/nope'), (e: Error & { key?: string }) => e.key === 'code.notFound');
+});
+
+test('코드 페이지 얕게 읽기: 하위 디렉터리는 파일 수만 세어 두고, 항목별 수는 따로 받아 전체 읽기와 같다', async () => {
+  const { wiki } = await wikiWithTopics();
+  const full = await getCodeView(wiki, 'src');
+  const shallow = await getCodeView(wiki, 'src', { shallow: true });
+  assert.ok(full.kind === 'dir' && shallow.kind === 'dir');
+  if (full.kind !== 'dir' || shallow.kind !== 'dir') return;
+  assert.deepEqual(shallow.entries.map(e => [e.kind, e.name, e.files]), full.entries.map(e => [e.kind, e.name, e.files]), '항목과 파일 수는 같다');
+  const dirs = shallow.entries.filter(e => e.kind === 'dir');
+  assert.ok(dirs.length > 0 && dirs.every(e => e.pending && e.docs === 0), '하위 디렉터리는 아직 세지 않음');
+  for (const e of shallow.entries.filter(e => e.kind === 'file')) {
+    const { pending, ...same } = e;
+    assert.equal(pending, undefined, '바로 아래 파일은 바로 센다');
+    assert.deepEqual(same, full.entries.find(f => f.path === e.path));
+  }
+  for (const d of dirs) {
+    const { kind, name, ...counts } = full.entries.find(f => f.path === d.path)!;
+    assert.deepEqual(await getCodeEntryStats(wiki, d.path), counts, `${d.path}의 수는 전체 읽기와 같다`);
+  }
+  await assert.rejects(getCodeEntryStats(wiki, 'src/nope'), (e: Error & { key?: string }) => e.key === 'code.notFound');
+  await assert.rejects(getCodeEntryStats(wiki, ''), (e: Error & { key?: string }) => e.key === 'code.notFound', '루트는 항목이 아니다');
 });
 
 test('설명 없는 파일: 주제·자료 페이지가 설명하지 않는 파일만, 결정만 걸린 파일은 다른 문서 수와 함께', async () => {

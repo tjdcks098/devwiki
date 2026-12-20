@@ -1,8 +1,9 @@
-// 코드 화면의 소스 보기 (GUI). 인덱스에 있는 파일만, 저장소 안의 실제 파일만 읽는다.
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+// 코드 화면의 소스 보기 (GUI). 인덱스에 있는 파일과 추적 해제 폴더 안의 파일만, 저장소 안의 실제 파일만 읽는다.
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
+import { langOf } from './lang.ts';
 
 /** 브라우저가 한 번에 그리고 강조할 수 있는 크기. 넘으면 보여주지 않는다 */
 export const SOURCE_MAX_BYTES = 2 * 1024 * 1024;
@@ -78,11 +79,63 @@ export function isBinaryContent(buf: Uint8Array): boolean {
 export function readSource(db: Db, root: string, path: string): SourceFile {
   const row = db.get<{ lang: string | null }>('SELECT lang FROM files WHERE path = ?', path);
   if (!row) throw new DevWikiError('code.notFound', { path });
+  return readTextFile(root, path, row.lang);
+}
+
+/** 추적 해제 폴더 안 파일의 소스 보기 (REQ-112). 색인에 없으므로 언어는 확장자로만 본다. 부르는 쪽이 그 폴더 안인지 확인한다 */
+export function readUntrackedSource(root: string, path: string): SourceFile {
+  return readTextFile(root, path, langOf(path));
+}
+
+function readTextFile(root: string, path: string, lang: string | null): SourceFile {
   const real = realInside(root, path);
   if (real === null) throw new DevWikiError('code.notFound', { path });
   const size = statSync(real).size;
   if (size > SOURCE_MAX_BYTES) throw new DevWikiError('code.tooLarge', { path, size: Math.round(size / 1024), max: SOURCE_MAX_BYTES / 1024 });
   const buf = readFileSync(real);
   if (isBinaryContent(buf)) throw new DevWikiError('code.binary', { path });
-  return { path, lang: row.lang, text: buf.toString('utf8') };
+  return { path, lang, text: buf.toString('utf8') };
+}
+
+/** 추적 해제 폴더 화면이 디스크에서 바로 읽은 항목 하나 */
+export interface DiskEntry {
+  kind: 'dir' | 'file';
+  path: string;
+  name: string;
+  /** 파일 크기(바이트). 폴더는 0 */
+  size: number;
+  mtimeMs: number;
+}
+
+/** 추적 해제 폴더 화면이 한 번에 보이는 항목 수. 데이터 폴더 하나에 파일이 수만 개일 수 있어 앞쪽만 읽는다 */
+export const DISK_ENTRIES_MAX = 1000;
+
+/**
+ * 색인하지 않는 경로를 디스크에서 바로 본다 (REQ-112). 폴더면 바로 아래 항목(폴더 먼저, 이름순, 앞 DISK_ENTRIES_MAX개)과 전체 수.
+ * 링크와 .git은 보이지 않는다(저장소 밖이나 git 내부로 가지 않게). 없거나 저장소 밖이면 null
+ */
+export function readDiskPath(root: string, path: string): { kind: 'file' } | { kind: 'dir'; entries: DiskEntry[]; total: number } | null {
+  const real = realInside(root, path);
+  if (real === null) return null;
+  try {
+    const st = statSync(real);
+    if (st.isFile()) return { kind: 'file' };
+    if (!st.isDirectory()) return null;
+    const items = readdirSync(real, { withFileTypes: true })
+      .filter(d => d.name !== '.git' && !d.isSymbolicLink() && (d.isDirectory() || d.isFile()))
+      .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+    const entries: DiskEntry[] = [];
+    for (const d of items.slice(0, DISK_ENTRIES_MAX)) {
+      let s;
+      try {
+        s = statSync(join(real, d.name));
+      } catch {
+        continue;
+      }
+      entries.push({ kind: d.isDirectory() ? 'dir' : 'file', path: `${path}/${d.name}`, name: d.name, size: d.isFile() ? s.size : 0, mtimeMs: s.mtimeMs });
+    }
+    return { kind: 'dir', entries, total: items.length };
+  } catch {
+    return null;
+  }
 }

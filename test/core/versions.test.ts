@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { activateVersion, currentVersion, installVersion, versionCli, versionPaths } from '../../src/core/api.ts';
+import { activateVersion, currentVersion, installVersion, nodeBelowRequired, versionCli, versionPaths } from '../../src/core/api.ts';
 import { DevWikiError } from '../../src/core/errors.ts';
 import { postCommitBlock } from '../../src/git/install.ts';
 import { hookCommand } from '../../src/hooks/install.ts';
@@ -95,4 +95,14 @@ test('런처: current 파일이 없으면 다시 설치하라고 알리고 실�
   assert.equal(r.status, 1);
   assert.match(r.stderr, /devwiki install/);
   assert.ok(readFileSync(launcher, 'utf8').includes('고치지 마세요'));
+});
+
+test('Node 판 하한: engines의 >=N[.N.N]보다 낮을 때만 경고 대상이고, 읽지 못하는 범위는 경고하지 않는다', () => {
+  assert.equal(nodeBelowRequired('>=24', '22.11.0'), true);
+  assert.equal(nodeBelowRequired('>=24', '24.0.0'), false);
+  assert.equal(nodeBelowRequired('>=24', '26.15.0'), false);
+  assert.equal(nodeBelowRequired('>=24.2', '24.1.9'), true);
+  assert.equal(nodeBelowRequired('>= 24.2.1', 'v24.2.1'), false);
+  assert.equal(nodeBelowRequired('^24 || ^26', '22.0.0'), false);
+  assert.equal(nodeBelowRequired('>=24', 'abc'), false);
 });

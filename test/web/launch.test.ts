@@ -4,7 +4,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
-import { createWikiSkeleton, findProject, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
+import { addLocalProject, createWikiSkeleton, findProject, isWikiRoot, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
 import { startHub } from '../../src/web/hub.ts';
 import { ensureProjectServer, hasDisplay, isDevCli, launchDetached, probe } from '../../src/web/launch.ts';
 import { startServer } from '../../src/web/server.ts';
@@ -210,6 +210,52 @@ test('허브: 등록된 프로젝트만 보이고 열며, 쓰기는 토큰이 �
 
   assert.equal((await write('remove', { root })).json()['removed'], true);
   assert.equal(findProject(root), undefined);
+});
+
+test('로컬 프로젝트 추가: 절대 경로의 폴더만 받고, 위키가 아니면 알리며, init을 주면 만들고 넣는다 (REQ-113)', async () => {
+  const keyIs = (key: string) => (e: Error & { key?: string }) => e.key === key;
+  await assert.rejects(addLocalProject('relative/path'), keyIs('hub.pathNotAbsolute'));
+  await assert.rejects(addLocalProject(join(tempDir(), 'nope')), keyIs('hub.pathNotFolder'));
+  const wiki = wikiDir();
+  assert.deepEqual(await addLocalProject(`  ${wiki}  `), { root: wiki, name: findProject(wiki)!.name, initialized: false, added: true });
+  assert.equal((await addLocalProject(wiki)).added, false, '이미 있으면 그대로');
+
+  const plain = tempDir();
+  writeFileSync(join(plain, 'main.py'), 'def run():\n    return 1\n');
+  await assert.rejects(addLocalProject(plain), keyIs('hub.notWiki'));
+  assert.equal(isWikiRoot(plain), false, '묻기만 하고 만들지 않는다');
+  const made = await addLocalProject(plain, { init: true });
+  assert.deepEqual([made.initialized, made.added, isWikiRoot(plain)], [true, true, true]);
+  assert.ok(findProject(plain));
+});
+
+test('허브: 로컬 추가와 사용자 전체 언어 설정 API, 언어를 바꾸면 허브 문구가 바로 바뀐다 (REQ-113)', async () => {
+  const hub = await startHub({ port: 0, selfCli: 'unused' });
+  after(() => hub.close());
+  const hubPort = Number(new URL(hub.url).port);
+  const write = (path: string, body: unknown, token = hub.token) => call(hubPort, 'POST', `/api/${path}`, { 'x-devwiki-token': token, 'content-type': 'application/json' }, body);
+  const root = wikiDir();
+  assert.equal((await write('projects/add', { path: root }, 'wrong')).status, 403, '토큰 없이는 넣지 않는다');
+  const added = await write('projects/add', { path: root });
+  assert.deepEqual([added.status, added.json()['added']], [200, true]);
+  const plain = tempDir();
+  const notWiki = await write('projects/add', { path: plain });
+  assert.deepEqual([notWiki.status, notWiki.json()['key']], [400, 'hub.notWiki'], '화면이 키로 init을 묻는다');
+
+  const fixed = process.env['DEVWIKI_LANG'];
+  delete process.env['DEVWIKI_LANG'];
+  try {
+    assert.equal((await write('settings/language', { language: 'fr' })).status, 400);
+    assert.deepEqual((await write('settings/language', { language: 'ko' })).json(), { setting: 'ko', lang: 'ko' });
+    assert.deepEqual((await call(hubPort, 'GET', '/api/settings/language')).json(), { setting: 'ko', lang: 'ko' });
+    const msgs = (await call(hubPort, 'GET', '/api/messages')).json() as { lang: string; messages: Record<string, string> };
+    assert.deepEqual([msgs.lang, msgs.messages['hub.addLocal']], ['ko', '로컬 프로젝트 추가']);
+    await write('settings/language', { language: 'en' });
+    assert.equal(((await call(hubPort, 'GET', '/api/messages')).json() as { messages: Record<string, string> }).messages['hub.addLocal'], 'Add local project');
+  } finally {
+    await write('settings/language', { language: 'auto' });
+    process.env['DEVWIKI_LANG'] = fixed;
+  }
 });
 
 test('CLI: projects add·list·remove, init은 목록에 넣고, 잘못된 --idle-exit는 거부한다', () => {

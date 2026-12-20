@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
+import { nodeBelowRequired } from '../core/api.ts';
 import { loadConfig } from '../core/config/index.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { createTranslator, resolveLang, type Translate } from '../core/i18n/index.ts';
@@ -14,10 +15,18 @@ const GLOBAL_OPTIONS = {
   version: { type: 'boolean', short: 'v' },
 } satisfies ParseArgsConfig['options'];
 
-function readVersion(): string {
+interface PackageJson {
+  version: string;
+  engines?: { node?: string };
+}
+
+function readPackage(): PackageJson {
   // src/cli/main.ts와 dist/cli/main.js 모두 두 단계 위에 package.json이 있다.
-  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-  return pkg.version;
+  return JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as PackageJson;
+}
+
+function readVersion(): string {
+  return readPackage().version;
 }
 
 /** 설정이 깨져 있어도 도움말·오류는 출력해야 하므로, 언어를 정할 때 설정 오류는 무시한다. */
@@ -89,6 +98,10 @@ export async function main(argv: string[]): Promise<number> {
     err(t('cli.notImplemented', { name: command.name, phase: command.plannedFor ?? '?' }));
     return EXIT.usage;
   }
+
+  // 지원하지 않는 Node에서도 막지 않고 알리기만 한다. stdout을 읽는 쪽(MCP 등)을 깨지 않게 stderr로 낸다
+  const required = readPackage().engines?.node;
+  if (required && nodeBelowRequired(required)) err(t('cli.nodeUnsupported', { current: process.versions.node, required }));
 
   try {
     return await command.run({ root, version: readVersion(), t, out, err }, values, positionals);

@@ -1,14 +1,15 @@
 import type { Db } from './db/adapter.ts';
-import { ENDED_STATUSES_SQL } from './intent/model.ts';
+import type { Glossary } from './glossary/glossary.ts';
+import { ENDED_STATUSES, type DocStatus } from './intent/model.ts';
 
 /**
- * 사용자 검색어를 FTS5 질의로 바꾼다. 낱말마다 접두 질의로 만들고 모두 포함(AND)하게 한다.
- * 한국어는 조사가 붙어 '인증'이 '인증은'과 맞지 않기 때문이다 (PLAN.md §11.5).
- * 따옴표로 감싸 FTS5 연산자(AND, OR, NEAR, *, - 등)가 사용자 입력에서 해석되지 않게 한다.
+ * 검색어를 낱말로 나눈다. 소문자로 맞추고 겹친 낱말은 하나로 둔다.
+ * 두 글자 이상 낱말이 있으면 한 글자 낱말은 버린다: 거의 모든 문서에 들어 있어 순위를 흐린다.
  */
-export function toPrefixQuery(input: string): string | null {
-  const terms = input.split(/\s+/).map(t => t.replace(/"/g, '')).filter(Boolean);
-  return terms.length ? terms.map(t => `"${t}"*`).join(' ') : null;
+export function queryWords(input: string): string[] {
+  const words = [...new Set(input.toLowerCase().split(/\s+/).filter(Boolean))];
+  const long = words.filter(w => [...w].length >= 2);
+  return long.length ? long : words;
 }
 
 export interface DocHit {
@@ -17,22 +18,148 @@ export interface DocHit {
   status: string;
   title: string;
   snippet: string;
+  /** 용어집의 말·다른 말로 맞은 경우 그 말 (본문에는 그 코드 이름이 있다) */
+  via?: string[];
+}
+
+/** 이름 앞뒤가 식별자 글자가 아닌 자리. `run`이 `runTask` 안에서 맞지 않게 한다 */
+function identAt(text: string, name: string): number {
+  const isIdent = (c: string | undefined) => !!c && /[A-Za-z0-9_$]/.test(c);
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    if (!isIdent(text[at - 1]) && !isIdent(text[at + name.length])) return at;
+  }
+  return -1;
 }
 
 /**
- * 문서 검색. 대체·거절된 문서는 뒤로 보내고, 그 안에서는 제목에 맞은 문서를 본문에만 맞은 문서보다 앞에 둔다
- * (bm25 열 가중치: id는 색인하지 않음, 제목 5, 본문 1). "연결과 stale"을 찾으면 그 주제가 먼저 나와야 한다.
+ * 검색 낱말이 가리키는 용어: 말이나 다른 말에 낱말이 들어 있거나, 낱말에 말이 들어 있는 것.
+ * 붙여 쓴 검색어("데이터전처리기")도 용어("전처리기")를 찾게 양쪽을 본다. 두 글자 미만은 넓게 맞아 보지 않는다.
  */
-export function searchDocs(db: Db, query: string, limit = 10): DocHit[] {
-  const q = toPrefixQuery(query);
-  if (!q) return [];
-  return db.all<DocHit>(
-    `SELECT d.id, d.type, d.status, d.title, snippet(fts_docs, 2, '[', ']', '…', 12) AS snippet
-     FROM fts_docs JOIN intent_docs d ON d.id = fts_docs.id
-     WHERE fts_docs MATCH ?
-     ORDER BY d.status IN (${ENDED_STATUSES_SQL}), bm25(fts_docs, 0, 5, 1) LIMIT ?`,
-    q, limit,
-  );
+function termsForWord(glossary: Glossary, word: string): { code: string; term: string }[] {
+  if ([...word].length < 2) return [];
+  const out: { code: string; term: string }[] = [];
+  for (const [code, e] of Object.entries(glossary)) {
+    const names = [e.term, ...(e.aliases ?? [])].map(n => n.toLowerCase()).filter(n => [...n].length >= 2);
+    if (names.some(n => n.includes(word) || word.includes(n))) out.push({ code, term: e.term });
+  }
+  return out;
+}
+
+const count = (text: string, word: string, cap = 20) => {
+  let n = 0;
+  for (let at = text.indexOf(word); at >= 0 && n < cap; at = text.indexOf(word, at + word.length)) n++;
+  return n;
+};
+
+/**
+ * 본문의 맞은 자리 앞뒤를 한 줄로 잘라 [일치]를 표시한다. 맞은 자리가 없으면(제목·별칭만 맞음) 본문 앞부분.
+ * 본문의 대괄호([[링크]] 등)는 빼서 화면이 일치 표시로 읽지 않게 한다
+ */
+function snippetOf(body: string, hit: { at: number; len: number } | null): string {
+  const flat = (s: string) => s.replace(/[[\]]/g, '').replace(/\s+/g, ' ');
+  if (!hit) return flat(body.slice(0, 80)) + (body.length > 80 ? '…' : '');
+  const start = Math.max(0, hit.at - 24);
+  const end = Math.min(body.length, hit.at + hit.len + 56);
+  return `${start > 0 ? '…' : ''}${flat(body.slice(start, hit.at))}[${flat(body.slice(hit.at, hit.at + hit.len))}]${flat(body.slice(hit.at + hit.len, end))}${end < body.length ? '…' : ''}`;
+}
+
+interface DocRow {
+  id: string;
+  type: string;
+  status: string;
+  title: string;
+  body: string;
+  aliases: string | null;
+}
+
+/**
+ * 문서 검색. 낱말이 제목·검색 별칭·본문 어디에 들어 있으면(붙여 쓴 합성어 안쪽도) 맞고, 일부 낱말만 맞아도 보인다.
+ * 낱말이 용어집의 말·다른 말이면 그 코드 이름을 쓴 문서도 맞는다.
+ * 순서: 대체·거절된 문서는 뒤로(DEC-051), 그 안에서 맞은 낱말 수 → 제목·별칭에 맞은 수 → 그대로 맞은 수 → 본문에 나온 횟수.
+ * 뜻으로 찾지는 않는다(NOGO-001). 문서는 많아야 수백 개라 색인 없이 표를 읽어 비교한다.
+ */
+export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary = {}): DocHit[] {
+  const words = queryWords(query);
+  if (!words.length) return [];
+  const expansions = new Map(words.map(w => [w, termsForWord(glossary, w)]));
+  const rows = db.all<DocRow>('SELECT id, type, status, title, body, aliases FROM intent_docs');
+  const scored = [];
+  for (const row of rows) {
+    const title = row.title.toLowerCase();
+    const aliases = row.aliases ? (JSON.parse(row.aliases) as string[]).map(a => a.toLowerCase()) : [];
+    const body = row.body.toLowerCase();
+    let matched = 0, strong = 0, direct = 0, times = 0;
+    let first: { at: number; len: number } | null = null;
+    const via = new Set<string>();
+    for (const w of words) {
+      const inTitle = title.includes(w) || aliases.some(a => a.includes(w));
+      const at = body.indexOf(w);
+      if (inTitle || at >= 0) {
+        matched++;
+        direct++;
+        if (inTitle) strong++;
+        if (at >= 0) {
+          times += count(body, w);
+          first ??= { at, len: w.length };
+        }
+        continue;
+      }
+      for (const { code, term } of expansions.get(w)!) {
+        const at = identAt(row.body, code);
+        if (at < 0 && identAt(row.title, code) < 0) continue;
+        via.add(term);
+        if (at >= 0) first ??= { at, len: code.length };
+      }
+      if (via.size) matched++;
+    }
+    if (!matched) continue;
+    const ended = ENDED_STATUSES.includes(row.status as DocStatus) ? 1 : 0;
+    scored.push({ row, key: [ended, -matched, -strong, -direct, -times], first, via });
+  }
+  scored.sort((a, b) => {
+    for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i]! - b.key[i]!;
+    return a.row.title.length - b.row.title.length || a.row.id.localeCompare(b.row.id);
+  });
+  return scored.slice(0, limit).map(({ row, first, via }) => ({
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    title: row.title,
+    snippet: snippetOf(row.body, first),
+    ...(via.size && { via: [...via] }),
+  }));
+}
+
+export interface TermHit {
+  code: string;
+  term: string;
+  def: string;
+  aliases?: string[];
+  /** 그 코드의 첫 자리 (API가 채운다). 화면이 누르면 그 코드로 간다 */
+  location?: { path: string; symbol: string };
+}
+
+/**
+ * 용어집 검색: 말·다른 말·코드 이름에 낱말이 들어 있으면 앞에, 정의에만 들어 있으면 뒤에 둔다.
+ * 일부 낱말만 맞아도 보이고, 맞은 낱말이 많은 것이 먼저다.
+ */
+export function searchGlossary(glossary: Glossary, query: string, limit = 6): TermHit[] {
+  const words = queryWords(query);
+  if (!words.length) return [];
+  const scored = [];
+  for (const [code, e] of Object.entries(glossary)) {
+    const names = [e.term, code, ...(e.aliases ?? [])].map(n => n.toLowerCase());
+    const def = e.def.toLowerCase();
+    let matched = 0, strong = 0;
+    for (const w of words) {
+      const named = names.some(n => n.includes(w) || ([...n].length >= 2 && w.includes(n)));
+      if (named) strong++;
+      if (named || def.includes(w)) matched++;
+    }
+    if (matched) scored.push({ hit: { code, term: e.term, def: e.def, ...(e.aliases?.length && { aliases: e.aliases }) }, matched, strong });
+  }
+  scored.sort((a, b) => b.matched - a.matched || b.strong - a.strong || a.hit.term.localeCompare(b.hit.term));
+  return scored.slice(0, limit).map(s => s.hit);
 }
 
 export interface CodeHit {

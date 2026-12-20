@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import { toRepoRelative, type WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
-import { coverToYaml, DOC_TYPES, MILESTONE_PROGRESS, parseCover, TYPE_INFO, type DocType, type MilestoneProgress, type Strength } from './model.ts';
+import { ALIAS_TYPES, cleanAliases, coverToYaml, DOC_TYPES, MILESTONE_PROGRESS, parseCover, TYPE_INFO, type DocType, type MilestoneProgress, type Strength } from './model.ts';
 import { renderNewDoc, updateFrontmatter } from './parse.ts';
 import { acceptedPath, docFileIds, loadDocs, nextId, proposalPath } from './store.ts';
 
@@ -23,6 +23,8 @@ export interface DocInput {
   open?: boolean;
   /** 목차 트리의 상위 주제 ID (주제 페이지만) */
   parent?: string;
+  /** 검색용 별칭 (주제·자료만, ALIAS_TYPES) */
+  aliases?: readonly string[];
   /** 마일스톤만: 로드맵 순서, 목표 날짜(YYYY-MM-DD), 처음 진행 (기본 planned, 완료는 사람이 확정하므로 done·review는 받지 않는다) */
   order?: number;
   due?: string;
@@ -53,6 +55,8 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
   }
   const title = input.title?.trim();
   if (!title) throw new DevWikiError('intent.titleRequired');
+  const aliases = cleanAliases(input.aliases ?? []);
+  if (aliases.length && !ALIAS_TYPES.includes(input.type)) throw new DevWikiError('intent.aliasesNotForType', { id: input.type, types: ALIAS_TYPES.join(', ') });
   const covers = (input.covers ?? []).map(raw => {
     const cover = parseCover(raw);
     if (!cover) throw new DevWikiError('intent.badCover', { value: JSON.stringify(raw) });
@@ -88,6 +92,7 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
         status,
         title,
         parent: input.type === 'topic' ? input.parent : undefined,
+        aliases: aliases.length ? aliases : undefined,
         order: isMilestone ? input.order : undefined,
         due: isMilestone ? input.due : undefined,
         progress: isMilestone ? (input.progress ?? 'planned') : undefined,

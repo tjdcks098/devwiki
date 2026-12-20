@@ -2,6 +2,8 @@ import { Document, parseDocument } from 'yaml';
 import { sha1 } from '../code/extract.ts';
 import type { MessageKey, MessageParams } from '../i18n/index.ts';
 import {
+  ALIAS_TYPES,
+  cleanAliases,
   DOC_STATUSES,
   DOC_TYPES,
   ENDED_STATUSES,
@@ -112,6 +114,13 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
     return v;
   };
   const parent = onlyFor('parent', 'topic');
+  let aliases: string[] = [];
+  if (fm['aliases'] !== undefined) {
+    const raw = fm['aliases'];
+    if (!ALIAS_TYPES.includes(docType)) warn('intent.warn.notForType', { field: 'aliases', type: ALIAS_TYPES.join(', ') });
+    else if (!Array.isArray(raw) || raw.some(a => typeof a !== 'string')) warn('intent.warn.badValue', { field: 'aliases', value: JSON.stringify(raw), allowed: '[별칭, …]' });
+    else aliases = cleanAliases(raw);
+  }
   const implRaw = onlyFor('implementation', 'decision');
   let implementation: Implementation | null = null;
   if (implRaw && IMPLEMENTATIONS.includes(implRaw as Implementation)) implementation = implRaw as Implementation;
@@ -169,6 +178,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
       strength,
       rejectedReason: str('rejected_reason'),
       parent,
+      aliases,
       implementation,
       milestone,
       applicability,

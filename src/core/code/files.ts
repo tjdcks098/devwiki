@@ -57,6 +57,31 @@ export function isExcluded(relPath: string, exclude: readonly string[]): boolean
   return exclude.some(pattern => matchesPattern(relPath, pattern));
 }
 
+/** 추적 해제 폴더로 보지 않는 이름: git 저장소와 위키 자신 */
+const NOT_UNTRACKED = new Set(['.git', '.devwiki']);
+
+/**
+ * 추적 해제한 폴더: 제외 규칙 중 `폴더/**`처럼 와일드카드 없는 폴더 하나를 통째로 뺀 것 (REQ-112).
+ * `**\/node_modules/**` 같은 일반 규칙은 생성물 제외라 넣지 않는다. 다른 추적 해제 폴더 안의 것은 바깥 것에 합친다
+ */
+export function untrackedFolders(exclude: readonly string[]): string[] {
+  const folders = exclude
+    .filter(p => p.endsWith('/**'))
+    .map(p => p.slice(0, -3).replace(/^\.\//, ''))
+    .filter(f => f && literalPrefix(f) === f && !f.split('/').some(part => part === '' || part === '..' || NOT_UNTRACKED.has(part)));
+  const unique = [...new Set(folders)].sort();
+  return unique.filter(f => !unique.some(o => f.startsWith(`${o}/`)));
+}
+
+/**
+ * 경로가 든 추적 해제 폴더 (경로 자신이거나 그 위). 없으면 undefined.
+ * 이 답으로 색인 밖 파일을 디스크에서 읽으므로, '..'·'.'·빈 마디나 역슬래시가 든 경로는 글자만 폴더 안이고 실제로는 밖일 수 있어 받지 않는다
+ */
+export function untrackedFolderOf(folders: readonly string[], path: string): string | undefined {
+  if (path.includes('\\') || path.split('/').some(part => part === '' || part === '.' || part === '..')) return undefined;
+  return folders.find(f => path === f || path.startsWith(`${f}/`));
+}
+
 /**
  * 스캔 대상 파일 목록(루트 기준 '/' 표기).
  * git 저장소면 git에게 받는다. 중첩 .gitignore와 전역 제외 규칙까지 git과 똑같이 적용하기 위해서다.

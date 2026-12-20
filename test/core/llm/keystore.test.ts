@@ -12,7 +12,7 @@ const KEY = 'sk-ant-api03-TESTONLY_0123456789abcdef';
 const credentials = () => JSON.parse(readFileSync(join(devwikiHome(), 'credentials.json'), 'utf8')) as Record<string, Record<string, string>>;
 
 /** OS 보관소 흉내. 받은 명령을 적어 두고, 키체인·secret-tool은 메모리에 키를 둔다. dpapi는 글자를 뒤집어 "암호화"한다 */
-function fakeOs(opts: { secretTool?: boolean } = {}) {
+function fakeOs(opts: { secretTool?: boolean; keyring?: boolean } = {}) {
   const calls: { cmd: string; args: string[]; input?: string }[] = [];
   const vault = new Map<string, string>();
   const exec: Exec = async (cmd, args, input) => {
@@ -31,10 +31,11 @@ function fakeOs(opts: { secretTool?: boolean } = {}) {
     }
     if (cmd === 'secret-tool') {
       if (!opts.secretTool) return { code: -1, stdout: '', stderr: '' };
-      if (args.length === 0) return { code: 2, stdout: '', stderr: 'usage' };
-      if (args[0] === 'store') vault.set('claude', input ?? '');
-      if (args[0] === 'lookup') return vault.has('claude') ? ok(vault.get('claude')!) : { code: 1, stdout: '', stderr: '' };
-      if (args[0] === 'clear') vault.delete('claude');
+      if (opts.keyring === false) return { code: 1, stdout: '', stderr: 'Cannot autolaunch D-Bus without X11 $DISPLAY' };
+      const provider = args[args.length - 1]!;
+      if (args[0] === 'store') vault.set(provider, input ?? '');
+      if (args[0] === 'lookup') return vault.has(provider) ? ok(vault.get(provider)!) : { code: 1, stdout: '', stderr: '' };
+      if (args[0] === 'clear') vault.delete(provider);
       return ok();
     }
     return { code: -1, stdout: '', stderr: '' };
@@ -91,11 +92,27 @@ test('Linux에 secret-tool이 없으면 사람이 확인할 때만 600 파일에
   await removeKey('claude', o);
 });
 
+test('Linux에 secret-tool이 있어도 키링(Secret Service)에 닿지 못하면 쓸 수 없다고 이유와 함께 알리고, 확인하면 600 파일에 둔다', async () => {
+  const os = fakeOs({ secretTool: true, keyring: false });
+  const o = { exec: os.exec, platform: 'linux' as const };
+  const status = await keyStatus('claude', o);
+  assert.deepEqual([status.secureAvailable, status.secureProblem], [false, 'Cannot autolaunch D-Bus without X11 $DISPLAY']);
+  assert.equal(await errKey(saveKey('claude', KEY, o)), 'llm.key.noKeyring');
+  assert.equal(credentials()['claude'], undefined, '확인 없이는 저장하지 않는다');
+  assert.equal((await saveKey('claude', KEY, { ...o, allowPlaintext: true })).backend, 'file');
+  assert.ok(!os.calls.some(c => c.args[0] === 'store'), 'secret-tool에 넣으려 하지 않는다');
+  assert.ok(os.calls.every(c => !c.args.includes('claude') || c.args[0] !== 'lookup'), '키링을 볼 때 실제 키를 꺼내지 않는다');
+  assert.equal(await loadKey('claude', o), KEY);
+  await removeKey('claude', o);
+  const ok = await keyStatus('claude', { exec: fakeOs({ secretTool: true }).exec, platform: 'linux' });
+  assert.deepEqual([ok.secureAvailable, ok.secureProblem], [true, undefined], '키링이 있으면 없는 항목을 찾아도 쓸 수 있다');
+});
+
 test('키 형식이 아니면 보관소를 부르지 않고 거절하며, 보관 방식이 바뀌면 옛 자리를 지운다', async () => {
   const os = fakeOs({ secretTool: true });
   assert.equal(await errKey(saveKey('claude', 'short', { exec: os.exec, platform: 'linux' })), 'llm.key.invalid');
   assert.equal(await errKey(saveKey('claude', `${KEY} rm -rf`, { exec: os.exec, platform: 'darwin' })), 'llm.key.invalid', '공백 등 다른 글자는 키체인 명령에 넣지 않는다');
-  assert.equal(os.calls.filter(c => c.cmd !== 'secret-tool' || c.args.length > 0).length, 0);
+  assert.equal(os.calls.length, 0, '형식이 틀리면 보관소를 묻지도 않는다');
   await saveKey('claude', KEY, { exec: os.exec, platform: 'linux' });
   assert.equal(os.vault.size, 1);
   await saveKey('claude', KEY, { exec: os.exec, platform: 'win32' });

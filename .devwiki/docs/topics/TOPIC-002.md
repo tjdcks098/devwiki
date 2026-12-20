@@ -8,6 +8,7 @@ created_at: 2026-12-18
 covers:
   - test/core/code/extract.test.ts
   - test/core/code/langdeps.test.ts
+  - test/core/intent/search.test.ts
 ---
 
 # 코드 인덱스
@@ -73,10 +74,11 @@ covers:
 
 - **언어별 추출:** `test/core/code/extract.test.ts`가 언어마다 심볼 이름·종류·공개 여부·문서 주석·시그니처·import 자리를 본다. Go·Kotlin 정식 지원과 Java·C#·C 보충 쿼리(package·namespace module 심볼, 중첩 namespace 이름)도 여기서 본다. 실행: `node --test test/core/code/extract.test.ts`.
 - **언어별 import 해석:** `test/core/code/langdeps.test.ts`가 임시 저장소를 만들어 색인한 뒤 Go(모듈 경로→디렉터리 파일 전부, `_test.go` 제외, go.mod 패키지), Java·Kotlin(선언 package, 와일드카드, 서로 import), C#(using·using static·별칭), C·C++(#include 찾는 순서, 똑같이 먼 후보는 고르지 않음)의 의존 대상과 같은 패키지 쓰임의 확인 표시를 본다. 실행: `node --test test/core/code/langdeps.test.ts`.
+- **문서·용어 검색:** `test/core/intent/search.test.ts`가 픽스처 위키에서 붙여 쓴 말 안쪽·두 글자 낱말·일부 낱말 일치와 순서, 용어로 넓히기(`hash`가 더 긴 이름 안에서 맞지 않음), 주제·자료의 검색 별칭(다른 종류는 거절·경고), 용어의 다른 말만 바꾸기를 본다. 실행: `node --test test/core/intent/search.test.ts`.
 
 ## 검색
 
-의도 문서는 FTS5 표 `fts_docs`로 찾는다(`src/core/search.ts`). 한국어 조사 때문에 낱말마다 접두 질의로 바꾼다. 문서 검색은 대체·거절된 문서를 뒤로 보내고, 그 안에서 제목에 맞은 문서를 앞에 둔다(bm25 열 가중치 제목 5, 본문 1). 코드는 이름으로만 찾는다(`searchCode`, 끊긴 연결 후보 `similarTargets`는 `.`과 `::` 모두 마지막 조각으로 비교한다): 심볼 이름(`symbols.qualified_name`)과 파일 경로에 낱말이 모두 부분 일치하는 것을, 이름이 첫 낱말로 시작하는 심볼, export된 것, 짧은 이름 순으로 준다. camelCase 이름 중간(`Stale`)도 맞아야 해서 FTS 접두 질의 대신 LIKE를 쓴다. 스키마의 `fts_symbols`는 아직 채우지 않는다. 임베딩 검색은 하지 않는다.
+의도 문서는 `intent_docs`의 제목·검색 별칭(`aliases`, 주제·자료만)·본문에 낱말이 들어 있는지로 찾는다(`searchDocs`, `src/core/search.ts`, [[DEC-149]] 제안). 붙여 쓴 말 안쪽("데이터전처리"의 "전처리")과 조사가 붙은 말, 두 글자 낱말도 맞고, 일부 낱말만 맞아도 보인다. 대체·거절된 문서를 뒤로 보내고, 그 안에서 맞은 낱말 수 → 제목·별칭에 맞은 수 → 본문에 나온 횟수 순이다. 낱말이 용어의 말·다른 말이면 그 코드 이름을 쓴 문서도 맞고(`via`), 용어집 자체는 `searchGlossary`가 찾는다. 문서는 많아야 수백 개라 색인 없이 표를 읽어 비교한다. `fts_docs`는 옛 판 검색이 읽어서 계속 채운다. 코드는 이름으로만 찾는다(`searchCode`, 끊긴 연결 후보 `similarTargets`는 `.`과 `::` 모두 마지막 조각으로 비교한다): 심볼 이름(`symbols.qualified_name`)과 파일 경로에 낱말이 모두 부분 일치하는 것을, 이름이 첫 낱말로 시작하는 심볼, export된 것, 짧은 이름 순으로 준다. camelCase 이름 중간(`Stale`)도 맞아야 해서 FTS 접두 질의 대신 LIKE를 쓴다. 스키마의 `fts_symbols`는 아직 채우지 않는다. 임베딩 검색은 하지 않는다.
 
 ## 정한 것
 

@@ -5,7 +5,7 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, readGuiAccessLog, refreshWiki, resolveStaleLinks, runTasks, writeIntentDoc, writeWikiReport } from '../../src/core/api.ts';
+import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, readGuiAccessLog, refreshWiki, resolveStaleLinks, runTasks, writeIntentDoc, writeTerm, writeWikiReport } from '../../src/core/api.ts';
 import { accessKind, isLoggedRequest, isLoopbackHost, isSameOrigin, startServer, type ServeOptions } from '../../src/web/server.ts';
 import { runCli, setupFixtureWiki } from '../helpers.ts';
 
@@ -68,8 +68,8 @@ test('읽기 API는 홈 요약, 문서 목록·상세, 요청, 메시지를 준�
   assert.equal(messages.lang, 'en');
   assert.equal(messages.messages['gui.action.accept'], 'Accept');
   assert.ok(
-    Object.keys(messages.messages).every(k => k.startsWith('gui.') || k.startsWith('llm.backend.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')),
-    'GUI 문구와 키 보관소 이름·끊긴 연결 이유·재확인 사유만 내려준다',
+    Object.keys(messages.messages).every(k => k.startsWith('gui.') || k.startsWith('update.') || k.startsWith('llm.backend.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')),
+    'GUI·업데이트 문구와 키 보관소 이름·끊긴 연결 이유·재확인 사유만 내려준다',
   );
   assert.ok('link.reason.unsupported' in messages.messages, '끊긴 연결 이유 문구도 내려준다');
   assert.ok('reconfirm.trigger.new_area' in messages.messages, '재확인 사유 문구도 내려준다(검토 탭 배지)');
@@ -330,6 +330,13 @@ test('위키 화면 API: 결정 섹션과 코드 화면 (경로는 쿼리 문자
   assert.equal(file.kind, 'file');
   assert.deepEqual(file.docs.map(d => d.id), [accepted]);
   assert.equal((await call(port, 'GET', '/api/code?path=nope')).status, 404);
+  // 코드 탭은 얕게 읽고 하위 디렉터리 수를 하나씩 따로 받는다
+  const shallow = (await call(port, 'GET', '/api/code?path=src&shallow=1')).json() as { entries: { kind: string; path: string; docs: number; pending?: boolean }[] };
+  const authEntry = shallow.entries.find(e => e.path === 'src/auth');
+  assert.equal(authEntry?.pending, true);
+  const authStats = (await call(port, 'GET', '/api/code-stats?path=src%2Fauth')).json() as { path: string; files: number; docs: number };
+  assert.deepEqual([authStats.path, authStats.files, authStats.docs], ['src/auth', 1, 1]);
+  assert.equal((await call(port, 'GET', '/api/code-stats?path=nope')).status, 404);
 
   // 연결 종류마다 경로로 찾는 길(파일·심볼·구조)과 glob으로 대보는 길(glob·구조 glob)이 모두 잡히고, 문서 순서는 종류·ID 순이다
   const covers = [['src/types.ts'], ['src/types.ts#User'], ['structure:src/types.ts'], ['structure:src/**']];
@@ -532,6 +539,60 @@ test('GUI 서버는 요청마다 코드 전체를 확인하지 않고, 새로고
   assert.equal(refreshed.json()['changed'], 1);
   assert.notEqual(hashOf(), before);
   assert.equal((await write('/api/refresh', {})).json()['changed'], 0);
+});
+
+test('새로고침에 범위(코드 경로·문서)를 주면 그 코드만 다시 확인하고, 폴더는 새 파일·지운 파일도 잡는다', async () => {
+  const { root, wiki, write, accepted } = await serve();
+  const hashOf = (path: string) => wiki.db.get<{ hash: string }>('SELECT hash FROM files WHERE path = ?', path)?.hash;
+  const helpers = hashOf('src/util/helpers.ts');
+  appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const later = 2;\n');
+  appendFileSync(join(root, 'src', 'util', 'helpers.ts'), '\nexport const other = 3;\n');
+  writeFileSync(join(root, 'src', 'auth', 'extra.ts'), 'export const extra = 1;\n');
+  const dir = await write('/api/refresh', { code: 'src/auth' });
+  assert.equal(dir.status, 200);
+  assert.equal(dir.json()['changed'], 2, '폴더 아래 바뀐 파일과 새 파일');
+  assert.ok(hashOf('src/auth/extra.ts'));
+  assert.equal(hashOf('src/util/helpers.ts'), helpers, '범위 밖은 그대로');
+  rmSync(join(root, 'src', 'auth', 'extra.ts'));
+  assert.equal((await write('/api/refresh', { code: 'src/auth/extra.ts' })).json()['removed'], 1, '지운 파일');
+  appendFileSync(join(root, 'src', 'auth', 'service.ts'), '\nexport const again = 4;\n');
+  assert.equal((await write('/api/refresh', { doc: accepted })).json()['changed'], 1, '문서가 연결한 코드(src/auth/**)만');
+  assert.equal(hashOf('src/util/helpers.ts'), helpers);
+  assert.equal((await write('/api/refresh', {})).json()['changed'], 1, '범위 없으면 전체');
+});
+
+test('폴더 추적 해제(POST code/track)는 설정을 바꾸고 코드를 다시 확인한 뒤 답하며, 그 폴더는 디스크에서 바로 보인다 (REQ-112)', async () => {
+  const { root, port, write } = await serve();
+  assert.equal((await write('/api/code/track', { path: 'src/util' })).status, 400, 'tracked가 없으면 거절');
+  const off = await write('/api/code/track', { path: 'src/util', tracked: false });
+  assert.equal(off.status, 200);
+  assert.ok((off.json()['exclude'] as string[]).includes('src/util/**'));
+  assert.match(readFileSync(join(root, '.devwiki', 'config.yaml'), 'utf8'), /src\/util\/\*\*/);
+  const view = (await call(port, 'GET', '/api/code?path=src%2Futil')).json();
+  assert.equal(view['kind'], 'untracked', '답할 때는 이미 색인에서 빠져 있다');
+  const source = (await call(port, 'GET', '/api/source?path=src%2Futil%2Fhelpers.ts')).json();
+  assert.match(String(source['text']), /export/);
+  assert.equal((await call(port, 'GET', '/api/source?path=src%2Futil%2F..%2Fauth%2Fservice.ts')).status, 404, '폴더 밖으로 나가는 경로');
+  assert.equal((await write('/api/code/track', { path: 'src/util', tracked: true })).status, 200);
+  assert.equal((await call(port, 'GET', '/api/code?path=src%2Futil')).json()['kind'], 'dir');
+});
+
+test('검색 별칭과 용어 검색 API: 주제 별칭 저장, 용어의 다른 말 저장, 용어 결과와 코드 자리 (REQ-114)', async () => {
+  const { wiki, port, write, accepted } = await serve();
+  const topic = writeIntentDoc(wiki, { type: 'topic', title: 'Ingest' });
+  assert.equal((await write(`/api/docs/${topic.id}/aliases`, { aliases: 'ETL' })).status, 400, '목록이 아니면 거절');
+  assert.equal((await write(`/api/docs/${topic.id}/aliases`, { aliases: ['ETL'] })).status, 200);
+  assert.deepEqual((await call(port, 'GET', `/api/docs/${topic.id}`)).json()['aliases'], ['ETL']);
+  assert.equal((await write(`/api/docs/${accepted}/aliases`, { aliases: ['x'] })).status, 400, '결정에는 쓰지 않는다');
+  const hits = (await call(port, 'GET', '/api/search?q=etl')).json() as unknown as { id: string }[];
+  assert.equal(hits[0]?.id, topic.id);
+  writeTerm(wiki, { code: 'hashPassword', term: 'Password hash', def: 'Hashes a password' });
+  assert.equal((await write('/api/glossary/aliases', { code: 'hashPassword', aliases: ['pw'] })).status, 200);
+  const terms = (await call(port, 'GET', '/api/search/terms?q=pw')).json() as unknown as { code: string; location?: { path: string } }[];
+  assert.equal(terms[0]?.code, 'hashPassword');
+  assert.equal(terms[0]?.location?.path, 'src/util/helpers.ts');
+  assert.equal((await write('/api/glossary/aliases', { code: 'nope', aliases: [] })).status, 400);
+  assert.equal((await call(port, 'POST', '/api/glossary/aliases', { 'content-type': 'application/json' }, { code: 'hashPassword', aliases: [] })).status, 403, '토큰 없는 쓰기');
 });
 
 test('코드 확인을 미뤄도 GUI 조작(승인)은 바로 반영된다: 새로고침 없이 다음 읽기가 승인된 문서를 준다', async () => {

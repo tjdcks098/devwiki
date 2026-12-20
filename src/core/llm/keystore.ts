@@ -25,6 +25,8 @@ export interface KeyStatus {
   backend?: KeyBackend;
   /** 이 OS에서 암호화 보관소를 쓸 수 있는지. 없으면 파일 보관은 사람의 확인을 받는다 */
   secureAvailable: boolean;
+  /** secret-tool은 있지만 키링(Secret Service)에 닿지 못했을 때 그 이유 */
+  secureProblem?: string;
   /** 환경변수에 인증 정보가 있으면 SDK가 그것을 먼저 쓴다 */
   env: string | null;
 }
@@ -96,11 +98,21 @@ const DPAPI_ENCRYPT = '$k=[Console]::In.ReadToEnd().Trim(); ConvertTo-SecureStri
 const DPAPI_DECRYPT =
   '$b=[Console]::In.ReadToEnd().Trim(); $s=ConvertTo-SecureString $b; [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))';
 
-async function secureAvailable(exec: Exec, platform: NodeJS.Platform): Promise<boolean> {
+/** 키링에 닿는지 볼 때 찾는 없는 항목 이름 (실제 키를 꺼내지 않으려고 따로 둔다) */
+const KEYRING_PROBE = '__devwiki_probe__';
+
+/**
+ * 암호화 보관소를 쓸 수 있는지. Linux는 secret-tool이 깔려 있어도 Secret Service(D-Bus 세션과 키링)가 없으면 쓸 수 없다.
+ * 데스크톱 로그인 없이 SSH로만 쓰는 서버가 흔히 그렇다. 그래서 없는 항목을 실제로 찾아 본다:
+ * 닿으면 0(있음)이나 오류 글 없는 1(없음)로 끝나고, 닿지 못하면 오류 글과 함께 끝난다
+ */
+async function probeSecure(exec: Exec, platform: NodeJS.Platform): Promise<{ available: boolean; problem?: string }> {
   const backend = secureBackendOf(platform);
-  if (backend !== 'secret-tool') return backend !== null;
-  // secret-tool은 인자 없이 부르면 사용법을 내고 0이 아닌 값으로 끝난다. 없을 때만 -1이다
-  return (await exec('secret-tool', [])).code !== -1;
+  if (backend !== 'secret-tool') return { available: backend !== null };
+  const r = await exec('secret-tool', ['lookup', 'service', SERVICE, 'provider', KEYRING_PROBE]);
+  if (r.code === -1) return { available: false };
+  if (r.code === 0 || (r.code === 1 && !r.stderr.trim())) return { available: true };
+  return { available: false, problem: (r.stderr.trim() || `exit ${r.code}`).slice(0, 300) };
 }
 
 /** 저장된 키의 상태. 키 값은 돌려주지 않는다 */
@@ -108,25 +120,28 @@ export async function keyStatus(provider: string, options: KeyStoreOptions = {})
   const exec = options.exec ?? defaultExec;
   const platform = options.platform ?? process.platform;
   const entry = readCredentials()[provider];
+  const probe = await probeSecure(exec, platform);
   return {
     stored: !!entry,
     ...(entry && { last4: entry.last4, backend: entry.backend }),
-    secureAvailable: await secureAvailable(exec, platform),
+    secureAvailable: probe.available,
+    ...(probe.problem && { secureProblem: probe.problem }),
     env: envCredential(),
   };
 }
 
 /**
  * 키를 보관한다. 암호화 보관소가 없으면 allowPlaintext일 때만 600 파일에 두고, 아니면 llm.key.noSecureStore로 멈춰
- * 사람에게 secret-tool을 권하고 그래도 저장할지 묻게 한다
+ * 사람에게 secret-tool을 권하고 그래도 저장할지 묻게 한다. secret-tool은 있는데 키링에 닿지 못하면 llm.key.noKeyring으로 멈춘다
  */
 export async function saveKey(provider: string, rawKey: string, options: KeyStoreOptions & { allowPlaintext?: boolean } = {}): Promise<KeyStatus> {
   const exec = options.exec ?? defaultExec;
   const platform = options.platform ?? process.platform;
   const key = rawKey.trim();
   if (!KEY_PATTERN.test(key)) throw new DevWikiError('llm.key.invalid');
-  const secure = (await secureAvailable(exec, platform)) ? secureBackendOf(platform) : null;
-  if (!secure && !options.allowPlaintext) throw new DevWikiError('llm.key.noSecureStore');
+  const probe = await probeSecure(exec, platform);
+  const secure = probe.available ? secureBackendOf(platform) : null;
+  if (!secure && !options.allowPlaintext) throw probe.problem ? new DevWikiError('llm.key.noKeyring', { detail: probe.problem }) : new DevWikiError('llm.key.noSecureStore');
   const backend: KeyBackend = secure ?? 'file';
   // 보관 방식이 바뀌면 옛 자리에 남은 키를 먼저 지운다
   await removeFromBackend(provider, readCredentials()[provider], exec);

@@ -107,6 +107,8 @@ export interface IntentDoc {
   rejectedReason: string | null;
   /** 목차 트리의 상위 주제 ID (주제 페이지만) */
   parent: string | null;
+  /** 검색용 별칭 (주제·자료만, ALIAS_TYPES). 제목에 없는 다른 말(영어, 줄임말, 옛 이름)로도 찾게 한다 */
+  aliases: string[];
   /** 결정의 구현 상태 (결정만) */
   implementation: Implementation | null;
   /** 마일스톤의 순서·목표 날짜·진행 (마일스톤만) */
@@ -116,6 +118,23 @@ export interface IntentDoc {
   /** 루트 기준 '/' 표기 */
   path: string;
   fileHash: string;
+}
+
+/** 검색용 별칭을 쓰는 문서 종류. 승인 없이 AI·사람이 고치는 서술 문서라, 별칭을 더해도 승인 기준점이 흔들리지 않는다 */
+export const ALIAS_TYPES: readonly DocType[] = ['topic', 'reference'];
+
+/** 별칭 목록을 다듬는다: 앞뒤 공백을 빼고, 빈 것과 대소문자만 다른 겹침을 버린다 */
+export function cleanAliases(list: readonly unknown[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of list) {
+    if (typeof raw !== 'string') continue;
+    const a = raw.trim();
+    if (!a || seen.has(a.toLowerCase())) continue;
+    seen.add(a.toLowerCase());
+    out.push(a);
+  }
+  return out;
 }
 
 const GLOB_CHARS = /[*?[\]{}]/;

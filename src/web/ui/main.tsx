@@ -6,15 +6,18 @@ import {
   enc,
   get,
   onCodeScan,
+  onUpdateEvent,
   onWikiChange,
   post,
   type AiResolution,
+  type CodeEntryStats,
   type CodeView,
   type DecisionRow,
   type DocBrief,
   type DocDetail,
   type CodeHit,
   type DocHit,
+  type TermHit,
   type DocRow,
   type DocSummary,
   type LinkIssue,
@@ -62,6 +65,7 @@ import {
   format,
   type ProjectItem,
 } from './api.ts';
+import { UpdateBadge, UpdatePanel } from './update.tsx';
 import { GraphView } from './graph.tsx';
 import { DataTable, useMedia, usePreference, useViewState, writeHistoryState, type Column, type PagerText } from './table.tsx';
 import { DocChip } from './chip.tsx';
@@ -78,6 +82,8 @@ import './style.css';
 let messages: Record<string, string> = {};
 /** 이 GUI 서버가 허브(프로젝트 목록)를 띄울 수 있는지. 고정본처럼 허브를 모르는 판에서는 링크를 숨긴다 */
 let hubAvailable = false;
+/** 내 PC 허브가 원격으로 띄운 화면이면 그 허브 주소 (프로젝트 메뉴 대신 링크를 보인다) */
+let hubUrl = '';
 /** 서버가 소스(.ts)로 실행 중인 dev 판인지. 로고의 "Dev"를 dev 판은 붉은 계열, 일반 판은 푸른 계열로 칠한다 */
 let devBuild = false;
 
@@ -116,7 +122,9 @@ function ProjectMenu() {
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
-  const go = (p: ProjectItem, newWindow: boolean) => {
+  const go = (p: ProjectItem, newWindow: boolean, e: Event) => {
+    // 원격 프로젝트는 ssh 터널을 든 허브에서만 열린다
+    if (p.remote) return openHub(e);
     setBusy(true);
     post<{ url: string; newWindow: boolean }>('switch', { root: p.root, newWindow }).then(
       r => {
@@ -149,15 +157,16 @@ function ProjectMenu() {
                   class="project-menu-main"
                   disabled={busy || current || !p.exists}
                   title={p.root}
-                  onClick={() => go(p, false)}
+                  onClick={e => go(p, false, e)}
                 >
                   <span class="project-menu-name">{p.name}</span>
                   {current && <span class="tag tag-info">{t('gui.projectMenu.current')}</span>}
                   {!current && p.running && <span class="tag tag-ok">{t('gui.projectMenu.running')}</span>}
                   {p.pinned && <span class="tag tag-purple">{t('gui.projectMenu.pinned')}</span>}
+                  {p.remote && <span class="tag tag-info">{t('gui.projectMenu.remote')}</span>}
                   {!p.exists && <span class="tag tag-danger">{t('gui.projectMenu.missing')}</span>}
                 </button>
-                <button class="project-menu-new" disabled={busy || current || !p.exists} onClick={() => go(p, true)}>
+                <button class="project-menu-new" disabled={busy || current || !p.exists || p.remote !== undefined} onClick={e => go(p, true, e)}>
                   {t('gui.projectMenu.newWindow')}
                 </button>
               </div>
@@ -1450,6 +1459,11 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
           <p class="muted small">{t('gui.doc.meta', { strength: data.strength ?? '-', decided: data.decidedAt ?? '-', confirmed: data.lastConfirmed ?? '-' })}</p>
         )}
         <p class="muted small">{t('gui.doc.file', { path: data.path })}</p>
+        {data.aliases && (
+          <p>
+            <AliasEditor label={t('gui.aliases.label')} aliases={data.aliases} save={list => post(`docs/${enc(data.id)}/aliases`, { aliases: list }).then(reload)} />
+          </p>
+        )}
         <Supersession doc={data} />
         {data.status === 'proposed' && <ProposalActions id={data.id} done={reload} />}
         {data.status === 'accepted' && data.progress === 'review' && (
@@ -2127,11 +2141,72 @@ function DocsTabs({ glossary }: { glossary: boolean }) {
   );
 }
 
+/**
+ * 검색 별칭 보기·고치기 (주제·자료 페이지, 용어집의 다른 말). 쉼표로 나눠 적고 저장하면 서버가 다듬어 쓴다.
+ * 표의 행 안에 놓여도 행으로 넘어가지 않게 누름은 여기서 멈춘다
+ */
+function AliasEditor({ label, aliases, save }: { label: string; aliases: string[]; save: (list: string[]) => Promise<unknown> }) {
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const stop = (e: Event) => e.stopPropagation();
+  if (text === null) {
+    const edit = () => {
+      setText(aliases.join(', '));
+      setError('');
+    };
+    return (
+      <span class="aliases small" onClick={stop}>
+        {aliases.length ? <><span class="muted">{label}:</span> {aliases.join(', ')} </> : null}
+        <button class="link" title={t('gui.aliases.hint')} onClick={edit}>{aliases.length ? t('gui.aliases.edit') : `+ ${label}`}</button>
+      </span>
+    );
+  }
+  const submit = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await save(text.split(/[,，]/).map(a => a.trim()).filter(Boolean));
+      setText(null);
+    } catch (e) {
+      setError(t('gui.aliases.saveFailed', { message: (e as Error).message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      class="alias-edit"
+      onClick={stop}
+      onSubmit={e => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <input
+        value={text}
+        aria-label={label}
+        placeholder={t('gui.aliases.placeholder')}
+        disabled={busy}
+        ref={el => el?.focus()}
+        onInput={e => setText((e.target as HTMLInputElement).value)}
+        onKeyDown={e => {
+          if (e.key === 'Escape') setText(null);
+        }}
+      />
+      <button type="submit" class="primary" disabled={busy}>{t('gui.action.save')}</button>
+      <button type="button" disabled={busy} onClick={() => setText(null)}>{t('gui.action.cancel')}</button>
+      <div class="muted small">{t('gui.aliases.hint')}</div>
+      {error && <div class="error small">{error}</div>}
+    </form>
+  );
+}
+
 /** 구분자(::, .)가 없는 코드 이름: 이름이 같은 심볼 모두에 맞는다 (DEC-086) */
 const bareCodeName = (code: string) => !/::|\./.test(code);
 
 /**
- * 용어집 표 (읽기 전용): 용어는 AI가 wiki_term으로만 고친다 (DEC-086).
+ * 용어집 표: 말·정의는 AI가 wiki_term으로만 고치고, 사람은 검색에 걸릴 다른 말만 여기서 고친다 (DEC-086, REQ-114).
  * 코드를 못 찾는 용어와, 여러 심볼에 맞는 흔한 이름을 걸러 볼 수 있게 한다
  */
 function GlossaryTable() {
@@ -2153,7 +2228,9 @@ function GlossaryTable() {
       cell: g => (
         <>
           <strong>{g.term}</strong>
-          {g.aliases?.length ? <div class="muted small">{t('gui.glossary.aliases', { names: g.aliases.join(', ') })}</div> : null}
+          <div>
+            <AliasEditor label={t('gui.glossary.aliases')} aliases={g.aliases ?? []} save={list => post('glossary/aliases', { code: g.code, aliases: list }).then(reload)} />
+          </div>
         </>
       ),
       sort: g => g.term,
@@ -2789,13 +2866,90 @@ function PackagePanel({ path }: { path: string }) {
   );
 }
 
+/** 폴더 추적 해제·다시 추적 버튼 (REQ-112). 서버가 설정을 바꾸고 코드를 다시 확인한 뒤 답하며, 화면은 변경 알림으로 다시 받는다 */
+function TrackToggle({ path, untracked = false }: { path: string; untracked?: boolean }) {
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const toggle = () => {
+    if (!untracked && !confirm(t('gui.code.untrackConfirm', { path }))) return;
+    setState({ busy: true });
+    post('code/track', { path, tracked: untracked }).then(
+      () => setState({ busy: false }),
+      (e: Error) => setState({ busy: false, error: e.message }),
+    );
+  };
+  return (
+    <span>
+      <button class="gap-toggle" disabled={state.busy} title={t(untracked ? 'gui.code.retrackHint' : 'gui.code.untrackHint')} onClick={toggle}>
+        {state.busy ? t('gui.code.trackBusy') : t(untracked ? 'gui.code.retrack' : 'gui.code.untrack')}
+      </button>
+      {state.error && <span class="error small"> {state.error}</span>}
+    </span>
+  );
+}
+
+/** 추적 해제 폴더 안: 색인 없이 디스크에서 읽은 항목이나 파일 소스, 그 폴더를 설명하는 문서 (REQ-112) */
+function UntrackedView({ view }: { view: Extract<CodeView, { kind: 'untracked' }> }) {
+  const describing = view.docs.filter(d => d.type === 'topic' || d.type === 'reference');
+  const others = view.docs.filter(d => d.type !== 'topic' && d.type !== 'reference');
+  const ids = (docs: typeof view.docs) => [...new Set(docs.map(d => d.id))].map(id => <Fragment key={id}> <IdChip id={id} /></Fragment>);
+  return (
+    <>
+      <div class="untracked-note">
+        <p>
+          <Tag tone="info">{t('gui.code.untrackedTag')}</Tag> {t('gui.code.untrackedIntro', { folder: view.folder })}{' '}
+          {view.path === view.folder && <TrackToggle path={view.folder} untracked />}
+        </p>
+        {describing.length ? <p class="small">{t('gui.code.untrackedDescribed')}{ids(describing)}</p> : <p class="muted small">{t('gui.code.untrackedNoDoc', { folder: view.folder })}</p>}
+        {others.length > 0 && <p class="small">{t('gui.code.untrackedRules')}{ids(others)}</p>}
+      </div>
+      {view.entries ? (
+        view.entries.length ? (
+          <>
+            <div class="db-wrap">
+              <table class="db-table code-table">
+                <thead>
+                  <tr><th>{t('gui.code.name')}</th><th>{t('gui.code.gapSize')}</th><th>{t('gui.code.modified')}</th></tr>
+                </thead>
+                <tbody>
+                  {view.entries.map(e => (
+                    <tr key={e.path} onClick={ev => { if (!(ev.target as HTMLElement).closest('a, button')) location.hash = codeHref(e.path); }}>
+                      <td class={`entry entry-${e.kind}`}><a href={codeHref(e.path)}>{e.kind === 'dir' ? <>{e.name}<span class="muted">/</span></> : e.name}</a></td>
+                      <td class="muted small num">{e.kind === 'file' ? formatSize(e.size) : ''}</td>
+                      <td class="muted small col-date"><Ago value={new Date(e.mtimeMs).toISOString()} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {view.total !== undefined && view.total > view.entries.length && <p class="muted small">{t('gui.code.untrackedMore', { n: view.entries.length, total: view.total })}</p>}
+          </>
+        ) : (
+          <p class="muted">{t('gui.code.untrackedEmpty')}</p>
+        )
+      ) : (
+        <SourceView path={view.path} focus={null} marks={[]} t={t} />
+      )}
+    </>
+  );
+}
+
 function CodeGapList({ path }: { path: string }) {
   const { data, error, reload } = useLoad(() => get<CodeGapsView>(`code-gaps?path=${enc(path)}`), [path]);
   if (!data) return <Loading error={error} retry={reload} />;
   type Gap = CodeGapsView['gaps'][number];
   const prefix = data.path ? `${data.path}/` : '';
   const columns: Column<Gap>[] = [
-    { key: 'path', label: t('gui.code.gapFile'), cell: g => <a href={codeHref(g.path)}><code>{g.path.slice(prefix.length)}</code></a>, sort: g => g.path },
+    {
+      key: 'path',
+      label: t('gui.code.gapFile'),
+      cell: g => (
+        <>
+          <a href={codeHref(g.path)}><code>{g.path.slice(prefix.length)}{g.untracked && '/'}</code></a>
+          {g.untracked && <> <span title={t('gui.code.untrackedTitle')}><Tag tone="info">{t('gui.code.untrackedTag')}</Tag></span></>}
+        </>
+      ),
+      sort: g => g.path,
+    },
     { key: 'symbols', label: t('gui.code.gapSymbols'), cell: g => g.symbols || <span class="muted">-</span>, sort: g => g.symbols, class: 'num' },
     { key: 'size', label: t('gui.code.gapSize'), cell: g => <span class="muted small">{formatSize(g.size)}</span>, sort: g => g.size, class: 'num' },
     {
@@ -2825,8 +2979,44 @@ function CodeGapList({ path }: { path: string }) {
   );
 }
 
+const NO_STATS = new Map<string, CodeEntryStats>();
+
+/**
+ * 얕게 읽은 디렉터리 화면의 하위 디렉터리 수(문서·설명·stale)를 위에서부터 하나씩 받아 채운다.
+ * 파일이 많은 저장소에서 첫 화면을 바로 보이고, 한 요청이 서버를 오래 붙잡지 않게 하려는 것이다.
+ * 화면을 떠나거나 경로가 바뀌면 남은 요청을 거둔다. 위키 변경 알림에도 다시 받는다(얕은 목록이 같아도 하위 폴더의 문서 수는 바뀔 수 있다)
+ */
+function useEntryStats(view: CodeView | undefined): Map<string, CodeEntryStats> {
+  const dirPath = view?.kind === 'dir' ? view.path : null;
+  const pendingKey = view?.kind === 'dir' ? view.entries.filter(e => e.pending).map(e => e.path).join('\n') : '';
+  const [stats, setStats] = useState<{ dir: string | null; map: Map<string, CodeEntryStats> }>({ dir: null, map: NO_STATS });
+  const [tick, setTick] = useState(0);
+  useEffect(() => onWikiChange(() => setTick(n => n + 1)), []);
+  useEffect(() => {
+    if (!pendingKey) return;
+    const ctl = new AbortController();
+    void (async () => {
+      for (const p of pendingKey.split('\n')) {
+        let s: CodeEntryStats;
+        try {
+          s = await get<CodeEntryStats>(`code-stats?path=${enc(p)}`, ctl.signal);
+        } catch {
+          // 그 사이 폴더가 없어졌으면 다음 변경 알림에 얕은 목록부터 다시 받는다
+          if (ctl.signal.aborted) return;
+          continue;
+        }
+        if (ctl.signal.aborted) return;
+        setStats(prev => ({ dir: dirPath, map: new Map(prev.dir === dirPath ? prev.map : NO_STATS).set(p, s) }));
+      }
+    })();
+    return () => ctl.abort();
+  }, [dirPath, pendingKey, tick]);
+  return stats.dir === dirPath ? stats.map : NO_STATS;
+}
+
 function CodePage({ path, symbol = null }: { path: string; symbol?: string | null }) {
-  const { data, error, reload } = useLoad(() => get<CodeView>(`code?path=${enc(path)}`), [path]);
+  const { data, error, reload } = useLoad(() => get<CodeView>(`code?path=${enc(path)}&shallow=1`), [path]);
+  const entryStats = useEntryStats(data);
   const [srcOpen, setSrcOpen] = useViewState('code.source', false);
   const [focus, setFocus] = useState<SourceFocus | null>(null);
   const [usagesOf, setUsagesOf] = useViewState<string | null>('code.usages', null);
@@ -2899,6 +3089,14 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
       ))}
     </p>
   );
+  if (data.kind === 'untracked') {
+    return (
+      <>
+        {crumbs}
+        <UntrackedView view={data} />
+      </>
+    );
+  }
   if (data.kind === 'dir') {
     const toolbar = (
       <div class="code-tools">
@@ -2910,6 +3108,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
         </button>
         <ExplainRequest path={data.path} />
         {data.path && <WatchToggle key={data.path} path={data.path} watched={data.watched} />}
+        {data.path && <TrackToggle key={data.path} path={data.path} />}
         {recent?.available && (
           <button class={`gap-toggle${byRecent ? ' on' : ''}`} aria-pressed={byRecent} onClick={() => setByRecent(v => !v)}>
             {t('gui.code.byRecent')}
@@ -2923,7 +3122,11 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
       </div>
     );
     // 커밋 전 변경만: 그 아래(디렉터리면 하위 어디든)에 커밋 전 변경이 있는 항목만 남긴다
-    const shownEntries = onlyWorking && recent?.available ? data.entries.filter(e => recent.entries[e.path]?.uncommitted) : data.entries;
+    const entries = data.entries.map(e => {
+      const s = entryStats.get(e.path);
+      return s ? { ...e, ...s, pending: false } : e;
+    });
+    const shownEntries = onlyWorking && recent?.available ? entries.filter(e => recent.entries[e.path]?.uncommitted) : entries;
     const dirDepsPanel = dirDepsOpen && <DirDepsView path={data.path} />;
     if (gapsOnly) {
       return (
@@ -2951,10 +3154,10 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
               // 결정·문서 표처럼 행 어디를 눌러도 그 디렉터리·파일로 간다
               <tr key={e.path} onClick={ev => { if (!(ev.target as HTMLElement).closest('a, button')) location.hash = codeHref(e.path); }}>
                 <td class={`entry entry-${e.kind}`}><a href={codeHref(e.path)}>{e.kind === 'dir' ? <>{e.name}<span class="muted">/</span></> : e.name}</a></td>
-                <td class="muted small">{e.kind === 'dir' ? t('gui.code.files', { count: e.files }) : ''}</td>
-                <td class="coverage-cell" title={e.describable > 0 ? t('gui.code.described', { n: e.described, total: e.describable }) : t('gui.code.notDescribable')}>
+                <td class="muted small">{e.untracked ? <span title={t('gui.code.untrackedTitle')}><Tag tone="info">{t('gui.code.untrackedTag')}</Tag></span> : e.kind === 'dir' ? t('gui.code.files', { count: e.files }) : ''}</td>
+                <td class="coverage-cell" title={e.pending ? t('gui.code.statsLoading') : e.describable > 0 ? t('gui.code.described', { n: e.described, total: e.describable }) : t('gui.code.notDescribable')}>
                   {/* 파일 한 개는 설명됨·안 됨뿐이라 막대 대신 점으로 보인다. 설명 대상(글자 파일, describe.exclude 밖)이 없으면 - */}
-                  {e.describable === 0 ? <span class="muted">-</span> : e.kind === 'dir' ? (
+                  {e.pending ? <span class="muted">…</span> : e.describable === 0 ? <span class="muted">-</span> : e.kind === 'dir' ? (
                     <>
                       <span class="bar">
                         <span class="bar-fill" style={{ width: `${(e.described / e.describable) * 100}%` }} />
@@ -2963,7 +3166,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                     </>
                   ) : e.described > 0 ? <Dot tone="ok" /> : <span class="muted">-</span>}
                 </td>
-                <td class="small">{e.docs > 0 ? t('gui.code.docs', { count: e.docs }) : <span class="muted">-</span>}</td>
+                <td class="small">{e.pending ? <span class="muted" title={t('gui.code.statsLoading')}>…</span> : e.docs > 0 ? t('gui.code.docs', { count: e.docs }) : <span class="muted">-</span>}</td>
                 <td class="small">{e.stale > 0 && <span class="badge link-stale">{t('gui.code.stale', { count: e.stale })}</span>}</td>
                 {recent?.available && <td class="small col-date"><CodeChangedCell change={recent.entries[e.path]} count={e.kind === 'dir' ? workingUnder(e.path) : undefined} /></td>}
               </tr>
@@ -3997,7 +4200,10 @@ function ScanBanner() {
   ) : null;
 }
 
-function RefreshButton() {
+/** ↻가 다시 확인할 범위: 코드 화면은 그 경로, 문서 화면은 그 문서가 연결한 코드. 없으면 전체 */
+type RefreshScope = { code: string } | { doc: string } | null;
+
+function RefreshButton({ scope }: { scope: RefreshScope }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   useEffect(() => {
@@ -4007,13 +4213,13 @@ function RefreshButton() {
   }, [note]);
   const run = () => {
     setBusy(true);
-    post<{ changed: number; removed: number }>('refresh', {})
+    post<{ changed: number; removed: number }>('refresh', scope ?? {})
       .then(r => setNote(t('gui.refresh.done', { count: r.changed + r.removed })), (e: Error) => setNote(e.message))
       .finally(() => setBusy(false));
   };
   return (
     <span class="refresh">
-      <button class="refresh-open" disabled={busy} title={t('gui.refresh.hint')} aria-label={t('gui.refresh.label')} onClick={run}>
+      <button class="refresh-open" disabled={busy} title={t(scope ? 'gui.refresh.hintScope' : 'gui.refresh.hint')} aria-label={t('gui.refresh.label')} onClick={run}>
         {busy ? '…' : '↻'}
       </button>
       {note && <span class="refresh-note small" role="status">{note}</span>}
@@ -4109,6 +4315,7 @@ function SearchBox() {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<DocHit[]>([]);
   const [codeHits, setCodeHits] = useState<CodeHit[]>([]);
+  const [termHits, setTermHits] = useState<TermHit[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -4127,13 +4334,19 @@ function SearchBox() {
     if (!q.trim()) {
       setHits([]);
       setCodeHits([]);
+      setTermHits([]);
       return;
     }
     let alive = true;
     const timer = setTimeout(() => {
-      Promise.all([get<DocHit[]>(`search?q=${enc(q)}`).catch(() => []), get<CodeHit[]>(`search/code?q=${enc(q)}`).catch(() => [])]).then(([h, c]) => {
+      Promise.all([
+        get<DocHit[]>(`search?q=${enc(q)}`).catch(() => []),
+        get<TermHit[]>(`search/terms?q=${enc(q)}`).catch(() => []),
+        get<CodeHit[]>(`search/code?q=${enc(q)}`).catch(() => []),
+      ]).then(([h, terms, c]) => {
         if (!alive) return;
         setHits(h);
+        setTermHits(terms);
         setCodeHits(c);
         setActive(0);
       });
@@ -4143,7 +4356,9 @@ function SearchBox() {
       clearTimeout(timer);
     };
   }, [q]);
-  const hrefs = [...hits.map(h => `#/docs/${enc(h.id)}`), ...codeHits.map(c => codeHref(c.path, c.symbol))];
+  // 용어는 그 코드의 자리로 간다 (용어집 표의 행과 같다). 코드를 못 찾는 용어는 용어집으로
+  const termHref = (x: TermHit) => (x.location ? codeHref(x.location.path, x.location.symbol) : '#/glossary');
+  const hrefs = [...hits.map(h => `#/docs/${enc(h.id)}`), ...termHits.map(termHref), ...codeHits.map(c => codeHref(c.path, c.symbol))];
   const go = (href: string) => {
     location.hash = href;
     setOpen(false);
@@ -4203,11 +4418,34 @@ function SearchBox() {
                 {!['accepted', 'open'].includes(h.status) && <> <Badge kind="status" value={h.status} /></>}
               </div>
               <div class="muted small"><Snippet text={h.snippet} /></div>
+              {h.via && <div class="muted small">{t('gui.search.via', { terms: h.via.join(', ') })}</div>}
             </li>
           ))}
+          {termHits.length > 0 && <li class="search-group muted small" role="presentation">{t('gui.search.terms')}</li>}
+          {termHits.map((x, k) => {
+            const i = hits.length + k;
+            return (
+              <li
+                key={`term:${x.code}`}
+                role="option"
+                aria-selected={i === active}
+                class={i === active ? 'active' : ''}
+                onMouseDown={e => {
+                  e.preventDefault();
+                  go(hrefs[i]!);
+                }}
+              >
+                <div>
+                  <strong>{x.term}</strong> <code>{x.code}</code>
+                  {x.aliases?.length ? <span class="muted small"> · {x.aliases.join(', ')}</span> : null}
+                </div>
+                <div class="muted small sym-doc">{x.def}</div>
+              </li>
+            );
+          })}
           {codeHits.length > 0 && <li class="search-group muted small" role="presentation">{t('gui.search.code')}</li>}
           {codeHits.map((c, k) => {
-            const i = hits.length + k;
+            const i = hits.length + termHits.length + k;
             return (
               <li
                 key={`${c.path}#${c.symbol ?? ''}:${c.line ?? ''}`}
@@ -4448,6 +4686,7 @@ function SettingsPage() {
           {result('settings/language')}
         </section>
       )}
+      <UpdatePanel t={t} subscribe={onUpdateEvent} />
       <section class="card">
         <h2>{t('gui.settings.llm')}</h2>
         <p class="muted small">{t('gui.settings.llmHint')}</p>
@@ -4492,7 +4731,7 @@ function SettingsPage() {
           {s.key.stored && <> <button disabled={state.busy} onClick={() => act('settings/key', { action: 'remove' })}>{t('gui.settings.keyRemove')}</button></>}
         </p>
         {s.key.env && <p class="small settings-warn">{t('gui.settings.keyEnv', { name: s.key.env })}</p>}
-        {!secure && <p class="small settings-warn">{t('gui.settings.keyNoSecure')}</p>}
+        {!secure && <p class="small settings-warn">{s.key.secureProblem ? t('gui.settings.keyNoKeyring', { detail: s.key.secureProblem }) : t('gui.settings.keyNoSecure')}</p>}
         <form
           onSubmit={e => {
             e.preventDefault();
@@ -4572,7 +4811,11 @@ function App() {
         <span class="brand" title={t(devBuild ? 'gui.brand.dev' : 'gui.brand.release')}>
           <span class={devBuild ? 'brand-dev' : 'brand-release'}>Dev</span>Wiki
         </span>
-        {hubAvailable ? (
+        {hubUrl ? (
+          <a class="project hub-link" href={hubUrl} title={t('gui.hubLinkTitle')}>
+            {t('gui.hubLink')} <span class="muted">· {PROJECT.name}</span>
+          </a>
+        ) : hubAvailable ? (
           <ProjectMenu />
         ) : (
           PROJECT.name && (
@@ -4583,9 +4826,12 @@ function App() {
         )}
         {NAV.map(n => <a key={n.hash} href={n.hash} class={current === n.hash ? 'current' : ''}>{t(n.key)}</a>)}
         <Shortcuts />
+        <span class="nav-end">
         <SearchBox />
-        <RefreshButton />
+        <RefreshButton scope={doc ? { doc: decode(doc[1]!) } : code && codePath ? { code: codePath } : calls ? { code: calls[1]!.split('/').map(decode).join('/') } : null} />
         <a href="#/settings" class={current === '#/settings' ? 'nav-settings current' : 'nav-settings'} title={t('gui.settings.open')} aria-label={t('gui.settings.open')}>⚙</a>
+        <UpdateBadge t={t} href="#/settings" subscribe={onUpdateEvent} />
+        </span>
         <ScanBanner />
       </nav>
       <main class={doc ? 'page wide' : 'page'}>{page}</main>
@@ -4602,10 +4848,11 @@ const PROJECT = { name: projectMeta?.getAttribute('content') ?? '', root: projec
 const mainEl = () => document.querySelector('main');
 
 const root = document.getElementById('app')!;
-get<{ lang: string; messages: Record<string, string>; hub?: boolean; source?: boolean }>('messages').then(
-  ({ lang, messages: loaded, hub, source }) => {
+get<{ lang: string; messages: Record<string, string>; hub?: boolean; source?: boolean; hubUrl?: string }>('messages').then(
+  ({ lang, messages: loaded, hub, source, hubUrl: remoteHub }) => {
     messages = loaded;
     hubAvailable = hub === true;
+    hubUrl = remoteHub ?? '';
     devBuild = source === true;
     document.documentElement.lang = lang;
     render(<App />, root);

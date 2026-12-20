@@ -29,6 +29,7 @@ import {
   recordUsage,
   olderVersionNotice,
   resolveStaleLinks,
+  searchGlossaryTerms,
   searchIntentDocs,
   writeIntentDoc,
   proposeLinkChange,
@@ -116,9 +117,12 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     ({ query, limit }) =>
       run('wiki_search', () => {
         const hits = searchIntentDocs(wiki, query, limit);
-        return hits.length
-          ? hits.map(h => `- ${h.id} [${h.type}/${h.status}] ${h.title} — ${h.snippet}`).join('\n')
-          : t('mcp.noResults');
+        const terms = searchGlossaryTerms(wiki, query, 5);
+        if (!hits.length && !terms.length) return t('mcp.noResults');
+        const lines = hits.map(h => `- ${h.id} [${h.type}/${h.status}] ${h.title} — ${h.snippet}${h.via ? ` ${t('mcp.search.via', { terms: h.via.join(', ') })}` : ''}`);
+        // 용어는 말 → 코드 이름을 알려 준다. AI가 그 코드 이름으로 wiki_refs·wiki_context_for를 이어 부를 수 있다
+        if (terms.length) lines.push('', t('mcp.search.terms'), ...terms.map(x => `- ${x.term} = \`${x.code}\`: ${x.def}`));
+        return lines.join('\n');
       })(),
   );
 
@@ -146,6 +150,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         strength: z.enum(['must', 'should']).optional(),
         open: z.boolean().optional().describe(t('mcp.arg.open')),
         parent: z.string().optional().describe(t('mcp.arg.parent')),
+        aliases: z.array(z.string()).optional().describe(t('mcp.arg.aliases')),
         order: z.number().optional().describe(t('mcp.arg.order')),
         due: z.string().optional().describe(t('mcp.arg.due')),
         progress: z.enum(['planned', 'active']).optional().describe(t('mcp.arg.progress')),
@@ -165,6 +170,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           ...(input.strength !== undefined && { strength: input.strength }),
           ...(input.open !== undefined && { open: input.open }),
           ...(input.parent !== undefined && { parent: input.parent }),
+          ...(input.aliases !== undefined && { aliases: input.aliases }),
           ...(input.order !== undefined && { order: input.order }),
           ...(input.due !== undefined && { due: input.due }),
           ...(input.progress !== undefined && { progress: input.progress }),

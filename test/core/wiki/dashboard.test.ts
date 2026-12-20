@@ -222,10 +222,15 @@ test('주요 코드를 고르면 거기에 걸린 AI 해소만 확인을 기다�
 
   assert.deepEqual(setReviewWatch(wiki, 'src/util/helpers.ts', true), ['src/auth/**', 'src/util/helpers.ts']);
   assert.deepEqual(await shown(), [a.id, b.id].sort(), '주요 파일을 품는 glob 연결도 확인받는다');
-  assert.equal((await getCodeView(wiki, 'src/util/helpers.ts')).watched, 'self');
-  assert.equal((await getCodeView(wiki, 'src/auth/service.ts')).watched, 'ancestor');
-  assert.equal((await getCodeView(wiki, 'src/auth')).watched, 'self');
-  assert.equal((await getCodeView(wiki, 'src')).watched, undefined);
+  // 추적 해제 폴더 화면(untracked)에는 주요 코드 표시가 없다
+  const watchedOf = async (path: string) => {
+    const view = await getCodeView(wiki, path);
+    return view.kind === 'untracked' ? undefined : view.watched;
+  };
+  assert.equal(await watchedOf('src/util/helpers.ts'), 'self');
+  assert.equal(await watchedOf('src/auth/service.ts'), 'ancestor');
+  assert.equal(await watchedOf('src/auth'), 'self');
+  assert.equal(await watchedOf('src'), undefined);
 
   assert.deepEqual(setReviewWatch(wiki, 'src', true), ['src/**'], '디렉터리를 켜면 그 아래 항목은 지운다');
   assert.deepEqual(setReviewWatch(wiki, 'src', false), []);

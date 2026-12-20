@@ -1,3 +1,4 @@
+import { devwikiHome, readUserSettings } from '../home.ts';
 import { en, type MessageKey } from './en.ts';
 import { ko } from './ko.ts';
 
@@ -17,13 +18,15 @@ export function detectSystemLang(): Lang {
 }
 
 /**
- * 우선순위: 환경 변수 DEVWIKI_LANG > 설정 > 시스템 로캘.
+ * 우선순위: 환경 변수 DEVWIKI_LANG > 프로젝트 설정 > 사용자 전체 설정(허브 설정 화면, ~/.devwiki-hub/settings.json) > 시스템 로캘.
  * 환경 변수는 테스트와 일회성 실행에서 출력 언어를 고정하기 위해 둔다.
  */
 export function resolveLang(setting: LangSetting = 'auto', env: NodeJS.ProcessEnv = process.env): Lang {
   const fromEnv = env['DEVWIKI_LANG'];
   if (fromEnv === 'en' || fromEnv === 'ko') return fromEnv;
-  return setting === 'auto' ? detectSystemLang() : setting;
+  if (setting !== 'auto') return setting;
+  const user = readUserSettings(devwikiHome(env)).language;
+  return user === 'auto' ? detectSystemLang() : user;
 }
 
 export function createTranslator(lang: Lang): Translate {

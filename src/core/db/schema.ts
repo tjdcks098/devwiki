@@ -189,6 +189,12 @@ export const MIGRATIONS: readonly string[] = [
   INSERT OR IGNORE INTO meta (key, value) SELECT 'dirs_baseline', MIN(first_seen) FROM dirs HAVING COUNT(*) > 0;
   DELETE FROM meta WHERE key = 'intent_cache';
   `,
+  // v10 (2026-12-20): 주제·자료의 검색용 별칭 (JSON, string[]). 문서 검색이 FTS 대신 이 표의 제목·별칭·본문을 읽는다.
+  // fts_docs는 그대로 채운다. 더 새 판이 고친 색인도 옛 판은 읽기를 계속하는데(DEC-114), 옛 판 검색이 이 표를 읽기 때문이다.
+  `
+  ALTER TABLE intent_docs ADD COLUMN aliases TEXT;
+  DELETE FROM meta WHERE key = 'intent_cache';
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

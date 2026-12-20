@@ -5,6 +5,10 @@ status: accepted
 title: 앱과 허브
 parent: TOPIC-008
 created_at: 2026-12-19
+covers:
+  - structure: src/web/remote.ts
+  - test/web/remote.test.ts
+  - test/web/fake-ssh.ts
 ---
 
 # 앱과 허브
@@ -21,7 +25,12 @@ GUI를 보려고 서버를 손으로 켜지 않게 하는 편의 기능이다. �
 - **허브**(`devwiki hub`, `src/web/hub.ts`, 화면 `src/web/ui/hub.tsx`): 목록과 실행 상태를 보이고, 고르면 그 프로젝트 GUI 서버를 띄운다. 항목마다 "열기"(현재 창에서 넘어감)와 "새 창"(허브 서버가 따로 앱 창을 열고 허브 창은 남음, `POST /api/open`의 `newWindow`) 버튼이 있다.
 - **런처**(`devwiki app`, `src/web/launch.ts`): 허브를 (없으면 띄워) Chrome·Edge의 `--app` 창으로 연다. 그런 브라우저가 없으면 기본 브라우저 탭으로 연다. 화면이 없는 Linux(`DISPLAY`·`WAYLAND_DISPLAY`가 없음, SSH로 붙은 서버)이거나 `xdg-open`이 없으면 창을 열지 않고 허브 주소와 SSH 포트 포워딩 방법을 출력한다(`hasDisplay`). 창을 여는 명령은 `launchDetached`로 띄워, 실행하지 못해도 허브·GUI 서버가 끝나지 않는다. `--install`은 바탕화면·시작 메뉴에 DevWiki 바로가기를 만든다(Windows).
 - **서버 확인**: 포트의 서버가 어느 프로젝트인지 `GET /api/hello`로 묻는다. hello가 없는 옛 판(고정본)은 첫 페이지의 `data-root`로 알아본다. 다른 프로젝트가 차지한 auto 포트는 다음 칸으로 넘긴다.
-- **보안**: 허브도 127.0.0.1·Host·Origin·토큰 규칙을 그대로 지킨다. 요청은 `devwiki hub`를 실행한 터미널에 찍고 같은 줄을 `~/.devwiki-hub/access.log`에도 쓴다(`hubAccessLogFile`, [[DEC-138]] 제안). 프로세스를 띄우는 요청은 목록에 있는 경로만 받고, 화면에서 새 경로를 넣는 길은 두지 않는다(등록은 CLI로).
+- **보안**: 허브도 127.0.0.1·Host·Origin·토큰 규칙을 그대로 지킨다. 요청은 `devwiki hub`를 실행한 터미널에 찍고 같은 줄을 `~/.devwiki-hub/access.log`에도 쓴다(`hubAccessLogFile`, [[DEC-138]] 제안). 프로세스를 띄우는 요청은 목록에 있는 경로만 받는다. 목록에 넣는 길은 CLI와 허브의 추가 창(토큰·같은 출처 검사를 받는 쓰기 요청)이다.
+
+## 허브 화면
+
+- **추가 창**: 허브 목록 머리 오른쪽의 "+ 로컬 프로젝트 추가"·"+ 원격 프로젝트 추가"가 추가 창을 연다. 로컬은 이 PC 폴더의 절대 경로를 받고, 위키가 아니면 무엇이 생기는지 알린 뒤 "여기에 DevWiki 만들기"로 `devwiki init`과 같게 만든다(`addLocalProject`, `POST /api/projects/add`, [[DEC-148]] 제안).
+- **설정**: 상단 막대 오른쪽 끝의 ⚙(`#settings`)에는 사용자 전체 언어(`setUserLanguage`, `~/.devwiki-hub/settings.json`, 언어를 auto로 둔 프로젝트도 따름)와 업데이트 칸이 있다.
 
 ## 프로젝트 메뉴
 
@@ -53,3 +62,14 @@ GUI를 보려고 서버를 손으로 켜지 않게 하는 편의 기능이다. �
   - DevWiki가 부르는 자식 프로세스는 모두 창 숨김을 쓴다.
   - 이 처리가 없는 옛 판(예: 고정본 9fe0b99)은 허브가 숨은 콘솔 중계(`HIDDEN_CONSOLE_RELAY`)로 띄운다. 떼어 놓은 중계 node가 서버를 숨은 콘솔로 띄우고, 서버가 끝나면 같이 끝난다. 서버 아래의 git은 그 콘솔을 물려받아 창을 만들지 않는다.
   - 터미널에서 직접 띄운 옛 판 서버는 그 터미널의 콘솔을 쓰므로 깜빡이지 않는다.
+
+## 원격 프로젝트
+
+ssh로 접속하는 서버의 프로젝트도 허브에서 연다. 결정은 DEC-144와 DEC-146이고, 코드는 `src/web/remote.ts`다.
+
+- **넣기:** 허브 화면의 "+ 원격 프로젝트 추가" 창에 호스트(`host`·`user@host`)와 원격 경로를 넣는다(`addRemote`). `probeRemote`가 원격 로그인 셸(`bash -lic`)로 node·devwiki의 실제 경로와 판을 찾고, `호스트:경로` 열쇠로 목록에 저장한다(`registerRemote`).
+- **넣지 않는 경우:** node·devwiki가 없거나 DevWiki 프로젝트가 아니면 넣지 않고 안내한다. Node가 낮거나 판이 다르면 넣고 알린다. 이 PC의 경로는 여전히 화면에서 넣지 않는다.
+- **열기(ssh 두 번):** `createRemoteConnections`가 처리한다. 첫 ssh가 저장한 절대 경로로 `serve --port 0 --idle-exit 300 --hub-url <허브>`를 띄워 출력에서 원격 포트를 읽는다. 둘째 ssh가 `-N -L 127.0.0.1:내포트:127.0.0.1:원격포트`로 터널을 연다(내 포트는 `portForKey`). 둘 다 `BatchMode=yes`다. 저장한 경로로 실행하지 못하면 한 번 다시 찾는다.
+- **원격 화면:** 프로젝트 메뉴 대신 "← 내 PC 허브" 링크를 보인다(`isHubUrl`로 검사한 루프백 주소만).
+- **수명:** 원격 serve는 보는 화면이 없으면 5분 뒤 끝나고, 그러면 터널도 닫힌다. 원격 연결이 있는 동안 허브는 유휴 종료하지 않는다.
+- **시험:** `test/web/remote.test.ts`(실행: `node --test test/web/remote.test.ts`)가 넣기, 열기, 다시 찾기, 판 차이, 허브 수명을 본다. 가짜 ssh(`test/web/fake-ssh.ts`, `DEVWIKI_SSH`로 바꿔 끼움)가 터널을 TCP 중계로, 원격 serve를 같은 프로세스 안의 GUI 서버로 흉내 낸다. 실제 ssh와 원격 셸은 보지 않는다.

@@ -24,6 +24,9 @@ import {
   type HumanReconfirm,
   confirmAiResolutions,
   setReviewWatch,
+  setCodeTracked,
+  getCodeEntryStats,
+  refreshScope,
   getCodeView,
   getSourceFile,
   getSymbolUsages,
@@ -89,7 +92,10 @@ import {
   reopenAiResolutions,
   reopenUserRequest,
   searchCodeNames,
+  searchGlossaryTerms,
   searchIntentDocs,
+  setDocAliases,
+  setTermAliases,
   refreshWiki,
   resolveStaleLinks,
   watchWiki,
@@ -102,6 +108,7 @@ import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
 import { describeProjects, ensureHub, FROM_SOURCE, openProject } from './launch.ts';
 import { escapeHtml, REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts';
+import { createUpdateApi } from './update-api.ts';
 
 // src/web/와 dist/web/ 모두 두 단계 위가 패키지 루트다.
 export const STATIC_DIR = fileURLToPath(new URL('../../web-dist/', import.meta.url));
@@ -136,7 +143,23 @@ export interface ServeOptions {
   selfCli?: string;
   /** 프로젝트 메뉴에서 새 창으로 열 때 쓸 창. 기본은 앱 창 (테스트용) */
   openWindow?: (url: string) => void;
+  /** 감독 아래(supervise.ts)면 서버를 끝내고 새 판으로 다시 띄우는 함수. 없으면 업데이트 뒤 다시 시작하라고 안내만 한다 */
+  restart?: () => void;
+  /** 내 PC 허브가 원격으로 띄운 서버(DEC-144): 화면이 프로젝트 메뉴 대신 이 허브로 가는 링크를 보인다 */
+  hubUrl?: string;
 }
+
+/** --hub-url로 받을 수 있는 주소: 루프백 이름의 http 첫 페이지만 (원격 화면에 다른 사이트 링크를 심지 못하게) */
+export function isHubUrl(url: string): boolean {
+  return /^http:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}\/$/.test(url);
+}
+
+// src/web/server.ts와 dist/web/server.js 모두 두 단계 위에 package.json이 있다
+const PACKAGE = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string; engines?: { node?: string } };
+/** 이 서버의 판 */
+export const PACKAGE_VERSION = PACKAGE.version;
+/** 이 판이 요구하는 Node 범위 (engines.node) */
+export const REQUIRED_NODE = PACKAGE.engines?.node ?? '';
 
 /** 응답 공통 헤더. 허브 서버도 같이 쓴다 */
 export function send(res: ServerResponse, status: number, body: unknown, type = 'application/json; charset=utf-8'): void {
@@ -167,6 +190,8 @@ export interface HelloInfo {
   pid: number;
   /** dev 감시(devwatch) 아래에서 도는지. 그러면 화면은 서버가 다시 뜰 때 스스로 새로 고친다 */
   dev: boolean;
+  /** 서버의 판. 화면은 이 값이 바뀌면(업데이트) 새 화면 코드를 받으려고 새로 고친다 */
+  version: string;
 }
 
 export interface ServeHandle {
@@ -260,7 +285,7 @@ export function trackAccess(req: IncomingMessage, res: ServerResponse, file: str
 /** GUI가 쓰는 메시지(gui.*)만 현재 언어로 내려준다 (DEC-010). */
 function guiMessages(wiki: Wiki): Record<string, string> {
   return Object.fromEntries(
-    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.') || k.startsWith('llm.backend.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')).map(k => [k, wiki.t(k)]),
+    (Object.keys(en) as (keyof typeof en)[]).filter(k => k.startsWith('gui.') || k.startsWith('update.') || k.startsWith('llm.backend.') || k.startsWith('link.reason.') || k.startsWith('reconfirm.trigger.')).map(k => [k, wiki.t(k)]),
   );
 }
 
@@ -282,6 +307,11 @@ export async function readJson(req: IncomingMessage): Promise<Record<string, unk
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+/** 글자 목록 (별칭 등). 목록이 아니거나 글자가 아닌 항목이 있으면 받지 않는다 */
+const stringList = (v: unknown): string[] => {
+  if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) throw new HttpError(400, 'expected a list of strings');
+  return v as string[];
+};
 
 /** HTML 본문·속성에 넣을 글자 */
 export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHandle> {
@@ -302,6 +332,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (method !== 'POST') throw new HttpError(405, 'method not allowed');
     const body = await readJson(req);
     const [resource, id, action] = parts;
+    if (resource === 'update' && !action) return updates.post(id, body);
     if (resource === 'hub' && !id) {
       if (options.selfCli === undefined) throw new HttpError(404, 'not found');
       return { url: (await ensureHub(hubCli() ?? options.selfCli)).url };
@@ -314,6 +345,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       return openProject(project, hubCli() ?? options.selfCli, body['newWindow'] === true, options.openWindow);
     }
     if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui');
+    if (resource === 'docs' && id && action === 'aliases') return setDocAliases(wiki, id, stringList(body['aliases']), new Date());
+    if (resource === 'glossary' && id === 'aliases' && !action) return setTermAliases(wiki, str(body['code']) ?? '', stringList(body['aliases']));
     if (resource === 'docs' && id && action === 'reject') {
       rejectIntentDoc(wiki, id, str(body['reason']) ?? '', new Date(), 'gui');
       return { ok: true };
@@ -363,8 +396,16 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       setLlmProvider(wiki, provider, 'gui');
       return getLlmSettings(wiki);
     }
-    // 새로고침 버튼: 코드 전체를 지금 다시 확인한다. 주기 확인이 돌고 있으면 그 뒤에 한 번 더 한다(그 확인이 방금 고친 파일을 지나쳤을 수 있다)
+    // 새로고침 버튼: 보는 화면의 범위(코드 경로나 문서)를 주면 그 코드만, 없으면 코드 전체를 지금 다시 확인한다.
+    // 전체는 주기 확인이 돌고 있으면 그 뒤에 한 번 더 한다(그 확인이 방금 고친 파일을 지나쳤을 수 있다)
     if (resource === 'refresh' && !id) {
+      const code = str(body['code']);
+      const doc = str(body['doc']);
+      if (doc || code) {
+        const r = await refreshScope(wiki, doc ? { doc } : { code: code! });
+        if (r.code.changed + r.code.removed > 0) broadcast('event: change\ndata: {}\n\n');
+        return { changed: r.code.changed, removed: r.code.removed, scanned: r.code.scanned, durationMs: r.code.durationMs };
+      }
       await scanning?.catch(() => undefined);
       const r = await scanCode();
       return { changed: r.code.changed, removed: r.code.removed, scanned: r.code.scanned, durationMs: r.code.durationMs };
@@ -450,6 +491,15 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       if (!path || typeof body['on'] !== 'boolean') throw new HttpError(400, 'path and on are required');
       return { watch: setReviewWatch(wiki, path, body['on']) };
     }
+    if (resource === 'code' && id === 'track' && !action) {
+      // 코드 탭의 폴더 추적 해제·다시 추적 (REQ-112): {path, tracked}. 설정을 바꾼 뒤 코드 전체 확인으로 색인에 반영하고 돌려준다
+      const path = str(body['path']);
+      if (!path || typeof body['tracked'] !== 'boolean') throw new HttpError(400, 'path and tracked are required');
+      const exclude = setCodeTracked(wiki, path, body['tracked']);
+      await scanning?.catch(() => undefined);
+      await scanCode();
+      return { exclude };
+    }
     if (resource === 'reviews' && (id === 'confirm' || id === 'reopen') && !action) {
       // 한 건은 {docId, target}, 여러 건(한번에 확인·묶음 되돌리기)은 {items: [{docId, target}, ...]}
       const raw = Array.isArray(body['items']) ? (body['items'] as unknown[]) : [body];
@@ -473,8 +523,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       return { current: wiki.paths.root, projects: await describeProjects() };
     }
     const [resource, id, sub] = parts;
-    if (resource === 'hello' && !id) return { app: 'devwiki', root: wiki.paths.root, pid: process.pid, dev: process.env['DEVWIKI_DEV'] === '1' } satisfies HelloInfo;
-    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined, source: FROM_SOURCE };
+    if (resource === 'hello' && !id) return { app: 'devwiki', root: wiki.paths.root, pid: process.pid, dev: process.env['DEVWIKI_DEV'] === '1', version: PACKAGE_VERSION } satisfies HelloInfo;
+    if (resource === 'update' && !id) return updates.get();
+    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined, source: FROM_SOURCE, ...(options.hubUrl && { hubUrl: options.hubUrl }) };
     if (resource === 'overview') {
       recordUsage(wiki, { type: 'gui.view', page: 'home' });
       return getOverview(wiki);
@@ -510,6 +561,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'search' && id === 'text' && !sub) return searchCodeLines(wiki, params.get('q') ?? '', { path: params.get('path') ?? '', word: params.get('word') === '1', caseSensitive: params.get('case') === '1' });
     if (resource === 'search' && id === 'code' && !sub) return searchCodeNames(wiki, params.get('q') ?? '', 8);
+    if (resource === 'search' && id === 'terms' && !sub) return searchGlossaryTerms(wiki, params.get('q') ?? '', 5);
     if (resource === 'search' && !id) {
       const q = params.get('q') ?? '';
       recordUsage(wiki, { type: 'gui.view', page: 'search' });
@@ -624,7 +676,11 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       // 경로에 '/'가 들어 있어 쿼리 문자열로 받는다.
       const path = params.get('path') ?? '';
       recordUsage(wiki, { type: 'gui.view', page: 'code', path });
-      return getCodeView(wiki, path);
+      return getCodeView(wiki, path, { shallow: params.get('shallow') === '1' });
+    }
+    if (resource === 'code-stats') {
+      // 얕게 읽은 코드 화면이 하위 디렉터리마다 부른다. 코드 화면을 본 기록에 이미 들어간다
+      return getCodeEntryStats(wiki, params.get('path') ?? '');
     }
     throw new HttpError(404, 'not found');
   };
@@ -636,6 +692,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   const broadcast = (chunk: string) => {
     for (const res of listeners) res.write(chunk);
   };
+  const updates = createUpdateApi({ version: PACKAGE_VERSION, t: wiki.t, broadcast, ...(options.restart && { restart: options.restart }) });
   // 코드 전체 확인: 한 번에 하나만 돈다. 바뀐 파일이 있으면 열린 화면에 알린다(색인 파일만 바뀌면 위키 지문은 그대로라 감시가 못 잡는다)
   let scanning: Promise<RefreshResult> | undefined;
   let lastScan = 0;

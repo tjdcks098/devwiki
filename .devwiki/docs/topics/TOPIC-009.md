@@ -18,7 +18,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 core의 api 모
 | `wiki_brief` | 프로젝트 방향 요약 |
 | `wiki_context_for` | 파일에 걸린 결정과 주제 요약. 저장소에 패키지가 둘 이상이면 끝에 그 파일의 패키지와 쓰는·쓰이는 패키지 한 줄(편집 전 push에는 없음, [[DEC-118]] 제안) |
 | `wiki_page` | 위키 페이지 전문(서술 + 자동 부분) |
-| `wiki_search` | 의도 문서 검색 |
+| `wiki_search` | 의도 문서와 용어집 검색. 글자 포함·일부 낱말 일치, 용어로 찾은 문서는 그 말을 붙이고, 용어는 말 = 코드 이름: 정의로 준다 |
 | `wiki_refs` | 심볼 하나를 누가 부르고(import로 확인된 곳과 이름만 같은 곳을 나눔) 무엇을 부르는지, 그 자리들에 걸린 결정 ID. 대상은 `경로#심볼` 또는 이름(여럿이면 후보 목록)이고, 심볼 이름에 없으면 용어집의 말·다른 말로 찾는다. 줄 코드는 싣지 않는다(`src/core/render/symbolRefs.ts`, [[DEC-085]]) |
 | `wiki_packages` | 저장소의 패키지(npm·pnpm·Cargo 워크스페이스 멤버, 단일 패키지 저장소의 루트)와 진입점·파일 수, import 기준 쓰는·쓰이는 패키지(파일 쌍 수), 읽지 못한 manifest. 인자 없음(`renderPackageList`, CLI `devwiki packages`와 같은 글) |
 | `wiki_propose` | 문서 제안·기록(주제 페이지는 `parent`로 목차 지정, 마일스톤은 `order`·`due`·`progress`). covers 중 지금 코드에 없는 대상은 이유·후보와 고칠 파일 경로를, 본문 백틱 코드 이름 중 색인에 있고 용어가 없는 것(상수 제외, 10개까지)은 `wiki_term` 등록 권유를 응답에 덧붙인다 |
@@ -51,6 +51,8 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 core의 api 모
 - MCP 설정: 프로젝트의 `.mcp.json`에 `devwiki` 서버만 넣고 바꾸고 뺀다. 다른 서버와 칸은 그대로 둔다. 이 PC의 절대 경로가 들어가므로 git 저장소면 `.gitignore`에 `.mcp.json`을 더한다(`src/mcp/install.ts`). 전에는 사람이나 AI가 손으로 썼다.
 - 판별 설치(`devwiki install`, `src/core/versions.ts`): 판마다 사용자 전체 폴더의 `versions/<버전>/`에 설치하고, 버전과 상관없는 런처 `bin/devwiki.mjs`가 `current`에 적힌 판을 불러온다. 첫 설치는 `npx --yes --package <Release 묶음 URL> -- devwiki install`이다. 묶음과 `.sha256`을 Release에서 받아 체크섬이 맞을 때만 임시 폴더에 npm으로 설치하고, 그 판의 `--version`을 확인한 뒤 이름을 바꿔 끼운다(`installVersion`). 그다음 런처·짧은 실행 파일(`devwiki.cmd`, `devwiki`)을 쓰고 `current`를 바꾼다(`activateVersion`). PATH는 바꾸지 않고 더하는 명령만 알린다. `--from`이면 받아 둔 묶음으로 설치한다(옆에 `.sha256`이 있을 때만 확인).
 - 런처로 실행 중이면(`launcherEntry`) hook 명령·post-commit·MCP 설정·바로가기·허브가 띄우는 서버가 판 폴더 대신 런처를 가리킨다. 그래서 판을 바꿔도 프로젝트마다 다시 설치하지 않는다. 런처는 첫 인자가 `--hook`이면 hook 진입점을 부른다.
+- 업데이트(`src/core/updates.ts`, `src/web/update-api.ts`, [[DEC-141]] 제안): 설정 화면과 허브 화면의 업데이트 칸(`UpdatePanel`)이 지금 판을 보이고 GitHub Release를 확인한다(하루 한 번 자동, 끌 수 있음, `checkForUpdate`). 새 판이 있으면 ⚙ 옆에 표시(`UpdateBadge`)가 뜬다. 버튼으로 받으면 `installVersion` → `activateVersion` → 옛 판 정리(`pruneVersions`, 새것부터 3개) 뒤 서버가 새 판으로 다시 뜬다. 런처로 띄운 `serve`·`hub`는 감독 부모(`superviseSelf`)가 자식 서버를 띄워 두고, 자식이 75로 끝나면 다시 띄운다. 그래서 터미널 로그와 Ctrl+C가 이어진다. 설치된 다른 판으로 되돌리기도 같은 방식이다.
+- 지원하지 않는 Node: `package.json`의 `engines.node`(하한)보다 낮은 Node에서 CLI 명령을 실행하면 막지 않고 stderr에 경고 한 줄만 낸다(`nodeBelowRequired`). stdout을 읽는 쪽(MCP 등)을 깨지 않기 위해서다. hook 진입점은 매 턴 불리니 경고하지 않는다. 낮은 Node는 실제로 문제가 됐다: Node 22의 `ext:path.matchesGlob`은 부를 때마다 패턴을 다시 해석해, 파일 13,510개 프로젝트에서 코드 탭이 3초 걸렸다(24부터는 해석을 기억해 둔다).
 - AI 지시 파일(파일 폴백): 설정 `fallback.files`(기본 `AGENTS.md`)의 표식(`<!-- devwiki:begin -->`~`<!-- devwiki:end -->`) 사이에 짧은 지시문과 비전·비목표·목표·must 결정 제목(20개까지, `FALLBACK_DECISIONS_MAX`)을 쓴다. hook을 지원하지 않는 AI 도구도 방향을 보게 하려는 것이다. `init`·`update`와 문서를 쓰는 동작(`syncIntentDocs`) 때 맞추고, 표식 밖은 그대로 두며, 내용이 같으면 쓰지 않는다. 지시 파일은 색인과 hook 대상에서 뺀다(`indexExclude`, `src/core/render/fallback.ts`, [[DEC-103]] 제안).
 - 배포 패키지의 `prepare`(`scripts/prepare.mjs`)는 개발용 체크아웃에서만 문법을 복사하고 빌드한다. 설치된 쪽에서는 아무것도 하지 않는다.
 

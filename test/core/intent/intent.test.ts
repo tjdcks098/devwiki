@@ -18,7 +18,6 @@ import {
   type Wiki,
 } from '../../../src/core/api.ts';
 import { DevWikiError } from '../../../src/core/errors.ts';
-import { toPrefixQuery } from '../../../src/core/search.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 const NOW = new Date(2026, 11, 17, 10, 0, 0);
@@ -338,9 +337,9 @@ test('한국어 문서는 조사가 붙어 있어도 낱말로 찾는다', async
   assert.deepEqual(searchIntentDocs(wiki, '   '), []);
 });
 
-test('toPrefixQuery는 FTS 연산자를 무력화한다', () => {
-  assert.equal(toPrefixQuery('인증 OR "토큰'), '"인증"* "OR"* "토큰"*');
-  assert.equal(toPrefixQuery(''), null);
+test('검색어의 따옴표·연산자 모양 글자는 그대로 글자로 찾는다', async () => {
+  const { wiki } = await withAcceptedDecision();
+  assert.deepEqual(searchIntentDocs(wiki, '"토큰 OR*'), searchIntentDocs(wiki, '"토큰'), '오류 없이 글자로 다룬다');
 });
 
 test('문서 경고는 상태 조회에 모인다', async () => {

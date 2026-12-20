@@ -68,7 +68,8 @@ import { installMcpConfig, uninstallMcpConfig } from '../mcp/install.ts';
 import { serveStdio } from '../mcp/server.ts';
 import { startHub } from '../web/hub.ts';
 import { ensureHub, installShortcut, openAppWindow, uninstallShortcut } from '../web/launch.ts';
-import { startServer } from '../web/server.ts';
+import { isHubUrl, startServer } from '../web/server.ts';
+import { RESTART_EXIT_CODE, superviseSelf, takeSupervised } from '../web/supervise.ts';
 
 /**
  * 이 CLI의 진입 파일. 런처가 백그라운드 서버를 띄울 때 같은 판(src의 .ts나 dist의 .js)을 쓰게 한다.
@@ -93,6 +94,16 @@ function idleSeconds(value: unknown): number | undefined | null {
 }
 
 /** 신호(Ctrl+C)나 유휴 종료까지 기다린다 */
+/**
+ * 런처로 띄운 serve·hub는 감독 부모가 되어 같은 인자의 자식을 띄운다(supervise.ts). 부모면 parent에 자식이 끝날 때의 종료 코드가 온다.
+ * 자식이면 supervised가 true라 업데이트 뒤 RESTART_EXIT_CODE로 끝내 새 판으로 다시 뜰 수 있다
+ */
+function supervision(): { parent?: Promise<number>; supervised: boolean } {
+  const supervised = takeSupervised();
+  const launcher = launcherEntry();
+  return launcher && !supervised ? { parent: superviseSelf(launcher, process.argv.slice(2)), supervised } : { supervised };
+}
+
 function untilStopped(setIdle: (fn: () => void) => void): Promise<void> {
   return new Promise<void>(done => {
     process.once('SIGINT', () => done());
@@ -494,8 +505,8 @@ const installCommand: Command = {
 const serveCommand: Command = {
   name: 'serve',
   summary: 'cmd.serve.summary',
-  options: { port: { type: 'string' }, 'idle-exit': { type: 'string' } },
-  optionHelp: ['cmd.serve.optPort', 'cmd.serve.optIdle'],
+  options: { port: { type: 'string' }, 'idle-exit': { type: 'string' }, 'hub-url': { type: 'string' } },
+  optionHelp: ['cmd.serve.optPort', 'cmd.serve.optIdle', 'cmd.serve.optHubUrl'],
   run: async (ctx, values) => {
     const port = values['port'] === undefined ? projectGuiPort(ctx.root).port : Number(values['port']);
     if (!Number.isInteger(port) || port < 0 || port > 65535) {
@@ -507,12 +518,22 @@ const serveCommand: Command = {
       ctx.err(ctx.t('serve.badIdle', { value: String(values['idle-exit']) }));
       return EXIT.usage;
     }
+    const hubUrl = values['hub-url'] as string | undefined;
+    if (hubUrl !== undefined && !isHubUrl(hubUrl)) {
+      ctx.err(ctx.t('serve.badHubUrl', { value: hubUrl }));
+      return EXIT.usage;
+    }
+    const { parent, supervised } = supervision();
+    if (parent) return parent;
     const wiki = openWiki(ctx.root);
     tryRegister(ctx, ctx.root);
     let handle;
     let onIdle = () => {};
+    let restarting = false;
+    const restart = () => ((restarting = true), onIdle());
     try {
-      handle = await startServer(wiki, { port, selfCli: SELF_CLI, log: line => ctx.out(line), ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}) });
+      // 원격으로 띄운 서버는 이 컴퓨터의 허브·다른 프로젝트를 띄우지 않는다(내 PC에서 닿지 않는다). 메뉴 대신 허브 링크를 보인다
+      handle = await startServer(wiki, { port, ...(hubUrl ? { hubUrl } : { selfCli: SELF_CLI }), log: line => ctx.out(line), ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}), ...(supervised && { restart }) });
     } catch (e) {
       wiki.close();
       if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
@@ -526,7 +547,7 @@ const serveCommand: Command = {
     await untilStopped(fn => (onIdle = fn));
     await handle.close();
     wiki.close();
-    return EXIT.ok;
+    return restarting ? RESTART_EXIT_CODE : EXIT.ok;
   },
 };
 
@@ -546,10 +567,14 @@ const hubCommand: Command = {
       ctx.err(ctx.t('serve.badIdle', { value: String(values['idle-exit']) }));
       return EXIT.usage;
     }
+    const { parent, supervised } = supervision();
+    if (parent) return parent;
     let handle;
     let onIdle = () => {};
+    let restarting = false;
+    const restart = () => ((restarting = true), onIdle());
     try {
-      handle = await startHub({ port, selfCli: SELF_CLI, log: line => ctx.out(line), ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}) });
+      handle = await startHub({ port, selfCli: SELF_CLI, log: line => ctx.out(line), ...(idle ? { idleExitMs: idle * 1000, onIdle: () => onIdle() } : {}), ...(supervised && { restart }) });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'EADDRINUSE') {
         ctx.err(ctx.t('serve.portInUse', { port }));
@@ -560,7 +585,7 @@ const hubCommand: Command = {
     ctx.out(ctx.t('hub.listening', { url: handle.url }));
     await untilStopped(fn => (onIdle = fn));
     await handle.close();
-    return EXIT.ok;
+    return restarting ? RESTART_EXIT_CODE : EXIT.ok;
   },
 };
 

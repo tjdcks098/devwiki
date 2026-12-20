@@ -1,6 +1,6 @@
 // 판별 설치 (MS-006): 판마다 ~/.devwiki-hub/versions/<버전>/에 설치하고, 버전과 상관없는 런처(bin/devwiki.mjs)가
 // current에 적힌 판을 불러온다. hook·MCP·post-commit·바로가기·허브 목록은 런처만 가리키므로, 판을 바꿔도 다시 설치하지 않는다.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,6 +12,26 @@ import { devwikiHome } from './registry.ts';
 export const RELEASE_REPO = 'tjdcks098/devwiki';
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/;
+
+/** 판 번호 모양인지 (1.2.3, 1.2.3-alpha.4) */
+export function isVersion(value: string): boolean {
+  return VERSION_PATTERN.test(value);
+}
+
+/**
+ * 자식 프로세스를 기다린다. GUI 서버가 업데이트 버튼으로 설치할 때도 부르므로, 기다리는 동안 다른 요청을 막지 않게 비동기로 돈다
+ */
+function run(command: string, args: string[], options: { cwd?: string; shell?: boolean } = {}): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }> {
+  return new Promise(resolve => {
+    let stdout = '';
+    let stderr = '';
+    const child = spawn(command, args, { ...options, windowsHide: true });
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => (stdout += d));
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => (stderr += d));
+    child.on('error', error => resolve({ status: null, stdout, stderr, error }));
+    child.on('close', status => resolve({ status, stdout, stderr }));
+  });
+}
 
 export interface VersionPaths {
   home: string;
@@ -31,6 +51,21 @@ export function versionPaths(home = devwikiHome()): VersionPaths {
 /** 한 판의 CLI 진입 파일 */
 export function versionCli(version: string, home = devwikiHome()): string {
   return join(versionPaths(home).versions, version, 'node_modules', 'devwiki', 'dist', 'cli', 'main.js');
+}
+
+/**
+ * 이 Node가 package.json engines.node의 하한(>=N[.N.N])보다 낮은지. 낮아도 막지 않고 경고만 한다.
+ * 범위를 읽지 못하면 경고하지 않는다
+ */
+export function nodeBelowRequired(range: string, current: string = process.versions.node): boolean {
+  const min = /^\s*>=\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$/.exec(range);
+  const now = /^v?(\d+)\.(\d+)\.(\d+)/.exec(current);
+  if (!min || !now) return false;
+  for (let i = 1; i <= 3; i++) {
+    const diff = Number(now[i]) - Number(min[i] ?? 0);
+    if (diff !== 0) return diff < 0;
+  }
+  return false;
 }
 
 /** 지금 쓰는 판. 판별 설치를 하지 않았으면 undefined */
@@ -114,15 +149,10 @@ export async function installVersion(version: string, options: { from?: string; 
     writeFileSync(join(staging, tgzName(version)), data);
     writeFileSync(join(staging, 'package.json'), `${JSON.stringify({ name: `devwiki-version-${version}`, private: true }, null, 2)}\n`);
     // npm은 Windows에서 .cmd라 셸로 부른다. 인자는 위에서 모양을 확인한 버전으로 만든 고정 문자열뿐이다
-    const npm = spawnSync(`npm install ./${tgzName(version)} --omit=dev --no-audit --no-fund --loglevel=error`, {
-      cwd: staging,
-      encoding: 'utf8',
-      shell: true,
-      windowsHide: true,
-    });
+    const npm = await run(`npm install ./${tgzName(version)} --omit=dev --no-audit --no-fund --loglevel=error`, [], { cwd: staging, shell: true });
     if (npm.status !== 0) throw new DevWikiError('install.npmFailed', { error: (npm.stderr || npm.error?.message || '').trim().slice(0, 2000) });
     const cli = join(staging, 'node_modules', 'devwiki', 'dist', 'cli', 'main.js');
-    const got = spawnSync(process.execPath, [cli, '--version'], { encoding: 'utf8', windowsHide: true }).stdout?.trim();
+    const got = (await run(process.execPath, [cli, '--version'])).stdout.trim();
     if (got !== version) throw new DevWikiError('install.verifyFailed', { version, got: got || '?' });
     rmSync(dir, { recursive: true, force: true });
     renameSync(staging, dir);

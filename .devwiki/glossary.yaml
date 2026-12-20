@@ -22,6 +22,14 @@ activateVersion:
 activityFeed:
   term: 최근 활동
   def: 문서 상태 변화와 사람·AI 검토를 최신 순으로 모은 목록.
+addLocalProject:
+  term: 로컬 프로젝트 추가
+  def: 허브의 추가 창이 이 PC 폴더(절대 경로)를 목록에 넣는다. 위키가 아니면 알리고, 확인을 받으면 devwiki init과 같게 만든
+    뒤 넣는다.
+addRemote:
+  term: 원격 넣기
+  def: ssh 대상과 원격 경로를 검사하고 원격을 찾아, DevWiki 프로젝트면 허브 목록에 넣는다. Node가 낮거나 판이 다르면 알림을
+    붙인다.
 addRequest:
   term: 요청 기록
   def: 사용자 요청을 요청 목록에 더한다.
@@ -31,6 +39,9 @@ aiReconfirm:
 aiResolutions:
   term: AI 해소 목록
   def: AI가 해소했고 사람이 아직 확인하지 않은 검토 기록. 주요 코드에 걸린 것만 고를 수 있다.
+AliasEditor:
+  term: 별칭 편집 칸
+  def: GUI에서 검색 별칭·다른 말을 보이고, 쉼표로 나눠 고쳐 저장하는 칸. 주제·자료 페이지와 용어집 표에 있다.
 appendAccessLog:
   term: 접근 기록 쓰기
   def: access.log에 터미널과 같은 줄 하나를 더한다. 1MiB를 넘으면 지금 파일을 .1로 넘기고, 쓰기 실패는 삼킨다.
@@ -70,6 +81,10 @@ cargoPackages:
   term: Cargo 패키지 인식
   def: Cargo.toml의 [package]와 [workspace] 멤버를 읽어 크레이트 이름·진입점·의존 이름 바꾸기를 정하는 패키지 인식
     훅.
+checkForUpdate:
+  term: 업데이트 확인
+  def: GitHub Release 목록에서 지금 판보다 새로운 판을 찾고, 결과를 사용자 전체 파일 update.json에 남긴다. 실패해도
+    던지지 않고 이유를 남긴다.
 checkLlm:
   term: 실행기 연결 확인
   def: 요금이 들지 않는 호출로 인증만 확인한다. 코드는 보내지 않는다.
@@ -79,16 +94,25 @@ CLAUDE_MODELS:
 claudeProvider:
   term: Claude 제공자
   def: Anthropic SDK로 Claude를 부르는 제공자. 바로 호출과 묶음 처리를 둘 다 한다.
+cleanAliases:
+  term: 별칭 다듬기
+  def: 별칭 목록의 앞뒤 공백을 빼고, 빈 것과 대소문자만 다른 겹침을 버린다.
 closeRequest:
   term: 요청 닫기
   def: 요청을 완료나 보류로 닫고 메모와 바뀐 파일을 남긴다.
 CODE_SCAN_INTERVAL_MS:
   term: 코드 확인 간격
   def: GUI 서버가 보는 화면이 있는 동안 코드 전체를 다시 확인하는 간격(1분).
+codeEntryStats:
+  term: 항목별 수 세기
+  def: 코드 화면 디렉터리 항목 하나(그 아래 파일 전부)의 파일·연결 문서·stale·설명 수. 얕게 받은 표가 하위 디렉터리마다 따로 부른다.
 codeNameChecker:
   term: 코드 이름 확인기
   def: 문서 본문의 백틱 이름이 지금 코드에 있는지 색인 심볼, 코드 글자의 이름 사슬, 타입 정의 범위, 모듈 파일 순으로 찾는다. 처음
     물을 때 색인과 코드 파일을 한 번 읽는다.
+codeView:
+  term: 코드 화면 데이터
+  def: 코드 탭 한 화면의 데이터. 디렉터리면 바로 아래 항목과 수(얕게 받으면 하위 디렉터리 수는 뒤로 미룸), 파일이면 심볼과 걸린 문서.
 computeLinks:
   term: 연결 계산
   def: 문서마다 covers·본문 링크·값 인용을 대상 코드와 잇고, 검토 기록과 견줘 정상·stale·끊김을 정한다.
@@ -101,6 +125,10 @@ coverScope:
 coversPath:
   term: 연결 대상 맞춤
   def: 파일 경로가 연결 대상(파일·glob·심볼)에 들어가는지 본다.
+coversUntrackedFolder:
+  term: 폴더 통째 연결
+  def: 연결이 추적 해제 폴더 하나를 통째로 가리키는지 본다(폴더 경로 그대로이거나 폴더 전체에 맞는 glob). 그런 연결은 정상이고
+    stale이 되지 않는다.
 CoverTarget:
   term: 연결 대상
   def: "문서가 다루는 코드 하나: 파일, glob, 심볼(경로#이름) 중 하나."
@@ -110,6 +138,13 @@ createDoc:
 createMcpServer:
   term: MCP 서버
   def: AI 도구가 쓰는 wiki_* 도구들을 갖춘 MCP 서버를 만든다.
+createRemoteConnections:
+  term: 원격 연결들
+  def: 허브가 든 원격 연결. 원격 serve를 띄우는 ssh와 내 PC 포트로 잇는 터널 ssh를 프로젝트마다 하나씩 두고, 어느 쪽이
+    끝나면 둘 다 닫는다.
+createUpdateApi:
+  term: 업데이트 API
+  def: "프로젝트 GUI 서버와 허브가 같이 쓰는 업데이트 요청 처리: 상태, 확인, 자동 확인 설정, 받기, 판 바꾸기, 다시 띄우기."
 currentMilestones:
   term: 지금 마일스톤
   def: 승인된 마일스톤 가운데 진행 중이거나 다음 차례인 것.
@@ -200,6 +235,9 @@ findCalls:
 findUsages:
   term: 쓰인 곳 찾기
   def: 이름으로 그 코드가 쓰인 자리를 찾고, import로 이어진 것은 확인됨으로 표시한다.
+folderLinks:
+  term: 폴더 연결
+  def: 추적 해제 폴더마다 그 폴더를 통째로 가리키는 문서 연결.
 FORMAT:
   term: 위키 형식 판 묶음
   def: 이 프로세스의 색인 규칙·추출기·DB 스키마 판. .devwiki/format.yaml에 적힌 값보다 하나라도 낮으면 옛 판이다.
@@ -225,6 +263,9 @@ getLlmSettings:
 getRecentFeed:
   term: 최근 탭 목록
   def: 페이지 변경과 문서 상태 변화·검토를 한 줄로 모은 최근 탭의 목록.
+getUserLanguage:
+  term: 사용자 전체 언어
+  def: 허브 설정 화면이 보이는 지금 사용자 전체 언어 설정과 실제로 쓰는 언어, 환경 변수로 고정됐는지.
 gitChangedFiles:
   term: git 변경 파일
   def: "셸 명령 뒤 다시 확인할 파일: git이 바뀌었다고 하는 파일과 색인에 있지만 git이 모르는 파일."
@@ -296,6 +337,9 @@ isBinaryContent:
 isDevCli:
   term: dev 판 판정
   def: 소스(.ts)로 실행한 CLI면 dev 판이라 서버를 감시로 띄운다.
+isHubUrl:
+  term: 허브 주소 검사
+  def: serve --hub-url로 받을 수 있는 주소인지 본다. 루프백 이름의 http 첫 페이지만 받는다.
 isIndexExcluded:
   term: 색인 제외 확인
   def: 경로가 마지막 색인의 제외 목록(설정 exclude, 파일 폴백의 지시 파일)에 걸렸는지 본다. 색인에 없는 파일이 지워진 것인지
@@ -397,6 +441,10 @@ nextId:
 nextTask:
   term: 다음 작업 꺼내기
   def: 큐에서 다음에 처리할 작업을 고른다. 초기 적재를 먼저 내고, 묶음으로 보낸 작업은 건너뛴다.
+nodeBelowRequired:
+  term: Node 판 하한 검사
+  def: 지금 Node가 package.json engines.node의 하한(>=N)보다 낮은지 본다. 낮으면 CLI가 막지 않고 경고만
+    낸다. 범위를 읽지 못하면 경고하지 않는다.
 noteAccessReason:
   term: 거절 이유 적기
   def: 거절 응답을 보내기 전에 부른다. 그 이유(forbidden host 등)가 접근 기록에 함께 남는다.
@@ -456,9 +504,15 @@ PackageSupport:
 pathsMatcher:
   term: glob 묶음 맞춤
   def: 경로 여럿 중 하나라도 glob에 맞는지 빠르게 묻는 함수를 만든다.
+pickLatest:
+  term: 새 판 고르기
+  def: Release 목록에서 묶음과 체크섬이 다 있고 지금 판보다 새로운 가장 새 판을 고른다. 지금 판이 프리릴리스일 때만 프리릴리스를 본다.
 planCoverChange:
   term: 연결 변경 계산
   def: 지금 covers에 더하고 뺄 것을 정하고 이미 있는 것은 건너뛴다.
+portForKey:
+  term: 열쇠 포트
+  def: 열쇠(경로나 호스트:경로)로 정한 GUI 포트 범위 중 한 칸. 같은 열쇠는 늘 같은 포트다.
 postCommitBlock:
   term: post-commit 블록
   def: git post-commit hook에 넣는 DevWiki 부분. 커밋 뒤 백그라운드로 색인을 갱신하고, 런처로 실행 중이면 런처를
@@ -466,6 +520,14 @@ postCommitBlock:
 prepareAccessLog:
   term: 접근 기록 준비
   def: GUI 서버를 띄울 때 위키 .gitignore에 access.log* 줄을 더하고(못 해도 계속) 기록 파일 경로를 돌려준다.
+probeRemote:
+  term: 원격 찾기
+  def: ssh로 원격 로그인 셸(bash -lic)이 잡는 node·devwiki의 실제 경로와 판, 프로젝트가 DevWiki 프로젝트인지 한
+    번 찾는다.
+probeSecure:
+  term: 암호화 보관소 확인
+  def: 이 PC에서 암호화 키 보관소를 쓸 수 있는지 본다. Linux는 secret-tool로 없는 항목을 찾아 키링에 실제로 닿는지 보고,
+    닿지 못하면 이유를 돌려준다.
 projectGuiPort:
   term: GUI 포트
   def: 프로젝트의 GUI 포트. 설정이 없으면 경로로 정해 늘 같은 포트를 쓴다.
@@ -478,6 +540,9 @@ ProposalActions:
 proposeLinkChange:
   term: 연결 제안
   def: 문서의 연결 대상을 더하거나 뺀다. 승인된 문서는 제안으로 담고 나머지는 바로 반영한다.
+pruneVersions:
+  term: 옛 판 정리
+  def: 새것부터 3개와 지금 판, 이 프로세스가 도는 판을 남기고 나머지 판 폴더를 지운다.
 PushAction:
   term: push 판단
   def: "hook에 돌려줄 판단: 주입·붙임·막음·알림·응답 끝 막음·할 일 없음과 그 글."
@@ -490,12 +555,24 @@ pushAfterShell:
 PushContext:
   term: push 문맥
   def: "push 판단에 필요한 것: 경로, 색인 DB, 번역, 모드, 세션, 시각."
+queryWords:
+  term: 검색 낱말 나누기
+  def: 검색어를 소문자 낱말로 나눈다. 겹친 낱말은 하나로, 두 글자 이상 낱말이 있으면 한 글자 낱말은 버린다.
+readDiskPath:
+  term: 디스크에서 바로 보기
+  def: 색인하지 않는 경로를 디스크에서 읽는다. 폴더면 바로 아래 항목(앞 1000개)과 전체 수, 링크와 .git은 뺀다.
 readGuiAccessLog:
   term: 접근 기록 읽기
   def: 프로젝트 GUI 서버나 허브의 접근 기록에서 최근 줄을 읽는다. 넘긴 파일(.1)부터 이어 읽는다.
 readPackages:
   term: 패키지 읽기
   def: 생태계마다 패키지 인식 훅을 불러 패키지·별칭·읽기 오류를 모은다. 한 생태계가 실패해도 나머지는 계속한다.
+readUntrackedSource:
+  term: 추적 해제 파일 소스
+  def: 추적 해제 폴더 안 파일의 소스 보기. 언어는 확장자로만 보고, 크기·이진 제한은 소스 보기와 같다.
+readUserSettings:
+  term: 사용자 설정 읽기
+  def: ~/.devwiki-hub/settings.json(사용자 전체 설정)을 읽는다. 없거나 틀리면 언어는 auto.
 realInside:
   term: 저장소 안 실제 경로
   def: 링크를 따라가도 저장소 안에 있는 실제 경로. 밖으로 나가면 읽지 않게 막는 관문이다.
@@ -505,9 +582,15 @@ rebaseApproval:
 RefreshButton:
   term: 코드 다시 확인 버튼
   def: 상단 막대의 ↻ 버튼. 서버가 1분마다 하는 코드 확인을 지금 한 번 하게 하고, 바뀐 파일 수를 알림으로 보인다.
+refreshScope:
+  term: 범위 다시 확인
+  def: GUI ↻가 보는 화면의 코드(폴더·파일 아래, 또는 문서가 연결한 코드)만 다시 확인한다. 루트면 전체를 확인한다.
 refreshWiki:
   term: 위키 갱신
   def: 코드 색인과 의도 문서 동기화를 차례로 해서 연결·stale을 최신으로 만든다. 경로를 주면 그 파일만 본다.
+registerRemote:
+  term: 원격 등록
+  def: 원격 프로젝트를 `호스트:경로` 열쇠로 목록에 넣거나, 이미 있으면 찾은 경로·판을 바꾼다.
 rejectLinkProposal:
   term: 연결 제안 거절
   def: 연결 제안을 목록에서 빼고 이유를 기록한다.
@@ -561,6 +644,9 @@ resolveInclude:
   term: "#include 풀기"
   def: "C·C++ #include를 이 파일 기준 경로, 그다음 경로 꼬리가 맞는 파일로 푼다. 후보가 여럿이면 디렉터리를 가장 많이 같이
     쓰는 것 하나다."
+resolveLang:
+  term: 언어 정하기
+  def: 출력 언어를 정한다. DEVWIKI_LANG > 프로젝트 설정 > 사용자 전체 설정(허브 설정) > 시스템 로캘 순.
 resolveStale:
   term: stale 해소
   def: 문서의 stale 연결을 검토 완료로 처리한다. AI가 해소하면 사유를 요구하고 기록한다.
@@ -603,7 +689,14 @@ searchCode:
   def: 함수·파일 이름으로 코드를 찾는다. 뜻으로 찾지 않고 낱말이 모두 들어간 이름만 찾는다.
 searchDocs:
   term: 문서 검색
-  def: 문서를 제목·본문 전문 검색으로 찾는다. 제목에 맞은 것과 살아 있는 문서를 앞에 둔다.
+  def: 낱말이 제목·검색 별칭·본문에 들어 있는 문서를 찾는다(붙여 쓴 말 안쪽 포함, 일부 낱말만 맞아도 보임). 용어의 말로 찾으면 그
+    코드를 쓴 문서도 찾는다.
+searchGlossary:
+  term: 용어 검색
+  def: 용어집에서 말·다른 말·코드 이름에 맞는 용어를 앞에, 정의에만 맞는 용어를 뒤에 찾는다.
+searchGlossaryTerms:
+  term: 용어 검색 결과
+  def: 검색창·wiki_search가 보이는 용어 결과. 용어 검색에 그 코드의 첫 자리를 붙인다.
 selectExplainTargets:
   term: 설명 대상 고르기
   def: 쉬운 말 설명이 없거나 낡은 심볼을 골라 작업 큐에 담는다.
@@ -613,6 +706,12 @@ serialId:
 SessionState:
   term: 세션 상태
   def: "세션마다 기억하는 것: 보여준 문서, 바꾼 파일, 알린 연결, 시작 시각 등."
+setCodeTracked:
+  term: 폴더 추적 켜고 끄기
+  def: 코드 탭의 추적 해제·다시 추적. 설정 exclude에 `폴더/**`를 더하거나 뺀다.
+setDocAliases:
+  term: 검색 별칭 바꾸기
+  def: 주제·자료 문서 머리의 검색 별칭(aliases)을 바꾼다. GUI 문서 페이지에서 사람이 고친다.
 setLanguage:
   term: 언어 바꾸기
   def: 이 프로젝트의 언어(auto·ko·en)를 config.yaml에 쓰고, 이 프로세스의 문구도 바로 바꾼다. 이미 떠 있는 다른
@@ -624,9 +723,15 @@ setLlmProvider:
   term: 실행기 켜기·끄기
   def: 이 프로젝트 설정의 llm.provider를 바꾼다. 코드를 외부 API로 보내는 데 대한 동의라 사람이 GUI 설정 화면이나
     CLI에서 고른다.
+setTermAliases:
+  term: 용어의 다른 말 바꾸기
+  def: 용어집 항목의 다른 말(검색 별칭)만 바꾼다. 말·정의는 그대로 둔다. GUI 용어집 표에서 사람이 고친다.
 SettingsPage:
   term: 설정 화면
   def: "GUI의 #/settings 화면. 실행기 켜기·끄기, API 키 보관, 연결 확인을 한다."
+setUserLanguage:
+  term: 사용자 전체 언어 바꾸기
+  def: 허브 설정의 언어. ~/.devwiki-hub/settings.json에 쓰고, 언어를 auto로 둔 프로젝트와 허브가 따른다.
 shortcutDirs:
   term: 바로가기 폴더
   def: Windows 바탕화면과 시작 메뉴 폴더. OneDrive로 옮긴 바탕화면도 OS에 물어 찾는다.
@@ -658,6 +763,10 @@ structureText:
 structureVersion:
   term: 검토 당시 구조
   def: 구조 연결의 구조 글을 가상 파일 하나로 담고 비교하는 판.
+superviseSelf:
+  term: 감독 프로세스
+  def: 런처로 띄운 serve·hub가 얇은 부모로 남아 실제 서버를 자식으로 띄우고, 자식이 다시 띄워 달라는 코드(75)로 끝나면 새
+    판으로 다시 띄운다.
 symbolTree:
   term: 심볼 묶기
   def: 같은 파일 심볼을 정의한 타입 아래로 묶어 들여쓰기 깊이와 앞부분을 뗀 이름을 준다. 같은 층은 줄 순서다.
@@ -676,6 +785,9 @@ systemOf:
 takeTriageNag:
   term: 선별 재촉
   def: 재확인 선별을 오래 미뤘으면 7일에 한 번 응답 끝을 막도록 정한다.
+tally:
+  term: 항목 수 합치기
+  def: 파일 묶음 하나의 파일·설명 대상·설명됨·연결 문서·stale 수를 센다. 디렉터리 표의 전체 읽기와 항목별 수 세기가 같이 쓴다.
 Task:
   term: 작업
   def: AI 작업 큐의 작업 하나(초기 적재, 쉬운 말 설명).
@@ -698,6 +810,15 @@ trackAccess:
 unknownCodeNameWarnings:
   term: 코드에 없는 이름 경고
   def: 대체·거절·폐기되지 않은 문서마다 본문 백틱 이름 중 지금 코드에서 찾지 못한 것을 비슷한 이름과 함께 문서 경고로 만든다.
+untrackedFolderOf:
+  term: 든 추적 해제 폴더
+  def: 경로가 들어 있는 추적 해제 폴더. '..'·'.'·빈 마디·역슬래시가 든 경로는 폴더 안으로 보지 않는다.
+untrackedFolders:
+  term: 추적 해제 폴더
+  def: 제외 규칙 중 `폴더/**`처럼 와일드카드 없이 폴더 하나를 통째로 뺀 것. 색인하지 않고, 폴더 하나를 설명 대상 하나로 센다.
+UpdateBadge:
+  term: 새 판 표시
+  def: 상단 막대 ⚙ 옆의 작은 표시. 새 판이 있거나, 판이 바뀌었는데 이 서버가 아직 옛 판일 때만 보인다.
 updateCodeIndex:
   term: 코드 색인 갱신
   def: 위키의 코드 색인을 갱신한다(경로가 없으면 전체). 한 위키의 갱신은 indexQueue로 줄 세워 하나씩 돈다.
@@ -707,6 +828,12 @@ updateFile:
 updateIndex:
   term: 색인 갱신
   def: 파일과 심볼을 index.db에 담는다. 크기·수정 시각·해시로 바뀐 파일만 다시 읽는다.
+UpdatePanel:
+  term: 업데이트 칸
+  def: 설정 화면과 허브 화면의 업데이트 칸. 지금 판, 새 판 받기, 지금 확인, 자동 확인 켜기·끄기, 설치된 판으로 되돌리기를 둔다.
+useEntryStats:
+  term: 항목별 수 채우기
+  def: 코드 탭이 얕게 받은 디렉터리 표의 하위 디렉터리 수를 위에서부터 하나씩 받아 채우고, 화면을 떠나면 남은 요청을 거둔다.
 useLoad:
   term: 불러오기 훅
   def: GUI 화면이 데이터를 불러오고 위키가 바뀌면 다시 불러오는 훅.
@@ -763,3 +890,6 @@ writeIntentDoc:
 writeReport:
   term: 보고서 저장
   def: AI가 쓴 보고서를 .devwiki/reports/에 저장하고 요청한 세션에 붙인다.
+writeUserSettings:
+  term: 사용자 설정 쓰기
+  def: ~/.devwiki-hub/settings.json을 임시 파일을 옮겨 바꾸는 방식으로 쓴다.

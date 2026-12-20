@@ -1,9 +1,9 @@
 // 사용자 전체 프로젝트 목록 (~/.devwiki-hub/projects.json). 허브가 이 목록에서 프로젝트를 골라 GUI를 띄운다.
 // 목록은 부가 기능이라, 쓰지 못해도 init·serve 같은 본 동작은 막지 않는다(부르는 쪽이 오류를 경고로 바꾼다).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { loadConfig } from './config/index.ts';
+import { devwikiHome } from './home.ts';
 import { wikiPaths } from './paths.ts';
 
 export interface RegisteredProject {
@@ -12,21 +12,31 @@ export interface RegisteredProject {
   name: string;
   /** 이 프로젝트의 GUI를 띄울 DevWiki CLI. 없으면 허브를 띄운 CLI를 쓴다. 고정본을 쓰는 검증 대상만 적는다 (DEC-031) */
   cli?: string;
+  /** 원격 프로젝트(DEC-144). 있으면 root는 `호스트:경로`이고, 허브가 ssh로 연다 */
+  remote?: RemoteInfo;
   addedAt: string;
 }
+
+/** 원격 프로젝트를 여는 데 쓰는 것: 등록할 때 원격 로그인 셸로 찾은 절대 경로와 판 */
+export interface RemoteInfo {
+  host: string;
+  /** 원격 프로젝트 루트 (POSIX 절대 경로) */
+  path: string;
+  node: string;
+  nodeVersion: string;
+  cli: string;
+  version: string;
+}
+
+/** 원격 프로젝트의 목록 열쇠 */
+export const remoteRoot = (host: string, path: string): string => `${host}:${path}`;
 
 /** 허브 서버의 고정 포트. 프로젝트 GUI 포트 범위(GUI_PORT_MIN~MAX) 바로 앞이다 */
 export const HUB_PORT = 7810;
 export const GUI_PORT_MIN = 7811;
 export const GUI_PORT_MAX = 7899;
 
-/**
- * 사용자 전체 DevWiki 폴더. DEVWIKI_HOME으로 바꿀 수 있다 (테스트가 실제 목록을 건드리지 않게).
- * 프로젝트의 `.devwiki`와 이름을 다르게 둔다. 같으면 홈 폴더가 프로젝트로 보인다(옛 판 DevWiki에도).
- */
-export function devwikiHome(): string {
-  return process.env['DEVWIKI_HOME'] || join(homedir(), '.devwiki-hub');
-}
+export { devwikiHome };
 
 /** DevWiki 프로젝트인가: init이 만드는 설정 파일로 판단한다. `.devwiki` 폴더만으로는 다른 것과 헷갈린다 */
 export function isWikiRoot(root: string): boolean {
@@ -91,9 +101,22 @@ export function setHubCli(cli: string): void {
   writeRegistry({ ...data, hubCli: resolve(cli) });
 }
 
+/** 같은 프로젝트인가. 원격은 `호스트:경로` 글자 그대로 비교한다(내 PC 경로로 풀면 안 된다) */
+const sameProject = (p: RegisteredProject, root: string): boolean => (p.remote ? p.root === root : rootKey(p.root) === rootKey(root));
+
 export function findProject(root: string): RegisteredProject | undefined {
-  const key = rootKey(root);
-  return listProjects().find(p => rootKey(p.root) === key);
+  return listProjects().find(p => sameProject(p, root));
+}
+
+/** 원격 프로젝트를 넣거나, 이미 있으면 찾은 경로·판을 바꾼다 */
+export function registerRemote(info: RemoteInfo): RegisteredProject {
+  const root = remoteRoot(info.host, info.path);
+  const projects = listProjects();
+  const existing = projects.find(p => p.remote && p.root === root);
+  const entry: RegisteredProject = existing ?? { root, name: `${info.path.split('/').filter(Boolean).pop() ?? info.path} (${info.host})`, addedAt: new Date().toISOString() };
+  entry.remote = info;
+  saveProjects(existing ? projects : [...projects, entry]);
+  return entry;
 }
 
 /**
@@ -118,7 +141,7 @@ export function registerProject(root: string, options: { cli?: string | null } =
 /** 목록에서 뺀다. 프로젝트 폴더는 건드리지 않는다. 뺐으면 true */
 export function unregisterProject(root: string): boolean {
   const projects = listProjects();
-  const kept = projects.filter(p => rootKey(p.root) !== rootKey(root));
+  const kept = projects.filter(p => !sameProject(p, root));
   if (kept.length === projects.length) return false;
   saveProjects(kept);
   return true;
@@ -131,11 +154,16 @@ export function unregisterProject(root: string): boolean {
 export function projectGuiPort(root: string): { port: number; fixed: boolean } {
   const { port } = loadConfig(wikiPaths(root).config).config.gui;
   if (port !== 'auto') return { port, fixed: true };
+  return { port: portForKey(rootKey(root)), fixed: false };
+}
+
+/** 열쇠(경로)로 정한 GUI_PORT_MIN~MAX 중 하나. 원격 프로젝트의 내 PC 쪽 포트도 이것으로 정한다 */
+export function portForKey(key: string): number {
   // FNV-1a: 의존성 없이 짧은 문자열을 고르게 흩는다
   let h = 0x811c9dc5;
-  for (const ch of rootKey(root)) {
+  for (const ch of key) {
     h ^= ch.codePointAt(0)!;
     h = Math.imul(h, 0x01000193) >>> 0;
   }
-  return { port: GUI_PORT_MIN + (h % (GUI_PORT_MAX - GUI_PORT_MIN + 1)), fixed: false };
+  return GUI_PORT_MIN + (h % (GUI_PORT_MAX - GUI_PORT_MIN + 1));
 }

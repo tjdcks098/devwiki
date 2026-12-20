@@ -4,13 +4,16 @@ let token = document.querySelector('meta[name="devwiki-token"]')?.getAttribute('
 export const pageRoot = document.querySelector('meta[name="devwiki-project"]')?.getAttribute('data-root') ?? '';
 
 async function handle<T>(res: Response): Promise<T> {
-  const data = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new Error(data.error ?? res.statusText);
+  const data = (await res.json().catch(() => ({}))) as { error?: string; key?: string };
+  if (!res.ok) throw Object.assign(new Error(data.error ?? res.statusText), data.key ? { key: data.key } : {});
   return data as T;
 }
 
-export function get<T>(path: string): Promise<T> {
-  return fetch(`/api/${path}`).then(r => handle<T>(r));
+/** 서버가 DevWikiError로 답했으면 그 메시지 키 (같은 오류를 문구가 아니라 키로 가리기 위해) */
+export const errorKey = (e: unknown): string | undefined => (e as { key?: unknown } | null)?.key as string | undefined;
+
+export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return fetch(`/api/${path}`, { signal }).then(r => handle<T>(r));
 }
 
 /** 서버가 토큰이 틀렸을 때 내는 오류 (server.ts·hub.ts의 HttpError 문구와 같아야 한다) */
@@ -49,9 +52,13 @@ export interface ProjectItem {
   exists: boolean;
   running: boolean;
   pinned: boolean;
+  /** 원격 프로젝트의 ssh 대상 */
+  remote?: string;
 }
 
 let serverPid: number | undefined;
+/** 처음 본 서버의 판. 다시 뜬 서버의 판이 다르면(업데이트) 새 화면 코드를 받으려고 페이지를 새로 고친다 */
+let serverVersion: string | undefined;
 
 /** 새 서버가 페이지에 심은 쓰기 토큰을 다시 받는다 */
 async function refreshToken(): Promise<boolean> {
@@ -68,14 +75,17 @@ async function refreshToken(): Promise<boolean> {
  * - 그 밖의 재시작은 새로 고치지 않고 토큰만 다시 받는다(쓰던 입력을 잃지 않게). 새 서버는 토큰이 달라 그대로면 쓰기가 실패한다.
  */
 export async function reloadIfServerRestarted(): Promise<boolean> {
-  const hello = await get<{ pid: number; dev?: boolean; root?: string }>('hello').catch(() => undefined);
+  const hello = await get<{ pid: number; dev?: boolean; root?: string; version?: string }>('hello').catch(() => undefined);
   if (!hello) return false;
   const otherProject = !!pageRoot && !!hello.root && hello.root !== pageRoot;
-  if (!otherProject && (serverPid === undefined || hello.pid === serverPid)) {
+  // 다시 뜬 서버의 판이 다르면(업데이트) 화면 코드도 바뀌었으니 토큰만 받지 않고 새로 고친다
+  const newVersion = !!serverVersion && !!hello.version && hello.version !== serverVersion;
+  serverVersion ??= hello.version;
+  if (!otherProject && !newVersion && (serverPid === undefined || hello.pid === serverPid)) {
     serverPid ??= hello.pid;
     return false;
   }
-  if (!otherProject && !hello.dev && (await refreshToken())) {
+  if (!otherProject && !newVersion && !hello.dev && (await refreshToken())) {
     serverPid = hello.pid;
     return false;
   }
@@ -103,6 +113,7 @@ async function renewToken(): Promise<boolean> {
 // 끊겼다가 다시 이어지면 그사이 놓친 변경이 있을 수 있어 그때도 알린다.
 const changeListeners = new Set<() => void>();
 const scanListeners = new Set<(running: boolean) => void>();
+const updateListeners = new Set<() => void>();
 let events: EventSource | undefined;
 
 /** 위키가 바뀔 때마다 fn을 부른다. 구독을 끝내는 함수를 돌려준다. */
@@ -119,6 +130,13 @@ export function onCodeScan(fn: (running: boolean) => void): () => void {
   return () => scanListeners.delete(fn);
 }
 
+/** 서버가 업데이트 확인·설치 상태가 바뀌었다고 알릴 때마다 fn을 부른다. 구독을 끝내는 함수를 돌려준다 */
+export function onUpdateEvent(fn: () => void): () => void {
+  updateListeners.add(fn);
+  openEvents();
+  return () => updateListeners.delete(fn);
+}
+
 function openEvents(): void {
   if (!events) {
     events = new EventSource('/api/events');
@@ -130,6 +148,9 @@ function openEvents(): void {
       for (const l of scanListeners) l(running);
     };
     events.addEventListener('change', notify);
+    events.addEventListener('update', () => {
+      for (const l of updateListeners) l();
+    });
     events.addEventListener('scan', e => scan((JSON.parse((e as MessageEvent<string>).data) as { running?: boolean }).running === true));
     // 끊긴 동안 확인이 끝났을 수 있다. 다시 이어지면 서버가 진행 중일 때만 다시 알린다
     events.addEventListener('error', () => scan(false));
@@ -166,6 +187,8 @@ export interface DocDetail extends DocSummary {
   rejection?: { reason: string; at: string | null };
   /** 마일스톤만: 진행 */
   progress?: WorkMilestone['progress'];
+  /** 검색용 별칭. 별칭을 쓰는 종류(주제·자료)만 있다 */
+  aliases?: string[];
 }
 
 export interface DocBrief {
@@ -269,7 +292,22 @@ export interface CodeEntry {
   /** 설명 대상 파일 수 (이진 파일·describe.exclude 제외) */
   describable: number;
   described: number;
+  /** 얕게 읽어 문서·설명 수를 아직 세지 않은 디렉터리 (code-stats로 따로 받는다) */
+  pending?: boolean;
+  /** 추적 해제한 폴더: 색인하지 않고 폴더 하나를 설명 대상 하나로 센다 */
+  untracked?: true;
 }
+
+/** 추적 해제 폴더 화면이 디스크에서 바로 읽은 항목 */
+export interface DiskEntry {
+  kind: 'dir' | 'file';
+  path: string;
+  name: string;
+  size: number;
+  mtimeMs: number;
+}
+
+export type CodeEntryStats = Pick<CodeEntry, 'path' | 'files' | 'docs' | 'stale' | 'describable' | 'described'>;
 
 export interface CodeLinkInfo extends DocBrief {
   target: string;
@@ -279,6 +317,7 @@ export interface CodeLinkInfo extends DocBrief {
 
 export type CodeView =
   | { kind: 'dir'; path: string; entries: CodeEntry[]; watched?: 'self' | 'ancestor' }
+  | { kind: 'untracked'; path: string; folder: string; entries?: DiskEntry[]; total?: number; docs: CodeLinkInfo[] }
   | {
       kind: 'file';
       path: string;
@@ -450,7 +489,7 @@ export interface LlmSettings {
   configuredModel: string;
   defaultModel: string;
   effort: string;
-  key: { stored: boolean; last4?: string; backend?: string; secureAvailable: boolean; env: string | null };
+  key: { stored: boolean; last4?: string; backend?: string; secureAvailable: boolean; secureProblem?: string; env: string | null };
 }
 
 /** 고를 수 있는 모델 (서버 LlmModels) */
@@ -548,6 +587,17 @@ export interface DocHit {
   status: string;
   title: string;
   snippet: string;
+  /** 용어집의 말로 맞은 경우 그 말 */
+  via?: string[];
+}
+
+/** 검색창의 용어 결과 (core/search.ts) */
+export interface TermHit {
+  code: string;
+  term: string;
+  def: string;
+  aliases?: string[];
+  location?: { path: string; symbol: string };
 }
 
 /** 타임라인 한 줄. day는 현지 날짜, 커밋만 시각(at)을 안다 (core/wiki/timeline.ts) */
@@ -633,7 +683,7 @@ export interface CallNeighbors {
 export interface CodeGapsView {
   path: string;
   total: number;
-  gaps: { path: string; lang: string | null; symbols: number; size: number; otherDocs: number }[];
+  gaps: { path: string; lang: string | null; symbols: number; size: number; otherDocs: number; untracked?: true }[];
 }
 
 export interface FileDeps {

@@ -6,6 +6,7 @@ import type { Db } from '../db/adapter.ts';
 import { coverScope, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, type CoverTarget } from '../intent/model.ts';
 import { coversPath, crowdedSymbols, type LinkState } from '../link/links.ts';
 import { sha1 } from '../code/extract.ts';
+import type { DiskEntry } from '../code/source.ts';
 import { isExcluded, pathsMatcher } from '../code/files.ts';
 import { clipText, summaryOf } from '../render/text.ts';
 import { topicTree, type TreeNode } from './tree.ts';
@@ -359,7 +360,14 @@ export interface CodeEntry {
   describable: number;
   /** 설명 대상 중 주제·자료 페이지가 설명하는 파일 수 (코드 탭의 막대: 사람이 읽을 설명이 있는 비율) */
   described: number;
+  /** 얕게 읽은 디렉터리 항목: files만 있고 문서·설명 수는 아직 세지 않았다 (codeEntryStats로 따로 받는다) */
+  pending?: boolean;
+  /** 추적 해제한 폴더: 색인하지 않고, 설명은 폴더 하나를 한 대상으로 센다 (REQ-112) */
+  untracked?: true;
 }
+
+/** 코드 화면 항목 하나의 수 (codeEntryStats). 디렉터리를 얕게 읽은 뒤 항목마다 따로 받는다 */
+export type CodeEntryStats = Pick<CodeEntry, 'path' | 'files' | 'docs' | 'stale' | 'describable' | 'described'>;
 
 export interface CodeDirView {
   kind: 'dir';
@@ -406,6 +414,21 @@ export interface CodeGap {
   size: number;
   /** 설명은 없지만 걸린 다른 문서(결정·목표 등) 수. 0이 아니면 "규칙은 있지만 설명은 없음" */
   otherDocs: number;
+  /** 추적 해제한 폴더 (path는 폴더) */
+  untracked?: true;
+}
+
+/** 추적 해제 폴더 안을 보는 코드 화면 (REQ-112). 색인 없이 디스크에서 바로 읽는다 */
+export interface CodeUntrackedView {
+  kind: 'untracked';
+  path: string;
+  /** 추적 해제한 폴더 (path 자신이거나 그 위) */
+  folder: string;
+  /** path가 폴더면 바로 아래 항목(앞쪽 일부)과 전체 수. 파일이면 없다 */
+  entries?: DiskEntry[];
+  total?: number;
+  /** 그 폴더를 통째로 가리키는 문서 연결 */
+  docs: CodeLinkInfo[];
 }
 
 export interface CodeGapsView {
@@ -425,22 +448,42 @@ const describes = (l: { type: string }) => l.type === 'topic' || l.type === 'ref
 const isDescribable = (f: { path: string; text: number | null }, exclude: readonly string[]) => f.text !== 0 && !isExcluded(f.path, exclude);
 
 /** 경로(디렉터리, 빈 문자열은 루트) 아래에서 주제·자료 페이지가 설명하지 않는 파일 전부. 경로 아래에 파일이 없으면 undefined */
-export function codeGaps(db: Db, path: string, exclude: readonly string[] = []): CodeGapsView | undefined {
+export function codeGaps(db: Db, path: string, exclude: readonly string[] = [], untracked: readonly string[] = []): CodeGapsView | undefined {
   const clean = path.replace(/^\/+|\/+$/g, '');
   const prefix = clean ? `${clean}/` : '';
   const all = db.all<{ path: string; lang: string | null; size: number; text: number | null }>('SELECT path, lang, size, text FROM files ORDER BY path').filter(f => f.path.startsWith(prefix));
-  if (!all.length) return undefined;
+  const folders = foldersUnder(untracked, clean);
+  if (!all.length && !folders.length) return undefined;
   const under = all.filter(f => isDescribable(f, exclude));
   const byFile = linksByFile(db, under.map(f => f.path));
   const symbolCount = new Map(db.all<{ file: string; n: number }>('SELECT file, COUNT(*) AS n FROM symbols GROUP BY file').map(r => [r.file, r.n]));
   const gaps = under
     .filter(f => !(byFile.get(f.path) ?? []).some(describes))
     .map(f => ({ path: f.path, lang: f.lang, symbols: symbolCount.get(f.path) ?? 0, size: f.size, otherDocs: new Set((byFile.get(f.path) ?? []).map(l => l.id)).size }));
-  return { path: clean, total: under.length, gaps };
+  const byFolder = folderLinks(db, folders);
+  const folderGaps = folders
+    .filter(f => !(byFolder.get(f) ?? []).some(describes))
+    .map(f => ({ path: f, lang: null, symbols: 0, size: 0, otherDocs: new Set((byFolder.get(f) ?? []).map(l => l.id)).size, untracked: true as const }));
+  return { path: clean, total: under.length + folders.length, gaps: [...folderGaps, ...gaps] };
+}
+
+/** 경로(빈 문자열은 루트) 아래의 추적 해제 폴더. 경로 자신은 넣지 않는다 */
+function foldersUnder(untracked: readonly string[], clean: string): string[] {
+  return clean ? untracked.filter(f => f.startsWith(`${clean}/`)) : [...untracked];
+}
+
+/** 추적 해제 폴더를 통째로 가리키는 문서 연결 (links.ts의 coversUntrackedFolder와 같은 기준: 폴더 경로 그대로이거나 폴더 전체에 맞는 glob) */
+export function folderLinks(db: Db, folders: readonly string[]): Map<string, CodeLinkInfo[]> {
+  return linksAt(db, folders.map(f => ({ key: f, probe: `${f}/_` })));
 }
 
 /** 파일마다 걸린 문서 연결. 디렉터리·파일 화면이 같이 쓴다 */
 function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo[]> {
+  return linksAt(db, files.map(f => ({ key: f, probe: f })));
+}
+
+/** 경로(key)마다 걸린 문서 연결: 경로가 같은 연결과, probe(파일 경로나 폴더 안 가상 파일)에 맞는 glob 연결 */
+function linksAt(db: Db, items: readonly { key: string; probe: string }[]): Map<string, CodeLinkInfo[]> {
   const links = db.all<LinkRowDb & DocBrief>(
     'SELECT l.doc_id, l.target_kind, l.target, l.state, l.source, d.id, d.title, d.type, d.status FROM links l JOIN intent_docs d ON d.id = l.doc_id ORDER BY d.type, d.id',
   );
@@ -454,10 +497,10 @@ function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo
     index.set(scope.path, [...(index.get(scope.path) ?? []), i]);
   });
   const out = new Map<string, CodeLinkInfo[]>();
-  for (const f of files) {
+  for (const { key: f, probe } of items) {
     const hit = [...(exact.get(f) ?? [])];
     if (globs.size) {
-      const matches = pathsMatcher([f]);
+      const matches = pathsMatcher([probe]);
       for (const [pattern, ids] of globs) if (matches(pattern)) hit.push(...ids);
     }
     if (!hit.length) continue;
@@ -474,7 +517,62 @@ function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo
 }
 
 /** 경로가 파일이면 파일 화면, 디렉터리(빈 문자열은 루트)면 바로 아래 항목. 없으면 undefined */
-export function codeView(db: Db, path: string, exclude: readonly string[] = []): CodeDirView | CodeFileView | undefined {
+/** 이 접두 아래 파일들 (빈 접두는 전부). 글자 파일 여부도 함께 */
+function filesUnder(db: Db, prefix: string): { path: string; text: number | null }[] {
+  return prefix
+    ? db.all<{ path: string; text: number | null }>('SELECT path, text FROM files WHERE substr(path, 1, ?) = ? ORDER BY path', prefix.length, prefix)
+    : db.all<{ path: string; text: number | null }>('SELECT path, text FROM files ORDER BY path');
+}
+
+/** 파일들을 묶은 항목 하나의 파일·설명·문서·stale 수. byFile은 그 파일들의 연결(여러 항목을 셀 때 한 번만 구한다) */
+function tally(
+  rows: { path: string; text: number | null }[],
+  exclude: readonly string[],
+  byFile: Map<string, CodeLinkInfo[]>,
+  folders: readonly string[] = [],
+  byFolder: Map<string, CodeLinkInfo[]> = new Map(),
+): Omit<CodeEntryStats, 'path'> {
+  const docIds = new Set<string>();
+  const staleKeys = new Set<string>();
+  let describable = 0;
+  let described = 0;
+  const count = (links: readonly CodeLinkInfo[], counted: boolean) => {
+    if (counted) {
+      describable++;
+      if (links.some(describes)) described++;
+    }
+    for (const l of links) {
+      docIds.add(l.id);
+      if (l.state === 'stale') staleKeys.add(`${l.id}|${l.target}`);
+    }
+  };
+  for (const f of rows) count(byFile.get(f.path) ?? [], isDescribable(f, exclude));
+  // 추적 해제 폴더는 안을 보지 않고 폴더 하나를 설명 대상 하나로 센다
+  for (const f of folders) count(byFolder.get(f) ?? [], true);
+  return { files: rows.length, docs: docIds.size, stale: staleKeys.size, describable, described };
+}
+
+/** 코드 화면 디렉터리 항목 하나(그 아래 파일 전부)의 수. 없는 경로면 undefined */
+export function codeEntryStats(db: Db, path: string, exclude: readonly string[] = [], untracked: readonly string[] = []): CodeEntryStats | undefined {
+  const clean = path.replace(/^\/+|\/+$/g, '');
+  if (!clean) return undefined;
+  const rows = filesUnder(db, `${clean}/`);
+  const folders = foldersUnder(untracked, clean);
+  if (!rows.length && !folders.length) return undefined;
+  return { path: clean, ...tally(rows, exclude, linksByFile(db, rows.map(f => f.path)), folders, folderLinks(db, folders)) };
+}
+
+/**
+ * 코드 페이지: 디렉터리면 바로 아래 항목, 파일이면 심볼과 걸린 문서.
+ * shallow면 하위 디렉터리 항목은 파일 수만 세고(pending) 문서·설명 수는 codeEntryStats로 따로 받게 한다.
+ * 파일이 많은 저장소에서 첫 화면을 빨리 보이고, 서버가 한 번에 오래 붙잡히지 않게 하려는 것이다
+ */
+export function codeView(
+  db: Db,
+  path: string,
+  exclude: readonly string[] = [],
+  options: { shallow?: boolean; untracked?: readonly string[] } = {},
+): CodeDirView | CodeFileView | undefined {
   const clean = path.replace(/^\/+|\/+$/g, '');
   const file = db.get<{ path: string; lang: string | null; parse_status: string }>('SELECT path, lang, parse_status FROM files WHERE path = ?', clean);
   if (file) {
@@ -487,31 +585,38 @@ export function codeView(db: Db, path: string, exclude: readonly string[] = []):
     return { kind: 'file', path: clean, lang: file.lang, parseStatus: file.parse_status, symbols, docs: linksByFile(db, [clean]).get(clean) ?? [], crowded: crowdedSymbols(db, clean).map(c => ({ name: c.target.slice(clean.length + 1), docs: c.docs.length })) };
   }
   const prefix = clean ? `${clean}/` : '';
-  const rows = db.all<{ path: string; text: number | null }>('SELECT path, text FROM files ORDER BY path').filter(f => f.path.startsWith(prefix));
-  if (!rows.length) return undefined;
-  const under = rows.map(f => f.path);
-  const describable = new Set(rows.filter(f => isDescribable(f, exclude)).map(f => f.path));
-  const byFile = linksByFile(db, under);
-  const entries = new Map<string, CodeEntry & { docIds: Set<string>; staleKeys: Set<string> }>();
-  for (const p of under) {
-    const rest = p.slice(prefix.length);
+  const rows = filesUnder(db, prefix);
+  const folders = foldersUnder(options.untracked ?? [], clean);
+  if (!rows.length && !folders.length) return undefined;
+  const groups = new Map<string, { kind: 'dir' | 'file'; name: string; rows: typeof rows; folders: string[] }>();
+  const group = (kind: 'dir' | 'file', name: string) => {
+    const g = groups.get(`${kind}:${name}`) ?? { kind, name, rows: [], folders: [] };
+    groups.set(`${kind}:${name}`, g);
+    return g;
+  };
+  for (const f of rows) {
+    const rest = f.path.slice(prefix.length);
     const slash = rest.indexOf('/');
-    const name = slash < 0 ? rest : rest.slice(0, slash);
-    const kind = slash < 0 ? 'file' : 'dir';
-    const key = `${kind}:${name}`;
-    const e = entries.get(key) ?? { kind, path: prefix + name, name, files: 0, docs: 0, stale: 0, describable: 0, described: 0, docIds: new Set<string>(), staleKeys: new Set<string>() };
-    e.files++;
-    if (describable.has(p)) {
-      e.describable++;
-      if ((byFile.get(p) ?? []).some(describes)) e.described++;
-    }
-    for (const l of byFile.get(p) ?? []) {
-      e.docIds.add(l.id);
-      if (l.state === 'stale') e.staleKeys.add(`${l.id}|${l.target}`);
-    }
-    entries.set(key, e);
+    group(slash < 0 ? 'file' : 'dir', slash < 0 ? rest : rest.slice(0, slash)).rows.push(f);
   }
-  const list = [...entries.values()].map(({ docIds, staleKeys, ...e }) => ({ ...e, docs: docIds.size, stale: staleKeys.size }));
+  // 바로 아래의 추적 해제 폴더는 따로 한 줄로, 더 깊은 것은 그 위 디렉터리 항목의 수에 넣는다
+  const direct: string[] = [];
+  for (const f of folders) {
+    const rest = f.slice(prefix.length);
+    const slash = rest.indexOf('/');
+    if (slash < 0) direct.push(f);
+    else group('dir', rest.slice(0, slash)).folders.push(f);
+  }
+  // 얕게 읽으면 바로 아래 파일의 연결만 구한다 (하위 디렉터리는 항목마다 따로)
+  const counted = options.shallow ? rows.filter(f => !f.path.slice(prefix.length).includes('/')) : rows;
+  const byFile = linksByFile(db, counted.map(f => f.path));
+  const byFolder = folderLinks(db, options.shallow ? direct : folders);
+  const list: CodeEntry[] = [...groups.values()].map(g =>
+    options.shallow && g.kind === 'dir'
+      ? { kind: g.kind, path: prefix + g.name, name: g.name, files: g.rows.length, docs: 0, stale: 0, describable: 0, described: 0, pending: true }
+      : { kind: g.kind, path: prefix + g.name, name: g.name, ...tally(g.rows, exclude, byFile, g.folders, byFolder) },
+  );
+  for (const f of direct) list.push({ kind: 'dir', path: f, name: f.slice(prefix.length), ...tally([], exclude, byFile, [f], byFolder), files: 0, untracked: true });
   list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1));
   return { kind: 'dir', path: clean, entries: list };
 }

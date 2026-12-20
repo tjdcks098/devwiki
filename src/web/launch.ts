@@ -145,12 +145,23 @@ export interface ProjectEntry {
   running: boolean;
   /** 자기 CLI(고정본)로 띄우는 프로젝트 */
   pinned: boolean;
+  /** 원격 프로젝트의 ssh 대상. 허브에서만 열린다 */
+  remote?: string;
+  /** 원격 프로젝트의 DevWiki 판 (마지막으로 찾은 것) */
+  remoteVersion?: string;
 }
 
-/** 등록된 프로젝트와 각 GUI 서버가 떠 있는지 */
-export async function describeProjects(): Promise<ProjectEntry[]> {
+/**
+ * 등록된 프로젝트와 각 GUI 서버가 떠 있는지.
+ * @param remotePort 원격 프로젝트의 지금 연결된 내 PC 포트 (허브만 안다)
+ */
+export async function describeProjects(remotePort: (root: string) => number | undefined = () => undefined): Promise<ProjectEntry[]> {
   return Promise.all(
     listProjects().map(async p => {
+      if (p.remote) {
+        const port = remotePort(p.root) ?? 0;
+        return { root: p.root, name: p.name, exists: true, port, running: port > 0, pinned: false, remote: p.remote.host, remoteVersion: p.remote.version };
+      }
       const exists = isWikiRoot(p.root);
       let port = 0;
       let running = false;
@@ -175,6 +186,7 @@ export async function openProject(
   newWindow: boolean,
   openWindow: (url: string) => void = openAppWindow,
 ): Promise<{ url: string; newWindow: boolean }> {
+  if (project.remote) throw new DevWikiError('app.remoteViaHub', { root: project.root });
   const { url } = await ensureProjectServer(project, selfCli);
   if (newWindow) openWindow(url);
   return { url, newWindow };

@@ -1,9 +1,10 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { ensureLine, updateFile, writeFileAtomic } from './fsx.ts';
-import { join, resolve } from 'node:path';
-import { indexStatus, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
-import { readSource, type SourceFile } from './code/source.ts';
+import { basename, isAbsolute, join, resolve } from 'node:path';
+import { readUserSettings, writeUserSettings } from './home.ts';
+import { indexStatus, indexUntrackedFolders, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
+import { readDiskPath, readSource, readUntrackedSource, type SourceFile } from './code/source.ts';
 import { findUsages, type UsageResult } from './code/usages.ts';
 import { findCalls, type CallResult } from './code/calls.ts';
 import { callNeighbors, type CallNeighbors } from './code/callGraph.ts';
@@ -39,7 +40,7 @@ import { brokenKeys, onAfterEdit, onCommits, onBeforeEdit, onDocEdited, onFilesC
 import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
-import { gitChangedFiles, isExcluded } from './code/files.ts';
+import { gitChangedFiles, isExcluded, listFiles, matchesPattern, untrackedFolderOf } from './code/files.ts';
 import { broadCover, coverIssue, coversPath, targetHash, type BroadCover, type CoverIssue } from './link/links.ts';
 export {
   devwikiHome,
@@ -51,29 +52,35 @@ export {
   hubCli,
   isWikiRoot,
   listProjects,
+  portForKey,
   projectGuiPort,
   registerProject,
+  registerRemote,
+  remoteRoot,
   rootKey,
   setHubCli,
   unregisterProject,
   type RegisteredProject,
+  type RemoteInfo,
 } from './registry.ts';
 export { CROWDED_SYMBOL_DOCS, describeBroadCover, describeCoverIssue, type BroadCover, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
 export { windowsPowerShellEnv } from './llm/keystore.ts';
-export { activateVersion, currentVersion, installVersion, launcherEntry, RELEASE_REPO, versionCli, versionPaths, type InstallVersionResult, type VersionPaths } from './versions.ts';
+export { activateVersion, currentVersion, installVersion, isVersion, launcherEntry, nodeBelowRequired, RELEASE_REPO, releaseAssetUrl, versionCli, versionPaths, type InstallVersionResult, type VersionPaths } from './versions.ts';
+export { checkForUpdate, compareVersions, installedVersions, KEEP_VERSIONS, pickLatest, pruneVersions, readUpdateState, setAutoCheck, UPDATE_CHECK_INTERVAL_MS, updateCheckDue, type ReleaseInfo, type UpdateState } from './updates.ts';
 export { ensureLine, writeFileAtomic } from './fsx.ts';
 export { ACCESS_LOG_MAX_BYTES, appendAccessLog, formatAccessLine, readAccessLog, type AccessEntry, type AccessKind } from './usage/access.ts';
 import { readAccessLog, type AccessEntry } from './usage/access.ts';
-import { hubAccessLogFile } from './registry.ts';
-import { ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus } from './intent/model.ts';
+import { findProject, hubAccessLogFile, isWikiRoot, registerProject } from './registry.ts';
+import { updateDocFile } from './intent/doclog.ts';
+import { ALIAS_TYPES, cleanAliases, coverScope, ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus, type DocType } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
-import { searchCode, searchDocs, similarTargets, type CodeHit, type DocHit } from './search.ts';
+import { searchCode, searchDocs, searchGlossary, similarTargets, type CodeHit, type DocHit, type TermHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
 import { watchWiki as watchWikiFiles } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
 import { activityFeed, decisionLog, docTimeline, frontmatterOf, rejectionOf, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
-import { bodyHash, codeGaps, codeView, decisionList, docTable, git, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, folderLinks, type CodeUntrackedView, docTable, git, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
@@ -218,6 +225,35 @@ export async function refreshWiki(wiki: Wiki, options: UpdateOptions & { scanCod
   // 코드가 안 바뀌었으면, 의도 문서도 그대로일 때 동기화를 건너뛴다 (매 hook의 고정 비용을 줄이기 위해).
   const codeChanged = code.changed + code.removed > 0;
   return { code, intent: syncIntent(intentCtx(wiki), options.now ?? new Date(), { codeChanged }) };
+}
+
+/** 다시 확인할 범위 (GUI의 ↻): 코드 경로(폴더·파일, 빈 문자열은 루트) 하나나, 문서 하나가 연결한 코드 */
+export type RefreshScope = { code: string } | { doc: string };
+
+/**
+ * 범위 안의 파일만 다시 확인한다. 범위 밖 변경은 GUI 서버의 주기 확인이 잡는다.
+ * 폴더는 지금 디스크의 파일과 색인에 있던 파일을 합쳐 넘겨, 새로 생긴 파일과 지운 파일도 잡는다. 루트는 전체 확인이다.
+ */
+export function refreshScope(wiki: Wiki, scope: RefreshScope): Promise<RefreshResult> {
+  const paths = scopePaths(wiki, scope);
+  return refreshWiki(wiki, paths === undefined ? { scanCode: true } : { paths });
+}
+
+/** 범위가 다루는 파일 경로. 루트면 undefined(전체) */
+function scopePaths(wiki: Wiki, scope: RefreshScope): string[] | undefined {
+  let known: string[] | undefined;
+  const files = () => (known ??= [...new Set([...listFiles(wiki.root, indexExclude(wiki)), ...wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path)])]);
+  const under = (path: string) => files().filter(f => f === path || f.startsWith(`${path}/`));
+  if ('code' in scope) {
+    const clean = scope.code.replace(/^\/+|\/+$/g, '');
+    return clean ? under(clean) : undefined;
+  }
+  const out = new Set<string>();
+  for (const l of wiki.db.all<{ target_kind: string; target: string }>('SELECT target_kind, target FROM links WHERE doc_id = ?', scope.doc)) {
+    const { path, isGlob } = coverScope(l.target_kind, l.target);
+    for (const f of isGlob ? files().filter(f => matchesPattern(f, path)) : under(path)) out.add(f);
+  }
+  return [...out];
 }
 
 /** 코드 확인을 건너뛴 갱신의 요약: 바뀐 것 없음으로 둔다 */
@@ -410,6 +446,8 @@ export interface DocDetail extends DocSummary {
   rejection?: { reason: string; at: string | null };
   /** 마일스톤만: 진행 (planned·active·review·done). 완료 확인 대기(review)면 문서 페이지에서 바로 확정한다 */
   progress?: MilestoneRow['progress'];
+  /** 검색용 별칭. 별칭을 쓰는 종류(주제·자료)만 있고(빈 목록 포함), 화면은 이것이 있을 때 고치는 칸을 보인다 */
+  aliases?: string[];
 }
 
 function docSummaries(wiki: Wiki): DocSummary[] {
@@ -443,8 +481,8 @@ function symbolDocOf(db: Db, kind: string, key: string): { symbolDoc?: string } 
 /** 문서 상세: 본문, 적어 둔 covers와 그 상태(제안·대체 문서 포함), 위키 관계(부모·자식·링크·대체) */
 export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
   await refreshWiki(wiki);
-  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string; implementation: string | null; file_hash: string }>(
-    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers, implementation, file_hash FROM intent_docs WHERE id = ?',
+  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string; implementation: string | null; file_hash: string; aliases: string | null }>(
+    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers, implementation, file_hash, aliases FROM intent_docs WHERE id = ?',
     id,
   );
   if (!row) throw new DevWikiError('intent.notFound', { id });
@@ -473,7 +511,22 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
     implementation: row.implementation, bodyHash: bodyHash(row.body), wiki: pageExtras(wiki.db, row.id),
     ...(rejection ? { rejection } : {}),
     ...(progress ? { progress } : {}),
+    ...(ALIAS_TYPES.includes(row.type as DocType) && { aliases: row.aliases ? (JSON.parse(row.aliases) as string[]) : [] }),
   };
+}
+
+/**
+ * 주제·자료의 검색용 별칭을 바꾼다 (GUI). 문서 머리의 aliases만 고치고, 비면 필드를 지운다.
+ * 두 종류는 승인 없이 쓰는 서술 문서라 사람이 바로 고쳐도 승인 기준점과 상관없다
+ */
+export function setDocAliases(wiki: Wiki, id: string, aliases: readonly unknown[], now = new Date()): { id: string; aliases: string[] } {
+  const row = wiki.db.get<{ type: string; path: string }>('SELECT type, path FROM intent_docs WHERE id = ?', id);
+  if (!row) throw new DevWikiError('intent.notFound', { id });
+  if (!ALIAS_TYPES.includes(row.type as DocType)) throw new DevWikiError('intent.aliasesNotForType', { id, types: ALIAS_TYPES.join(', ') });
+  const list = cleanAliases(aliases);
+  updateDocFile(wiki.paths.root, row.path, { aliases: list.length ? list : undefined });
+  syncIntentDocs(wiki, now);
+  return { id, aliases: list };
 }
 
 export interface Overview {
@@ -724,15 +777,32 @@ export async function getDecisionLog(wiki: Wiki): Promise<TimelineEvent[]> {
 /** 코드 탭의 "설명 없는 파일만": 경로 아래에서 주제·자료 페이지가 설명하지 않는 파일 */
 export async function getCodeGaps(wiki: Wiki, path: string): Promise<CodeGapsView> {
   await refreshWiki(wiki);
-  const view = codeGaps(wiki.db, path, wiki.config.describe.exclude);
+  const view = codeGaps(wiki.db, path, wiki.config.describe.exclude, untrackedOf(wiki));
   if (!view) throw new DevWikiError('code.notFound', { path });
   return view;
 }
 
-/** 코드 페이지: 디렉터리(빈 문자열은 루트)면 바로 아래 항목, 파일이면 심볼과 걸린 문서 */
-export async function getCodeView(wiki: Wiki, path: string): Promise<CodeDirView | CodeFileView> {
+/** 얕게 읽은 코드 화면의 하위 디렉터리 하나(그 아래 파일 전부)의 파일·문서·설명 수 */
+export async function getCodeEntryStats(wiki: Wiki, path: string): Promise<CodeEntryStats> {
   await refreshWiki(wiki);
-  const view = codeView(wiki.db, path, wiki.config.describe.exclude);
+  const stats = codeEntryStats(wiki.db, path, wiki.config.describe.exclude, untrackedOf(wiki));
+  if (!stats) throw new DevWikiError('code.notFound', { path });
+  return stats;
+}
+
+/** 코드 페이지: 디렉터리(빈 문자열은 루트)면 바로 아래 항목, 파일이면 심볼과 걸린 문서. shallow면 하위 디렉터리 수는 getCodeEntryStats로 따로 받는다 */
+export async function getCodeView(wiki: Wiki, path: string, options: { shallow?: boolean } = {}): Promise<CodeDirView | CodeFileView | CodeUntrackedView> {
+  await refreshWiki(wiki);
+  const untracked = untrackedOf(wiki);
+  const clean = path.replace(/^\/+|\/+$/g, '');
+  const folder = untrackedFolderOf(untracked, clean);
+  if (folder) {
+    const disk = readDiskPath(wiki.paths.root, clean);
+    if (!disk) throw new DevWikiError('code.notFound', { path });
+    const docs = folderLinks(wiki.db, [folder]).get(folder) ?? [];
+    return { kind: 'untracked', path: clean, folder, docs, ...(disk.kind === 'dir' && { entries: disk.entries, total: disk.total }) };
+  }
+  const view = codeView(wiki.db, path, wiki.config.describe.exclude, { ...options, untracked });
   if (!view) throw new DevWikiError('code.notFound', { path });
   const watched = watchStateOf(wiki, view.kind, view.path);
   if (view.kind !== 'file') return { ...view, ...(watched && { watched }) };
@@ -764,6 +834,39 @@ function watchStateOf(wiki: Wiki, kind: 'dir' | 'file', path: string): 'self' | 
  * 디렉터리를 켜면 그 아래에 따로 고른 항목은 지운다 (이미 포함되므로). 저장소 루트는 고를 수 없다
  * @returns 바뀐 주요 코드 목록
  */
+/** 마지막 색인 기준의 추적 해제 폴더 중 지금 디스크에 있는 것 */
+function untrackedOf(wiki: Wiki): string[] {
+  return indexUntrackedFolders(wiki.db).filter(f => {
+    try {
+      return statSync(join(wiki.paths.root, f)).isDirectory();
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * 코드 탭의 폴더 추적 해제·다시 추적 (REQ-112): 설정 exclude에 `폴더/**`를 더하거나 뺀다. 커밋되는 설정이라 팀과 다른 PC가 같이 쓴다.
+ * 색인 반영은 부르는 쪽이 코드 전체 확인으로 한다. 바뀐 exclude 목록을 돌려준다
+ */
+export function setCodeTracked(wiki: Wiki, path: string, tracked: boolean): string[] {
+  const clean = path.replace(/^\/+|\/+$/g, '');
+  if (!clean) throw new DevWikiError('code.notFound', { path });
+  const pattern = `${clean}/**`;
+  const current = wiki.config.exclude;
+  let next: string[];
+  if (tracked) {
+    if (!current.includes(pattern)) throw new DevWikiError('code.notUntracked', { path: clean });
+    next = current.filter(p => p !== pattern);
+  } else {
+    if (!wiki.db.get('SELECT 1 FROM files WHERE substr(path, 1, ?) = ? LIMIT 1', pattern.length - 2, `${clean}/`)) throw new DevWikiError('code.notFound', { path });
+    next = current.includes(pattern) ? current : [...current, pattern];
+  }
+  wiki.config.exclude = next;
+  writeConfigSection(wiki.paths.config, 'exclude', next, wiki.t);
+  return next;
+}
+
 export function setReviewWatch(wiki: Wiki, path: string, on: boolean): string[] {
   const clean = path.replace(/^\/+|\/+$/g, '');
   if (!clean) throw new DevWikiError('code.notFound', { path });
@@ -982,11 +1085,25 @@ export async function getSymbolRefs(wiki: Wiki, input: string, options: ServeOpt
 
 /** 코드 화면의 소스 보기: 인덱스에 있는 파일의 지금 내용 */
 export function getSourceFile(wiki: Wiki, path: string): SourceFile {
+  // 추적 해제 폴더 안의 파일은 색인에 없다. 그 폴더 안일 때만 디스크에서 읽는다 (REQ-112)
+  if (untrackedFolderOf(indexUntrackedFolders(wiki.db), path)) return readUntrackedSource(wiki.paths.root, path);
   return readSource(wiki.db, wiki.paths.root, path);
 }
 
+/** 문서 검색: 용어집의 말·다른 말로 찾으면 그 코드 이름을 쓴 문서도 찾는다 */
 export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): DocHit[] {
-  return searchDocs(wiki.db, query, limit);
+  return searchDocs(wiki.db, query, limit, loadGlossary(wiki.paths.glossary));
+}
+
+/** 용어집 검색 (GUI 검색창·wiki_search) */
+export function searchGlossaryTerms(wiki: Wiki, query: string, limit?: number): TermHit[] {
+  const glossary = loadGlossary(wiki.paths.glossary);
+  const hits = searchGlossary(glossary, query, limit);
+  const locs = termLocations(wiki.db, Object.fromEntries(hits.map(h => [h.code, glossary[h.code]!])));
+  return hits.map(h => {
+    const at = locs.get(h.code)?.[0];
+    return at ? { ...h, location: { path: at.path, symbol: at.symbol } } : h;
+  });
 }
 
 /** GUI 검색창의 코드 결과: 파일·심볼 이름으로 찾는다 */
@@ -1485,6 +1602,60 @@ export function getLanguageSettings(wiki: Wiki): LanguageSettings {
   return { setting: wiki.config.language, lang: wiki.lang, ...((env === 'en' || env === 'ko') && { env }) };
 }
 
+/** 사용자 전체 언어 (허브 설정 화면). 언어를 auto로 둔 프로젝트와 허브가 따른다 */
+export function getUserLanguage(): LanguageSettings {
+  const env = process.env['DEVWIKI_LANG'];
+  return { setting: readUserSettings().language, lang: resolveLang('auto'), ...((env === 'en' || env === 'ko') && { env }) };
+}
+
+/** 사용자 전체 언어를 바꾼다. 이미 떠 있는 프로젝트 서버·MCP는 다시 띄워야 바뀐다(허브는 부른 쪽이 문구를 바꾼다) */
+export function setUserLanguage(setting: string): LanguageSettings {
+  if (setting !== 'auto' && !(LANGS as readonly string[]).includes(setting)) throw new DevWikiError('settings.badLanguage', { value: setting, allowed: ['auto', ...LANGS].join(', ') });
+  writeUserSettings({ ...readUserSettings(), language: setting as LangSetting });
+  return getUserLanguage();
+}
+
+export interface AddedLocalProject {
+  root: string;
+  name: string;
+  /** 이번에 DevWiki를 만들었으면 true */
+  initialized: boolean;
+  /** 목록에 새로 넣었으면 true (이미 있었으면 false) */
+  added: boolean;
+}
+
+/**
+ * 이 PC의 폴더를 사용자 전체 목록에 넣는다 (허브의 "로컬 프로젝트 추가"). DevWiki 프로젝트가 아니면 `hub.notWiki`를 던지고,
+ * init을 주면 CLI의 `devwiki init`(기본 full)과 같게 위키를 만들고 초기 적재 작업을 담은 뒤 넣는다.
+ * 절대 경로만 받는다: 상대 경로는 허브를 띄운 폴더 기준이라 사람이 짐작하기 어렵다.
+ */
+export async function addLocalProject(path: string, options: { init?: boolean } = {}): Promise<AddedLocalProject> {
+  const given = path.trim();
+  if (!given || !isAbsolute(given)) throw new DevWikiError('hub.pathNotAbsolute', { path: given });
+  const root = resolve(given);
+  let folder = false;
+  try {
+    folder = statSync(root).isDirectory();
+  } catch {
+    folder = false;
+  }
+  if (!folder) throw new DevWikiError('hub.pathNotFolder', { path: root });
+  let initialized = false;
+  if (!isWikiRoot(root)) {
+    if (!options.init) throw new DevWikiError('hub.notWiki', { path: root });
+    await initWiki(root);
+    const wiki = openWiki(root);
+    try {
+      await queueInitTasks(wiki, 'full');
+    } finally {
+      wiki.close();
+    }
+    initialized = true;
+  }
+  const added = registerProject(root);
+  return { root, name: findProject(root)?.name ?? (basename(root) || root), initialized, added };
+}
+
 /**
  * 이 프로젝트의 언어(GUI·CLI·AI에게 보내는 글)를 바꾼다. config.yaml에 쓰고, 이 프로세스의 문구도 바로 바꾼다.
  * 이미 떠 있는 다른 프로세스(MCP 서버 등)는 다시 띄워야 바뀐다
@@ -1617,6 +1788,19 @@ export function writeTerm(wiki: Wiki, input: TermInput): { code: string; found: 
   // 색인 심볼이 아니어도(필드·enum 값·모듈 경로) 코드에 있으면 찾은 것으로 본다. 경고가 정말 없는 이름에만 나와야 무시되지 않는다
   const found = input.remove || locations.length > 0 || codeNameChecker(wiki.db, wiki.root).exists(code);
   return { code, found, removed: !!input.remove, locations };
+}
+
+/** 용어의 다른 말(검색 별칭)만 바꾼다 (GUI). 말과 정의는 그대로 두고, 비면 필드를 지운다 */
+export function setTermAliases(wiki: Wiki, code: string, aliases: readonly unknown[]): { code: string; aliases: string[] } {
+  const name = code.trim();
+  const list = cleanAliases(aliases);
+  updateFile(wiki.paths.glossary, () => {
+    const glossary = loadGlossary(wiki.paths.glossary);
+    if (!Object.hasOwn(glossary, name)) throw new DevWikiError('glossary.notFound', { code: name });
+    const { aliases: _old, ...rest } = glossary[name]!;
+    saveGlossary(wiki.paths.glossary, setTerm(glossary, name, { ...rest, ...(list.length && { aliases: list }) }), wiki.t('glossary.header'));
+  });
+  return { code: name, aliases: list };
 }
 
 /** 문서 본문의 코드 이름 중 색인에 있는데 용어가 없는 것 (wiki_propose가 AI에게 등록을 권한다) */

@@ -4,15 +4,25 @@ import type { Db } from '../db/adapter.ts';
 import { toRepoRelative } from '../paths.ts';
 import { EXTRACTOR_VERSION, sha1, type ExtractedSymbol } from './extract.ts';
 import { extractSymbols, languageById } from './languages/index.ts';
-import { gitIgnored, isExcluded, listFiles } from './files.ts';
+import { gitIgnored, isExcluded, listFiles, untrackedFolders } from './files.ts';
 
 /**
  * 마지막 색인이 뺀 경로인지. 색인에 없는 까닭이 지워짐이 아니라 제외라는 것을 연결 판정이 알게 한다.
  * 제외 목록은 설정(exclude)과 파일 폴백의 지시 파일을 합친 것이고, 색인할 때마다 meta에 적는다
  */
 export function isIndexExcluded(db: Db, path: string): boolean {
+  return isExcluded(path, indexExcludeList(db));
+}
+
+/** 마지막 색인이 쓴 제외 목록. 아직 색인하지 않았으면 빈 목록 */
+export function indexExcludeList(db: Db): string[] {
   const raw = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'index_exclude'")?.value;
-  return raw !== undefined && isExcluded(path, JSON.parse(raw) as string[]);
+  return raw === undefined ? [] : (JSON.parse(raw) as string[]);
+}
+
+/** 마지막 색인 기준의 추적 해제 폴더 (`untrackedFolders`). 디스크에 있는지는 보지 않는다 */
+export function indexUntrackedFolders(db: Db): string[] {
+  return untrackedFolders(indexExcludeList(db));
 }
 import { langOf, parseLangOf } from './lang.ts';
 import { isBinaryContent, realInside } from './source.ts';

@@ -3,7 +3,7 @@ import { isExcluded, literalPrefix, matchesPattern } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { similarTargets } from '../search.ts';
-import { isIndexExcluded } from '../code/indexer.ts';
+import { indexUntrackedFolders, isIndexExcluded } from '../code/indexer.ts';
 import { ACTIVE_STATUSES, coverScope, STRUCTURE_PREFIX, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import { bodyConstRefs, bodyCovers } from '../wiki/refs.ts';
 import type { Reviewer, Reviews } from './reviews.ts';
@@ -81,6 +81,23 @@ export function structureText(db: Db, key: string, files?: readonly FileRow[]): 
  * glob은 맞는 파일들의 (경로, 해시)를 합쳐 해시한다. 파일이 추가·삭제돼도 바뀌게 하기 위해서다.
  */
 export function targetHash(db: Db, cover: CoverTarget, files?: readonly FileRow[]): string | null {
+  const hash = indexedHash(db, cover, files);
+  if (hash !== null) return hash;
+  // 추적 해제한 폴더를 통째로 가리키는 연결은 안을 보지 않으므로 늘 같은 해시다: 정상이고 stale이 되지 않는다 (REQ-112)
+  return coversUntrackedFolder(cover, indexUntrackedFolders(db)) ? sha1(`untracked:${cover.key}`) : null;
+}
+
+/**
+ * 연결이 추적 해제 폴더 하나를 통째로 가리키는가: 폴더 경로 그대로(파일·구조 연결)이거나 그 폴더 전체에 맞는 glob.
+ * 폴더 안의 파일·심볼이나 하위 폴더만 가리키면 아니다 (그런 연결은 '색인에서 제외된 경로'로 알린다)
+ */
+export function coversUntrackedFolder(cover: CoverTarget, folders: readonly string[]): boolean {
+  if (cover.kind === 'symbol' || !folders.length) return false;
+  const scope = coverScope(cover.kind, cover.key);
+  return folders.some(f => (scope.isGlob ? matchesPattern(`${f}/_`, scope.path) : scope.path === f));
+}
+
+function indexedHash(db: Db, cover: CoverTarget, files?: readonly FileRow[]): string | null {
   switch (cover.kind) {
     case 'file':
       return db.get<{ hash: string }>('SELECT hash FROM files WHERE path = ?', cover.key)?.hash ?? null;

@@ -3,6 +3,7 @@
 // 결과는 일반 제안함으로 가고(wiki_propose에 task를 넘겨 origin: bootstrap 표시), 사람이 묶음 승인한다.
 import type { Db } from '../db/adapter.ts';
 import { isExcluded } from '../code/files.ts';
+import { indexUntrackedFolders } from '../code/indexer.ts';
 import type { Translate } from '../i18n/index.ts';
 import { codeGaps } from '../wiki/page.ts';
 import { TASK_BATCH, type BootstrapPart, type Task } from './queue.ts';
@@ -12,15 +13,18 @@ const SOURCE_FILES_SHOWN = 40;
 /** 중복 제안을 막으려 보이는 기존 문서 제목 수 */
 const EXISTING_SHOWN = 100;
 
-/** 주제 작업: 설명 없는 파일을 위 두 단계 디렉터리별로 묶어 TASK_BATCH개씩 나눈다 */
+/**
+ * 주제 작업: 설명 없는 파일을 위 두 단계 디렉터리별로 묶어 TASK_BATCH개씩 나눈다.
+ * 추적 해제 폴더는 안을 보지 않고 `폴더/**` 한 항목으로 넣어, 폴더 자체를 설명하게 한다 (REQ-112)
+ */
 export function topicTaskInputs(db: Db, exclude: readonly string[], under = ''): { path: string; files: string[] }[] {
-  const view = codeGaps(db, under, exclude);
+  const view = codeGaps(db, under, exclude, indexUntrackedFolders(db));
   if (!view) return [];
   const groups = new Map<string, string[]>();
   for (const g of view.gaps) {
     const dirs = g.path.split('/').slice(0, -1);
     const key = dirs.slice(0, 2).join('/');
-    groups.set(key, [...(groups.get(key) ?? []), g.path]);
+    groups.set(key, [...(groups.get(key) ?? []), g.untracked ? `${g.path}/**` : g.path]);
   }
   const out: { path: string; files: string[] }[] = [];
   for (const [path, files] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
