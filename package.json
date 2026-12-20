@@ -1,6 +1,6 @@
 {
   "name": "devwiki",
-  "version": "0.1.0-alpha.8",
+  "version": "0.1.0-alpha.9",
   "private": true,
   "license": "MIT",
   "description": "Project wiki for AI-assisted development: keeps intent, decisions and code structure in sync for both AI agents and humans.",
