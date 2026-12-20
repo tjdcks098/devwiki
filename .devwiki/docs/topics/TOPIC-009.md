@@ -32,7 +32,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 core의 api 모
 | `wiki_milestone` | 승인된 마일스톤의 진행 기록(note 필수). `done: true`면 완료를 제안하고 사람이 확정한다 |
 | `wiki_reconfirm` | 결정·목표·비목표의 재확인 기록(note 필수): keep(유지, 확인일 갱신), raise(재확인함에 올림), applies·excepts(새 영역 `area`에 적용하는지). keep·applies·excepts는 사람이 검토 탭에서 확인하거나 되돌린다 |
 | `wiki_reconfirm_triage` | 인자 없이 부르면 선별 후보(50개까지)와 최근 흐름 요약, `reviewed`·`picks`를 주면 선별 결과 제출 → [[의도 문서와 승인#수명 관리]] |
-| `wiki_report` | 긴 작업의 보고서 쓰기(제목, 본문 HTML, 검증 칸). 사용자가 보고서를 요청한 세션에서만 쓴다 |
+| `wiki_report` | 긴 작업의 보고서 쓰기(제목, 본문 HTML, 검증 칸). 사용자가 보고서를 요청한 세션에서만 쓴다. 검증 칸의 모르는 칸 이름(`not_run` 등)도 거부한다 |
 
 연결할 때 서버가 사용 흐름을 `instructions`로 알린다(문구 키 `mcp.instructions`). 시작할 때 brief, 고치기 전 context_for, 함수·타입의 동작이나 시그니처를 바꾸기 전 refs, 다른 패키지의 진입점·공개 API를 바꾸기 전 packages, 본문에서 코드는 코드 이름을 백틱으로 쓰고 말은 `wiki_term`으로 등록하며 사용자와는 등록된 말로 대화하기, 새로 정하면 propose, covers는 심볼로 좁게 적기(기능이 몰린 심볼은 나누기를 사용자에게 제안), 주제 페이지는 목록 항목으로 쓰고 넘치면 하위 주제로 나누기, 결정이 지금 흐름과 맞지 않으면 묻고 답을 `wiki_reconfirm`으로 기록하기·선별 대기가 있으면 `wiki_reconfirm_triage`, 요청 기록과 닫기, 설명·적재는 작업 큐에 담고 요청받을 때만 처리하기, 장기 계획은 마일스톤으로 제안하고 저장소의 계획 문서를 옮기기, stale은 확인한 뒤에만 해소, 요청받은 보고서가 그 흐름이다. hook이 없는 도구(Claude Desktop, Cursor 등)에서 MCP만 연결해도 이 흐름을 알게 하려는 것이다. push 모드가 observe여도 이 안내는 나간다. hook 출력이 아니라 MCP 연결의 일부이기 때문이다. 2026-12-18 22시대에 넣었다. 그 전 고정본에는 없다.
 
@@ -42,7 +42,7 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 core의 api 모
 
 ## CLI (`src/cli/commands.ts`)
 
-`init`, `install`(판별 설치, 아래), `access`(GUI 접근 기록의 최근 줄, serve·hub 터미널에 찍힌 것과 같은 줄, `--hub`면 허브, [[DEC-138]] 제안), `update`, `status`, `brief`, `context`, `packages`(패키지 목록과 패키지 사이 의존), `mcp`, `hooks`, `serve`, `app`·`hub`·`projects`(GUI 런처와 프로젝트 목록 → [[GUI#앱과 허브]]), `accept`, `reject`(문서 ID 또는 연결 제안 `LINK-NNN`), `resolve`, `log`, `report`, `migrate`(기존 문서 옮기기 → [[위키 페이지#기존 문서 옮기기]]), `tasks`(AI 작업 큐: `list`·`clear`·`add explain [경로]`·`add bootstrap [갈래] [경로]`·`run [--limit N] [--batch]`. `run`은 설명 작업을 실행기로 처리하고, `--batch`는 묶음으로 보내 다음 `run`에서 거둔다, [[DEC-110]] 제안), `llm`(실행기 설정: `status`·`on`·`off`·`check`·`model [ID|default]`(인자 없으면 쓸 수 있는 모델 목록, [[DEC-113]] 제안)·`effort <low|medium|high>`·`key set [--allow-plaintext]`·`key remove`. `key set`은 키를 화면에 보이지 않게 입력받거나 파이프로 받아 OS 암호화 보관소에 둔다, [[DEC-112]] 제안). `devwiki init`이 `.devwiki/`를 만들고(모드 `light`는 의도·주제 적재, `full`(기본)은 과거 결정 적재와 자동 선별 설명까지 큐에 담고 처리 요청 방법을 알린다, `code-only`는 담지 않는다), `devwiki hooks install`이 Claude Code hook과 git post-commit, MCP 설정을 넣는다.
+`init`, `install`(판별 설치, 아래), `upgrade`(판 바꾸기: `-c`·`--check`(기본)는 지금·새·설치된 판, `-l`·`--latest`는 가장 새 판, 판 번호를 주면 그 판으로. 옛 판으로 내리면 위키를 읽기만 한다고 경고한다, [[DEC-162]] 제안), `access`(GUI 접근 기록의 최근 줄, serve·hub 터미널에 찍힌 것과 같은 줄, `--hub`면 허브, [[DEC-138]] 제안), `update`, `status`, `brief`, `context`, `packages`(패키지 목록과 패키지 사이 의존), `mcp`, `hooks`, `serve`, `app`·`hub`·`projects`(GUI 런처와 프로젝트 목록 → [[GUI#앱과 허브]]), `accept`, `reject`(문서 ID 또는 연결 제안 `LINK-NNN`), `resolve`, `log`, `report`, `migrate`(기존 문서 옮기기 → [[위키 페이지#기존 문서 옮기기]]), `tasks`(AI 작업 큐: `list`·`clear`·`add explain [경로]`·`add bootstrap [갈래] [경로]`·`run [--limit N] [--batch]`. `run`은 설명 작업을 실행기로 처리하고, `--batch`는 묶음으로 보내 다음 `run`에서 거둔다, [[DEC-110]] 제안), `llm`(실행기 설정: `status`·`on`·`off`·`check`·`model [ID|default]`(인자 없으면 쓸 수 있는 모델 목록, [[DEC-113]] 제안)·`effort <low|medium|high>`·`key set [--allow-plaintext]`·`key remove`. `key set`은 키를 화면에 보이지 않게 입력받거나 파이프로 받아 OS 암호화 보관소에 둔다, [[DEC-112]] 제안). `devwiki init`이 `.devwiki/`를 만들고(모드 `light`는 의도·주제 적재, `full`(기본)은 과거 결정 적재와 자동 선별 설명까지 큐에 담고 처리 요청 방법을 알린다, `code-only`는 담지 않는다), `devwiki hooks install`이 Claude Code hook과 git post-commit, MCP 설정을 넣는다.
 
 ## 설치되는 것
 

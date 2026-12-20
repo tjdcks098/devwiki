@@ -416,12 +416,11 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       inputSchema: args({
         title: z.string().min(1).describe(t('mcp.arg.reportTitle')),
         html: z.string().min(1).describe(t('mcp.arg.reportHtml')),
-        verification: z
-          .object({
-            ran: z.array(args({ command: z.string(), ok: z.boolean(), result: z.string() })).default([]).describe(t('mcp.arg.reportRan')),
-            notRun: z.array(args({ what: z.string(), reason: z.string() })).default([]).describe(t('mcp.arg.reportNotRun')),
-          })
-          .describe(t('mcp.arg.reportVerification')),
+        // 바깥도 strict: not_run처럼 틀린 칸 이름이 조용히 버려져 "못 한 검증"이 빈 보고서가 되지 않게 (DEC-107)
+        verification: args({
+          ran: z.array(args({ command: z.string(), ok: z.boolean(), result: z.string() })).default([]).describe(t('mcp.arg.reportRan')),
+          notRun: z.array(args({ what: z.string(), reason: z.string() })).default([]).describe(t('mcp.arg.reportNotRun')),
+        }).describe(t('mcp.arg.reportVerification')),
       }),
     },
     ({ title, html, verification }) =>

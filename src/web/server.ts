@@ -692,7 +692,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   const broadcast = (chunk: string) => {
     for (const res of listeners) res.write(chunk);
   };
-  const updates = createUpdateApi({ version: PACKAGE_VERSION, t: wiki.t, broadcast, ...(options.restart && { restart: options.restart }) });
+  const updates = createUpdateApi({ version: PACKAGE_VERSION, t: wiki.t, broadcast, remote: options.hubUrl !== undefined, ...(options.restart && { restart: options.restart }) });
   // 코드 전체 확인: 한 번에 하나만 돈다. 바뀐 파일이 있으면 열린 화면에 알린다(색인 파일만 바뀌면 위키 지문은 그대로라 감시가 못 잡는다)
   let scanning: Promise<RefreshResult> | undefined;
   let lastScan = 0;
@@ -742,7 +742,12 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     // 화면이 없던 동안 확인을 쉬었으면, 붙자마자 한 번 확인한다
     if (Date.now() - lastScan > CODE_SCAN_INTERVAL_MS) setImmediate(() => scanCode().catch(() => undefined));
     if (!stopWatching) {
-      stopWatching = watchWiki(wiki, () => broadcast('event: change\ndata: {}\n\n'));
+      try {
+        stopWatching = watchWiki(wiki, () => broadcast('event: change\ndata: {}\n\n'));
+      } catch {
+        // 감시를 못 걸면(리눅스 inotify 한도 등) 바뀜 알림 없이 계속한다. 서버가 죽으면 원격 터널까지 끊긴다
+        stopWatching = () => undefined;
+      }
       // 연결이 오래 조용하면 중간에서 끊길 수 있어 주석 줄을 흘려 보낸다.
       ping = setInterval(() => broadcast(': ping\n\n'), 25_000);
     }
@@ -818,13 +823,15 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       throw new HttpError(400, 'bad path');
     }
     const body = getWikiReportBody(wiki, id);
+    // 본문을 먼저 만든다: 헤더를 보낸 뒤 깨진 보고서 파일로 예외가 나면 오류 응답을 보낼 수 없다
+    const page = reportFramePage(body.title, body.html, wiki.lang);
     res.writeHead(200, {
       'content-type': TYPES['.html'],
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
       'content-security-policy': REPORT_FRAME_CSP,
     });
-    res.end(reportFramePage(body.title, body.html, wiki.lang));
+    res.end(page);
   };
 
   /** 사람이 여는 화면 주소인지. API·저장소 파일·보고서 본문은 화면이 아니다 */
@@ -863,6 +870,11 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       if (req.headers['x-devwiki-token'] !== token) throw new HttpError(403, 'missing or wrong token');
       send(res, 200, await mutate(req.method ?? '', parts, req));
     } catch (e) {
+      // 응답을 보내기 시작한 뒤의 예외는 오류로 답할 수 없다. 다시 보내려 하면 처리 안 된 예외로 서버가 죽는다
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
       if (e instanceof HttpError) {
         noteAccessReason(res, e.message);
         send(res, e.status, { error: e.message });

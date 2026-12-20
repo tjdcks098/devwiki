@@ -5,8 +5,13 @@ import type { ParseArgsConfig } from 'node:util';
 import { DevWikiError } from '../core/errors.ts';
 import {
   activateVersion,
+  checkForUpdate,
+  compareVersions,
+  currentVersion,
+  installedVersions,
   installVersion,
   launcherEntry,
+  pruneVersions,
   HUB_PORT,
   listProjects,
   projectGuiPort,
@@ -70,7 +75,7 @@ import { serveStdio } from '../mcp/server.ts';
 import { startHub } from '../web/hub.ts';
 import { ensureHub, installShortcut, openAppWindow, uninstallShortcut } from '../web/launch.ts';
 import { isHubUrl, startServer } from '../web/server.ts';
-import { RESTART_EXIT_CODE, superviseSelf, takeSupervised } from '../web/supervise.ts';
+import { RESTART_EXIT_CODE, superviseSelf, takeSupervised, watchActiveVersion } from '../web/supervise.ts';
 
 /**
  * 이 CLI의 진입 파일. 런처가 백그라운드 서버를 띄울 때 같은 판(src의 .ts나 dist의 .js)을 쓰게 한다.
@@ -504,6 +509,71 @@ const installCommand: Command = {
   },
 };
 
+/**
+ * 판 바꾸기 (REQ-123): --check(기본)는 지금·최신·설치된 판, --latest는 최신 판, 위치 인자는 그 판으로 바꾼다.
+ * 떠 있는 감독 아래 서버(허브·serve)는 판 바뀜을 보고 스스로 다시 뜬다 (watchActiveVersion)
+ */
+const upgradeCommand: Command = {
+  name: 'upgrade',
+  summary: 'cmd.upgrade.summary',
+  options: { check: { type: 'boolean', short: 'c' }, latest: { type: 'boolean', short: 'l' } },
+  positionals: true,
+  optionHelp: ['cmd.upgrade.optCheck', 'cmd.upgrade.optLatest', 'cmd.upgrade.args'],
+  async run(ctx, values, positionals) {
+    const latestMode = values['latest'] === true;
+    if ([values['check'] === true, latestMode, positionals.length > 0].filter(Boolean).length > 1 || positionals.length > 1) {
+      ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('upgrade.oneMode') }));
+      return EXIT.usage;
+    }
+    const active = currentVersion() ?? ctx.version;
+    // 확인이 실패하면 전에 찾은 판이 남아 있을 수 있어, 지금 판보다 새로운 것만 새 판으로 본다
+    const newer = (latest: string | undefined) => (latest !== undefined && compareVersions(latest, active) > 0 ? latest : undefined);
+    if (!latestMode && positionals.length === 0) {
+      const state = await checkForUpdate(active);
+      ctx.out(ctx.t('upgrade.current', { version: active }));
+      if (active !== ctx.version) ctx.out(ctx.t('upgrade.thisCli', { version: ctx.version }));
+      const found = newer(state.latest?.version);
+      if (state.error) ctx.err(ctx.t('upgrade.checkFailed', { error: state.error }));
+      if (found) ctx.out(ctx.t('upgrade.latest', { version: found, url: state.latest?.url ?? '' }));
+      else if (!state.error) ctx.out(ctx.t('upgrade.upToDate'));
+      const installed = installedVersions();
+      ctx.out(installed.length > 0 ? ctx.t('upgrade.installed', { versions: installed.map(v => (v === active ? `${v} *` : v)).join(', ') }) : ctx.t('upgrade.noneInstalled'));
+      return state.error ? EXIT.error : EXIT.ok;
+    }
+    let target: string;
+    if (latestMode) {
+      const state = await checkForUpdate(active);
+      if (state.error) {
+        ctx.err(ctx.t('upgrade.checkFailed', { error: state.error }));
+        return EXIT.error;
+      }
+      const found = newer(state.latest?.version);
+      if (!found) {
+        ctx.out(ctx.t('upgrade.alreadyLatest', { version: active }));
+        return EXIT.ok;
+      }
+      target = found;
+    } else {
+      target = positionals[0]!;
+    }
+    if (currentVersion() === target) {
+      ctx.out(ctx.t('upgrade.same', { version: target }));
+      return EXIT.ok;
+    }
+    if (!installedVersions().includes(target)) ctx.out(ctx.t('install.downloading', { version: target }));
+    const r = await installVersion(target);
+    ctx.out(ctx.t(r.already ? 'install.already' : r.checked ? 'install.installed' : 'install.installedUnchecked', { version: r.version, dir: r.dir }));
+    const paths = activateVersion(r.version);
+    pruneVersions([ctx.version, active]);
+    ctx.out(ctx.t('install.activated', { version: r.version, launcher: paths.launcher }));
+    // 옛 판은 새 판이 고친 위키에 쓰지 않는다 (DEC-114)
+    if (compareVersions(r.version, active) < 0) ctx.err(ctx.t('upgrade.olderWarn', { version: r.version }));
+    if (!launcherEntry()) ctx.out(ctx.t(process.platform === 'win32' ? 'install.pathWindows' : 'install.pathUnix', { bin: paths.bin }));
+    ctx.out(ctx.t('upgrade.restartNote'));
+    return EXIT.ok;
+  },
+};
+
 const serveCommand: Command = {
   name: 'serve',
   summary: 'cmd.serve.summary',
@@ -545,8 +615,11 @@ const serveCommand: Command = {
       throw e;
     }
     ctx.out(ctx.t('serve.listening', { url: handle.url }));
+    // 원격 serve는 다시 뜨면 포트가 바뀌어 터널이 끊기고, 판은 허브가 맞춘다 (DEC-161 제안)
+    const stopWatch = supervised && !hubUrl ? watchActiveVersion(v => (ctx.out(ctx.t('upgrade.restarting', { version: v })), restart())) : undefined;
     // Ctrl+C(또는 런처가 준 유휴 종료)까지 띄워 둔다. 닫을 때 DB도 닫는다.
     await untilStopped(fn => (onIdle = fn));
+    stopWatch?.();
     await handle.close();
     wiki.close();
     return restarting ? RESTART_EXIT_CODE : EXIT.ok;
@@ -585,7 +658,9 @@ const hubCommand: Command = {
       throw e;
     }
     ctx.out(ctx.t('hub.listening', { url: handle.url }));
+    const stopWatch = supervised ? watchActiveVersion(v => (ctx.out(ctx.t('upgrade.restarting', { version: v })), restart())) : undefined;
     await untilStopped(fn => (onIdle = fn));
+    stopWatch?.();
     await handle.close();
     return restarting ? RESTART_EXIT_CODE : EXIT.ok;
   },
@@ -892,6 +967,7 @@ function formatReport(r: Report, t: Translate, values: Record<string, unknown>):
 export const COMMANDS: readonly Command[] = [
   initCommand,
   installCommand,
+  upgradeCommand,
   updateCommand,
   statusCommand,
   packagesCommand,

@@ -147,7 +147,12 @@ export function loadConfig(file: string): LoadedConfig {
     }
   };
   merge(config, raw as Record<string, unknown>, '');
-  return { config: config as unknown as Config, unknownKeys };
+  const out = config as unknown as Config;
+  // glob은 루트 기준 경로('data/x')와 맞추므로 앞의 './'가 붙으면 아무것과도 맞지 않는다. 같은 뜻으로 고쳐 읽는다
+  const noDot = (patterns: string[]) => patterns.map(p => p.replace(/^(\.\/)+/, ''));
+  out.exclude = noDot(out.exclude);
+  out.describe.exclude = noDot(out.describe.exclude);
+  return { config: out, unknownKeys };
 }
 
 /** init이 쓰는 설정 파일 본문. 주석은 현재 언어로 쓴다. */

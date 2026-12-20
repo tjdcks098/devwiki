@@ -14,6 +14,8 @@ export interface UpdateStatus {
   managed: boolean;
   /** 감독 아래라 버튼으로 이 서버를 다시 띄울 수 있는지 */
   restartable: boolean;
+  /** 허브가 ssh로 띄운 원격 서버인지. 원격 판은 허브 판을 따라가므로 화면에서 바꾸지 않는다 */
+  remote: boolean;
   autoCheck: boolean;
   checkedAt?: string;
   latest?: ReleaseInfo | null;
@@ -35,6 +37,11 @@ export interface UpdateApiOptions {
   t: Translate;
   /** 감독 아래면 서버를 끝내고 새 판으로 다시 띄우는 함수 */
   restart?: () => void;
+  /**
+   * 허브가 ssh로 띄운 원격 서버. 설치·판 바꾸기·다시 시작을 받지 않는다: 감독이 `--port 0`으로 다시 띄우면 포트가 바뀌어
+   * 허브 터널이 끊기고, 원격 판이 허브 판과 어긋난다 (DEC-146)
+   */
+  remote?: boolean;
   /** 확인·설치 상태가 바뀌면 열린 화면에 알린다 */
   broadcast: (chunk: string) => void;
 }
@@ -47,7 +54,7 @@ export function createUpdateApi(options: UpdateApiOptions) {
   let checking: Promise<unknown> | undefined;
   let installing: string | undefined;
   let installError: string | undefined;
-  const managed = launcherEntry() !== undefined;
+  const managed = !options.remote && launcherEntry() !== undefined;
 
   const status = (): UpdateStatus => {
     const state = readUpdateState();
@@ -58,7 +65,8 @@ export function createUpdateApi(options: UpdateApiOptions) {
       running: options.version,
       ...(current && { current }),
       managed,
-      restartable: options.restart !== undefined,
+      restartable: !options.remote && options.restart !== undefined,
+      remote: options.remote === true,
       autoCheck: state.autoCheck,
       ...(state.checkedAt && { checkedAt: state.checkedAt }),
       ...(state.latest !== undefined && { latest: state.latest }),
@@ -68,7 +76,7 @@ export function createUpdateApi(options: UpdateApiOptions) {
       ...(installError && { installError }),
       installed: managed ? installedVersions() : [],
       newer,
-      ...(!managed && newer && state.latest && { installCommand: `npx --yes --package ${releaseAssetUrl(state.latest.version, `devwiki-${state.latest.version}.tgz`)} -- devwiki install` }),
+      ...(!managed && !options.remote && newer && state.latest && { installCommand: `npx --yes --package ${releaseAssetUrl(state.latest.version, `devwiki-${state.latest.version}.tgz`)} -- devwiki install` }),
     };
   };
 
@@ -86,6 +94,7 @@ export function createUpdateApi(options: UpdateApiOptions) {
   };
 
   const requireManaged = () => {
+    if (options.remote) throw new HttpError(409, options.t('update.remoteHint'));
     if (!managed) throw new HttpError(409, options.t('update.notManaged'));
   };
 
@@ -145,6 +154,7 @@ export function createUpdateApi(options: UpdateApiOptions) {
         return status();
       }
       if (action === 'restart') {
+        if (options.remote) throw new HttpError(409, options.t('update.remoteHint'));
         if (!options.restart) throw new HttpError(409, options.t('update.notRestartable'));
         restartSoon();
         return status();

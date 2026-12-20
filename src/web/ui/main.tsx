@@ -2888,10 +2888,48 @@ function TrackToggle({ path, untracked = false }: { path: string; untracked?: bo
 }
 
 /** 추적 해제 폴더 안: 색인 없이 디스크에서 읽은 항목이나 파일 소스, 그 폴더를 설명하는 문서 (REQ-112) */
+/**
+ * 폴더 자체에 걸린 문서 (REQ-120). 파일 화면과 같이 주제와 결정·문서로 나누고, 한 문서의 여러 연결은 한 줄로 묶는다.
+ * 폴더 경로 그대로가 아닌 연결(glob·구조)은 어떤 연결로 걸렸는지 적는다. 없으면 그리지 않는다
+ */
+function FolderDocs({ path, docs }: { path: string; docs: Extract<CodeView, { kind: 'dir' }>['docs'] }) {
+  if (!docs.length) return null;
+  const isTopic = (d: (typeof docs)[number]) => d.type === 'topic' || d.type === 'reference';
+  const list = (items: typeof docs) => {
+    const groups = new Map<string, typeof docs>();
+    for (const d of items) groups.set(d.id, [...(groups.get(d.id) ?? []), d]);
+    return [...groups.values()].length ? (
+      <ul class="plain link-list">
+        {[...groups.values()].map(links => (
+          <li key={links[0]!.id}>
+            <div>
+              {links[0]!.type !== 'decision' && !isTopic(links[0]!) && <><Badge kind="type" value={links[0]!.type} /> </>}
+              <DocLink doc={links[0]!} />
+            </div>
+            {links.map(l => (l.target === path && l.state === 'ok' ? null : (
+              <div key={l.target} class="muted small link-target">
+                {l.state !== 'ok' && <><Badge kind="link" value={l.state} /> </>}
+                {l.target !== path && <>{t('gui.code.via')} <code>{l.target}</code></>}
+              </div>
+            )))}
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p class="muted">{t('gui.none')}</p>
+    );
+  };
+  return (
+    <div class="columns">
+      <Section title={t('gui.code.topicsHereDir')} count={new Set(docs.filter(isTopic).map(d => d.id)).size}>{list(docs.filter(isTopic))}</Section>
+      <Section title={t('gui.code.rulesHereDir')} count={new Set(docs.filter(d => !isTopic(d)).map(d => d.id)).size}>{list(docs.filter(d => !isTopic(d)))}</Section>
+    </div>
+  );
+}
+
 function UntrackedView({ view }: { view: Extract<CodeView, { kind: 'untracked' }> }) {
-  const describing = view.docs.filter(d => d.type === 'topic' || d.type === 'reference');
-  const others = view.docs.filter(d => d.type !== 'topic' && d.type !== 'reference');
-  const ids = (docs: typeof view.docs) => [...new Set(docs.map(d => d.id))].map(id => <Fragment key={id}> <IdChip id={id} /></Fragment>);
+  // 폴더를 설명한다고 치는 것은 폴더 통째(`폴더`·`폴더/**`)에 건 주제·자료뿐이다. 안쪽 파일에만 건 주제는 아니다
+  const described = view.docs.some(d => (d.type === 'topic' || d.type === 'reference') && (d.target === view.folder || d.target === `${view.folder}/**`));
   return (
     <>
       <div class="untracked-note">
@@ -2899,9 +2937,9 @@ function UntrackedView({ view }: { view: Extract<CodeView, { kind: 'untracked' }
           <Tag tone="info">{t('gui.code.untrackedTag')}</Tag> {t('gui.code.untrackedIntro', { folder: view.folder })}{' '}
           {view.path === view.folder && <TrackToggle path={view.folder} untracked />}
         </p>
-        {describing.length ? <p class="small">{t('gui.code.untrackedDescribed')}{ids(describing)}</p> : <p class="muted small">{t('gui.code.untrackedNoDoc', { folder: view.folder })}</p>}
-        {others.length > 0 && <p class="small">{t('gui.code.untrackedRules')}{ids(others)}</p>}
+        {!described && <p class="muted small">{t('gui.code.untrackedNoDoc', { folder: view.folder })}</p>}
       </div>
+      <FolderDocs path={view.path} docs={view.docs} />
       {view.entries ? (
         view.entries.length ? (
           <>
@@ -3142,6 +3180,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
       <>
         {crumbs}
         {toolbar}
+        <FolderDocs path={data.path} docs={data.docs} />
         <PackagePanel path={data.path} />
         {dirDepsPanel}
         <div class="db-wrap">

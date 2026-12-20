@@ -1,9 +1,11 @@
 import { sha1 } from '../code/extract.ts';
-import { isExcluded, literalPrefix, matchesPattern } from '../code/files.ts';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { isExcluded, literalPrefix, matchesPattern, untrackedFolderOf } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { similarTargets } from '../search.ts';
-import { indexUntrackedFolders, isIndexExcluded } from '../code/indexer.ts';
+import { indexRoot, indexUntrackedFolders, isIndexExcluded } from '../code/indexer.ts';
 import { isNonCodeFile } from '../code/languages/index.ts';
 import { ACTIVE_STATUSES, coverScope, STRUCTURE_PREFIX, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import { bodyConstRefs, bodyCovers } from '../wiki/refs.ts';
@@ -85,7 +87,59 @@ export function targetHash(db: Db, cover: CoverTarget, files?: readonly FileRow[
   const hash = indexedHash(db, cover, files);
   if (hash !== null) return hash;
   // 추적 해제한 폴더를 통째로 가리키는 연결은 안을 보지 않으므로 늘 같은 해시다: 정상이고 stale이 되지 않는다 (REQ-112)
-  return coversUntrackedFolder(cover, indexUntrackedFolders(db)) ? sha1(`untracked:${cover.key}`) : null;
+  const folders = indexUntrackedFolders(db);
+  if (coversUntrackedFolder(cover, folders)) return sha1(`untracked:${cover.key}`);
+  // 폴더 안쪽(파일·하위 폴더·glob)을 가리키는 연결은 색인이 없어 디스크에 있는지만 본다: 있으면 정상, 없으면 끊김 (REQ-119)
+  const inside = untrackedPathOf(cover, folders);
+  if (inside === undefined) return null;
+  const root = indexRoot(db);
+  const found = inside.glob === undefined ? existsSync(join(root, inside.path)) : diskGlobHit(root, inside.path, inside.glob);
+  return found ? sha1(`untracked:${cover.key}`) : null;
+}
+
+/** 판정 방식이 내용이 아닌 고정 해시: 있고 없음(present:)·추적 해제(untracked:) */
+function isFixedHash(key: string, hash: string): boolean {
+  return hash === sha1(`present:${key}`) || hash === sha1(`untracked:${key}`);
+}
+
+/**
+ * 연결이 가리키는 추적 해제 폴더 안쪽 경로. glob이면 path는 와일드카드 앞의 디렉터리이고 glob을 함께 준다.
+ * 심볼이거나 폴더 밖이면 undefined
+ */
+function untrackedPathOf(cover: CoverTarget, folders: readonly string[]): { path: string; glob?: string } | undefined {
+  if (cover.kind === 'symbol' || !folders.length) return undefined;
+  const scope = coverScope(cover.kind, cover.key);
+  if (!scope.isGlob) {
+    const path = scope.path.replace(/\/+$/, '');
+    return path && untrackedFolderOf(folders, path) ? { path } : undefined;
+  }
+  const prefix = literalPrefix(scope.path);
+  const dir = prefix.slice(0, prefix.lastIndexOf('/') + 1).replace(/\/+$/, '');
+  return dir && untrackedFolderOf(folders, dir) ? { path: dir, glob: scope.path } : undefined;
+}
+
+/** 디스크에서 glob에 맞는 파일을 찾을 때 훑는 항목 수 상한. 넘으면 찾지 못했어도 있다고 본다(큰 폴더를 끊김으로 잘못 보지 않게) */
+const DISK_GLOB_LIMIT = 20_000;
+
+/** dir 아래 디스크 파일 중 glob에 맞는 것이 하나라도 있는가. 링크는 따라가지 않는다 */
+function diskGlobHit(root: string, dir: string, glob: string): boolean {
+  let seen = 0;
+  const visit = (rel: string): boolean => {
+    let entries;
+    try {
+      entries = readdirSync(join(root, rel), { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const e of entries) {
+      if (++seen > DISK_GLOB_LIMIT) return true;
+      const child = `${rel}/${e.name}`;
+      if (e.isFile() && matchesPattern(child, glob)) return true;
+      if (e.isDirectory() && e.name !== '.git' && visit(child)) return true;
+    }
+    return false;
+  };
+  return visit(dir);
 }
 
 /**
@@ -160,6 +214,8 @@ export type MissingReason = 'noFile' | 'noMatch' | 'unsupported' | 'noSymbol' | 
 /** 대상이 있으면 null. 심볼을 읽지 못하는 언어의 파일에 건 심볼 연결은 'unsupported'다 (언제나 끊긴다) */
 export function missingReason(db: Db, cover: CoverTarget): { reason: MissingReason; lang: string | null } | null {
   if (targetHash(db, cover) !== null) return null;
+  // 추적 해제 폴더 안쪽은 디스크에 없는 것이라 제외가 아니라 없는 파일이다
+  if (untrackedPathOf(cover, indexUntrackedFolders(db)) !== undefined) return { reason: cover.kind === 'glob' ? 'noMatch' : 'noFile', lang: null };
   if (cover.kind === 'glob') return { reason: 'noMatch', lang: null };
   if (cover.kind === 'structure') {
     const scope = coverScope(cover.kind, cover.key);
@@ -248,9 +304,10 @@ export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Review
       const presence = source === 'body' && cover.kind === 'file' && nonCode.has(cover.key) ? sha1(`present:${cover.key}`) : null;
       const current = presence ?? targetHash(db, cover, files);
       let entry = reviews[doc.id]?.[cover.key];
-      if (presence !== null && entry && entry.hash !== presence) {
-        // 내용 해시로 기록된 예전 기준점을 있고 없음 기준점으로 바꾼다
-        entry = { ...entry, hash: presence };
+      if (entry && current !== null && entry.hash !== current && (isFixedHash(cover.key, current) || isFixedHash(cover.key, entry.hash))) {
+        // 판정 방식이 바뀌었다(내용 해시 ↔ 있고 없음·추적 해제): 견줄 것이 없으니 기준점을 새 방식으로 조용히 옮긴다.
+        // 폴더를 추적 해제·다시 추적하거나 본문에 적던 파일을 covers로 옮길 때 연결이 한꺼번에 stale이 되지 않게 한다
+        entry = { ...entry, hash: current };
         reviews[doc.id]![cover.key] = entry;
         reviewsChanged = true;
       }

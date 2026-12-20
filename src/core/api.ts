@@ -40,7 +40,7 @@ import { brokenKeys, onAfterEdit, onCommits, onBeforeEdit, onDocEdited, onFilesC
 import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
-import { gitChangedFiles, isExcluded, listFiles, matchesPattern, untrackedFolderOf } from './code/files.ts';
+import { gitChangedFiles, globEscape, isExcluded, listFiles, matchesPattern, untrackedFolderOf } from './code/files.ts';
 import { broadCover, coverIssue, coversPath, targetHash, type BroadCover, type CoverIssue } from './link/links.ts';
 export {
   devwikiHome,
@@ -80,7 +80,7 @@ import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './
 import { watchWiki as watchWikiFiles } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
 import { activityFeed, decisionLog, docTimeline, frontmatterOf, rejectionOf, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
-import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, folderLinks, type CodeUntrackedView, docTable, git, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, folderLinks, linksByFile, type CodeUntrackedView, docTable, git, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
@@ -118,6 +118,8 @@ export interface Wiki {
   config: Config;
   /** 설정 파일에서 무시된 알 수 없는 키 */
   unknownConfigKeys: string[];
+  /** config를 읽을 때의 설정 파일 시각·크기. 다른 프로세스가 고치면 달라져 다시 읽는다 (syncConfig) */
+  configStamp?: string;
   lang: Lang;
   t: Translate;
   db: Db;
@@ -220,6 +222,7 @@ export interface RefreshResult {
  * 코드나 문서가 바뀌었을 때 인터페이스는 이 함수를 부른다.
  */
 export async function refreshWiki(wiki: Wiki, options: UpdateOptions & { scanCode?: boolean } = {}): Promise<RefreshResult> {
+  syncConfig(wiki);
   const deferred = wiki.deferCodeScan === true && options.paths === undefined && options.scanCode !== true;
   const code = deferred ? skippedCodeScan(wiki) : await updateCodeIndex(wiki, options);
   // 코드가 안 바뀌었으면, 의도 문서도 그대로일 때 동기화를 건너뛴다 (매 hook의 고정 비용을 줄이기 위해).
@@ -821,7 +824,10 @@ export async function getCodeView(wiki: Wiki, path: string, options: { shallow?:
   if (folder) {
     const disk = readDiskPath(wiki.paths.root, clean);
     if (!disk) throw new DevWikiError('code.notFound', { path });
-    const docs = folderLinks(wiki.db, [folder]).get(folder) ?? [];
+    // 폴더 전체를 가리키는 연결에 더해, 지금 보는 안쪽 하위 폴더·파일을 가리키는 연결도 보인다 (REQ-119)
+    const here = clean === folder ? [] : (disk.kind === 'dir' ? folderLinks(wiki.db, [clean]) : linksByFile(wiki.db, [clean])).get(clean) ?? [];
+    const seen = new Set<string>();
+    const docs = [...(folderLinks(wiki.db, [folder]).get(folder) ?? []), ...here].filter(l => !seen.has(`${l.id}|${l.target}`) && !!seen.add(`${l.id}|${l.target}`));
     return { kind: 'untracked', path: clean, folder, docs, ...(disk.kind === 'dir' && { entries: disk.entries, total: disk.total }) };
   }
   const view = codeView(wiki.db, path, wiki.config.describe.exclude, { ...options, untracked });
@@ -874,19 +880,13 @@ function untrackedOf(wiki: Wiki): string[] {
 export function setCodeTracked(wiki: Wiki, path: string, tracked: boolean): string[] {
   const clean = path.replace(/^\/+|\/+$/g, '');
   if (!clean) throw new DevWikiError('code.notFound', { path });
-  const pattern = `${clean}/**`;
-  const current = wiki.config.exclude;
-  let next: string[];
-  if (tracked) {
+  const pattern = `${globEscape(clean)}/**`;
+  if (!tracked && !wiki.db.get('SELECT 1 FROM files WHERE substr(path, 1, ?) = ? LIMIT 1', clean.length + 1, `${clean}/`)) throw new DevWikiError('code.notFound', { path });
+  return updateConfig(wiki, 'exclude', current => {
+    if (!tracked) return current.includes(pattern) ? current : [...current, pattern];
     if (!current.includes(pattern)) throw new DevWikiError('code.notUntracked', { path: clean });
-    next = current.filter(p => p !== pattern);
-  } else {
-    if (!wiki.db.get('SELECT 1 FROM files WHERE substr(path, 1, ?) = ? LIMIT 1', pattern.length - 2, `${clean}/`)) throw new DevWikiError('code.notFound', { path });
-    next = current.includes(pattern) ? current : [...current, pattern];
-  }
-  wiki.config.exclude = next;
-  writeConfigSection(wiki.paths.config, 'exclude', next, wiki.t);
-  return next;
+    return current.filter(p => p !== pattern);
+  });
 }
 
 export function setReviewWatch(wiki: Wiki, path: string, on: boolean): string[] {
@@ -895,14 +895,12 @@ export function setReviewWatch(wiki: Wiki, path: string, on: boolean): string[] 
   const isFile = !!wiki.db.get('SELECT 1 FROM files WHERE path = ?', clean);
   if (!isFile && !wiki.db.get('SELECT 1 FROM files WHERE path LIKE ? LIMIT 1', `${clean}/%`)) throw new DevWikiError('code.notFound', { path });
   const pattern = watchPatternOf(isFile ? 'file' : 'dir', clean);
-  const current = wiki.config.review.watch;
-  const next = on
-    ? [...current.filter(p => isFile || !(p === clean || p.startsWith(`${clean}/`))), pattern]
-    : current.filter(p => p !== pattern);
-  const unique = [...new Set(next)].sort();
-  wiki.config.review.watch = unique;
-  writeConfigSection(wiki.paths.config, 'review', wiki.config.review, wiki.t);
-  return unique;
+  return updateConfig(wiki, 'review', review => {
+    const next = on
+      ? [...review.watch.filter(p => isFile || !(p === clean || p.startsWith(`${clean}/`))), pattern]
+      : review.watch.filter(p => p !== pattern);
+    return { ...review, watch: [...new Set(next)].sort() };
+  }).watch;
 }
 
 /** 코드 화면에 보일 못 읽은 줄 수. 문법 하나가 파일 끝까지 번지면 많아지므로 앞만 보인다 */
@@ -1614,18 +1612,14 @@ const MODEL_ID = /^[a-z0-9][a-z0-9.-]{0,99}$/;
 
 /** 이 프로젝트의 실행기 모델·effort. model ''은 제공자 기본으로 되돌린다 */
 export function setLlmModel(wiki: Wiki, change: { model?: string; effort?: string }, source: 'cli' | 'gui'): void {
-  const next = { ...wiki.config.llm };
-  if (change.model !== undefined) {
-    const model = change.model.trim();
-    if (model && !MODEL_ID.test(model)) throw new DevWikiError('llm.badModel', { model });
-    next.model = model;
-  }
-  if (change.effort !== undefined) {
-    if (!(LLM_EFFORTS as readonly string[]).includes(change.effort)) throw new DevWikiError('llm.badEffort', { effort: change.effort, allowed: LLM_EFFORTS.join(', ') });
-    next.effort = change.effort as Config['llm']['effort'];
-  }
-  wiki.config.llm = next;
-  writeConfigSection(wiki.paths.config, 'llm', next, wiki.t);
+  const model = change.model?.trim();
+  if (model && !MODEL_ID.test(model)) throw new DevWikiError('llm.badModel', { model });
+  if (change.effort !== undefined && !(LLM_EFFORTS as readonly string[]).includes(change.effort)) throw new DevWikiError('llm.badEffort', { effort: change.effort, allowed: LLM_EFFORTS.join(', ') });
+  const next = updateConfig(wiki, 'llm', llm => ({
+    ...llm,
+    ...(model !== undefined ? { model } : {}),
+    ...(change.effort !== undefined ? { effort: change.effort as Config['llm']['effort'] } : {}),
+  }));
   logUsage(wiki.paths.usageLog, { type: 'llm.model', model: next.model, effort: next.effort, source });
 }
 
@@ -1701,8 +1695,7 @@ export async function addLocalProject(path: string, options: { init?: boolean } 
  */
 export function setLanguage(wiki: Wiki, setting: string, source: 'cli' | 'gui'): LanguageSettings {
   if (setting !== 'auto' && !(LANGS as readonly string[]).includes(setting)) throw new DevWikiError('settings.badLanguage', { value: setting, allowed: ['auto', ...LANGS].join(', ') });
-  wiki.config.language = setting as LangSetting;
-  writeConfigSection(wiki.paths.config, 'language', setting, wiki.t);
+  updateConfig(wiki, 'language', () => setting as LangSetting);
   wiki.lang = resolveLang(wiki.config.language);
   wiki.t = createTranslator(wiki.lang);
   logUsage(wiki.paths.usageLog, { type: 'language', setting, source });
@@ -1712,8 +1705,7 @@ export function setLanguage(wiki: Wiki, setting: string, source: 'cli' | 'gui'):
 /** 실행기 켜기·끄기. 이 프로젝트의 코드를 외부 API로 보내는 데 대한 동의라 사람이 고른다 (CLI·GUI 설정 화면) */
 export function setLlmProvider(wiki: Wiki, provider: string, source: 'cli' | 'gui'): void {
   if (!(LLM_PROVIDERS as readonly string[]).includes(provider)) throw new DevWikiError('llm.unknownProvider', { provider, allowed: LLM_PROVIDERS.join(', ') });
-  wiki.config.llm = { ...wiki.config.llm, provider: provider as Config['llm']['provider'] };
-  writeConfigSection(wiki.paths.config, 'llm', wiki.config.llm, wiki.t);
+  updateConfig(wiki, 'llm', llm => ({ ...llm, provider: provider as Config['llm']['provider'] }));
   logUsage(wiki.paths.usageLog, { type: 'llm.provider', provider, source });
 }
 
@@ -1943,12 +1935,14 @@ const pushCtx = (wiki: Wiki, sessionId: string, now: Date): PushContext => ({
 
 /**
  * hook이 넘긴 경로를 루트 기준 '/' 표기로 바꾼다. 프로젝트 밖이거나 제외 대상이면 undefined다.
+ * 추적 해제 폴더 안은 제외 대상이어도 돌려준다: 색인은 갱신이 알아서 건너뛰고, 그 안에 건 결정은 읽기·편집 때 AI에게 가야 한다 (REQ-119).
  * Claude Code는 Windows에서 역슬래시 절대 경로를 넘긴다 (P0 실측).
  */
 function projectFile(wiki: Wiki, path: string): string | undefined {
   const rel = toRepoRelative(wiki.root, resolve(wiki.root, path));
   // '/'로 시작하면 다른 드라이브·UNC(\\host\share) 경로다
-  if (!rel || rel.startsWith('../') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel) || isExcluded(rel, indexExclude(wiki))) return undefined;
+  if (!rel || rel.startsWith('../') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) return undefined;
+  if (isExcluded(rel, indexExclude(wiki)) && untrackedFolderOf(indexUntrackedFolders(wiki.db), rel) === undefined) return undefined;
   return rel;
 }
 
@@ -2305,6 +2299,49 @@ export async function applyDocMigration(wiki: Wiki, dryRun: boolean, now = new D
   return result;
 }
 
+/** 설정 파일의 지금 판(수정 시각·크기). 없으면 빈 문자열 */
+function configStampOf(file: string): string {
+  try {
+    const s = statSync(file);
+    return `${s.mtimeMs}:${s.size}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 다른 프로세스(GUI·AI·사람)가 설정 파일을 고쳤으면 다시 읽는다. 오래 떠 있는 MCP·GUI 서버가 옛 exclude로 색인해
+ * 추적 해제를 되돌리지 않게 한다. 고치는 도중이라 못 읽으면 지금 설정을 그대로 쓴다. 언어는 그대로 둔다(다시 띄워야 바뀜)
+ */
+export function syncConfig(wiki: Wiki): void {
+  const stamp = configStampOf(wiki.paths.config);
+  if (stamp === wiki.configStamp) return;
+  try {
+    const { config, unknownKeys } = loadConfig(wiki.paths.config);
+    wiki.config = config;
+    wiki.unknownConfigKeys = unknownKeys;
+    wiki.configStamp = stamp;
+  } catch {
+    // 다음 갱신 때 다시 읽는다
+  }
+}
+
+/**
+ * 설정 한 절을 고친다. 잠금 안에서 파일을 다시 읽고 그 절의 지금 값에 change를 대므로, 그 사이 다른 프로세스가 고친 줄이 사라지지 않는다
+ */
+function updateConfig<K extends keyof Config>(wiki: Wiki, section: K, change: (current: Config[K]) => Config[K]): Config[K] {
+  return updateFile(wiki.paths.config, () => {
+    const { config, unknownKeys } = loadConfig(wiki.paths.config);
+    wiki.config = config;
+    wiki.unknownConfigKeys = unknownKeys;
+    const next = change(config[section]);
+    wiki.config[section] = next;
+    writeConfigSection(wiki.paths.config, section, next, wiki.t);
+    wiki.configStamp = configStampOf(wiki.paths.config);
+    return next;
+  });
+}
+
 export function openWiki(root: string): Wiki {
   const paths = wikiPaths(root);
   if (!existsSync(paths.dir)) throw new DevWikiError('wiki.notInitialized', { root });
@@ -2323,6 +2360,7 @@ export function openWiki(root: string): Wiki {
     paths,
     config,
     unknownConfigKeys: unknownKeys,
+    configStamp: configStampOf(paths.config),
     lang,
     t: createTranslator(lang),
     db,

@@ -46,6 +46,8 @@ export function watchWiki(paths: WikiPaths, db: Db, onChange: () => void, deboun
     clearTimeout(timer);
     timer = setTimeout(check, debounceMs);
   });
+  // 감시 중 오류(폴더 삭제, inotify 한도)는 감시만 접는다. 리스너가 없으면 프로세스가 죽는다
+  watcher.on('error', () => watcher.close());
   return () => {
     clearTimeout(timer);
     watcher.close();

@@ -14,6 +14,7 @@ export interface UpdateStatus {
   current?: string;
   managed: boolean;
   restartable: boolean;
+  remote: boolean;
   autoCheck: boolean;
   checkedAt?: string;
   latest?: ReleaseInfo | null;
@@ -124,6 +125,8 @@ export function UpdatePanel({ t, subscribe }: { t: Translate; subscribe: Subscri
             >
               {t('update.install', { version: latest.version })}
             </button>
+          ) : status.remote ? (
+            <p class="small muted">{t('update.remoteHint')}</p>
           ) : (
             <>
               <p class="small muted">{t('update.notManagedHint')}</p>

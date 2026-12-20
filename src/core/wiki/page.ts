@@ -373,6 +373,8 @@ export interface CodeDirView {
   kind: 'dir';
   path: string;
   entries: CodeEntry[];
+  /** 이 폴더 자체를 가리키는 문서 연결: 폴더 경로 그대로이거나 폴더 전체에 맞는 glob (REQ-120). 루트는 비운다 */
+  docs: CodeLinkInfo[];
   /** 주요 코드(review.watch)로 골랐는지: self는 스스로, ancestor는 위 디렉터리가 (DEC-091) */
   watched?: 'self' | 'ancestor';
 }
@@ -478,7 +480,7 @@ export function folderLinks(db: Db, folders: readonly string[]): Map<string, Cod
 }
 
 /** 파일마다 걸린 문서 연결. 디렉터리·파일 화면이 같이 쓴다 */
-function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo[]> {
+export function linksByFile(db: Db, files: readonly string[]): Map<string, CodeLinkInfo[]> {
   return linksAt(db, files.map(f => ({ key: f, probe: f })));
 }
 
@@ -618,5 +620,5 @@ export function codeView(
   );
   for (const f of direct) list.push({ kind: 'dir', path: f, name: f.slice(prefix.length), ...tally([], exclude, byFile, [f], byFolder), files: 0, untracked: true });
   list.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'dir' ? -1 : 1));
-  return { kind: 'dir', path: clean, entries: list };
+  return { kind: 'dir', path: clean, entries: list, docs: clean ? (folderLinks(db, [clean]).get(clean) ?? []) : [] };
 }

@@ -316,7 +316,7 @@ export interface CodeLinkInfo extends DocBrief {
 }
 
 export type CodeView =
-  | { kind: 'dir'; path: string; entries: CodeEntry[]; watched?: 'self' | 'ancestor' }
+  | { kind: 'dir'; path: string; entries: CodeEntry[]; watched?: 'self' | 'ancestor'; docs: CodeLinkInfo[] }
   | { kind: 'untracked'; path: string; folder: string; entries?: DiskEntry[]; total?: number; docs: CodeLinkInfo[] }
   | {
       kind: 'file';

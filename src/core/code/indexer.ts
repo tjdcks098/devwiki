@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { toRepoRelative } from '../paths.ts';
 import { EXTRACTOR_VERSION, sha1, type ExtractedSymbol } from './extract.ts';
@@ -18,6 +18,11 @@ export function isIndexExcluded(db: Db, path: string): boolean {
 export function indexExcludeList(db: Db): string[] {
   const raw = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'index_exclude'")?.value;
   return raw === undefined ? [] : (JSON.parse(raw) as string[]);
+}
+
+/** 색인이 속한 프로젝트 루트. 색인은 언제나 <루트>/.devwiki/index.db에 있다 (wikiPaths) */
+export function indexRoot(db: Db): string {
+  return dirname(dirname(db.path));
 }
 
 /** 마지막 색인 기준의 추적 해제 폴더 (`untrackedFolders`). 디스크에 있는지는 보지 않는다 */
@@ -61,7 +66,10 @@ export interface UpdateSummary {
   scanned: number;
   changed: number;
   removed: number;
-  /** 내용(해시)이 바뀐 파일과 지워진 파일. 셸 명령이 바꾼 파일을 찾는 데 쓴다 */
+  /**
+   * 내용(해시)이 바뀐 파일과 디스크에서 지워진 파일. 셸 명령이 바꾼 파일을 찾는 데 쓴다.
+   * 추적 해제·.gitignore로 색인에서만 빠진 파일은 디스크에서 바뀌지 않았으므로 removedPaths에 넣지 않는다(removed 수에는 든다, REQ-118)
+   */
   changedPaths: string[];
   removedPaths: string[];
   /** 이번에 다시 파싱했는데 문법 오류가 있던 파일 */
@@ -108,7 +116,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const existing = new Map(db.all<FileRow>('SELECT path, hash, size, mtime_ms, text, parse_status FROM files').map(r => [r.path, r]));
 
   const full = options.paths === undefined;
-  const { candidates, removed } = full ? fullScanTargets(ctx, existing) : pathTargets(ctx, existing, options.paths ?? []);
+  const { candidates, removed, dropped } = full ? fullScanTargets(ctx, existing) : { ...pathTargets(ctx, existing, options.paths ?? []), dropped: [] as string[] };
   // 추출 규칙이 바뀌었으면 코드 파일은 내용이 같아도 다시 파싱한다. 버전 기록은 전체 스캔에서만 갱신한다.
   const recordedVersion = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'extractor_version'")?.value;
   const reparseAll = recordedVersion !== String(EXTRACTOR_VERSION);
@@ -186,7 +194,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   }
 
   db.transaction(() => {
-    for (const path of removed) db.run('DELETE FROM files WHERE path = ?', path);
+    for (const path of [...removed, ...dropped]) db.run('DELETE FROM files WHERE path = ?', path);
     for (const t of touched) db.run('UPDATE files SET size = ?, mtime_ms = ?, text = ? WHERE path = ?', t.size, t.mtimeMs, t.text ? 1 : 0, t.path);
     for (const f of changed) writeFile(db, f, now);
     for (const f of changed) for (const dir of ancestors(f.path)) db.run('INSERT OR IGNORE INTO dirs (path, first_seen) VALUES (?, ?)', dir, now);
@@ -203,7 +211,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
 
   // 패키지(워크스페이스 멤버)와 tsconfig 별칭: manifest가 바뀌었을 때만 다시 읽어 meta에 담는다. import 해석이 쓴다
   let manifestErrors: UpdateSummary['manifestErrors'] = [];
-  if (needsPackageRefresh(db, full, [...changed.map(f => f.path), ...removed])) {
+  if (needsPackageRefresh(db, full, [...changed.map(f => f.path), ...removed, ...dropped])) {
     const index = readPackages(root, db.all<{ path: string }>('SELECT path FROM files ORDER BY path').map(f => f.path));
     savePackages(db, index);
     manifestErrors = index.errors;
@@ -213,7 +221,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     full,
     scanned: candidates.length,
     changed: changed.length,
-    removed: removed.length,
+    removed: removed.length + dropped.length,
     changedPaths: changed.map(f => f.path),
     removedPaths: [...removed],
     partial: changed.filter(f => f.parseStatus === 'partial').map(f => f.path),
@@ -224,10 +232,17 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   };
 }
 
+/**
+ * 전체 스캔의 대상. 목록에서 빠진 색인 파일 가운데 디스크에 그대로 있는 것은 지워진 것이 아니라
+ * 추적 해제·.gitignore로 색인에서만 빠진 것이다(dropped). 둘 다 색인에서 지우되 "바뀐 파일"로는 앞의 것만 센다
+ */
 function fullScanTargets(ctx: IndexContext, existing: Map<string, FileRow>) {
   const candidates = listFiles(ctx.root, ctx.exclude);
   const current = new Set(candidates);
-  return { candidates, removed: [...existing.keys()].filter(p => !current.has(p)) };
+  const removed: string[] = [];
+  const dropped: string[] = [];
+  for (const p of existing.keys()) if (!current.has(p)) (isFile(join(ctx.root, p)) ? dropped : removed).push(p);
+  return { candidates, removed, dropped };
 }
 
 function pathTargets(ctx: IndexContext, existing: Map<string, FileRow>, paths: readonly string[]) {

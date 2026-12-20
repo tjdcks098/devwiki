@@ -144,6 +144,11 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
       }
       throw new HttpError(404, 'not found');
     } catch (e) {
+      // 응답을 보내기 시작한 뒤의 예외는 오류로 답할 수 없다. 다시 보내려 하면 허브가 죽어 원격 터널이 모두 끊긴다
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
       if (e instanceof HttpError) {
         noteAccessReason(res, e.message);
         send(res, e.status, { error: e.message });

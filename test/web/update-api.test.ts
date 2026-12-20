@@ -115,3 +115,15 @@ test('허브도 같은 업데이트 API를 쓴다: 상태를 주고, 쓰기는 �
   const messages = ((await (await fetch(`${base}/api/messages`)).json()) as { messages: Record<string, string> }).messages;
   assert.ok(messages['update.title']);
 });
+
+test('허브가 띄운 원격 서버는 화면에서 판을 바꾸거나 다시 띄우지 않는다: 다시 뜨면 포트가 바뀌어 터널이 끊긴다 (RPT-004 C4)', async () => {
+  await releaseApi();
+  let restarted = false;
+  const { get, post } = await serve({ hubUrl: 'http://127.0.0.1:7810/', restart: () => (restarted = true) });
+  const status = (await get('update')) as unknown as UpdateStatus;
+  assert.deepEqual([status.remote, status.restartable, status.managed], [true, false, false]);
+  for (const [action, body] of [['restart', {}], ['activate', { version: PACKAGE_VERSION }], ['install', { version: NEW }]] as const) {
+    assert.equal((await post(`update/${action}`, body)).status, 409, action);
+  }
+  assert.equal(restarted, false);
+});

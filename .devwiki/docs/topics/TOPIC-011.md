@@ -22,6 +22,7 @@ covers:
 - **설명 비율의 분모**: 글자 파일 전부다. 코드뿐 아니라 테스트·문서(md)·설정(json·yaml·toml 등)도 무엇을 위한 것인지 설명이 있어야 하므로 센다. 이진 파일(그림 등, 앞 8000바이트에 NUL)과 설정 `describe.exclude`(기본은 lock 파일: `**/*.lock`, `package-lock.json`, `pnpm-lock.yaml`, `go.sum`)에 걸린 생성물만 뺀다. 설명 대상이 없는 디렉터리·파일은 `-`로 보이고, 툴팁에 기준을 적는다. "설명 없는 파일만"도 같은 분모를 쓴다([[DEC-079]]).
 
 - **나눠 읽기**: 디렉터리 표는 먼저 얕게 받는다(`GET /api/code?shallow=1`). 항목과 파일 수, 바로 아래 파일의 수만 세고, 하위 디렉터리의 설명 비율·연결 문서 칸은 "…"로 둔 채 위에서부터 하나씩 받아 채운다(`GET /api/code-stats`, `codeEntryStats`, `useEntryStats`). 다른 화면으로 가면 남은 요청을 거두고, 위키가 바뀌면 다시 받는다. 파일이 1만 개 넘는 저장소에서 루트 표가 모든 연결을 다 셀 때까지 비어 있었고, 그동안 다른 화면 요청도 기다렸기 때문이다(합성 13,510개 파일: 첫 표 134ms → 9ms, 폴더마다 약 9ms).
+- **폴더에 걸린 문서**: 표 위에 이 폴더 자체를 가리키는 문서를 파일 화면처럼 "이 폴더를 다루는 주제"와 "이 폴더에 걸린 결정·문서"로 나눠 보인다(`CodeDirView.docs`, REQ-120). 폴더 경로 그대로나 폴더 전체에 맞는 glob·구조 연결이 해당하고, 경로 그대로가 아니면 어떤 연결로 걸렸는지 적는다. 없으면 절을 그리지 않고, 루트는 비운다.
 - **의존 관계**: 표 위 "의존 관계"를 켜면 이 디렉터리 밖으로 나가는 연결과 밖에서 들어오는 연결을 상대 디렉터리별로(파일 수·연결 수) 보인다(`GET /api/dir-deps`, 색인이 담아 둔 import 대상으로 계산해 파일을 읽지 않음, 디렉터리 안끼리는 뺌, [[DEC-098]] 제안).
 - **패키지**: 루트에서 패키지가 둘 이상이면 패키지 표(이름·위치·종류·파일 수·쓰는·쓰이는 패키지)를, 패키지 디렉터리(단일 패키지 저장소면 루트)에는 카드(이름·종류·버전·설명·manifest·진입점·파일 수, 쓰는·쓰이는 패키지와 파일 쌍 수)를 표 위에 보인다(`GET /api/packages`, `src/web/ui/main.tsx#PackagePanel`, [[DEC-118]] 제안). 읽지 못한 manifest는 루트에 한 줄로 알린다.
 - **설명 없는 파일만**: 디렉터리를 하나씩 열지 않고 그 경로 아래에서 주제·자료 페이지가 설명하지 않는 파일 전부를 한 표로 본다(`GET /api/code-gaps`, 막대와 같은 기준). 열은 파일·심볼 수·크기·다른 문서 수(결정만 걸린 파일)이고, 기본은 심볼이 많은 순이라 큰 사각지대가 먼저 보인다. 켠 상태는 파일을 열었다 뒤로 와도 남는다.
@@ -89,13 +90,14 @@ covers:
 
 데이터셋·처리 로그·기능과 무관한 산출물이 쌓이는 폴더는 안을 하나하나 추적해도 의미가 없다. 그런 폴더는 추적을 해제하고, 폴더 자체를 설명하는 문서 하나로 넘어간다([[DEC-147]] 제안, REQ-112).
 
-- **해제·다시 추적**: 디렉터리 도구 줄의 "추적 해제"가 확인을 받고 설정 `exclude`에 `폴더/**`를 더한다(`POST /api/code/track`, `src/core/api.ts#setCodeTracked`). 서버는 코드 확인까지 마치고 답한다. 깊이는 상관없고, 추적 해제 폴더 화면의 "다시 추적"이 그 줄을 뺀다.
-- **어떤 규칙이 해당하나**: 와일드카드 없이 폴더 하나를 통째로 뺀 `폴더/**`만이다(`src/core/code/files.ts#untrackedFolders`). `**/node_modules/**` 같은 일반 규칙과 `.git`·`.devwiki`는 보이지 않는다.
+- **해제·다시 추적**: 디렉터리 도구 줄의 "추적 해제"가 확인을 받고 설정 `exclude`에 `폴더/**`를 더한다(`POST /api/code/track`, `src/core/api.ts#setCodeTracked`). 서버는 코드 확인까지 마치고 답한다. 깊이는 상관없고, 추적 해제 폴더 화면의 "다시 추적"이 그 줄을 뺀다. 설정은 잠금 안에서 파일을 다시 읽어 고치므로(`src/core/api.ts#updateConfig`) 다른 프로세스가 더한 줄이 지워지지 않고, 떠 있던 서버도 다음 갱신에서 바뀐 설정을 따른다(`src/core/api.ts#syncConfig`).
+- **어떤 규칙이 해당하나**: 와일드카드 없이 폴더 하나를 통째로 뺀 `폴더/**`만이다(`src/core/code/files.ts#untrackedFolders`). 이름에 glob 특수 문자가 든 폴더(`foo[1]`·`app/(auth)`)는 그 글자를 `[x]`로 감싸 써서 그 폴더만 빠지고, 그 꼴도 추적 해제 폴더로 읽는다(`src/core/code/files.ts#globEscape`). `**/node_modules/**` 같은 일반 규칙과 `.git`·`.devwiki`는 보이지 않는다.
 - **설명 비율**: 추적 해제 폴더 하나를 설명 대상 하나로 센다. 바로 위 폴더 표에는 "추적 안 함" 줄로 보이고, "설명 없는 파일만"에는 `폴더/`로 오르며, 초기 적재 작업은 `폴더/**` 한 항목으로 담는다.
-- **연결**: 폴더를 통째로 가리키는 연결(`폴더/**`, `structure:폴더`)은 정상이고 stale이 되지 않는다(`src/core/link/links.ts#coversUntrackedFolder`). 폴더 안의 파일·심볼을 가리키는 연결은 "색인에서 제외된 경로"로 끊긴다.
-- **둘러보기**: 안은 색인 없이 디스크에서 바로 읽는다. 폴더는 이름·크기·수정 시각(폴더 먼저, 앞 `DISK_ENTRIES_MAX`개, `src/core/code/source.ts#readDiskPath`), 파일은 소스 보기(`src/core/code/source.ts#readUntrackedSource`)다. 화면 위에 안내와 폴더를 설명하는 문서 칩이 붙는다.
-- **경로 검사**: '..'·'.'·빈 마디·역슬래시가 든 경로는 폴더 안으로 보지 않고(`src/core/code/files.ts#untrackedFolderOf`), 실제 경로가 저장소 안인지도 본다. 글자만 폴더 안이고 실제로는 밖인 파일을 읽지 않기 위해서다.
-- **테스트**: `test/core/code/untracked.test.ts`가 규칙 고르기·경로 검사, 해제·다시 추적과 색인·코드 탭·설명 없는 목록·초기 적재, 폴더 통째 연결과 폴더 안 연결을 본다. 서버 흐름은 `test/web/server.test.ts`의 code/track 시험이다. 실행: `node --test test/core/code/untracked.test.ts`.
+- **연결**: 폴더를 통째로 가리키는 연결(`폴더/**`, `structure:폴더`)은 정상이고 stale이 되지 않는다(`src/core/link/links.ts#coversUntrackedFolder`). 폴더 안쪽 하위 폴더·파일은 디스크에 있으면 정상, 없으면 끊김이다. glob은 맞는 파일이 하나라도 있어야 정상이다(앞 디렉터리부터 `DISK_GLOB_LIMIT`개까지 훑음, `src/core/link/links.ts#targetHash`, REQ-119). 내용이 바뀌어도 stale이 되지 않고, 해제·다시 추적으로 판정 방식이 바뀔 때도 기준점을 조용히 옮긴다. 심볼 연결은 끊긴다.
+- **AI에게**: 추적 해제 폴더 안 파일을 읽거나 고칠 때도 그 경로에 건 결정이 hook으로 붙는다. hook 경로 맞추기(`src/core/api.ts#projectFile`)가 그 경로는 버리지 않고, 색인 갱신만 건너뛴다.
+- **둘러보기**: 안은 색인 없이 디스크에서 바로 읽는다. 폴더는 이름·크기·수정 시각(폴더 먼저, 앞 `DISK_ENTRIES_MAX`개, `src/core/code/source.ts#readDiskPath`), 파일은 소스 보기(`src/core/code/source.ts#readUntrackedSource`)다. 화면 위에 일반 폴더와 같은 문서 목록이 붙어 연결마다 상태와 대상을 보인다. 안쪽 하위 폴더·파일을 열면 그 경로에 건 문서도 함께 붙는다. 폴더를 설명했다고 치는 것은 폴더 통째에 건 주제뿐이다.
+- **경로 검사**: '..'·'.'·빈 마디·역슬래시·`.git` 마디가 든 경로는 폴더 안으로 보지 않고(`src/core/code/files.ts#untrackedFolderOf`), 실제 경로가 저장소 안인지도 본다. 글자만 폴더 안이고 실제로는 밖인 파일을 읽지 않기 위해서다.
+- **테스트**: `test/core/code/untracked.test.ts`가 규칙 고르기·경로 검사, 해제·다시 추적과 색인·코드 탭·설명 없는 목록·초기 적재, 폴더 통째 연결과 폴더 안 연결, 특수 문자 폴더, 해제 직후 연결, 안쪽 glob, 안쪽 결정의 hook 전달, 여러 프로세스의 설정 고치기를 본다. 서버 흐름은 `test/web/server.test.ts`의 code/track 시험이다. 실행: `node --test test/core/code/untracked.test.ts`.
 
 ## 주요 코드
 

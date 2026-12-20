@@ -466,6 +466,10 @@ test('보고서: 목록·상세 API와, 앱과 분리된 CSP로 가둔 본문 �
   assert.ok(!frame.body.includes('devwiki-token'), '토큰을 심지 않는다');
   assert.equal((await call(port, 'GET', '/reports/..%2Fconfig.yaml')).status, 404);
   assert.equal((await call(port, 'POST', '/reports/RPT-001')).status, 405);
+  // 깨진 보고서 파일(제목 없음)도 서버를 죽이지 않고 오류로 답한다 (RPT-004 H2)
+  writeFileSync(join(wiki.paths.dir, 'reports', 'RPT-009.json'), JSON.stringify({ id: 'RPT-009', html: '<p>x</p>' }));
+  assert.equal((await call(port, 'GET', '/reports/RPT-009')).status, 500);
+  assert.equal((await call(port, 'GET', '/api/reports')).status, 200, '서버가 살아 있다');
 });
 
 test('API·화면 열기·거절 요청은 걸린 시간과 함께 터미널(log)과 access.log에 같은 줄로 남고, SSE·정적 파일은 남지 않는다', async () => {

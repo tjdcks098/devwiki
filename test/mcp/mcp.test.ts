@@ -88,6 +88,8 @@ test('MCP 서버는 도구 10개를 제공하고 core와 같은 결과를 준다
     const report = text(await client.callTool({ name: 'wiki_report', arguments: { title: 'Work', html: '<p>done</p>', verification: { ran: [{ command: 'npm test', ok: true, result: 'ok' }] } } }));
     assert.match(report, /Wrote report RPT-001/);
     assert.match(report, /Could not find the session/);
+    // verification의 칸 이름이 틀리면 조용히 버리지 않고 거부한다 (RPT-004 C10)
+    assert.match(text(await client.callTool({ name: 'wiki_report', arguments: { title: 'W', html: '<p>x</p>', verification: { ran: [], not_run: [] } } })), /not_run/);
   } finally {
     await client.close();
   }
