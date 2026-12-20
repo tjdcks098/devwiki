@@ -39,10 +39,11 @@ DEC-005:
     note: reviews.yaml 형식은 그대로이고 저장만 writeFileAtomic으로 바뀌었다.
 DEC-007:
   package.json:
-    hash: 1dcfb9a80d931ea1bd9f6d7dd10c32613c795120
+    hash: 587fdd1ff818df32ce74846cb4ad2dfef90c80fe
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json은 version만 0.1.0-alpha.7로 바뀌었다. 의존성 목록은 그대로다.
+    note: package.json에서 바뀐 것은 version(0.1.0-alpha.7 → alpha.8) 한 줄뿐이다. 의존성 목록과 문법
+      복사 스크립트는 그대로라 결정과 맞는다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -124,10 +125,10 @@ DEC-016:
       wiki_resolve_stale의 note 필수와 해소 주체 기록은 그대로다.
 DEC-018:
   src/core/push/push.ts:
-    hash: 7084fa5de5217415ffae339ca8e0bcee93d4d1ad
-    reviewed_at: 2026-12-19
+    hash: 915f315b48e66019f82aa018cc085c3eab8942f3
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: push.ts는 행 타입만 넓혔다. 편집 전 1회 차단 규칙은 그대로이고 구조 연결 결정도 coversPath로 같은 파일에 걸린다.
+    note: onDocEdited에 용어 안내를 더했을 뿐이다. 편집 전 1회 차단과 본 결정 기준은 그대로다.
   src/core/push/session.ts:
     hash: a74d13edb779b67f75a0654d550cb92962d29a77
     reviewed_at: 2026-12-19
@@ -208,12 +209,12 @@ DEC-021:
       watchActiveVersion을 부르는 것도 허용된 방향이다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
-    hash: 26e669ecffd368177a26b85ea76625f747ff250e
-    reviewed_at: 2026-12-19
+    hash: 0bdf5bf2af053f3b6c6427cfaa5cd81a87343ffb
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 셸 사후 감지 그대로이고, 후보에 색인에 있지만 git이 모르는 파일(셸로 지운 추적 안 된 파일)과 작업 트리 쪽 이름 바꿈의 원래
-      경로가 더해졌다. 결정이 걸린 파일의 사각지대 기록도 그대로다.
-    confirmed_at: 2026-12-19
+    note: pushAfterShell은 여전히 git status로 후보를 추리고 색인과 견줘 바뀐 파일을 편집처럼 처리한다. 결정이 걸린
+      파일은 blind로 기록된다. 더한 것은 지난번 본 HEAD 이후 새 커밋의 파일을 후보와 바뀐 파일에 넣는 것이고, 결정의 목적(셸
+      편집도 stale·회고에 넣기)을 더 지킨다(DEC-164 제안).
   src/core/code/files.ts#gitChangedFiles:
     hash: 1e5365a1b7caef3ae72bede93ca6543dff664ff4
     reviewed_at: 2026-12-19
@@ -359,10 +360,10 @@ DEC-041:
     hash: 8d09164952de3a4efb778772414fdd3d9e0f0512
     reviewed_at: 2026-12-18
   src/core/push/push.ts:
-    hash: 7084fa5de5217415ffae339ca8e0bcee93d4d1ad
-    reviewed_at: 2026-12-19
+    hash: 915f315b48e66019f82aa018cc085c3eab8942f3
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: push.ts 행 타입만 넓혔다. 주제 페이지는 알리기만 하는 규칙 그대로.
+    note: 문서 직접 편집 알림에 용어 안내를 더했다. 막지 않고 알리는 방식이라 결정과 맞다. brief 순서는 그대로다.
   src/core/render/brief.ts:
     hash: 7fd4da7d33856042b8eccaf21dce0e2c6511d25e
     reviewed_at: 2026-12-20
@@ -690,19 +691,16 @@ DEC-063:
     note: 해소 근거 diff 경로(review_prev)는 그대로이고 구조 연결도 같은 스냅숏을 쓴다.
 DEC-064:
   src/core/api.ts#pushAfterEdit:
-    hash: 0aecf348a5942096a2fd8bef82d217fc09f03ddd
-    reviewed_at: 2026-12-19
+    hash: d527887b6ce9680833251ce85609ddbb56861684
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 편집 전후 끊김 구분은 그대로다. pushAfterEdit은 문서 경고를 onDocEdited로 넘기고, pushAfterShell은
-      색인 경로를 gitChangedFiles에 넘긴다.
-    confirmed_at: 2026-12-19
+    note: pushAfterEdit의 문서 편집 갈래만 바뀌었다(용어 안내 추가). 코드 편집 갈래의 brokenKeys 비교는 그대로다.
   src/core/api.ts#pushAfterShell:
-    hash: 26e669ecffd368177a26b85ea76625f747ff250e
-    reviewed_at: 2026-12-19
+    hash: 0bdf5bf2af053f3b6c6427cfaa5cd81a87343ffb
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 편집 전후 끊김 구분은 그대로다. pushAfterEdit은 문서 경고를 onDocEdited로 넘기고, pushAfterShell은
-      색인 경로를 gitChangedFiles에 넘긴다.
-    confirmed_at: 2026-12-19
+    note: brokenKeys는 여전히 색인 갱신 전에 잡고, onFilesChanged가 이 편집이 끊은 것과 원래 끊긴 것을 나눈다. 커밋
+      파일을 더해도 갱신 전 목록과 견주는 방식은 그대로다.
   src/core/push/push.ts#brokenKeys:
     hash: 55277c3df91601c042eaaac8f795dee31697d735
     reviewed_at: 2026-12-18
@@ -794,10 +792,6 @@ DEC-075:
     reviewed_by: ai
     note: usage.log와 devwiki report는 그대로 두고, GUI 접근 기록은 별도 파일(access.ts,
       access.log)로 더했다. 효과 검증 중단 결정과 충돌하지 않는다.
-DEC-076:
-  scripts/freeze.ts:
-    hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
-    reviewed_at: 2026-12-19
 DEC-077:
   src/core/registry.ts:
     hash: 50d5cff18cf4ffce0d9c06dafb30587293267996
@@ -1319,8 +1313,11 @@ DEC-101:
     hash: 2e040531dbf9c839a8d789e793c739cee751203e
     reviewed_at: 2026-12-19
   src/core/push/push.ts#onDocEdited:
-    hash: 0adf0270b9d2ad80f640fa77fe6f3a0487786852
-    reviewed_at: 2026-12-19
+    hash: 819a7d5bb8cb9736eaf47ef6605d1aa783d2e74b
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: onDocEdited는 여전히 decide를 거쳐 observe면 기록만 하고, 문서 경고 목록은
+      capped(NOTICE_ITEMS_MAX)로 자른다. 용어 안내 줄을 덧붙였고, 그 목록도 UNTERMED_MAX(10)로 자른다.
   src/core/wiki/migrate.ts:
     hash: d522bbebf139c711edcc35a3328cd3190f0292b5
     reviewed_at: 2026-12-19
@@ -2369,6 +2366,30 @@ DEC-162:
   src/web/supervise.ts#watchActiveVersion:
     hash: 1fd45b2063b02022202952e09190c893edabc7e6
     reviewed_at: 2026-12-20
+DEC-163:
+  scripts/freeze.ts:
+    hash: 56ebe0680851680eee1243b8afb6b5beb1a7d05c
+    reviewed_at: 2026-12-20
+  src/core/versions.ts#versionPaths:
+    hash: ab82e1da3bb7a349cafca6d8254611d817246bbf
+    reviewed_at: 2026-12-20
+DEC-164:
+  src/core/api.ts#pushAfterShell:
+    hash: 0bdf5bf2af053f3b6c6427cfaa5cd81a87343ffb
+    reviewed_at: 2026-12-20
+  src/core/push/push.ts#lastSeenHead:
+    hash: 14b942e57cbbfa33b871992b6f1bb3e113b93902
+    reviewed_at: 2026-12-20
+DEC-165:
+  src/core/api.ts#pushAfterEdit:
+    hash: d527887b6ce9680833251ce85609ddbb56861684
+    reviewed_at: 2026-12-20
+  src/core/push/push.ts#UNTERMED_MAX:
+    hash: 3473f8dcdc9ff7b73e666157be38249920b1616b
+    reviewed_at: 2026-12-20
+  src/core/push/push.ts#onDocEdited:
+    hash: 819a7d5bb8cb9736eaf47ef6605d1aa783d2e74b
+    reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
     hash: a1692329bcd6654aca6a5d5a272d7b308960acfd
@@ -2391,16 +2412,17 @@ NOGO-001:
     note: 글자 비교에 영문 낱말 경계와 점수만 더했다. 임베딩·의미 검색은 없다.
 NOTE-001:
   src/core/push/push.ts:
-    hash: 7084fa5de5217415ffae339ca8e0bcee93d4d1ad
-    reviewed_at: 2026-12-19
-    reviewed_by: ai
-    note: push.ts 행 타입 변경뿐이라 여러 편집 중간 상태 메모와 무관.
-NOTE-002:
-  package.json:
-    hash: 1dcfb9a80d931ea1bd9f6d7dd10c32613c795120
+    hash: 915f315b48e66019f82aa018cc085c3eab8942f3
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: package.json은 version만 바뀌었고 prepare 스크립트는 그대로다.
+    note: 편집 전 1회 차단 동작은 바뀌지 않았다. 편집 뒤 문서 알림 문구만 늘었다.
+NOTE-002:
+  package.json:
+    hash: 587fdd1ff818df32ce74846cb4ad2dfef90c80fe
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: package.json에서 바뀐 것은 version 한 줄뿐이다. prepare·prepack 스크립트는 그대로라 메모의 서술과
+      맞는다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -2436,17 +2458,15 @@ TOPIC-001:
     reviewed_by: ai
     note: 전체 구조 서술은 그대로 맞다. 바뀐 세부(검색, 본문 연결, 추적 해제 안내)는 TOPIC-002·004에 고쳐 적었다.
   src/core/i18n/en.ts:
-    hash: 719ea9fcb112cc099759a55acf9c90f20f017a33
+    hash: 83be6cbe78342fbde94724196cc72b4021eab621
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands.ts에 upgrade 명령을, i18n에 upgrade 문구를 더했다. 전체 구조 서술(입구가 core api를
-      부르고 문구는 사전에 둠)은 그대로 맞다. 세부는 TOPIC-009와 TOPIC-016에 적었다.
+    note: i18n에 push.untermed 문구 하나를 더했을 뿐이라 전체 구조 서술과 어긋나는 것이 없다.
   src/core/i18n/ko.ts:
-    hash: 584eca0814d8c4f8645055486f825fb1313949ba
+    hash: de35f21e167c18f092e3b1b992edccf94f083dd7
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands.ts에 upgrade 명령을, i18n에 upgrade 문구를 더했다. 전체 구조 서술(입구가 core api를
-      부르고 문구는 사전에 둠)은 그대로 맞다. 세부는 TOPIC-009와 TOPIC-016에 적었다.
+    note: i18n에 push.untermed 문구 하나를 더했을 뿐이라 전체 구조 서술과 어긋나는 것이 없다.
   src/core/llm/keystore.ts:
     hash: db0be1e3ff2e7c5cf28b9383527ebc95cdffb241
     reviewed_at: 2026-12-20
@@ -2785,25 +2805,33 @@ TOPIC-005:
     reviewed_by: ai
     note: push 동작은 그대로이고 구조 연결도 같은 파일 판정을 받는다.
     confirmed_at: 2026-12-19
+  src/core/api.ts#pushAfterShell:
+    hash: 0bdf5bf2af053f3b6c6427cfaa5cd81a87343ffb
+    reviewed_at: 2026-12-20
   src/core/lifecycle/reconfirm.ts#takeTriageNag:
     hash: 17f1c1e1188a3764d43f9c7ec4787eba8168a56f
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: push·세션·보고서 흐름 서술은 그대로 맞다. 저장 방식 세부는 TOPIC-001에 있다.
   src/core/push/push.ts:
-    hash: 7084fa5de5217415ffae339ca8e0bcee93d4d1ad
-    reviewed_at: 2026-12-19
+    hash: 915f315b48e66019f82aa018cc085c3eab8942f3
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: push 동작은 그대로이고 구조 연결도 같은 파일 판정을 받는다.
+    note: '"언제 무엇을" 표의 편집 뒤 칸에, 직접 편집한 문서에도 용어 안내가 나간다는 서술을 더했다.'
   src/core/push/push.ts#NOTICE_ITEMS_MAX:
     hash: 4dc73b691a44e9fbf89bc0793c079a6ee901cd8c
     reviewed_at: 2026-12-19
+  src/core/push/push.ts#UNTERMED_MAX:
+    hash: 3473f8dcdc9ff7b73e666157be38249920b1616b
+    reviewed_at: 2026-12-20
   src/core/push/push.ts#onCommits:
     hash: 7e0b05e8e36c4085faf6eed0952f676b7f3e84c6
     reviewed_at: 2026-12-19
   src/core/push/push.ts#onDocEdited:
-    hash: 0adf0270b9d2ad80f640fa77fe6f3a0487786852
-    reviewed_at: 2026-12-19
+    hash: 819a7d5bb8cb9736eaf47ef6605d1aa783d2e74b
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: '"언제 무엇을" 표의 편집 뒤 칸에, 직접 편집한 문서에도 용어 안내가 나간다는 서술을 더했다.'
   src/core/push/session.ts:
     hash: a74d13edb779b67f75a0654d550cb92962d29a77
     reviewed_at: 2026-12-19

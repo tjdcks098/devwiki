@@ -201,14 +201,24 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
 }
 
 /** 의도 문서를 직접 고쳤을 때: 그 문서의 경고(틀린 상수 이름 등)를 알린다. 막지 않는다. 경고가 없으면 기록하지 않는다 */
-export function onDocEdited(ctx: PushContext, file: string, warnings: readonly string[]): PushAction {
-  if (!warnings.length) return NONE;
-  const text = ctx.t('push.docWarnings', { items: capped(ctx.t, warnings.map(w => `- ${w}`)).join('\n') });
-  return decide(ctx, 'doc_edit', { kind: 'notice', text }, { file, warnings: warnings.length });
+/** 용어 안내에 싣는 코드 이름 수 (wiki_propose 응답과 같음) */
+export const UNTERMED_MAX = 10;
+
+export function onDocEdited(ctx: PushContext, file: string, warnings: readonly string[], untermed: readonly string[] = []): PushAction {
+  if (!warnings.length && !untermed.length) return NONE;
+  const parts: string[] = [];
+  if (warnings.length) parts.push(ctx.t('push.docWarnings', { items: capped(ctx.t, warnings.map(w => `- ${w}`)).join('\n') }));
+  if (untermed.length) parts.push(ctx.t('push.untermed', { names: untermed.slice(0, UNTERMED_MAX).map(n => `\`${n}\``).join(', ') }));
+  return decide(ctx, 'doc_edit', { kind: 'notice', text: parts.join('\n\n') }, { file, warnings: warnings.length, untermed: untermed.length });
 }
 
 /** 커밋 줄 목록 ("abc1234 제목"). from 이후, since 시각 이후에 만든 커밋만. 못 구하면 빈 목록 */
 export type CommitLister = (from: string, since: string) => string[];
+
+/** 이 세션이 마지막으로 본 HEAD와 그 시각 (커밋 알림의 기준점). 아직 없으면 null */
+export function lastSeenHead(ctx: PushContext): { head: string; at: string } | null {
+  return withSession(ctx, state => (state.head ? { head: state.head, at: state.headAt ?? ctx.now.toISOString() } : null));
+}
 
 /**
  * 셸 명령 뒤 HEAD가 바뀌었으면(새 커밋) 지금 마일스톤의 진행을 갱신하라고 알린다. 막지 않는다 (DEC-082).

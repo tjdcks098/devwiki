@@ -962,6 +962,7 @@ export const en = {
   'context.terms': 'Terms (use these words when explaining this code to the user)',
   'push.driftNotice': 'DevWiki: this edit changed constants whose values these documents quote in their body:\n{items}\nCheck that the values written in the body still match the code, and fix the body if not. Then call wiki_resolve_stale with a note on what you checked or fixed. The user confirms that record later. The edit is not blocked.',
   'push.docWarnings': 'DevWiki: the document you just wrote has things to check:\n{items}',
+  'push.untermed': 'DevWiki: the document you just wrote uses code names without a term: {names}. Register a term and definition with wiki_term so the GUI shows a human-readable word.',
   'push.topicStaleNotice': 'DevWiki: this edit may have made these topic page descriptions out of date:\n{items}\nIf a description still holds, call wiki_resolve_stale with a note on what you checked; if not, fix that page narrative. The edit is not blocked.',
   'push.stopTopicStale': 'Topic pages to check: {items} (still right: wiki_resolve_stale; wrong: fix the narrative)',
   'mcp.tool.page': 'Read one wiki page in full: its narrative plus parts composed from the index: what was decided (linked decisions with status and summary), subtopics, pages linking here, and linked code. Use it when a topic summary in the file context is not enough.',

@@ -16,7 +16,9 @@ import {
   pushSessionStart,
   pushStop,
   refreshWiki,
+  rejectIntentDoc,
   writeIntentDoc,
+  writeTerm,
   type Wiki,
 } from '../../../src/core/api.ts';
 import { NOTICE_ITEMS_MAX } from '../../../src/core/push/push.ts';
@@ -260,6 +262,30 @@ test('셸 명령이 바꾼 파일을 사후에 찾아 stale을 알리고, 결정
   assert.match(stop.text!, /src\/auth\/service\.ts/);
 });
 
+test('같은 셸 명령에서 고치고 커밋한 파일도 바뀐 파일로 잡는다: post-commit이 색인을 먼저 갱신해도 stale을 알리고 회고에 넣는다', { skip: !hasGit && 'git이 없음' }, async () => {
+  const { root, wiki, id } = await seeded();
+  const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, encoding: 'utf8' });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  await refreshWiki(wiki);
+  await pushSessionStart(wiki, S);
+
+  rewrite(join(root, 'src/auth/service.ts'), 'export class AuthService { committed() {} }\n');
+  git('commit', '-qam', 'change auth');
+  // post-commit hook의 devwiki update가 셸 hook보다 먼저 색인을 갱신한 경우
+  await refreshWiki(wiki);
+  const notice = await pushAfterShell(wiki, S);
+  assert.equal(notice.kind, 'notice');
+  assert.match(notice.text!, new RegExp(`${id} .*src/auth/\\*\\*`));
+  assert.equal((await pushAfterShell(wiki, S)).kind, 'none', '본 커밋은 다시 잡지 않는다');
+
+  const stop = pushStop(wiki, S, false);
+  assert.equal(stop.kind, 'block');
+  assert.match(stop.text!, /src\/auth\/service\.ts/);
+  assert.match(stop.text!, new RegExp(`${id} → src/auth/\\*\\*`));
+});
+
 test('프로젝트 밖이나 제외된 경로는 다루지 않는다', async () => {
   const { root, wiki } = await seeded();
   assert.equal(pushBeforeEdit(wiki, S, 'C:/elsewhere/a.ts').kind, 'none');
@@ -315,6 +341,28 @@ test('observe 모드에서는 문서 직접 편집의 경고도 기록만 한다
   } finally {
     observing.close();
   }
+});
+
+test('주제 페이지를 직접 고치면 용어가 없는 코드 이름을 알리고, 용어를 등록하거나 효력이 끝난 문서면 알리지 않는다', async () => {
+  const { root, wiki } = await seeded();
+  const w = writeIntentDoc(wiki, { type: 'topic', title: 'Auth', body: 'Login goes through the service.' });
+  const doc = join(root, w.path);
+  assert.equal((await pushAfterEdit(wiki, S, doc)).kind, 'none', '코드 이름이 없으면 알릴 것이 없다');
+
+  // AI가 wiki_propose 없이 주제 파일을 바로 고쳐 코드 이름을 더한 경우
+  rewrite(doc, readFileSync(doc, 'utf8').replace('Login goes through the service.', 'Login goes through `AuthService`.'));
+  const notice = await pushAfterEdit(wiki, S, doc);
+  assert.equal(notice.kind, 'notice');
+  assert.match(notice.text!, /without a term: `AuthService`/);
+  assert.match(notice.text!, /wiki_term/);
+  assert.equal(events(root).filter(e => e['event'] === 'doc_edit').at(-1)!['untermed'], 1);
+
+  writeTerm(wiki, { code: 'AuthService', term: 'auth service', def: 'Checks tokens.' });
+  assert.equal((await pushAfterEdit(wiki, S, doc)).kind, 'none', '용어를 등록하면 다시 알리지 않는다');
+
+  const old = writeIntentDoc(wiki, { type: 'decision', title: 'Old auth', body: '## Decision\n\nUse `AuthService` and `createAuth`.' });
+  rejectIntentDoc(wiki, old.id, 'not needed');
+  assert.equal((await pushAfterEdit(wiki, S, join(root, old.path))).kind, 'none', '효력이 끝난 문서는 용어를 알리지 않는다');
 });
 
 test('7일 지난 세션 상태 파일은 정리한다', async () => {

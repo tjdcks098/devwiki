@@ -963,6 +963,7 @@ export const ko: Record<MessageKey, string> = {
   'context.terms': '용어 (이 코드를 사용자에게 설명할 때 이 말을 쓰세요)',
   'push.driftNotice': 'DevWiki: 이 편집으로 다음 문서가 본문에서 값을 인용한 상수가 바뀌었습니다:\n{items}\n본문에 적은 값이 지금 코드와 맞는지 보고, 다르면 본문을 고치세요. 그다음 무엇을 확인·고쳤는지 note에 적어 wiki_resolve_stale을 부르세요. 사람은 그 기록을 나중에 확인합니다. 편집을 막지는 않습니다.',
   'push.docWarnings': 'DevWiki: 방금 쓴 문서에 확인할 것이 있습니다:\n{items}',
+  'push.untermed': 'DevWiki: 방금 쓴 문서에 용어가 없는 코드 이름이 있습니다: {names}. GUI가 사람이 읽는 말로 보이도록 wiki_term으로 말과 정의를 등록하세요.',
   'push.topicStaleNotice': 'DevWiki: 이 편집으로 다음 주제 페이지의 설명이 코드와 어긋났을 수 있습니다:\n{items}\n설명이 맞으면 무엇을 확인했는지 note에 적어 wiki_resolve_stale을 부르고, 틀리면 그 페이지의 서술을 고치세요. 편집을 막지는 않습니다.',
   'push.stopTopicStale': '설명을 확인할 주제 페이지: {items} (맞으면 wiki_resolve_stale, 틀리면 서술을 고침)',
   'mcp.tool.page': '위키 페이지 하나를 전문으로 읽습니다. 서술 본문과 함께, 인덱스에서 합성한 정한 것(링크한 결정의 상태·요약), 하위 주제, 이 페이지를 가리키는 페이지, 연결된 코드를 보여줍니다. 파일 컨텍스트의 주제 요약보다 자세히 알아야 할 때 쓰세요.',

@@ -384,6 +384,9 @@ languageById:
 LanguageModule:
   term: 언어 모듈
   def: 언어 하나가 주는 것(확장자, 문법, 심볼 추출, import 해석). 새 언어는 이 모듈 하나로 더한다.
+lastSeenHead:
+  term: 지난번 본 HEAD
+  def: 세션이 마지막으로 본 git HEAD와 그 시각. 커밋 알림과, 셸 명령 안에서 커밋된 파일을 찾는 기준점이다.
 launchDetached:
   term: 떼어 띄우기
   def: 브라우저 같은 프로그램을 떼어 놓고 창 숨김으로 띄운다. 실행하지 못해도 허브·GUI 서버가 끝나지 않게 오류를 받아 둔다.

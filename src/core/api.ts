@@ -36,7 +36,7 @@ import { aiResolutions, confirmResolutions, docWarnings, intentStatus, reopenRes
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
-import { brokenKeys, onAfterEdit, onCommits, onBeforeEdit, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
+import { brokenKeys, lastSeenHead, onAfterEdit, onCommits, onBeforeEdit, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
 import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
@@ -1965,6 +1965,15 @@ function commitsSince(wiki: Wiki, from: string, since: string): string[] {
   return (out ?? '').split('\n').map(l => l.trim()).filter(Boolean);
 }
 
+/**
+ * from 이후(그 커밋 제외), since 시각 이후에 만든 커밋이 바꾼 파일 (루트 기준, 루트 밖은 빠진다).
+ * 병합 커밋은 뺀다: pull로 들어온 다른 사람의 변경을 이번 세션의 편집으로 세지 않게. 이름 바꿈은 옛 경로와 새 경로를 모두 낸다
+ */
+function committedFilesSince(wiki: Wiki, from: string, since: string): string[] {
+  const out = git(wiki.root, ['log', '--relative', '--no-merges', '--no-renames', '--name-only', '--format=', `--since=@${Math.floor(Date.parse(since) / 1000)}`, `${from}..HEAD`, '--', '.']);
+  return [...new Set((out ?? '').split('\n').map(l => l.trim()).filter(Boolean))];
+}
+
 /** 두 알림을 하나로 (셸 명령 뒤의 연결 알림과 커밋 알림) */
 function combineNotices(a: PushAction, b: PushAction): PushAction {
   if (b.kind === 'none') return a;
@@ -1996,9 +2005,13 @@ export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string,
   if (!file) {
     // 의도 문서(.devwiki/docs)를 고친 경우 등: 코드 인덱스 대상은 아니지만 문서 동기화는 필요하다.
     syncIntentDocs(wiki, now);
-    // 문서를 직접 고쳤으면 그 문서의 경고(틀린 상수 이름 등)를 바로 알린다. 막지는 않는다
+    // 문서를 직접 고쳤으면 그 문서의 경고(틀린 상수 이름 등)와 용어가 없는 코드 이름을 바로 알린다. 막지는 않는다.
+    // 주제 페이지는 wiki_propose 없이 파일을 바로 고치는 일이 많아, 제안 응답에만 두면 새로 쓴 코드 이름이 용어 없이 남는다
     const docPath = toRepoRelative(wiki.root, resolve(wiki.root, path));
-    return onDocEdited(pushCtx(wiki, sessionId, now), docPath, warningsFor(wiki, docPath).map(w => wiki.t(w.key, w.params)));
+    const loaded = loadDocs(wiki.paths);
+    const warnings = docWarnings(wiki.db, wiki.root, loaded).filter(w => w.path === docPath).map(w => wiki.t(w.key, w.params));
+    const doc = loaded.docs.find(d => d.path === docPath && !ENDED_STATUSES.includes(d.status));
+    return onDocEdited(pushCtx(wiki, sessionId, now), docPath, warnings, doc ? untermedCodeNames(wiki, doc.body) : []);
   }
   const brokenBefore = brokenKeys(wiki.db);
   await refreshWiki(wiki, { paths: [file], now });
@@ -2011,12 +2024,18 @@ export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string,
  * 셸 명령 사이에 사람이 편집기로 고친 파일도 함께 잡히는 근사다.
  */
 export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
-  const candidates = gitChangedFiles(wiki.root, wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path));
+  const ctx = pushCtx(wiki, sessionId, now);
+  // 같은 셸 명령 안에서 고치고 커밋한 파일은 status에 없다. 지난번 본 HEAD 이후 새 커밋이 바꾼 파일도 바뀐 파일로 친다.
+  // 색인 비교에 맡기지 않는 이유: post-commit hook의 update가 먼저 색인을 갱신하면 바뀐 것으로 잡히지 않는다
+  const head = gitHead(wiki);
+  const seen = lastSeenHead(ctx);
+  const committed = head && seen && seen.head !== head ? committedFilesSince(wiki, seen.head, seen.at).flatMap(p => projectFile(wiki, p) ?? []) : [];
+  const status = gitChangedFiles(wiki.root, wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path));
+  const candidates = status ? [...new Set([...status, ...committed])] : undefined;
   const brokenBefore = brokenKeys(wiki.db);
   const { code } = await refreshWiki(wiki, candidates ? { paths: candidates, now } : { now });
-  const ctx = pushCtx(wiki, sessionId, now);
-  const changed = onFilesChanged(ctx, [...code.changedPaths, ...code.removedPaths], 'shell', brokenBefore);
-  return combineNotices(changed, onCommits(ctx, gitHead(wiki), (from, since) => commitsSince(wiki, from, since)));
+  const changed = onFilesChanged(ctx, [...new Set([...code.changedPaths, ...code.removedPaths, ...committed])], 'shell', brokenBefore);
+  return combineNotices(changed, onCommits(ctx, head, (from, since) => commitsSince(wiki, from, since)));
 }
 
 export function pushStop(wiki: Wiki, sessionId: string, stopActive: boolean, now = new Date()): PushAction {
