@@ -1,7 +1,7 @@
 // 로컬 웹 GUI 서버. JSON API와 빌드된 정적 UI(web-dist/)를 제공한다. 동작은 core/api에 맡긴다 (DEC-017).
 // 보안: GUI에는 승인·거절 같은 쓰기 동작이 있어, 사용자가 연 다른 사이트가 localhost로 요청을 보내는 공격(CSRF)과
 // DNS rebinding을 막아야 한다. 그래서 127.0.0.1에만 열고, Host·Origin을 확인하고, 쓰기 요청에는 시작할 때마다 새로 만드는 토큰을 요구한다.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -107,7 +107,7 @@ import {
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
-import { describeProjects, ensureHub, FROM_SOURCE, openProject } from './launch.ts';
+import { describeProjects, ensureHub, FROM_SOURCE, markUsed, openProject } from './launch.ts';
 import { escapeHtml, REPORT_FRAME_CSP, reportFramePage } from './report-frame.ts';
 import { createUpdateApi } from './update-api.ts';
 
@@ -177,9 +177,17 @@ export function send(res: ServerResponse, status: number, body: unknown, type = 
 
 /** 요청 경로를 빌드 폴더 안의 파일로 바꾼다. 폴더 밖이거나 없으면 undefined (경로 조작 방지) */
 export function staticFile(path: string, indexName = 'index.html'): { file: string; rel: string } | undefined {
-  const rel = path === '/' ? indexName : normalize(decodeURIComponent(path)).replace(/^[\\/]+/, '');
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    // 깨진 퍼센트 인코딩(%E0%A4%A)은 없는 파일이다. 던지면 500이 된다
+    return undefined;
+  }
+  const rel = path === '/' ? indexName : normalize(decoded).replace(/^[\\/]+/, '');
   const file = join(STATIC_DIR, rel);
-  if (!file.startsWith(STATIC_DIR.endsWith(sep) ? STATIC_DIR : STATIC_DIR + sep) || !existsSync(file)) return undefined;
+  // 폴더(/assets)는 읽으면 EISDIR로 500이 된다
+  if (!file.startsWith(STATIC_DIR.endsWith(sep) ? STATIC_DIR : STATIC_DIR + sep) || !statSync(file, { throwIfNoEntry: false })?.isFile()) return undefined;
   return { file, rel };
 }
 
@@ -210,6 +218,14 @@ export function isLoopbackHost(host: string | undefined): boolean {
 }
 
 /** 쓰기 요청의 Origin: 있으면 요청을 받은 주소(Host)와 같은 출처여야 한다 (같은 PC의 다른 포트 페이지도 막는다) */
+/** 쓰기 토큰 비교. 비교 시간으로 토큰을 한 글자씩 맞혀 보지 못하게 길이가 같으면 일정한 시간으로 견준다 */
+export function tokenMatches(given: string | string[] | undefined, token: string): boolean {
+  if (typeof given !== 'string') return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export function isSameOrigin(origin: string | undefined, host: string | undefined): boolean {
   return origin === undefined || origin.replace(/^https?:\/\//, '').toLowerCase() === (host ?? '').toLowerCase();
 }
@@ -379,8 +395,16 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       if (taskRun.running) throw new HttpError(409, 'already running');
       const limit = body['limit'];
       if (limit !== undefined && !(Number.isInteger(limit) && (limit as number) > 0)) throw new HttpError(400, 'limit must be a positive integer');
-      if (!(await estimateRun(wiki)).enabled) throw new DevWikiError('llm.disabled');
+      // 확인(await) 전에 실행 중으로 표시한다: 그 사이 두 번째 요청이 검사를 통과하면, 실행 잠금에 걸린 그 요청이
+      // 첫 실행이 도는 중에 상태를 "끝남·오류"로 덮었다
+      const before = taskRun;
       taskRun = { running: true };
+      try {
+        if (!(await estimateRun(wiki)).enabled) throw new DevWikiError('llm.disabled');
+      } catch (e) {
+        taskRun = before;
+        throw e;
+      }
       runTasks(wiki, {
         source: 'gui',
         ...(typeof limit === 'number' && { limit }),
@@ -783,6 +807,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
         .replace('<title>DevWiki</title>', () => `<title>${escapeHtml(project)} · DevWiki</title>`)
         .replace('</head>', () => `<meta name="devwiki-token" content="${token}" />\n<meta name="devwiki-project" content="${escapeHtml(project)}" data-root="${escapeHtml(wiki.paths.root)}" />\n</head>`);
       send(res, 200, html, TYPES['.html']);
+      // 북마크·바로가기로 바로 연 것도 최근에 쓴 것으로 센다 (허브·메뉴는 여는 쪽에서도 적는다: 고정본 서버는 이것을 모른다).
+      // 원격으로 띄운 serve(selfCli 없음)는 원격 PC의 목록이라 적지 않는다. 내 PC 허브가 열 때 적는다
+      if (options.selfCli !== undefined) markUsed(wiki.paths.root);
       return;
     }
     send(res, 200, readFileSync(file), TYPES[extname(file)] ?? 'application/octet-stream');
@@ -801,12 +828,14 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     const type = IMAGE_TYPES[extname(rel).toLowerCase()];
     const root = realpathSync(wiki.paths.root);
+    // 드라이브 루트(D:\)는 이미 구분자로 끝난다. sep를 또 붙이면 어떤 파일과도 맞지 않아 모두 404였다
+    const prefix = root.endsWith(sep) ? root : root + sep;
     const file = resolve(root, rel);
     // 파일 시스템에 묻기 전에 글자로 루트 안인지 본다. \\host\share 같은 UNC 경로면 existsSync가 SMB로 접속해
     // 인증 정보(NTLM)를 보내고 그동안 서버가 멈춘다
-    const inside = file.toLowerCase().startsWith((root + sep).toLowerCase());
+    const inside = file.toLowerCase().startsWith(prefix.toLowerCase());
     const real = type && inside && existsSync(file) ? realpathSync(file) : null;
-    if (!real || !real.startsWith(root + sep) || !statSync(real).isFile()) {
+    if (!real || !real.startsWith(prefix) || !statSync(real).isFile()) {
       send(res, 404, 'not found', 'text/plain; charset=utf-8');
       return;
     }
@@ -869,7 +898,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       // 쓰기 요청: 다른 사이트에서 보낸 요청(CSRF)을 막는다.
       const origin = req.headers.origin;
       if (!isSameOrigin(origin, req.headers.host)) throw new HttpError(403, 'forbidden origin');
-      if (req.headers['x-devwiki-token'] !== token) throw new HttpError(403, 'missing or wrong token');
+      if (!tokenMatches(req.headers['x-devwiki-token'], token)) throw new HttpError(403, 'missing or wrong token');
       send(res, 200, await mutate(req.method ?? '', parts, req));
     } catch (e) {
       // 응답을 보내기 시작한 뒤의 예외는 오류로 답할 수 없다. 다시 보내려 하면 처리 안 된 예외로 서버가 죽는다

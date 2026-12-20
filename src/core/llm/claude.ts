@@ -5,8 +5,8 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { Config } from '../config/index.ts';
 import { DevWikiError } from '../errors.ts';
 import { envCredential, loadKey } from './keystore.ts';
-import { ExplainOutput, toExplanations, type LlmModel, type BatchCollect, type ExplainReply, type ExplainRequest, type LlmProvider } from './provider.ts';
-// provider.ts가 이 파일을 불러오고 이 파일은 provider.ts의 값(ExplainOutput)을 쓴다. 둘 다 함수 안에서만 쓰여 순환이 문제되지 않는다
+import { explainOutputSchema, toExplanations, type LlmModel, type BatchCollect, type ExplainReply, type ExplainRequest, type LlmProvider } from './provider.ts';
+// provider.ts가 이 파일을 불러오고 이 파일은 provider.ts의 값(explainOutputSchema)을 쓴다. 둘 다 함수 안에서만 쓰여 순환이 문제되지 않는다
 
 export const CLAUDE_DEFAULT_MODEL = 'claude-sonnet-5-5';
 /** 키가 없거나 모델 조회가 안 될 때 보일 목록 (현행 모델) */
@@ -60,9 +60,9 @@ function systemOf(req: ExplainRequest) {
 }
 
 /** 응답 본문의 JSON을 모양에 맞춰 읽는다 (묶음 결과는 SDK가 대신 읽어 주지 않는다) */
-function parseText(content: readonly { type: string; text?: string }[]): Record<string, string> {
+async function parseText(content: readonly { type: string; text?: string }[]): Promise<Record<string, string>> {
   const text = content.find(b => b.type === 'text')?.text ?? '';
-  const parsed = ExplainOutput.safeParse((() => { try { return JSON.parse(text); } catch { return null; } })());
+  const parsed = (await explainOutputSchema()).safeParse((() => { try { return JSON.parse(text); } catch { return null; } })());
   if (!parsed.success) throw new DevWikiError('llm.badOutput', { detail: text.slice(0, 200) });
   return toExplanations(parsed.data);
 }
@@ -122,7 +122,7 @@ export function claudeProvider(config: Config['llm']): LlmProvider {
           max_tokens: MAX_TOKENS,
           system: systemOf(req),
           messages: [{ role: 'user', content: req.prompt }],
-          output_config: { effort: config.effort, format: betaZodOutputFormat(ExplainOutput) },
+          output_config: { effort: config.effort, format: betaZodOutputFormat(await explainOutputSchema()) },
           ...(FALLBACK_MODELS.test(model) && { betas: [FALLBACK_BETA], fallbacks: 'default' as const }),
         });
         if (r.stop_reason === 'refusal') throw new DevWikiError('llm.refused', { id: req.id });
@@ -137,7 +137,7 @@ export function claudeProvider(config: Config['llm']): LlmProvider {
     async submitBatch(reqs: readonly ExplainRequest[]): Promise<string> {
       const { sdk, client } = await ready();
       const { zodOutputFormat } = await import('@anthropic-ai/sdk/helpers/zod');
-      const format = zodOutputFormat(ExplainOutput);
+      const format = zodOutputFormat(await explainOutputSchema());
       try {
         const batch = await client.messages.batches.create({
           requests: reqs.map(req => ({
@@ -164,7 +164,7 @@ export function claudeProvider(config: Config['llm']): LlmProvider {
           }
           try {
             if (res.message.stop_reason === 'refusal') throw new DevWikiError('llm.refused', { id: item.custom_id });
-            replies.set(item.custom_id, { explanations: parseText(res.message.content), usage: usageOf(res.message.usage) });
+            replies.set(item.custom_id, { explanations: await parseText(res.message.content), usage: usageOf(res.message.usage) });
           } catch (e) {
             replies.set(item.custom_id, { error: e instanceof Error ? e : String(e) });
           }

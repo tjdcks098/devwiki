@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { acceptIntentDoc, getDecisionLog, getDocTimeline, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
+import { acceptIntentDoc, getDecisionLog, getDocTable, getDocTimeline, getOverview, getRecentFeed, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
 import { recentPages } from '../../../src/core/wiki/page.ts';
-import type { TimelineEvent } from '../../../src/core/wiki/timeline.ts';
+import { activityFeed, type TimelineEvent } from '../../../src/core/wiki/timeline.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 function commitAll(root: string, message: string, at: string) {
@@ -114,4 +114,31 @@ test('최근 바뀐 페이지: 커밋 시각(작성자 시간대)과 커밋 전 
   const pages = recentPages(root, wiki.db);
   assert.deepEqual(pages.map(p => [p.id, p.uncommitted]), [['TOPIC-002', true], ['TOPIC-001', false]]);
   assert.ok(pages.every(p => p.changedAt.endsWith('Z')), 'UTC ISO로 맞춘다');
+  // 홈·최근 탭·문서 표는 문서 폴더 git status를 먼저 띄워 넘긴다. 직접 읽은 것과 같아야 한다
+  assert.deepEqual((await getOverview(wiki)).recent, pages);
+  assert.deepEqual(
+    (await getRecentFeed(wiki)).flatMap(e => (e.kind === 'page' ? [e.page] : [])),
+    pages,
+  );
+  assert.deepEqual(
+    (await getDocTable(wiki)).filter(r => r.type === 'topic').map(r => [r.id, r.uncommitted]).sort(),
+    [['TOPIC-001', false], ['TOPIC-002', true]],
+  );
+});
+
+test('최근 활동 기억: 문서 승인·검토 기록·손으로 고친 머리를 바로 반영하고, 돌려준 값을 고쳐도 다음 결과는 그대로다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Tokens are checked', body: '## Decision\n\nEvery call.', covers: ['src/auth/**'] }).id;
+  await refreshWiki(wiki);
+  const changes = () => activityFeed(wiki.paths, wiki.db).flatMap(e => (e.kind === 'doc' && e.doc.id === dec ? [e.change] : []));
+  assert.deepEqual(changes(), ['proposed']);
+  const first = activityFeed(wiki.paths, wiki.db);
+  first.length = 0;
+  assert.deepEqual(changes(), ['proposed'], '돌려준 값은 사본');
+  acceptIntentDoc(wiki, dec);
+  assert.deepEqual(changes().sort(), ['accepted', 'proposed']);
+  // 색인 동기화 없이 파일 머리만 고쳐도 지문이 바뀌어 다시 읽는다 (같은 크기로 같은 순간에 다시 쓰는 것은 수정 시각 지문의 원래 한계라 크기를 바꾼다)
+  const file = join(root, wiki.db.get<{ path: string }>('SELECT path FROM intent_docs WHERE id = ?', dec)!.path);
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/^accepted_at: .*$/m, 'accepted_at: "2001-02-03"'));
+  assert.ok(activityFeed(wiki.paths, wiki.db).some(e => e.kind === 'doc' && e.doc.id === dec && e.change === 'accepted' && e.day === '2001-02-03'));
 });

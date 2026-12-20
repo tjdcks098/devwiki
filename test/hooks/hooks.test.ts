@@ -141,3 +141,14 @@ test('command가 없는 형식(prompt·agent·http)의 hook이 있어도 설치�
   assert.equal(uninstallClaudeHooks(root), true);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).hooks, { Stop: [{ hooks: [prompt] }], PreToolUse: [odd] });
 });
+
+test('더 새 판이 고친 위키라 hook이 실패해도 옛 판 알림은 맥락으로 남긴다 (DEC-114)', async () => {
+  const root = await seededRoot();
+  writeFileSync(join(root, '.devwiki', 'format.yaml'), 'intent_rules: 999\nextractor: 999\nschema: 999\n');
+  // 위키를 여는 단계에서 실패하게 한다 (새 판의 색인·설정을 옛 판이 못 읽는 경우)
+  writeFileSync(join(root, '.devwiki', 'config.yaml'), 'brief:\n  tokens: zero\n');
+  const out = runHook(root, { session_id: 'x', hook_event_name: 'SessionStart' }) as { hookSpecificOutput?: { additionalContext?: string } };
+  assert.match(out.hookSpecificOutput?.additionalContext ?? '', /999/);
+  // 편집 전 hook은 막지도 알리지도 않는다
+  assert.deepEqual(runHook(root, { session_id: 'x', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: join(root, 'src/auth/service.ts') } }), {});
+});

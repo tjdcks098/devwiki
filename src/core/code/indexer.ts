@@ -1,10 +1,10 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { toRepoRelative } from '../paths.ts';
 import { EXTRACTOR_VERSION, sha1, type ExtractedSymbol } from './extract.ts';
 import { extractSymbols, languageById } from './languages/index.ts';
-import { gitIgnored, isExcluded, listFiles, untrackedFolders } from './files.ts';
+import { excludeFilter, gitIgnored, isExcluded, listFilesAsync, untrackedFolders } from './files.ts';
 
 /**
  * 마지막 색인이 뺀 경로인지. 색인에 없는 까닭이 지워짐이 아니라 제외라는 것을 연결 판정이 알게 한다.
@@ -30,7 +30,7 @@ export function indexUntrackedFolders(db: Db): string[] {
   return untrackedFolders(indexExcludeList(db));
 }
 import { langOf, parseLangOf } from './lang.ts';
-import { isBinaryContent, realInside } from './source.ts';
+import { isBinaryContent, lstatInsideAll, statInside } from './source.ts';
 import { loadParsers, type Parsers } from './parser.ts';
 import { needsPackageRefresh, readPackages, savePackages } from './packages.ts';
 
@@ -55,6 +55,11 @@ export interface IndexContext {
 export interface UpdateOptions {
   /** 지정하면 이 파일들만 다시 확인한다 (hook의 편집 후 갱신용). 없으면 전체 스캔 */
   paths?: readonly string[];
+  /**
+   * paths가 git이 낸 루트 기준 이름(status·ls-files·log)이다. 전체 스캔처럼 git의 이름을 그대로 쓰고 디스크 대소문자로 바꾸지 않는다.
+   * 셸 명령 뒤 바뀐 파일 수백 개를 파일마다 realpath하면(Windows에서 개당 약 90µs) 그것만 수십 ms가 들었다
+   */
+  gitNames?: boolean;
   /** 테스트에서 시각을 고정하기 위해 둔다 */
   now?: Date;
   /** 양보 간격. 기본은 INDEX_YIELD_MS. 테스트가 0으로 두어 파일마다 양보하게 한다 */
@@ -116,7 +121,14 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
   const existing = new Map(db.all<FileRow>('SELECT path, hash, size, mtime_ms, text, parse_status FROM files').map(r => [r.path, r]));
 
   const full = options.paths === undefined;
-  const { candidates, removed, dropped } = full ? fullScanTargets(ctx, existing) : { ...pathTargets(ctx, existing, options.paths ?? []), dropped: [] as string[] };
+  // 전체 확인은 git 파일 목록을 먼저 띄우고, git이 도는 동안 지난번 색인한 파일들의 lstat을 뒤에서 함께 돌린다.
+  // 목록을 받기 전에 잰 stat이라도, 그 뒤의 변경은 이전처럼 다음 확인이 잡는다 (stat과 읽기 사이의 변경과 같다)
+  const listing = full ? listFilesAsync(ctx.root, ctx.exclude) : undefined;
+  const prefetched = full ? lstatInsideAll(root, existing.keys()) : undefined;
+  const { candidates, removed, dropped } = listing
+    ? fullScanTargets(ctx, existing, await listing)
+    : { ...pathTargets(ctx, existing, options.paths ?? [], options.gitNames === true), dropped: [] as string[] };
+  const lstatted = await prefetched;
   // 추출 규칙이 바뀌었으면 코드 파일은 내용이 같아도 다시 파싱한다. 버전 기록은 전체 스캔에서만 갱신한다.
   const recordedVersion = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'extractor_version'")?.value;
   const reparseAll = recordedVersion !== String(EXTRACTOR_VERSION);
@@ -134,15 +146,18 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
       await new Promise(r => setImmediate(r));
       lastYield = performance.now();
     }
-    let stat;
-    try {
-      // 링크(중간 디렉터리의 junction 포함)를 따라 저장소 밖으로 나가는 파일은 없는 파일처럼 다룬다
-      if (realInside(root, path, realDirs) === null) throw new Error('outside');
-      stat = statSync(join(root, path));
-      // 서브모듈처럼 목록에 디렉터리가 섞여 오면 파일이 아니다
-      if (!stat.isFile()) throw new Error('not a file');
-    } catch {
-      // 목록을 만든 뒤 지워진 파일이다.
+    // 링크(중간 디렉터리의 junction 포함)를 따라 저장소 밖으로 나가는 파일, 목록을 만든 뒤 지워진 파일,
+    // 서브모듈처럼 목록에 섞여 온 디렉터리는 없는 파일처럼 다룬다
+    const statOf = (pre?: Stats) => {
+      try {
+        const s = statInside(root, path, realDirs, pre);
+        return s?.isFile() ? s : null;
+      } catch {
+        return null;
+      }
+    };
+    let stat = statOf(lstatted?.get(path));
+    if (!stat) {
       if (existing.has(path)) removed.push(path);
       continue;
     }
@@ -152,6 +167,15 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     const forced = parseLang !== undefined && (reparseAll || prev?.parse_status === 'unsupported');
     // 크기와 수정 시각이 같으면 내용을 읽지 않는다. 글자 파일 여부를 아직 모르면(v7 이전 행) 한 번 읽어 채운다.
     if (!forced && prev && prev.text !== null && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
+    // 미리 잰 stat은 git 목록을 기다리는 동안 낡았을 수 있다. 내용을 읽을 파일만 다시 재어, 그새 지워졌거나
+    // 저장소 밖을 가리키는 링크로 바뀐 파일을 읽지 않는다 (건너뛴 파일의 변경은 다음 확인이 잡는다)
+    if (lstatted?.has(path)) {
+      stat = statOf();
+      if (!stat) {
+        if (existing.has(path)) removed.push(path);
+        continue;
+      }
+    }
     if (stat.size > INDEX_MAX_BYTES) {
       const hash = `size:${stat.size}:${stat.mtimeMs}`;
       // 파싱하지 않으므로 추출 규칙이 바뀌어도 다시 쓸 것이 없다
@@ -162,7 +186,12 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     let content: Buffer;
     try {
       content = readFileSync(join(root, path));
-    } catch {
+    } catch (err) {
+      // stat과 읽기 사이에 지워진 파일은 지운 것으로 처리한다
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        if (existing.has(path)) removed.push(path);
+        continue;
+      }
       // 잠긴 파일 하나 때문에 전체 갱신이 실패하지 않게 건너뛴다. 기존 기록은 지우지 않는다
       unreadable.push(path);
       continue;
@@ -236,8 +265,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
  * 전체 스캔의 대상. 목록에서 빠진 색인 파일 가운데 디스크에 그대로 있는 것은 지워진 것이 아니라
  * 추적 해제·.gitignore로 색인에서만 빠진 것이다(dropped). 둘 다 색인에서 지우되 "바뀐 파일"로는 앞의 것만 센다
  */
-function fullScanTargets(ctx: IndexContext, existing: Map<string, FileRow>) {
-  const candidates = listFiles(ctx.root, ctx.exclude);
+function fullScanTargets(ctx: IndexContext, existing: Map<string, FileRow>, candidates: string[]) {
   const current = new Set(candidates);
   const removed: string[] = [];
   const dropped: string[] = [];
@@ -245,9 +273,11 @@ function fullScanTargets(ctx: IndexContext, existing: Map<string, FileRow>) {
   return { candidates, removed, dropped };
 }
 
-function pathTargets(ctx: IndexContext, existing: Map<string, FileRow>, paths: readonly string[]) {
-  const rels = [...new Set(paths.map(p => onDiskCase(ctx.root, toRepoRelative(ctx.root, resolve(ctx.root, p)))))].filter(
-    p => p !== '' && !p.startsWith('../') && !isExcluded(p, ctx.exclude),
+function pathTargets(ctx: IndexContext, existing: Map<string, FileRow>, paths: readonly string[], gitNames: boolean) {
+  const realRoot = gitNames ? null : realRootOf(ctx.root);
+  const excluded = excludeFilter(ctx.exclude);
+  const rels = [...new Set(paths.map(p => onDiskCase(ctx.root, realRoot, toRepoRelative(ctx.root, resolve(ctx.root, p)))))].filter(
+    p => p !== '' && !p.startsWith('../') && !excluded(p),
   );
   const present = rels.filter(p => isFile(join(ctx.root, p)));
   const removed = rels.filter(p => !present.includes(p) && existing.has(p));
@@ -258,14 +288,29 @@ function pathTargets(ctx: IndexContext, existing: Map<string, FileRow>, paths: r
 
 /**
  * 받은 경로를 디스크에 적힌 대소문자로 바꾼다. 대소문자를 가리지 않는 파일 시스템(Windows 등)에서 AI가 다른 대소문자로
- * 부른 경로가 같은 파일의 두 번째 행으로 색인되지 않게 한다. 대소문자 말고도 다르면(링크) 받은 그대로 둔다
+ * 부른 경로가 같은 파일의 두 번째 행으로 색인되지 않게 한다. 대소문자 말고도 다르면(링크) 받은 그대로 둔다.
+ * realRoot는 루트의 실제 경로다. 경로 수백 개를 받을 때(셸 명령 뒤 git이 낸 바뀐 파일) 루트를 파일마다 다시 따라가지 않게 한 번 구해 넘긴다
  */
-function onDiskCase(root: string, rel: string): string {
+function onDiskCase(root: string, realRoot: string | null, rel: string): string {
+  if (realRoot === null) return rel;
   try {
-    const real = toRepoRelative(realpathSync.native(root), realpathSync.native(join(root, rel)));
+    const real = toRepoRelative(realRoot, realpathSync.native(join(root, rel)));
     return real !== rel && real.toLowerCase() === rel.toLowerCase() ? real : rel;
   } catch {
     return rel;
+  }
+}
+
+/** 루트 기준 경로를 디스크의 대소문자 표기로 바꾼다. 파일이 없거나 링크 밖이면 그대로 둔다 */
+export function diskCase(root: string, rel: string): string {
+  return onDiskCase(root, realRootOf(root), rel);
+}
+
+function realRootOf(root: string): string | null {
+  try {
+    return realpathSync.native(root);
+  } catch {
+    return null;
   }
 }
 

@@ -5,11 +5,11 @@ import { readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import type { Db } from '../db/adapter.ts';
-import { git, lit, revPath } from '../wiki/page.ts';
+import { git, gitAsync, lit, revPath } from '../wiki/page.ts';
 import { coversPath } from '../link/links.ts';
 import { coverScope, ENDED_STATUSES_SQL, type CoverTarget } from '../intent/model.ts';
 import { readCodeText, realInside } from './source.ts';
-import { gitStatus, isExcluded } from './files.ts';
+import { gitStatus, gitStatusAtAsync, isExcluded, type GitStatusEntry } from './files.ts';
 import type { ExtractedSymbol } from './extract.ts';
 import { extractSymbols } from './languages/index.ts';
 import { parseLangOf } from './lang.ts';
@@ -142,8 +142,13 @@ export interface WorkingChanges {
 
 const WIKI_DIR = '.devwiki/';
 
-function statusList(root: string): { path: string; status: WorkingFile['status']; from: string | null }[] | undefined {
-  const entries = gitStatus(root);
+type StatusItem = { path: string; status: WorkingFile['status']; from: string | null };
+
+function statusList(root: string): StatusItem[] | undefined {
+  return statusItems(gitStatus(root));
+}
+
+function statusItems(entries: GitStatusEntry[] | undefined): StatusItem[] | undefined {
   if (entries === undefined) return undefined;
   const list: { path: string; status: WorkingFile['status']; from: string | null }[] = [];
   for (const { xy, path, from } of entries) {
@@ -180,11 +185,13 @@ const lineCount = (text: string): number => (text === '' ? 0 : text.split('\n').
 const STATE_RANK = (state: string): number => (state === 'stale' ? 2 : state === 'broken' ? 1 : 0);
 
 /** 커밋 전 변경: 바뀐 파일, 줄 수, 그 파일에 걸린 문서. 사람이 커밋 전에 AI 작업을 검토하는 입구다 */
-export function workingChanges(db: Db, root: string, exclude: readonly string[] = []): WorkingChanges {
-  const list = statusList(root);
+export async function workingChanges(db: Db, root: string, exclude: readonly string[] = []): Promise<WorkingChanges> {
+  // status와 줄 수(diff --numstat)는 서로 기다릴 필요가 없어 함께 띄운다 (Windows에서 git 하나가 30~40ms)
+  const [repo, diff] = await Promise.all([gitStatusAtAsync(root), gitAsync(root, ['diff', '--numstat', '-z', '--relative', 'HEAD'])]);
+  const list = statusItems(repo?.entries);
   if (list === undefined) return { available: false, files: [], wikiFiles: 0 };
   const numstat = new Map<string, [number | null, number | null]>();
-  const tokens = (git(root, ['diff', '--numstat', '-z', '--relative', 'HEAD']) ?? '').split('\0');
+  const tokens = (diff ?? '').split('\0');
   for (let i = 0; i < tokens.length; i++) {
     const m = /^(\d+|-)\t(\d+|-)\t(.*)$/.exec(tokens[i]!);
     if (!m) continue;

@@ -1,5 +1,7 @@
 import type { Db } from '../db/adapter.ts';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import { updateFile } from '../fsx.ts';
 import { INTENT_RULES_VERSION, newerFormat } from '../format.ts';
@@ -10,7 +12,7 @@ import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
 import { pruneSnapshots, recordResolution, snapshotReviewed } from '../link/snapshots.ts';
 import type { WikiPaths } from '../paths.ts';
 import { broadBodyLinkWarnings, constRefWarnings, extractDocRefs, resolveRef } from '../wiki/refs.ts';
-import { unknownCodeNameWarnings } from '../wiki/codeNames.ts';
+import { takeCodeReadFailure, unknownCodeNameWarnings } from '../wiki/codeNames.ts';
 import { localDate } from '../time.ts';
 import { DOC_STATUSES, parseCover, type DocStatus, type IntentDoc } from './model.ts';
 import type { DocWarning } from './parse.ts';
@@ -55,6 +57,27 @@ function readCache(db: Db): DocsCache | undefined {
   }
 }
 
+/** 지문이 같을 때 동기화 결과에 쓰는 캐시의 머리: 지문, 문서 수, 문서 경고 */
+interface CacheHead {
+  fingerprint: string;
+  docs: number;
+  warnings: LoadedDocs['warnings'];
+}
+
+/**
+ * 캐시에서 머리만 꺼낸다. 캐시는 문서 본문까지 담아 수백 KB라, 매 hook·GUI 요청마다 통째로 JS로 파싱하면
+ * 문서 200개 저장소에서 4ms쯤 들었다. SQLite의 JSON 함수가 필요한 칸만 꺼내면 1ms쯤이다. 깨진 캐시는 없는 것으로 본다
+ */
+function readCacheHead(db: Db): CacheHead | undefined {
+  const row = db.get<{ fingerprint: unknown; docs: unknown; warnings: unknown }>(
+    `SELECT json_extract(value, '$.fingerprint') AS fingerprint, json_array_length(value, '$.docs') AS docs, json_extract(value, '$.warnings') AS warnings
+     FROM meta WHERE key = ? AND json_valid(value)`,
+    CACHE_KEY,
+  );
+  if (!row || typeof row.fingerprint !== 'string' || typeof row.docs !== 'number' || typeof row.warnings !== 'string') return undefined;
+  return { fingerprint: row.fingerprint, docs: row.docs, warnings: JSON.parse(row.warnings) as CacheHead['warnings'] };
+}
+
 /**
  * 의도 문서(Markdown 원본)를 인덱스에 반영하고 연결 상태를 다시 계산한다. 코드 인덱스 갱신 뒤에 불러야 해시가 맞는다.
  * 모든 hook이 부르므로 증분으로 한다:
@@ -67,16 +90,18 @@ const fingerprintOf = (paths: WikiPaths) => `r${INTENT_RULES_VERSION}:${docsFing
 
 export function syncIntent(ctx: IntentContext, now: Date, options: SyncOptions = {}): SyncResult {
   const fingerprint = fingerprintOf(ctx.paths);
-  const cache = readCache(ctx.db);
-  const docsSame = cache?.fingerprint === fingerprint;
-  if (docsSame && options.codeChanged === false) {
+  const head = readCacheHead(ctx.db);
+  if (head?.fingerprint === fingerprint && options.codeChanged === false) {
     ctx.db.transaction(() => snapshotReviewed(ctx.db, ctx.paths.root));
     // 이 기능 전에 만든 위키: 문서가 바뀌기 전에 기준점을 잡아야, 그 뒤의 직접 수정이 기준점에 묻히지 않는다
     if (!existsSync(ctx.paths.approvals) && !newerFormat(ctx.paths.dir)) syncApprovals(approvalCtx(ctx), now);
-    return resultFromIndex(ctx.db, cache);
+    return resultFromIndex(ctx.db, head);
   }
 
-  const loaded: LoadedDocs = docsSame ? cache : loadDocs(ctx.paths);
+  // 문서가 그대로면 캐시한 문서 전체를 쓴다. 머리를 읽은 뒤 다른 프로세스가 캐시를 바꿨으면 지문을 다시 보고, 다르면 문서를 읽는다
+  const cache = head?.fingerprint === fingerprint ? readCache(ctx.db) : undefined;
+  const docsSame = cache?.fingerprint === fingerprint;
+  const loaded: LoadedDocs = docsSame ? cache! : loadDocs(ctx.paths);
   // 더 새 판이 고친 위키면 읽기만 한다: 모르는 기록을 정리하지도, 검토 기록·승인 기준점을 쓰지도 않는다 (DEC-114)
   const older = newerFormat(ctx.paths.dir) !== null;
   const { rows, reviewsChanged } = updateFile(ctx.paths.reviews, () => {
@@ -120,10 +145,10 @@ function loadReviewsGuarded(ctx: IntentContext): ReturnType<typeof loadReviews> 
 const approvalCtx = (ctx: IntentContext) => ({ db: ctx.db, paths: ctx.paths, header: ctx.t('approvals.header') });
 
 /** 건너뛸 때의 결과. 연결 수는 인덱스에 남아 있는 값으로 센다. */
-function resultFromIndex(db: Db, cache: DocsCache): SyncResult {
+function resultFromIndex(db: Db, head: CacheHead): SyncResult {
   const count = (state?: string) =>
     db.get<{ n: number }>(`SELECT count(*) AS n FROM links${state ? ' WHERE state = ?' : ''}`, ...(state ? [state] : []))?.n ?? 0;
-  return { docs: cache.docs.length, warnings: cache.warnings, links: count(), stale: count('stale'), broken: count('broken') };
+  return { docs: head.docs, warnings: head.warnings, links: count(), stale: count('stale'), broken: count('broken') };
 }
 
 export interface ResolveInput {
@@ -290,6 +315,38 @@ export function docWarnings(db: Db, root: string, loaded: LoadedDocs): DocWarnin
   return [...loaded.warnings, ...constRefWarnings(db, root, loaded.docs), ...unknownCodeNameWarnings(db, root, loaded.docs), ...broadBodyLinkWarnings(db, loaded.docs)];
 }
 
+const warningsCache = new WeakMap<Db, { key: string; warnings: DocWarning[] }>();
+
+/**
+ * 문서 경고의 입력 열쇠: 문서·검토 기록의 지문, 색인 파일의 경로·해시와 추출 규칙 판, 색인 제외 목록, 루트와 .devwiki 아래 파일 이름.
+ * 경고는 이것들로만 정해진다(시각·설정을 보지 않는다). 그래서 열쇠가 같으면 지난 결과를 그대로 쓴다
+ */
+function warningsKey(db: Db, paths: WikiPaths): string {
+  const hash = createHash('sha1').update(fingerprintOf(paths));
+  for (const key of ['extractor_version', 'index_exclude']) hash.update(`\n${db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', key)?.value ?? ''}`);
+  for (const r of db.all<{ path: string; hash: string }>('SELECT path, hash FROM files ORDER BY path')) hash.update(`\n${r.path}\0${r.hash}`);
+  // 코드 이름 검사가 이 파일 이름들도 코드에 있는 이름으로 본다 (codeNames.ts의 baseNames)
+  for (const dir of [paths.root, join(paths.root, '.devwiki')]) {
+    if (existsSync(dir)) hash.update(`\n${(readdirSync(dir, { recursive: dir !== paths.root }) as string[]).sort().join('\n')}`);
+  }
+  return hash.digest('hex');
+}
+
+/**
+ * docWarnings를 입력이 그대로면 다시 계산하지 않는다. 경고는 GUI의 개요·현황·할 일마다 쓰여, 매번 문서를 읽고
+ * 본문 코드 이름을 코드와 맞추면 문서 200개 저장소에서 요청마다 40ms쯤 들었다. 돌려준 값은 사본이다
+ */
+export function docWarningsFor(db: Db, paths: WikiPaths): DocWarning[] {
+  const key = warningsKey(db, paths);
+  const hit = warningsCache.get(db);
+  if (hit?.key === key) return structuredClone(hit.warnings);
+  takeCodeReadFailure(db);
+  const warnings = docWarnings(db, paths.root, loadDocs(paths));
+  if (takeCodeReadFailure(db)) warningsCache.delete(db);
+  else warningsCache.set(db, { key, warnings: structuredClone(warnings) });
+  return warnings;
+}
+
 /** 인덱스 기준의 현황. 경고는 문서를 다시 읽어 구한다 (읽기만 하고 아무것도 쓰지 않는다). */
 export function intentStatus(ctx: IntentContext): IntentStatus {
   const byStatus = Object.fromEntries(DOC_STATUSES.map(s => [s, 0])) as Record<DocStatus, number>;
@@ -305,7 +362,7 @@ export function intentStatus(ctx: IntentContext): IntentStatus {
     open: ctx.db.all<{ id: string }>("SELECT id FROM intent_docs WHERE status = 'open' ORDER BY id").map(r => r.id),
     stale: issues('stale'),
     broken: issues('broken'),
-    warnings: docWarnings(ctx.db, ctx.paths.root, loadDocs(ctx.paths)),
+    warnings: docWarningsFor(ctx.db, ctx.paths),
     crowded: crowdedSymbols(ctx.db),
   };
 }

@@ -71,10 +71,7 @@ import type { MessageKey, Translate } from '../core/i18n/index.ts';
 import { installPostCommit, uninstallPostCommit } from '../git/install.ts';
 import { installClaudeHooks, uninstallClaudeHooks } from '../hooks/install.ts';
 import { installMcpConfig, uninstallMcpConfig } from '../mcp/install.ts';
-import { serveStdio } from '../mcp/server.ts';
-import { startHub } from '../web/hub.ts';
 import { ensureHub, installShortcut, openAppWindow, uninstallShortcut } from '../web/launch.ts';
-import { isHubUrl, startServer } from '../web/server.ts';
 import { RESTART_EXIT_CODE, superviseSelf, takeSupervised, watchActiveVersion } from '../web/supervise.ts';
 
 /**
@@ -457,6 +454,7 @@ const mcpCommand: Command = {
   // stdout은 MCP 프로토콜 전용이라 아무것도 출력하지 않는다.
   run: ctx =>
     withWiki(ctx.root, async wiki => {
+      const { serveStdio } = await import('../mcp/server.ts');
       await serveStdio(wiki, ctx.version);
       return EXIT.ok;
     }),
@@ -597,6 +595,7 @@ const serveCommand: Command = {
       return EXIT.usage;
     }
     const hubUrl = values['hub-url'] as string | undefined;
+    const { isHubUrl, startServer } = await import('../web/server.ts');
     if (hubUrl !== undefined && !isHubUrl(hubUrl)) {
       ctx.err(ctx.t('serve.badHubUrl', { value: hubUrl }));
       return EXIT.usage;
@@ -650,6 +649,7 @@ const hubCommand: Command = {
     }
     const { parent, supervised } = supervision();
     if (parent) return parent;
+    const { startHub } = await import('../web/hub.ts');
     let handle;
     let onIdle = () => {};
     let restarting = false;

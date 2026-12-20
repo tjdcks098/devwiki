@@ -147,18 +147,24 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
 
 /** 파일들을 다루는 승인된 주제 페이지와 요약(첫 문단). 자료(reference)는 길고 거의 안 바뀌어 주입하지 않는다 (§13.6) */
 function topicsFor(db: Db, paths: readonly string[]) {
-  const rows = db.all<LinkRow & { title: string; body: string; file_hash: string }>(
-    `SELECT l.doc_id, l.target_kind, l.target, l.state, d.title, d.body, d.file_hash FROM links l JOIN intent_docs d ON d.id = l.doc_id
+  // 본문은 걸린 주제만 따로 읽는다. 연결 행마다 주제 본문(수십 KB)을 실으면 연결 많은 주제가 본문을 수백 번 복사해,
+  // 편집 전·읽기 hook마다 9ms쯤 들었다
+  const rows = db.all<LinkRow & { title: string; file_hash: string }>(
+    `SELECT l.doc_id, l.target_kind, l.target, l.state, d.title, d.file_hash FROM links l JOIN intent_docs d ON d.id = l.doc_id
      WHERE l.state != 'broken' AND l.source != 'value' AND d.type = 'topic' AND d.status = 'accepted' ORDER BY d.id`,
   );
   const byTopic = new Map<string, { id: string; title: string; summary: string; hash: string; files: string[]; stale: string[] }>();
   for (const r of rows) {
     const files = paths.filter(p => coversPath(r.target_kind, r.target, p));
     if (!files.length) continue;
-    const entry = byTopic.get(r.doc_id) ?? { id: r.doc_id, title: r.title, summary: clipText(summaryOf(r.body), 300), hash: r.file_hash, files: [], stale: [] };
+    const entry = byTopic.get(r.doc_id) ?? { id: r.doc_id, title: r.title, summary: '', hash: r.file_hash, files: [], stale: [] };
     for (const f of files) if (!entry.files.includes(f)) entry.files.push(f);
     if (r.state === 'stale' && !entry.stale.includes(r.target)) entry.stale.push(r.target);
     byTopic.set(r.doc_id, entry);
+  }
+  if (byTopic.size) {
+    const bodies = db.all<{ id: string; body: string }>('SELECT id, body FROM intent_docs WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify([...byTopic.keys()]));
+    for (const { id, body } of bodies) byTopic.get(id)!.summary = clipText(summaryOf(body), 300);
   }
   return [...byTopic.values()];
 }

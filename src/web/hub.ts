@@ -11,9 +11,9 @@ import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
 import { createTranslator, resolveLang } from '../core/i18n/index.ts';
 import { addLocalProject, findProject, getUserLanguage, hubAccessLogFile, setUserLanguage, unregisterProject } from '../core/api.ts';
-import { describeProjects, openAppWindow, openProject } from './launch.ts';
+import { describeProjects, markUsed, openAppWindow, openProject } from './launch.ts';
 import { addRemote, createRemoteConnections } from './remote.ts';
-import { HttpError, isLoopbackHost, isSameOrigin, noteAccessReason, PACKAGE_VERSION, readJson, REQUIRED_NODE, send, staticFile, trackAccess, TYPES, type ServeHandle } from './server.ts';
+import { HttpError, isLoopbackHost, isSameOrigin, noteAccessReason, tokenMatches, PACKAGE_VERSION, readJson, REQUIRED_NODE, send, staticFile, trackAccess, TYPES, type ServeHandle } from './server.ts';
 import { createUpdateApi } from './update-api.ts';
 
 export interface HubOptions {
@@ -71,6 +71,11 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
     try {
       if (!isLoopbackHost(req.headers.host)) throw new HttpError(403, 'forbidden host');
       const url = new URL(req.url ?? '/', 'http://localhost');
+      // GUI 서버와 같은 규칙(DEC-092): 다른 사이트의 페이지가 이미지 등으로 읽기 API를 부르지 못하게 한다.
+      // 막지 않으면 SSE 연결을 붙들어 유휴 종료를 막거나 포트 조사·업데이트 확인을 일으켰다. 화면으로 옮겨 오는 이동만 받는다
+      if (req.headers['sec-fetch-site'] === 'cross-site' && !(req.headers['sec-fetch-mode'] === 'navigate' && !url.pathname.startsWith('/api/'))) {
+        throw new HttpError(403, 'cross-site request');
+      }
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
         const found = staticFile(url.pathname, 'hub.html');
@@ -111,7 +116,7 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
       if (req.method !== 'POST') throw new HttpError(405, 'method not allowed');
       const origin = req.headers.origin;
       if (!isSameOrigin(origin, req.headers.host)) throw new HttpError(403, 'forbidden origin');
-      if (req.headers['x-devwiki-token'] !== token) throw new HttpError(403, 'missing or wrong token');
+      if (!tokenMatches(req.headers['x-devwiki-token'], token)) throw new HttpError(403, 'missing or wrong token');
       const body = await readJson(req);
       if (path === 'update' || path.startsWith('update/')) return send(res, 200, await updates.post(path.split('/')[1], body));
       if (path === 'settings/language') {
@@ -134,6 +139,7 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
       const newWindow = body['newWindow'] === true;
       if (path === 'open' && project.remote) {
         const { url } = await remotes.open(project);
+        markUsed(project.root);
         if (newWindow) (options.openWindow ?? openAppWindow)(url);
         return send(res, 200, { url, newWindow });
       }

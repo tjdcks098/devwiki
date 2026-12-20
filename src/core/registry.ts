@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { loadConfig } from './config/index.ts';
+import { updateFile } from './fsx.ts';
 import { devwikiHome } from './home.ts';
 import { wikiPaths } from './paths.ts';
 
@@ -15,6 +16,8 @@ export interface RegisteredProject {
   /** 원격 프로젝트(DEC-144). 있으면 root는 `호스트:경로`이고, 허브가 ssh로 연다 */
   remote?: RemoteInfo;
   addedAt: string;
+  /** 마지막으로 연 때. 프로젝트 메뉴·허브가 최근에 쓴 순으로 보인다 */
+  usedAt?: string;
 }
 
 /** 원격 프로젝트를 여는 데 쓰는 것: 등록할 때 원격 로그인 셸로 찾은 절대 경로와 판 */
@@ -86,6 +89,15 @@ function saveProjects(projects: RegisteredProject[]): void {
 }
 
 /**
+ * 목록을 읽고 고치고 쓰는 일은 잠금 안에서 한다. 프로젝트 화면을 열 때마다 사용 시각을 적으므로,
+ * 다른 프로세스(init·허브·다른 프로젝트 서버)의 등록과 겹치면 잠금 없이는 한쪽 변경이 사라진다
+ */
+function editRegistry<T>(fn: () => T): T {
+  mkdirSync(devwikiHome(), { recursive: true });
+  return updateFile(registryFile(), fn);
+}
+
+/**
  * 사람이 앱(`devwiki app`)을 띄운 CLI. 프로젝트 서버가 허브나 다른 프로젝트 서버를 띄울 때 자기 CLI 대신 이것을 쓴다.
  * 고정본 화면에서 띄워도 허브·다른 프로젝트가 그 고정본 판으로 뜨지 않게 하려는 것이다. 파일이 없어졌으면 없는 것으로 본다.
  */
@@ -96,9 +108,8 @@ export function hubCli(): string | undefined {
 
 /** 앱을 띄운 CLI를 기록한다. 같으면 쓰지 않는다 */
 export function setHubCli(cli: string): void {
-  const data = readRegistry();
-  if (data.hubCli === resolve(cli)) return;
-  writeRegistry({ ...data, hubCli: resolve(cli) });
+  if (readRegistry().hubCli === resolve(cli)) return;
+  editRegistry(() => writeRegistry({ ...readRegistry(), hubCli: resolve(cli) }));
 }
 
 /** 같은 프로젝트인가. 원격은 `호스트:경로` 글자 그대로 비교한다(내 PC 경로로 풀면 안 된다) */
@@ -110,6 +121,10 @@ export function findProject(root: string): RegisteredProject | undefined {
 
 /** 원격 프로젝트를 넣거나, 이미 있으면 찾은 경로·판을 바꾼다 */
 export function registerRemote(info: RemoteInfo): RegisteredProject {
+  return editRegistry(() => registerRemoteLocked(info));
+}
+
+function registerRemoteLocked(info: RemoteInfo): RegisteredProject {
   const root = remoteRoot(info.host, info.path);
   const projects = listProjects();
   const existing = projects.find(p => p.remote && p.root === root);
@@ -124,6 +139,10 @@ export function registerRemote(info: RemoteInfo): RegisteredProject {
  * 새로 넣었거나 바꿨으면 true.
  */
 export function registerProject(root: string, options: { cli?: string | null } = {}): boolean {
+  return editRegistry(() => registerProjectLocked(root, options));
+}
+
+function registerProjectLocked(root: string, options: { cli?: string | null }): boolean {
   const abs = resolve(root);
   const projects = listProjects();
   const existing = projects.find(p => rootKey(p.root) === rootKey(abs));
@@ -138,13 +157,38 @@ export function registerProject(root: string, options: { cli?: string | null } =
   return true;
 }
 
+/** 같은 프로젝트를 이 간격 안에 다시 열면 적지 않는다: 화면을 새로 고칠 때마다 목록 파일을 쓰지 않으려는 것이다 */
+const USED_AT_MIN_GAP_MS = 60_000;
+
+/** 프로젝트를 연 때를 적는다. 목록에 없으면 아무것도 하지 않는다 */
+export function markProjectUsed(root: string, now = new Date()): void {
+  const recent = (p: RegisteredProject | undefined) => !p || (p.usedAt !== undefined && now.getTime() - Date.parse(p.usedAt) < USED_AT_MIN_GAP_MS);
+  // 대부분의 열기는 1분 안이라 쓰지 않는다. 그때는 잠금도 잡지 않는다
+  if (recent(findProject(root))) return;
+  editRegistry(() => {
+    const projects = listProjects();
+    const project = projects.find(p => sameProject(p, root));
+    if (recent(project)) return;
+    project!.usedAt = now.toISOString();
+    saveProjects(projects);
+  });
+}
+
+/** 최근에 연 순. 열어 본 적이 없으면 넣은 때로 센다 */
+export function byRecentUse(a: RegisteredProject, b: RegisteredProject): number {
+  const at = (p: RegisteredProject) => p.usedAt ?? p.addedAt;
+  return at(b).localeCompare(at(a));
+}
+
 /** 목록에서 뺀다. 프로젝트 폴더는 건드리지 않는다. 뺐으면 true */
 export function unregisterProject(root: string): boolean {
-  const projects = listProjects();
-  const kept = projects.filter(p => !sameProject(p, root));
-  if (kept.length === projects.length) return false;
-  saveProjects(kept);
-  return true;
+  return editRegistry(() => {
+    const projects = listProjects();
+    const kept = projects.filter(p => !sameProject(p, root));
+    if (kept.length === projects.length) return false;
+    saveProjects(kept);
+    return true;
+  });
 }
 
 /**

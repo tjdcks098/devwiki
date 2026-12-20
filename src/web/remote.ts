@@ -216,9 +216,12 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
       const until = Date.now() + START_TIMEOUT_MS;
       while (!tunnelDone && Date.now() < until) {
         if ((await probe(port, 500)).kind === 'project') {
-          live.set(project.root, { port, serve, tunnel });
-          serve.on('close', () => drop(project.root));
-          tunnel.on('close', () => drop(project.root));
+          const conn = { port, serve, tunnel };
+          live.set(project.root, conn);
+          // 끝난 연결이 그 뒤에 새로 연 같은 원격의 연결을 끊지 않게, 자기 연결일 때만 정리한다
+          const dropMine = () => live.get(project.root) === conn && drop(project.root);
+          serve.on('close', dropMine);
+          tunnel.on('close', dropMine);
           onChange();
           return { url: `http://127.0.0.1:${port}/` };
         }
@@ -234,32 +237,44 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
     throw new DevWikiError('app.noFreePort', { port: first, min: GUI_PORT_MIN, max: GUI_PORT_MAX });
   };
 
+  const openOnce = async (project: RegisteredProject): Promise<{ url: string }> => {
+    const existing = live.get(project.root);
+    if (existing && (await probe(existing.port, 500)).kind === 'project') return { url: `http://127.0.0.1:${existing.port}/` };
+    drop(project.root);
+    let info = project.remote;
+    if (!info) throw new DevWikiError('remote.notRemote', { root: project.root });
+    const refresh = async (): Promise<RemoteInfo> => {
+      const found = await probeRemote(info!.host, info!.path);
+      if (!found.node || !found.cli || !found.version) throw new DevWikiError('remote.noDevwiki', { host: info!.host, install: remoteInstallCommand(local.version) });
+      return registerRemote({ ...info!, node: found.node, nodeVersion: found.nodeVersion, cli: found.cli, version: found.version }).remote!;
+    };
+    // 판이 다르면 그 사이 원격을 올렸을 수 있어 한 번 다시 찾는다(목록이 보이는 판도 맞춘다)
+    if (info.version !== local.version) info = await refresh();
+    let started = await start(project, info);
+    // 저장한 경로로 실행하지 못하면(원격에서 node·devwiki를 옮김) 한 번 다시 찾아 띄운다
+    if ('failed' in started) {
+      const again = await refresh();
+      if (again.node !== info.node || again.cli !== info.cli) started = await start(project, again);
+    }
+    if ('failed' in started) {
+      // 판이 다르면 옛 판이 이 판의 serve 옵션(--hub-url 등)을 모를 수 있다: 같은 판 설치를 안내한다
+      if (info.version !== local.version) throw new DevWikiError('remote.versionMismatch', { remote: info.version, local: local.version, install: remoteInstallCommand(local.version), detail: started.failed });
+      throw new DevWikiError('remote.startFailed', { host: info.host, detail: started.failed });
+    }
+    return started;
+  };
+
+  // 같은 원격을 동시에 여는 요청(더블클릭·두 탭)은 진행 중인 열기 하나를 함께 기다린다.
+  // 따로 열면 serve·터널이 둘 생기고, 앞 연결이 끝날 때 뒤 연결을 지웠다
+  const opening = new Map<string, Promise<{ url: string }>>();
+
   return {
-    async open(project) {
-      const existing = live.get(project.root);
-      if (existing && (await probe(existing.port, 500)).kind === 'project') return { url: `http://127.0.0.1:${existing.port}/` };
-      drop(project.root);
-      let info = project.remote;
-      if (!info) throw new DevWikiError('remote.notRemote', { root: project.root });
-      const refresh = async (): Promise<RemoteInfo> => {
-        const found = await probeRemote(info!.host, info!.path);
-        if (!found.node || !found.cli || !found.version) throw new DevWikiError('remote.noDevwiki', { host: info!.host, install: remoteInstallCommand(local.version) });
-        return registerRemote({ ...info!, node: found.node, nodeVersion: found.nodeVersion, cli: found.cli, version: found.version }).remote!;
-      };
-      // 판이 다르면 그 사이 원격을 올렸을 수 있어 한 번 다시 찾는다(목록이 보이는 판도 맞춘다)
-      if (info.version !== local.version) info = await refresh();
-      let started = await start(project, info);
-      // 저장한 경로로 실행하지 못하면(원격에서 node·devwiki를 옮김) 한 번 다시 찾아 띄운다
-      if ('failed' in started) {
-        const again = await refresh();
-        if (again.node !== info.node || again.cli !== info.cli) started = await start(project, again);
-      }
-      if ('failed' in started) {
-        // 판이 다르면 옛 판이 이 판의 serve 옵션(--hub-url 등)을 모를 수 있다: 같은 판 설치를 안내한다
-        if (info.version !== local.version) throw new DevWikiError('remote.versionMismatch', { remote: info.version, local: local.version, install: remoteInstallCommand(local.version), detail: started.failed });
-        throw new DevWikiError('remote.startFailed', { host: info.host, detail: started.failed });
-      }
-      return started;
+    open(project) {
+      const pending = opening.get(project.root);
+      if (pending) return pending;
+      const p = openOnce(project).finally(() => opening.delete(project.root));
+      opening.set(project.root, p);
+      return p;
     },
     port: root => live.get(root)?.port,
     close: drop,

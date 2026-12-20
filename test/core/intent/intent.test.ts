@@ -81,6 +81,12 @@ test('잘못된 입력은 오류로 막는다', () => {
   };
   assert.equal(code(() => writeIntentDoc(wiki, { type: 'memo' as never, title: 'x' })), 'intent.badType');
   assert.equal(code(() => writeIntentDoc(wiki, { type: 'note', title: '  ' })), 'intent.titleRequired');
+  assert.equal(code(() => writeIntentDoc(wiki, { type: 'note', title: '\n\t' })), 'intent.titleRequired');
+  // 제목의 줄바꿈은 한 칸으로 접는다: 머리(# 제목)가 본문으로 갈라지지 않게
+  const lined = writeIntentDoc(wiki, { type: 'note', title: '한 줄\n---\nstatus: accepted', body: '본문' });
+  const text = readFileSync(join(wiki.root, lined.path), 'utf8');
+  assert.match(text, /^# 한 줄 --- status: accepted\n\n본문/m);
+  assert.doesNotMatch(text.slice(text.indexOf('# ')), /^---$/m);
   assert.equal(code(() => writeIntentDoc(wiki, { type: 'spec', title: 'x', covers: [42] })), 'intent.badCover');
   assert.equal(code(() => writeIntentDoc(wiki, { type: 'decision', title: 'x', supersedes: 'DEC-404' })), 'intent.notFound');
   writeIntentDoc(wiki, { type: 'vision', title: '비전' });
@@ -374,4 +380,18 @@ test('코드 이름 검색: 심볼은 이름이 검색어로 시작하는 것부
   const two = searchCodeNames(wiki, 'auth', 2);
   assert.deepEqual(two.map(h => h.symbol === null), [false, true], '심볼이 많아도 파일 자리를 남긴다');
   assert.deepEqual(searchCodeNames(wiki, '%_'), [], 'LIKE 기호는 글자 그대로');
+});
+
+test('지문이 같은 동기화는 캐시 머리(문서 수·경고)만 읽어 전체 동기화와 같은 결과를 내고, 캐시가 깨졌으면 문서를 다시 읽는다', async () => {
+  const { wiki } = setupFixtureWiki();
+  writeIntentDoc(wiki, { type: 'decision', title: 'Tokens are checked', body: 'Every call.', covers: ['src/auth/**'] });
+  // 머리가 틀린 문서: 경고가 캐시에 담긴다
+  writeFileSync(join(wiki.paths.proposals, 'broken.md'), 'no frontmatter\n');
+  const full = (await refreshWiki(wiki)).intent;
+  assert.ok(full.warnings.length > 0);
+  const fromHead = (await refreshWiki(wiki)).intent;
+  assert.deepEqual(fromHead, full);
+  wiki.db.run("UPDATE meta SET value = 'not json' WHERE key = 'intent_cache'");
+  assert.deepEqual((await refreshWiki(wiki)).intent, full, '깨진 캐시는 없는 것으로 보고 문서를 다시 읽는다');
+  assert.ok(JSON.parse(wiki.db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'intent_cache'")!.value).docs.length > 0, '캐시를 다시 쓴다');
 });

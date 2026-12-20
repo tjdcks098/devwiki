@@ -77,6 +77,14 @@ async function main(): Promise<void> {
   } catch (e) {
     logRawError(root, input.hook_event_name, e);
     output = {};
+    // 옛 판이라 실패했으면 알림만이라도 남긴다. 알림을 만들다 실패해도 빈 출력이다 (DEC-023)
+    try {
+      const api: Api = await import('../core/api.ts');
+      const notice = wiki ? api.olderVersionNotice(wiki) : api.olderVersionNoticeAt(root);
+      if (notice) output = withNotice(input.hook_event_name ?? '', {}, notice);
+    } catch {
+      output = {};
+    }
   } finally {
     wiki?.close();
   }

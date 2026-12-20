@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { readParsed } from '../fsx.ts';
 import { maxSerial, serialId } from '../ids.ts';
 import { toRepoRelative, type WikiPaths } from '../paths.ts';
 import { checkPageSize } from '../wiki/size.ts';
@@ -62,7 +63,7 @@ export function loadDocs(paths: WikiPaths): LoadedDocs {
   let unreadable = 0;
   for (const file of files) {
     const rel = toRepoRelative(paths.root, file);
-    const result = parseIntentDoc(rel, readFileSync(file, 'utf8'));
+    const result = readParsed(file, 'intentDoc', text => parseIntentDoc(rel, text));
     warnings.push(...result.warnings);
     if (!result.doc) {
       unreadable++;

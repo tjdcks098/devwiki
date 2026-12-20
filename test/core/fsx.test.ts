@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { DevWikiError } from '../../src/core/errors.ts';
-import { LOCK_STALE_MS, LOCK_WAIT_MS, updateFile, writeFileAtomic } from '../../src/core/fsx.ts';
+import { LOCK_STALE_MS, LOCK_WAIT_MS, readParsed, updateFile, writeFileAtomic } from '../../src/core/fsx.ts';
 import { tempDir } from '../helpers.ts';
 
 const FSX = pathToFileURL(join(import.meta.dirname, '../../src/core/fsx.ts')).href;
@@ -65,4 +65,44 @@ test('같은 프로세스에서 겹쳐 부르면 다시 잡지 않고, 오류가
     throw new Error('boom');
   }), /boom/);
   assert.ok(!existsSync(`${file}.lock`));
+});
+
+test('readParsed는 크기·수정 시각이 같으면 다시 읽지 않고 사본을 주며, 잠금 안에서는 늘 디스크에서 읽고 글자가 같을 때만 parse를 건너뛴다', () => {
+  const dir = tempDir();
+  const file = join(dir, 'state.yaml');
+  writeFileSync(file, 'a');
+  let parsed = 0;
+  const read = () => readParsed(file, 'test', text => (parsed++, { text, list: [1] }));
+  const first = read();
+  first.list.push(2);
+  assert.deepEqual(read(), { text: 'a', list: [1] }, '돌려준 값을 고쳐도 기억한 값은 그대로다');
+  assert.equal(parsed, 1);
+  writeFileSync(file, 'bb');
+  assert.equal(read().text, 'bb', '크기가 바뀌면 다시 읽는다');
+  const later = new Date(Date.now() + 10_000);
+  writeFileSync(file, 'cc');
+  utimesSync(file, later, later);
+  assert.equal(read().text, 'cc', '크기가 같아도 수정 시각이 바뀌면 다시 읽는다');
+  const before = parsed;
+  updateFile(file, () => read());
+  assert.equal(parsed, before, '잠금 안에서도 디스크에서 읽은 글자가 기억한 것과 같으면 다시 parse하지 않는다');
+  writeFileSync(file, 'dd');
+  utimesSync(file, later, later);
+  assert.equal(read().text, 'cc', '잠금 밖에서는 크기·수정 시각이 같으면 기억을 쓴다');
+  assert.equal(updateFile(file, () => read()).text, 'dd', '잠금 안에서는 크기·수정 시각이 같아도 디스크에서 읽는다');
+  assert.equal(parsed, before + 1);
+  assert.throws(() => readParsed(file, 'bad', () => { throw new Error('boom'); }), /boom/);
+  assert.throws(() => readParsed(file, 'bad', () => { throw new Error('again'); }), /again/, '던진 결과는 기억하지 않는다');
+});
+
+test('readParsed: 같은 프로세스가 writeFileAtomic으로 쓰면 크기·수정 시각이 같아도 새로 읽는다', () => {
+  const dir = tempDir();
+  const file = join(dir, 'same.yaml');
+  writeFileSync(file, 'aa');
+  const fixed = new Date(Date.now() - 60_000);
+  utimesSync(file, fixed, fixed);
+  assert.equal(readParsed(file, 'test', t => t), 'aa');
+  writeFileAtomic(file, 'bb');
+  utimesSync(file, fixed, fixed);
+  assert.equal(readParsed(file, 'test', t => t), 'bb');
 });

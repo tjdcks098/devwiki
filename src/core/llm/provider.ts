@@ -1,7 +1,6 @@
 // LLM 제공자 (MS-003): 심볼 설명 작업 글을 보내고 심볼별 설명을 받는다.
 // 제공자마다 모듈 하나를 두고, 어떤 제공자가 있는지는 이 파일의 목록 한 곳만 본다 (언어 모듈과 같은 방식, DEC-057).
 // 제공자 SDK는 선택 의존성이라 실행기가 돌 때만 불러온다. 실행기를 쓰지 않는 설치에는 영향이 없다.
-import { z } from 'zod';
 import type { Config } from '../config/index.ts';
 import { DevWikiError } from '../errors.ts';
 import { CLAUDE_DEFAULT_MODEL, claudeProvider } from './claude.ts';
@@ -62,11 +61,17 @@ export interface LlmProvider {
  * 제공자가 돌려줄 모양. 심볼 이름을 키로 하는 객체 대신 목록으로 받는다:
  * 키가 정해지지 않은 객체는 구조화 출력 스키마로 묶기 어렵다
  */
-export const ExplainOutput = z.object({
-  explanations: z.array(z.object({ symbol: z.string(), text: z.string() })),
-});
+const ExplainOutput = (z: typeof import('zod').z) =>
+  z.object({
+    explanations: z.array(z.object({ symbol: z.string(), text: z.string() })),
+  });
 
-export const toExplanations = (out: z.infer<typeof ExplainOutput>): Record<string, string> =>
+let explainOutput: Promise<ReturnType<typeof ExplainOutput>> | undefined;
+
+/** 출력 스키마. zod는 실행기가 LLM을 부를 때만 불러온다: 정적 import면 hook·CLI 프로세스마다 50ms쯤 더 든다 */
+export const explainOutputSchema = () => (explainOutput ??= import('zod').then(m => ExplainOutput(m.z)));
+
+export const toExplanations = (out: { explanations: readonly { symbol: string; text: string }[] }): Record<string, string> =>
   Object.fromEntries(out.explanations.map(e => [e.symbol, e.text]));
 
 /** 설정이 고른 제공자. none이면 실행하지 않는다. SDK는 처음 부를 때 불러온다 */

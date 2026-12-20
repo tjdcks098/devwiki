@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, readGuiAccessLog, refreshWiki, resolveStaleLinks, runTasks, writeIntentDoc, writeTerm, writeWikiReport } from '../../src/core/api.ts';
-import { accessKind, isLoggedRequest, isLoopbackHost, isSameOrigin, startServer, type ServeOptions } from '../../src/web/server.ts';
+import { accessKind, staticFile, tokenMatches, isLoggedRequest, isLoopbackHost, isSameOrigin, startServer, type ServeOptions } from '../../src/web/server.ts';
 import { runCli, setupFixtureWiki } from '../helpers.ts';
 
 interface Res {
@@ -635,4 +635,18 @@ test('코드 확인을 시작하고 끝낼 때 열린 화면에 알리고(SSE sc
   await waitFor('{"running":true}', mark);
   await waitFor('{"running":false}', events.indexOf('{"running":true}', mark));
   assert.equal((await call(port, 'GET', '/api/code?path=src%2Fmany')).status, 200, '확인이 끝나면 새 색인');
+});
+
+test('정적 파일: 폴더와 깨진 퍼센트 인코딩은 없는 파일로 본다 (500이 아니라 404)', () => {
+  assert.equal(staticFile('/assets'), undefined);
+  assert.equal(staticFile('/%E0%A4%A'), undefined);
+  assert.equal(staticFile('/..%5c..%5cpackage.json'), undefined);
+});
+
+test('쓰기 토큰은 같은 길이·같은 값일 때만 맞고, 없거나 여러 개면 틀린다', () => {
+  assert.equal(tokenMatches('abc123', 'abc123'), true);
+  assert.equal(tokenMatches('abc124', 'abc123'), false);
+  assert.equal(tokenMatches('abc', 'abc123'), false);
+  assert.equal(tokenMatches(undefined, 'abc123'), false);
+  assert.equal(tokenMatches(['abc123', 'abc123'], 'abc123'), false);
 });

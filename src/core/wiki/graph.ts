@@ -26,9 +26,10 @@ export interface WikiGraph {
 
 export function wikiGraph(db: Db): WikiGraph {
   const nodes = db.all<GraphNode & { parent: string | null }>(
-    `SELECT d.id, d.title, d.type, d.status, d.parent,
-            (SELECT count(*) FROM links l WHERE l.doc_id = d.id AND l.state = 'stale') AS stale
+    // stale 수는 문서별로 한 번에 센다. 문서마다 세는 하위 쿼리는 state 색인을 타 stale 연결 전체를 문서 수만큼 훑었다
+    `SELECT d.id, d.title, d.type, d.status, d.parent, coalesce(s.n, 0) AS stale
      FROM intent_docs d
+     LEFT JOIN (SELECT doc_id, count(*) AS n FROM links WHERE state = 'stale' GROUP BY doc_id) s ON s.doc_id = d.id
      WHERE d.type IN (${GRAPH_TYPES.map(t => `'${t}'`).join(', ')}) AND d.status IN ('accepted', 'open', 'proposed')
      ORDER BY d.id`,
   );

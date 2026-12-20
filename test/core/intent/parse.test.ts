@@ -80,3 +80,11 @@ test('nextId는 같은 종류의 최대 번호 다음을 준다', () => {
   assert.equal(nextId('decision', [d('DEC-001'), d('DEC-009'), d('GOAL-020')]), 'DEC-010');
   assert.equal(nextId('vision', []), 'VISION');
 });
+
+test('파일 앞에 BOM이 있어도 frontmatter를 읽고, 고쳐 쓸 때 BOM은 빠진다', () => {
+  const text = '\uFEFF---\r\nid: DEC-001\r\ntype: decision\r\nstatus: accepted\r\ntitle: BOM\r\n---\r\n\r\n본문\r\n';
+  const { doc, warnings } = parseIntentDoc('d.md', text);
+  assert.equal(doc?.id, 'DEC-001');
+  assert.deepEqual(warnings.filter(w => w.key === 'intent.warn.noFrontmatter'), []);
+  assert.ok(updateFrontmatter(text, { status: 'superseded' }).startsWith('---\n'));
+});

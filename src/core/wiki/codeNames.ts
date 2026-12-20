@@ -1,6 +1,7 @@
 // 문서 본문 백틱의 코드 이름이 지금 코드에 있는지 본다.
 // 색인 심볼만 보면 필드·enum 값·모듈 경로·설정 키처럼 색인이 담지 않는 진짜 이름이 모두 "없음"이 되어,
 // 정말 없는 이름(지어낸 이름·옛 이름)이 그 속에 묻힌다. 그래서 색인 → 코드 글자 → 구조(타입 정의 범위·모듈 파일) 순으로 찾는다.
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
@@ -69,27 +70,77 @@ export function codeNameChecker(db: Db, root: string): CodeNameChecker {
   };
 }
 
-interface Loaded {
+/** 색인과 코드 글자에서 만든 것. 색인의 코드 파일(경로·해시)이 그대로면 다시 만들지 않는다 */
+interface CodeTexts {
   qualified: Set<string>;
   byName: Map<string, Sym[]>;
   codeFiles: string[];
   texts: Map<string, string>;
   chains: Set<string>;
+  /** 색인의 코드 파일을 모두 읽었는지 (읽기 실패가 없었는지) */
+  complete: boolean;
+}
+
+interface Loaded extends CodeTexts {
   baseNames: Set<string>;
 }
 
+/**
+ * 코드 글자를 기억해 둘 수 있는 크기. 문서 경고는 GUI의 개요·현황·할 일마다 돌아, 매번 코드 파일을 모두 다시 읽으면
+ * 파일 250개 저장소에서도 150ms가 들었다. 넘는 저장소는 오래 떠 있는 GUI 서버가 코드를 통째로 들고 있지 않게 매번 읽는다
+ */
+const CODE_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const codeCache = new WeakMap<Db, { key: string; code: CodeTexts }>();
+const readFailures = new WeakSet<Db>();
+
+/** 지난번 물은 뒤 코드 파일을 못 읽은 적이 있으면 true를 돌려주고 기록을 지운다. 문서 경고 기억이 그 결과를 기억하지 않게 쓴다 */
+export function takeCodeReadFailure(db: Db): boolean {
+  return readFailures.delete(db);
+}
+
 function load(db: Db, root: string): Loaded {
+  const rows = db.all<{ path: string; hash: string }>("SELECT path, hash FROM files WHERE parse_status IN ('ok', 'partial') ORDER BY path");
+  // 심볼은 파일 내용(해시)과 추출 규칙 판으로 정해진다
+  const version = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'extractor_version'")?.value ?? '';
+  const key = createHash('sha1').update(version).update(rows.map(r => `${r.path}\0${r.hash}`).join('\n')).digest('hex');
+  const cached = codeCache.get(db);
+  const code = cached?.key === key ? cached.code : loadCode(db, root, rows.map(r => r.path));
+  if (!code.complete) {
+    // 잠긴 파일처럼 잠깐 못 읽은 파일의 이름이 "코드에 없는 이름"으로 굳지 않게 기억하지 않는다
+    readFailures.add(db);
+    codeCache.delete(db);
+  } else if (cached?.key !== key) {
+    let bytes = 0;
+    for (const t of code.texts.values()) bytes += t.length;
+    if (bytes <= CODE_CACHE_MAX_BYTES) codeCache.set(db, { key, code });
+    else codeCache.delete(db);
+  }
+  // 파일 이름: 색인한 파일과, 색인 밖이지만 위키가 다루는 파일(.devwiki/ 아래, 루트 바로 아래). 문서가 바뀌면 달라져 매번 본다
+  const baseNames = new Set(db.all<{ path: string }>('SELECT path FROM files').map(r => r.path.slice(r.path.lastIndexOf('/') + 1)));
+  for (const dir of [root, join(root, '.devwiki')]) {
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { recursive: dir !== root }) as string[]) baseNames.add(entry.replace(/\\/g, '/').split('/').pop()!);
+  }
+  return { ...code, baseNames };
+}
+
+function loadCode(db: Db, root: string, codeFiles: string[]): CodeTexts {
   const syms = db.all<Sym>('SELECT file, name, qualified_name, kind, start_line, end_line FROM symbols');
   const qualified = new Set(syms.map(s => s.qualified_name));
   const byName = new Map<string, Sym[]>();
-  for (const s of syms) byName.set(s.name, [...(byName.get(s.name) ?? []), s]);
-  const allFiles = db.all<{ path: string }>('SELECT path FROM files').map(r => r.path);
-  const codeFiles = db.all<{ path: string }>("SELECT path FROM files WHERE parse_status IN ('ok', 'partial') ORDER BY path").map(r => r.path);
+  for (const s of syms) {
+    const list = byName.get(s.name);
+    if (list) list.push(s);
+    else byName.set(s.name, [s]);
+  }
   const texts = new Map<string, string>();
   // 코드에 나오는 이름 사슬(a::b::c, a.b.c)의 모든 이어진 부분. 사슬 단위로 비교해 `Kind::breed`가 `FlockKind::breed`에 맞지 않는다
   const chains = new Set<string>();
+  // 파일마다 경로 전체를 따라가지 않게 폴더의 실제 경로를 이 한 번 동안 기억한다 (색인 갱신과 같은 방식, DEC-136)
+  const dirs = new Map<string, string>();
+  let complete = true;
   for (const path of codeFiles) {
-    const text = readCodeText(root, path);
+    const text = readCodeText(root, path, dirs, () => (complete = false));
     if (text === null) continue;
     texts.set(path, text);
     for (const m of text.matchAll(CHAIN)) {
@@ -97,13 +148,7 @@ function load(db: Db, root: string): Loaded {
       for (let i = 0; i < parts.length; i += 2) for (let j = i; j < parts.length; j += 2) chains.add(parts.slice(i, j + 1).join(''));
     }
   }
-  // 파일 이름: 색인한 파일과, 색인 밖이지만 위키가 다루는 파일(.devwiki/ 아래, 루트 바로 아래)
-  const baseNames = new Set(allFiles.map(p => p.slice(p.lastIndexOf('/') + 1)));
-  for (const dir of [root, join(root, '.devwiki')]) {
-    if (!existsSync(dir)) continue;
-    for (const entry of readdirSync(dir, { recursive: dir !== root }) as string[]) baseNames.add(entry.replace(/\\/g, '/').split('/').pop()!);
-  }
-  return { qualified, byName, codeFiles, texts, chains, baseNames };
+  return { qualified, byName, codeFiles, texts, chains, complete };
 }
 
 const hasWord = (text: string, word: string) => new RegExp(`(?<![A-Za-z0-9_])${word}(?![A-Za-z0-9_])`).test(text);

@@ -41,6 +41,10 @@ const NONE: PushAction = { kind: 'none' };
 export const NOTICE_ITEMS_MAX = 20;
 
 /** 목록을 NOTICE_ITEMS_MAX개로 자르고 남은 수를 덧붙인다 */
+/** 알림 한 줄에 싣는 요청 글자 수. 요청은 사용자 메시지 전문이라 길 수 있다 */
+const LINE_MAX = 200;
+const clipLine = (text: string) => (text.length > LINE_MAX ? `${text.slice(0, LINE_MAX)}…` : text);
+
 function capped(t: Translate, items: string[]): string[] {
   if (items.length <= NOTICE_ITEMS_MAX) return items;
   return [...items.slice(0, NOTICE_ITEMS_MAX), t('cli.andMore', { count: items.length - NOTICE_ITEMS_MAX })];
@@ -61,13 +65,21 @@ function withSession<T>(ctx: PushContext, fn: (state: SessionState) => T): T {
 }
 
 /**
+ * 세션 시작 시각을 처음 한 번 적는다. 응답 끝의 "이번 세션에 받은 요청" 확인이 이 시각을 기준으로 한다.
+ * 세션 시작의 색인 갱신보다 먼저 부른다: 갱신이 시간 초과·잠금 실패로 끝나도 그 세션의 요청 확인이 꺼지지 않게
+ */
+export function markSessionStarted(ctx: PushContext): void {
+  withSession(ctx, state => {
+    state.startedAt ??= ctx.now.toISOString();
+  });
+}
+
+/**
  * 세션 시작: 시작 시각을 기록하고 brief를 주입한다. brief가 비어 있으면(승인된 문서 없음) 주입하지 않는다.
  * resume·compact로 다시 불려도 처음 시작 시각을 유지한다 (그 사이에 받은 요청도 이번 세션의 것이다).
  */
 export function onSessionStart(ctx: PushContext, brief: { text: string; docIds: string[] }): PushAction {
-  withSession(ctx, state => {
-    state.startedAt ??= ctx.now.toISOString();
-  });
+  markSessionStarted(ctx);
   if (brief.docIds.length === 0) return decide(ctx, 'session_start', NONE);
   return decide(ctx, 'session_start', { kind: 'inject', text: brief.text }, { docs: brief.docIds.length });
 }
@@ -95,7 +107,7 @@ const REPORT_REQUEST = /보고서|리포트|\breports?\b/i;
 
 /** 파일을 읽었을 때: 걸린 결정을 붙인다. 같은 내용은 세션당 한 번만. */
 const contextFor = (ctx: PushContext, file: string) =>
-  renderFileContext(ctx.db, ctx.t, [file], { reconfirmDays: ctx.reconfirmDays, now: ctx.now, glossary: loadGlossary(ctx.paths.glossary) });
+  renderFileContext(ctx.db, ctx.t, [file], { reconfirmDays: ctx.reconfirmDays, now: ctx.now, glossary: loadGlossary(ctx.paths.glossary, ctx.db) });
 
 export function onRead(ctx: PushContext, file: string): PushAction {
   const context = contextFor(ctx, file);
@@ -200,6 +212,16 @@ export function onFilesChanged(ctx: PushContext, files: readonly string[], via: 
   });
 }
 
+/**
+ * 코드 편집으로 문서 본문이 백틱으로 가리키던 코드 이름이 사라졌을 때. 이름은 편집 전에 있던 것만 보므로
+ * 같은 이름을 다시 알리지 않는다(다음 편집 때는 이미 없는 이름이다)
+ */
+export function onCodeNamesRemoved(ctx: PushContext, items: readonly { docId: string; title: string; name: string }[]): PushAction {
+  if (!items.length) return NONE;
+  const text = ctx.t('push.removedCodeNames', { items: capped(ctx.t, items.map(i => `- ${i.docId} (${i.title}): \`${i.name}\``)).join('\n') });
+  return decide(ctx, 'code_names_removed', { kind: 'notice', text }, { docs: [...new Set(items.map(i => i.docId))] });
+}
+
 /** 의도 문서를 직접 고쳤을 때: 그 문서의 경고(틀린 상수 이름 등)를 알린다. 막지 않는다. 경고가 없으면 기록하지 않는다 */
 /** 용어 안내에 싣는 코드 이름 수 (wiki_propose 응답과 같음) */
 export const UNTERMED_MAX = 10;
@@ -270,7 +292,7 @@ export function onStop(ctx: PushContext, stopActive: boolean): PushAction {
     }
     if (requests.length) {
       if (lines.length) lines.push('');
-      lines.push(ctx.t('push.stopRequests', { count: requests.length }), ...requests.map(r => `- ${r.id} ${r.text}`), ctx.t('push.stopRequestsAsk'));
+      lines.push(ctx.t('push.stopRequests', { count: requests.length }), ...capped(ctx.t, requests.map(r => `- ${r.id} ${clipLine(r.text)}`)), ctx.t('push.stopRequestsAsk'));
     }
     const linked = docsCovering(ctx.db, changed);
     const stale = staleLinksFor(ctx.db, changed);

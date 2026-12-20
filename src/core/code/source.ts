@@ -1,6 +1,6 @@
 // 코드 화면의 소스 보기 (GUI). 인덱스에 있는 파일과 추적 해제 폴더 안의 파일만, 저장소 안의 실제 파일만 읽는다.
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { lstat, lstatSync, readdirSync, readFileSync, realpathSync, statSync, type Stats } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import { langOf } from './lang.ts';
@@ -26,43 +26,121 @@ const realRoots = new Map<string, string>();
  * 바뀐 폴더를 놓치지 않게 한다
  */
 export function realInside(root: string, path: string, dirs?: Map<string, string>): string | null {
+  return resolveInside(root, path, dirs)?.real ?? null;
+}
+
+/**
+ * realInside를 통과한 파일의 stat. 없거나 저장소 밖이면 null이다.
+ * dirs를 주면 realInside가 이미 한 lstat을 그대로 쓴다: 파일 자체가 링크가 아니면 lstat과 stat은 같다(중간 폴더의 링크는 둘 다 따라간다).
+ * 색인 갱신이 파일마다 stat을 한 번 더 하지 않게 한다
+ */
+export function statInside(root: string, path: string, dirs?: Map<string, string>, lstatted?: Stats): Stats | null {
+  const inside = resolveInside(root, path, dirs, lstatted);
+  if (!inside) return null;
   try {
-    let realRoot = realRoots.get(root);
-    if (realRoot === undefined) {
-      realRoot = realpathSync(root);
-      realRoots.set(root, realRoot);
-    }
-    // 드라이브 루트(D:\)는 이미 구분자로 끝난다
-    const prefix = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
-    const abs = resolve(realRoot, path);
-    // 실제 경로를 찾기 전에 글자로 먼저 본다. UNC(\\host\share) 같은 바깥 경로를 realpath가 네트워크로 찾아가
-    // 인증 정보를 보내거나 수십 초 멈추지 않게 하기 위해서다. Windows 경로는 대소문자를 가리지 않는다
-    if (!(sep === '\\' ? abs.toLowerCase().startsWith(prefix.toLowerCase()) : abs.startsWith(prefix))) return null;
-    if (dirs && !lstatSync(abs).isSymbolicLink()) {
-      const dir = dirname(abs);
-      let realDir = dirs.get(dir);
-      if (realDir === undefined) {
-        realDir = realpathSync(dir);
-        dirs.set(dir, realDir);
-      }
-      const real = join(realDir, basename(abs));
-      return real.startsWith(prefix) ? real : null;
-    }
-    const real = realpathSync(abs);
-    return real.startsWith(prefix) ? real : null;
+    return inside.lstat ?? statSync(inside.real);
   } catch {
     return null;
   }
 }
 
-/** 저장소를 훑는 계산(쓰인 곳·의존 관계)이 파일 하나를 읽을 때. 너무 크거나 인덱스 뒤에 지워졌으면 null이고 그 파일은 건너뛴다 */
-export function readCodeText(root: string, path: string): string | null {
-  const abs = realInside(root, path);
+/** 루트의 실제 경로에 구분자를 붙인 것. 저장소 안 경로는 모두 이것으로 시작한다 */
+function realPrefix(root: string): string {
+  let realRoot = realRoots.get(root);
+  if (realRoot === undefined) {
+    realRoot = realpathSync(root);
+    realRoots.set(root, realRoot);
+  }
+  // 드라이브 루트(D:\)는 이미 구분자로 끝난다
+  return realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+}
+
+/** 루트의 실제 경로 아래로 글자로 먼저 본 절대 경로. 밖이면 null이다 */
+function insideAbs(root: string, path: string): { abs: string; prefix: string } | null {
+  const prefix = realPrefix(root);
+  const abs = resolve(prefix, path);
+  // 실제 경로를 찾기 전에 글자로 먼저 본다. UNC(\\host\share) 같은 바깥 경로를 realpath가 네트워크로 찾아가
+  // 인증 정보를 보내거나 수십 초 멈추지 않게 하기 위해서다. Windows 경로는 대소문자를 가리지 않는다
+  return (sep === '\\' ? abs.toLowerCase().startsWith(prefix.toLowerCase()) : abs.startsWith(prefix)) ? { abs, prefix } : null;
+}
+
+/**
+ * 파일들의 lstat을 libuv 스레드에서 함께 구한다. 실패한 파일은 빠진다(그 파일은 statInside가 지금처럼 직접 본다).
+ * 색인 전체 확인이 git 파일 목록을 기다리는 동안 지난번 색인한 파일들을 미리 stat해, 파일 5000개 저장소에서 40ms쯤 겹친다.
+ * 결과는 statInside의 lstatted로 넘긴다: 저장소 밖 판정·폴더 실제 경로·링크 따라가기는 그때 그대로 한다
+ */
+export async function lstatInsideAll(root: string, paths: Iterable<string>): Promise<Map<string, Stats>> {
+  const out = new Map<string, Stats>();
+  let prefix: string;
+  try {
+    prefix = realPrefix(root);
+  } catch {
+    return out;
+  }
+  // 파일 수천 개마다 resolve를 돌리면 그것만 30ms라, 저장소 기준 상대 경로(색인 경로)는 접두에 이어 붙인다.
+  // ..·절대 경로처럼 붙여서는 안 되는 경로는 미리 보지 않는다(statInside가 직접 본다).
+  // 약속(promise) 판 lstat은 부를 때마다 드는 값이 커 5000개면 그것만 20ms라 콜백 판을 쓴다
+  let pending = 1;
+  let done!: () => void;
+  const finished = new Promise<void>(r => (done = r));
+  const settle = () => void (--pending === 0 && done());
+  for (const path of paths) {
+    if (!path || isAbsolute(path) || path.includes('\\') || /(^|\/)\.\.?(\/|$)/.test(path)) continue;
+    pending++;
+    lstat(prefix + path, (err, s) => {
+      if (!err) out.set(path, s);
+      settle();
+    });
+  }
+  settle();
+  await finished;
+  return out;
+}
+
+/**
+ * 루트 아래 폴더의 실제 경로. 위 폴더의 실제 경로에 이름을 붙이고, 그 폴더 자신이 링크일 때만 realpath로 따라간다.
+ * realpathSync는 부를 때마다 드라이브부터 경로 조각마다 lstat해, 깊은 곳의 저장소에서 폴더 수십 개에 20ms쯤 들었다.
+ * 루트와 그 위는 realpathSync로 구한다. 답은 dirs에 기억한다 (realpathSync(dir)와 같은 글자)
+ */
+function realDirOf(dir: string, prefix: string, dirs: Map<string, string>): string {
+  let real = dirs.get(dir);
+  if (real !== undefined) return real;
+  const parent = dirname(dir);
+  if (dir.length < prefix.length || parent === dir) real = realpathSync(dir);
+  else real = lstatSync(dir).isSymbolicLink() ? realpathSync(dir) : join(realDirOf(parent, prefix, dirs), basename(dir));
+  dirs.set(dir, real);
+  return real;
+}
+
+function resolveInside(root: string, path: string, dirs?: Map<string, string>, lstatted?: Stats): { real: string; lstat?: Stats } | null {
+  try {
+    const inside = insideAbs(root, path);
+    if (!inside) return null;
+    const { abs, prefix } = inside;
+    const lstat = dirs ? (lstatted ?? lstatSync(abs)) : undefined;
+    if (lstat && !lstat.isSymbolicLink()) {
+      const real = join(realDirOf(dirname(abs), prefix, dirs!), basename(abs));
+      return real.startsWith(prefix) ? { real, lstat } : null;
+    }
+    const real = realpathSync(abs);
+    return real.startsWith(prefix) ? { real } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 저장소를 훑는 계산(쓰인 곳·의존 관계)이 파일 하나를 읽을 때. 너무 크거나 인덱스 뒤에 지워졌으면 null이고 그 파일은 건너뛴다.
+ * dirs는 realInside와 같다: 파일 여럿을 한 번에 훑을 때 폴더 실제 경로를 기억할 곳
+ */
+export function readCodeText(root: string, path: string, dirs?: Map<string, string>, onReadError?: () => void): string | null {
+  const abs = realInside(root, path, dirs);
   if (abs === null) return null;
   try {
     if (statSync(abs).size > SOURCE_MAX_BYTES) return null;
     return readFileSync(abs, 'utf8');
   } catch {
+    onReadError?.();
     return null;
   }
 }

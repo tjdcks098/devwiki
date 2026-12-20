@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Language, Parser, type Tree } from 'web-tree-sitter';
+import type { Tree } from 'web-tree-sitter';
 import { DevWikiError } from '../errors.ts';
+import { loadTreeSitter } from './treesitter.ts';
 import type { ParseLang } from './lang.ts';
 import { parsedLanguages } from './languages/index.ts';
 
@@ -58,8 +59,9 @@ async function load(): Promise<Parsers> {
   for (const file of Object.values(GRAMMAR_FILES)) {
     if (!existsSync(GRAMMAR_DIR + file)) throw new DevWikiError('code.grammarsMissing', { dir: GRAMMAR_DIR });
   }
+  const { Language, Parser } = await loadTreeSitter();
   await Parser.init();
-  const parsers = {} as Record<ParseLang, Parser>;
+  const parsers = {} as Record<ParseLang, InstanceType<typeof Parser>>;
   for (const [lang, file] of Object.entries(GRAMMAR_FILES) as [ParseLang, string][]) {
     const parser = new Parser();
     parser.setLanguage(await Language.load(GRAMMAR_DIR + file));

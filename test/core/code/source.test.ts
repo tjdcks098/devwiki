@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -112,4 +112,31 @@ test('UNC·다른 드라이브 경로는 실제 경로를 찾기 전에 글자�
 test('드라이브 루트도 저장소 루트로 쓸 수 있다', { skip: process.platform !== 'win32' && 'Windows 전용' }, () => {
   const drive = process.env.SystemDrive ?? 'C:';
   assert.notEqual(realInside(`${drive}\\`, 'Windows'), null);
+});
+
+test('전체 확인이 미리 stat한 색인 파일도 링크 판정을 그대로 한다: 색인 뒤 밖을 가리키게 바뀐 폴더·파일은 색인에서 빠진다', async t => {
+  const { root, wiki } = setup();
+  const outside = mkdtempSync(join(tmpdir(), 'devwiki-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'inner.ts'), 'export function leakedInnerFn() {}\n');
+  writeFileSync(join(outside, 'secret.ts'), 'export function leakedSecretFn() {}\n');
+  mkdirSync(join(root, 'src/ext'));
+  writeFileSync(join(root, 'src/ext/inner.ts'), 'export function innerFn() {}\n');
+  writeFileSync(join(root, 'src/swap.ts'), 'export function swapFn() {}\n');
+  await updateCodeIndex(wiki);
+  assert.ok(wiki.db.get('SELECT 1 AS x FROM files WHERE path = ?', 'src/ext/inner.ts'));
+  rmSync(join(root, 'src/ext'), { recursive: true });
+  rmSync(join(root, 'src/swap.ts'));
+  try {
+    symlinkSync(outside, join(root, 'src/ext'), 'junction');
+    symlinkSync(join(outside, 'secret.ts'), join(root, 'src/swap.ts'), 'file');
+  } catch {
+    t.skip('이 환경은 링크를 만들 수 없다');
+    return;
+  }
+  // 색인 목록이 아니라 디스크를 훑게 git 저장소가 아닌 채로 두고, 같은 경로가 미리 stat 대상(지난번 색인 파일)이 되게 한다
+  await updateCodeIndex(wiki);
+  assert.equal(wiki.db.get('SELECT 1 AS x FROM files WHERE path = ?', 'src/ext/inner.ts'), undefined);
+  assert.equal(wiki.db.get('SELECT 1 AS x FROM files WHERE path = ?', 'src/swap.ts'), undefined);
+  assert.equal(wiki.db.get("SELECT 1 AS x FROM symbols WHERE name IN ('leakedInnerFn', 'leakedSecretFn')"), undefined);
 });

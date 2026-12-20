@@ -165,3 +165,9 @@ test('색인에서 뺀 경로는 지워진 것이 아니다: 본문 연결은 �
     again.close();
   }
 });
+
+test('주제 목차는 ID 번호를 수로 견주어 늘어놓는다 (TOPIC-9 < TOPIC-10 < TOPIC-1000)', () => {
+  const ids = ['TOPIC-1000', 'TOPIC-10', 'TOPIC-009', 'TOPIC-9', 'TOPIC-2', 'REF-1'];
+  const order = topicTree(ids.map(id => ({ id, title: id, parent: null }))).map(n => n.id);
+  assert.deepEqual(order, ['REF-1', 'TOPIC-2', 'TOPIC-009', 'TOPIC-9', 'TOPIC-10', 'TOPIC-1000']);
+});

@@ -97,7 +97,7 @@ export function loadReport(paths: WikiPaths, id: string): Report {
  * MCP 서버는 세션 ID를 모르므로 이렇게 찾는다. 같은 저장소에서 두 세션이 동시에 보고서를 요청하면 섞일 수 있다(허용하는 한계).
  */
 export function writeReport(paths: WikiPaths, input: ReportInput, now: Date): Report {
-  const title = input.title.trim();
+  const title = input.title.replace(/\s+/g, ' ').trim();
   if (!title) throw new DevWikiError('workReport.titleRequired');
   if (Buffer.byteLength(input.html, 'utf8') > REPORT_MAX_BYTES) throw new DevWikiError('workReport.tooLarge', { max: REPORT_MAX_BYTES });
   const id = serialId('RPT', maxSerial('RPT', readAll(paths).map(r => r.id)) + 1);

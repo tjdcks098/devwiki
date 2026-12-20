@@ -13,7 +13,9 @@ export type Translate = (key: MessageKey, params?: MessageParams) => string;
 const catalogs: Record<Lang, Record<MessageKey, string>> = { en, ko };
 
 export function detectSystemLang(): Lang {
-  const locale = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase();
+  // navigator.language도 ICU 기본 로캘(OS 언어)이지만 거의 공짜다. Intl.DateTimeFormat은 처음 만들 때 10ms쯤 들어
+  // 언어가 auto인 프로젝트의 hook 프로세스마다 그만큼 늦어진다. navigator를 끈 실행(--no-experimental-global-navigator)이면 예전 방법을 쓴다
+  const locale = (globalThis.navigator?.language ?? Intl.DateTimeFormat().resolvedOptions().locale).toLowerCase();
   return locale.startsWith('ko') ? 'ko' : 'en';
 }
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parse, stringify } from 'yaml';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
-import { updateFile, writeFileAtomic } from '../fsx.ts';
+import { readParsed, updateFile, writeFileAtomic } from '../fsx.ts';
 import { createTranslator, LANGS } from '../i18n/index.ts';
 import type { WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
@@ -89,8 +89,11 @@ const entryFor = (d: DocRow, at: string): ApprovalEntry => ({ hash: hashOf(d), a
 
 export function loadApprovals(file: string): Approvals {
   if (!existsSync(file)) return {};
-  const data = parse(readFileSync(file, 'utf8')) as unknown;
-  return data && typeof data === 'object' ? (data as Approvals) : {};
+  // 동기화마다 잠금 안에서 읽는다. 글자가 같으면 parse를 건너뛴다 (9KB에 6ms쯤 든다)
+  return readParsed(file, 'approvals', text => {
+    const data = parse(text) as unknown;
+    return data && typeof data === 'object' ? (data as Approvals) : {};
+  });
 }
 
 function saveApprovals(file: string, approvals: Approvals, header: string): void {

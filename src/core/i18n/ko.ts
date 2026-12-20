@@ -980,6 +980,7 @@ export const ko: Record<MessageKey, string> = {
   'context.topicsHint': '전문과 이 페이지가 정한 결정은 wiki_page(id)로 읽으세요. 코드를 바꿔 설명이 틀리게 되면 페이지 서술도 함께 고치세요.',
   'context.terms': '용어 (이 코드를 사용자에게 설명할 때 이 말을 쓰세요)',
   'push.driftNotice': 'DevWiki: 이 편집으로 다음 문서가 본문에서 값을 인용한 상수가 바뀌었습니다:\n{items}\n본문에 적은 값이 지금 코드와 맞는지 보고, 다르면 본문을 고치세요. 그다음 무엇을 확인·고쳤는지 note에 적어 wiki_resolve_stale을 부르세요. 사람은 그 기록을 나중에 확인합니다. 편집을 막지는 않습니다.',
+  'push.removedCodeNames': 'DevWiki: 이 편집으로 문서 본문이 가리키던 코드 이름이 지금 코드에서 사라졌습니다:\n{items}\n이름을 바꾼 것이면 코드 이름을 되돌리거나 문서를 새 이름으로 고치세요(승인된 문서는 직접 고치지 말고 사용자에게 알리세요). 지운 코드를 일부러 말하는 것이면 문서의 그 이름을 `old:이름`으로 표시하세요.',
   'push.docWarnings': 'DevWiki: 방금 쓴 문서({file})에 확인할 것이 있습니다:\n{items}',
   'push.untermed': 'DevWiki: 방금 쓴 문서({file})에 용어가 없는 코드 이름이 있습니다: {names}. GUI가 사람이 읽는 말로 보이도록 wiki_term으로 말과 정의를 등록하세요.',
   'push.topicStaleNotice': 'DevWiki: 이 편집으로 다음 주제 페이지의 설명이 코드와 어긋났을 수 있습니다:\n{items}\n설명이 맞으면 무엇을 확인했는지 note에 적어 wiki_resolve_stale을 부르고, 틀리면 그 페이지의 서술을 고치세요. 편집을 막지는 않습니다.',

@@ -2,8 +2,9 @@
 // AI는 문서 본문에 코드 이름(`Depot`)을 쓰고, GUI가 등록된 말(창고)로 바꿔 보인다. 원문에는 코드 이름 하나만 있으니
 // 같은 것을 다른 말로 부를 여지가 없다. 키가 코드 이름이라 한 코드에 말이 둘일 수도 없다.
 // 파일은 .devwiki/glossary.yaml 하나이고 AI는 wiki_term 도구로만 고친다(파일이 커져도 AI가 통째로 읽고 쓰지 않게).
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFileAtomic } from '../fsx.ts';
+import { readParsed, writeFileAtomic } from '../fsx.ts';
 import { parse, stringify } from 'yaml';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
@@ -47,12 +48,57 @@ function clean(entry: unknown): TermEntry | null {
   return { term: e['term'].trim(), def: e['def'].trim(), ...(aliases.length && { aliases }) };
 }
 
-/** 틀린 항목(말이 없음 등)은 빼고 읽는다. 사람이 손으로 고치다 틀려도 나머지는 보이게 */
-export function loadGlossary(file: string): Glossary {
+/**
+ * 틀린 항목(말이 없음 등)은 빼고 읽는다. 사람이 손으로 고치다 틀려도 나머지는 보이게.
+ * db를 주면, 색인 갱신이 적어 둔 사본(cacheGlossary)이 지금 파일 내용과 같을 때 YAML 대신 그 JSON을 읽는다
+ */
+export function loadGlossary(file: string, db?: Db): Glossary {
   if (!existsSync(file)) return {};
+  // 오래 떠 있는 GUI·MCP 서버가 요청마다 용어집(수십 KB)을 다시 파싱하지 않게 파일이 그대로면 기억한 값을 쓴다
+  return readParsed(file, 'glossary', text => (db && cachedGlossary(db, text)) || cleanGlossary(file, text));
+}
+
+// 색인에 둔 용어집 사본: 값은 "내용 sha1 + 줄바꿈 + 정리한 용어집 JSON"이다.
+// hook은 프로세스마다 처음 읽어 기억이 없고, 50KB YAML 파싱이 편집 전·읽기 hook의 절반(20ms쯤)을 차지했다. JSON은 1ms쯤이다.
+// 내용 해시로 맞춰 보므로 사본이 낡았으면 YAML을 읽을 뿐 틀린 값을 쓰지 않는다.
+// 머리에 사본 형식 판을 붙인다: 정리 규칙(clean)이 바뀌면 판을 올려, 다른 판 DevWiki가 같은 index.db에 둔 사본을 쓰지 않게 한다
+const CACHE_KEY = 'glossary_cache';
+const CACHE_FORMAT = 1;
+const contentHash = (text: string) => `${CACHE_FORMAT}:${createHash('sha1').update(text).digest('hex')}`;
+
+function cachedGlossary(db: Db, text: string): Glossary | undefined {
+  const row = db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', CACHE_KEY);
+  const head = `${contentHash(text)}\n`;
+  return row?.value.startsWith(head) ? (JSON.parse(row.value.slice(head.length)) as Glossary) : undefined;
+}
+
+/**
+ * 색인 갱신 끝에 용어집 사본을 지금 파일에 맞춘다. 내용이 그대로면 아무것도 쓰지 않는다.
+ * 파일이 없거나 YAML이 틀렸으면 사본을 지운다(읽는 쪽이 YAML을 읽어 같은 오류를 낸다)
+ */
+export function cacheGlossary(db: Db, file: string): void {
+  // 사본은 hook을 빠르게 하는 덤이다. 파일을 못 읽는 오류(잠김 등)로 색인 갱신 전체를 실패시키지 않고, 사본만 지운다
+  try {
+    if (!existsSync(file)) return dropGlossaryCache(db);
+    // 오래 떠 있는 프로세스는 파일이 그대로면 해시도 다시 구하지 않는다
+    const hash = readParsed(file, 'glossaryHash', contentHash);
+    if (db.get('SELECT 1 FROM meta WHERE key = ? AND substr(value, 1, ?) = ?', CACHE_KEY, hash.length + 1, `${hash}\n`)) return;
+    const text = readFileSync(file, 'utf8');
+    db.run('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', CACHE_KEY, `${contentHash(text)}\n${JSON.stringify(cleanGlossary(file, text))}`);
+  } catch {
+    dropGlossaryCache(db);
+  }
+}
+
+/** 사본이 있을 때만 지운다. 용어집이 없는 프로젝트에서 갱신마다 쓰기 잠금을 잡지 않게 */
+function dropGlossaryCache(db: Db): void {
+  if (db.get('SELECT 1 FROM meta WHERE key = ?', CACHE_KEY)) db.run('DELETE FROM meta WHERE key = ?', CACHE_KEY);
+}
+
+function cleanGlossary(file: string, text: string): Glossary {
   let data: unknown;
   try {
-    data = parse(readFileSync(file, 'utf8'));
+    data = parse(text);
   } catch (e) {
     throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
   }
@@ -109,6 +155,9 @@ export function removeTerm(glossary: Glossary, code: string): Glossary {
   return rest;
 }
 
+/** 구분자(::, .)가 있는 코드 이름은 완전한 이름으로 찾는다 */
+const QUALIFIED = /::|\./;
+
 /** 심볼 이름표: 완전한 이름과 마지막 이름으로 자리를 찾는다 */
 interface SymbolIndex {
   byQualified: Map<string, TermLocation[]>;
@@ -121,13 +170,27 @@ function pushTo<T>(map: Map<string, T[]>, key: string, value: T): void {
   else map.set(key, [value]);
 }
 
-function symbolIndex(db: Db, files?: readonly string[]): SymbolIndex {
-  const rows = files
-    ? db.all<{ file: string; name: string; qualified_name: string; start_line: number }>(
-        `SELECT file, name, qualified_name, start_line FROM symbols WHERE file IN (${files.map(() => '?').join(',')})`,
-        ...files,
-      )
-    : db.all<{ file: string; name: string; qualified_name: string; start_line: number }>('SELECT file, name, qualified_name, start_line FROM symbols');
+type SymRow = { file: string; name: string; qualified_name: string; start_line: number };
+
+/**
+ * 심볼 이름표. files를 주면 그 파일들의 심볼만, codes를 주면 그 코드 이름을 locate로 찾을 때 필요한 심볼만 담는다
+ * (마지막 이름이 같거나 완전한 이름이 같은 것). codes로 좁히면 큰 저장소에서 심볼 수만 개를 매번 객체로 만들지 않는다.
+ * 순서는 전체를 읽을 때와 같은 id 순이다
+ */
+function symbolIndex(db: Db, filter: { files: readonly string[] } | { codes: Iterable<string> }): SymbolIndex {
+  let rows: SymRow[];
+  if ('files' in filter) {
+    rows = db.all<SymRow>(`SELECT file, name, qualified_name, start_line FROM symbols WHERE file IN (${filter.files.map(() => '?').join(',')})`, ...filter.files);
+  } else {
+    const plain: string[] = [];
+    const qualified: string[] = [];
+    for (const code of filter.codes) (QUALIFIED.test(code) ? qualified : plain).push(code);
+    rows = db.all<SymRow>(
+      'SELECT file, name, qualified_name, start_line FROM symbols WHERE name IN (SELECT value FROM json_each(?)) OR qualified_name IN (SELECT value FROM json_each(?)) ORDER BY id',
+      JSON.stringify(plain),
+      JSON.stringify(qualified),
+    );
+  }
   const index: SymbolIndex = { byQualified: new Map(), byName: new Map() };
   for (const r of rows) {
     const loc = { path: r.file, symbol: r.qualified_name, line: r.start_line };
@@ -142,7 +205,7 @@ function symbolIndex(db: Db, files?: readonly string[]): SymbolIndex {
  * 본문의 `login`은 어느 타입의 login이든 가리킬 수 있어(화면도 그렇게 붙인다) 흔한 이름이면 여러 곳이 된다
  */
 function locate(index: SymbolIndex, code: string): TermLocation[] {
-  return (/::|\./.test(code) ? index.byQualified.get(code) : index.byName.get(code)) ?? [];
+  return (QUALIFIED.test(code) ? index.byQualified.get(code) : index.byName.get(code)) ?? [];
 }
 
 /**
@@ -151,7 +214,7 @@ function locate(index: SymbolIndex, code: string): TermLocation[] {
  *   생성된 사본 때문에 "여러 곳에 맞음" 경고가 나지 않게 한다. 생성물에만 있으면 그대로 둔다
  */
 export function termLocations(db: Db, glossary: Glossary, generated: readonly string[] = []): Map<string, TermLocation[]> {
-  const index = symbolIndex(db);
+  const index = symbolIndex(db, { codes: Object.keys(glossary) });
   return new Map(
     Object.keys(glossary).map(code => {
       const all = locate(index, code);
@@ -170,8 +233,12 @@ export function missingTerms(db: Db, glossary: Glossary): string[] {
 export function termsForFiles(db: Db, glossary: Glossary, files: readonly string[]): { code: string; entry: TermEntry }[] {
   const codes = Object.keys(glossary);
   if (!codes.length || !files.length) return [];
-  const index = symbolIndex(db, files);
-  return codes.filter(code => locate(index, code).length > 0).sort((a, b) => a.localeCompare(b)).map(code => ({ code, entry: glossary[code]! }));
+  const index = symbolIndex(db, { files });
+  // 코드 이름은 글자 순으로 둔다. localeCompare는 프로세스에서 처음 부를 때 ICU 정렬을 띄워 9ms쯤 들고, 이 함수는 편집 전·읽기 hook마다 돈다
+  return codes
+    .filter(code => locate(index, code).length > 0)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(code => ({ code, entry: glossary[code]! }));
 }
 
 /** 말이나 다른 말로 코드 이름을 찾는다 (대소문자·앞뒤 공백 무시) */
@@ -195,6 +262,6 @@ export function untermedNames(db: Db, glossary: Glossary, body: string): string[
     if (isCodeName(name) && !isConstant(name) && !hasTerm(glossary, name)) names.add(name);
   }
   if (!names.size) return [];
-  const index = symbolIndex(db);
+  const index = symbolIndex(db, { codes: names });
   return [...names].filter(n => locate(index, n).length > 0);
 }

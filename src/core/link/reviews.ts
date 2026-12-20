@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { writeFileAtomic } from '../fsx.ts';
+import { existsSync } from 'node:fs';
+import { readParsed, writeFileAtomic } from '../fsx.ts';
 import { parse, stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
 
@@ -21,12 +21,14 @@ export type Reviews = Record<string, Record<string, ReviewEntry>>;
 
 export function loadReviews(file: string): Reviews {
   if (!existsSync(file)) return {};
-  try {
-    const data = parse(readFileSync(file, 'utf8')) as unknown;
-    return data && typeof data === 'object' ? (data as Reviews) : {};
-  } catch (e) {
-    throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
-  }
+  return readParsed(file, 'reviews', text => {
+    try {
+      const data = parse(text) as unknown;
+      return data && typeof data === 'object' ? (data as Reviews) : {};
+    } catch (e) {
+      throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
+    }
+  });
 }
 
 /**

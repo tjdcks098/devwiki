@@ -14,7 +14,8 @@
 // 기본 지원 언어도 보충 쿼리(queries/<이름>.scm)를 tags.scm 뒤에 이어 붙여 package·namespace 선언과 @import 자리를 더할 수 있다.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Query, type Language, type Node, type QueryMatch } from 'web-tree-sitter';
+import type { Language, Node, Query, QueryMatch } from 'web-tree-sitter';
+import { treeSitter } from '../treesitter.ts';
 import { clip, sha1, type ExtractedSymbol, type SymbolKind } from '../extract.ts';
 import type { DepsSupport, ImportRef, LanguageModule } from './types.ts';
 
@@ -63,7 +64,7 @@ function compiled(key: string, path: () => string[], language: Language): Query 
   if (!query) {
     let source = sources.get(key);
     if (source === undefined) sources.set(key, (source = path().map(p => readFileSync(p, 'utf8')).join('\n')));
-    query = new Query(language, source);
+    query = new (treeSitter().Query)(language, source);
     byLanguage.set(language, query);
   }
   return query;

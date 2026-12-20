@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'n
 import { ensureLine, updateFile, writeFileAtomic } from './fsx.ts';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { readUserSettings, writeUserSettings } from './home.ts';
-import { indexStatus, indexUntrackedFolders, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
+import { diskCase, indexStatus, indexUntrackedFolders, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { readDiskPath, readSource, readUntrackedSource, type SourceFile } from './code/source.ts';
 import { findUsages, type UsageResult } from './code/usages.ts';
 import { findCalls, type CallResult } from './code/calls.ts';
@@ -17,9 +17,10 @@ import { effectiveModel, loadProvider, type ExplainRequest, type LlmModel, type 
 import { newerFormat } from './format.ts';
 import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
-import { loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type Glossary, type TermEntry, type TermLocation } from './glossary/glossary.ts';
-import { codeNameChecker } from './wiki/codeNames.ts';
+import { cacheGlossary, loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type Glossary, type TermEntry, type TermLocation } from './glossary/glossary.ts';
+import { bodyCodeNames, codeNameChecker } from './wiki/codeNames.ts';
 import { dirDeps, dirGraph, fileDeps, packageGraph, packageList, type DirDeps, type DirGraph, type FileDeps, type PackageGraph, type PackageList, type PackageView } from './code/deps.ts';
+import { loadPackages } from './code/packages.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
 import { codeActivity, fileBlame, lastCodeChanges, recentInDir, symbolChangesOfTexts, symbolHistory, workingLineChanges, workingSymbolCounts, type LineChanges, type SymbolCommit, symbolChanges, type SymbolChanges, type CodeActivity, type FileBlame, type LastCodeChange } from './code/history.ts';
@@ -33,15 +34,15 @@ import { migrate } from './db/schema.ts';
 import { DevWikiError } from './errors.ts';
 import { createTranslator, LANGS, resolveLang, type Lang, type LangSetting, type Translate } from './i18n/index.ts';
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
-import { aiResolutions, confirmResolutions, docWarnings, intentStatus, reopenResolutions, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
+import { aiResolutions, confirmResolutions, docWarnings, docWarningsFor, intentStatus, reopenResolutions, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
-import { brokenKeys, lastSeenHead, NOTICE_ITEMS_MAX, onAfterEdit, onCommits, onBeforeEdit, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
+import { brokenKeys, lastSeenHead, NOTICE_ITEMS_MAX, onAfterEdit, onCommits, markSessionStarted, onBeforeEdit, onCodeNamesRemoved, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
 import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
-import { gitChangedFiles, globEscape, isExcluded, listFiles, matchesPattern, untrackedFolderOf } from './code/files.ts';
+import { excludeFilter, gitChangedFiles, gitStatusAtAsync, gitTrackedFiles, globEscape, isExcluded, listFiles, matchesPattern, untrackedFolderOf } from './code/files.ts';
 import { broadCover, coverIssue, coversPath, targetHash, type BroadCover, type CoverIssue } from './link/links.ts';
 export {
   devwikiHome,
@@ -51,8 +52,10 @@ export {
   HUB_PORT,
   hubAccessLogFile,
   hubCli,
+  byRecentUse,
   isWikiRoot,
   listProjects,
+  markProjectUsed,
   portForKey,
   projectGuiPort,
   registerProject,
@@ -81,7 +84,7 @@ import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './
 import { watchWiki as watchWikiFiles } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
 import { activityFeed, decisionLog, docTimeline, frontmatterOf, rejectionOf, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
-import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, folderLinks, linksByFile, type CodeUntrackedView, docTable, git, pageExtras, recentPages, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, folderLinks, linksByFile, type CodeUntrackedView, docGitStatus, docTable, git, gitAsync, pageExtras, recentPagesStatus, recentPages, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
@@ -228,7 +231,9 @@ export async function refreshWiki(wiki: Wiki, options: UpdateOptions & { scanCod
   const code = deferred ? skippedCodeScan(wiki) : await updateCodeIndex(wiki, options);
   // 코드가 안 바뀌었으면, 의도 문서도 그대로일 때 동기화를 건너뛴다 (매 hook의 고정 비용을 줄이기 위해).
   const codeChanged = code.changed + code.removed > 0;
-  return { code, intent: syncIntent(intentCtx(wiki), options.now ?? new Date(), { codeChanged }) };
+  const intent = syncIntent(intentCtx(wiki), options.now ?? new Date(), { codeChanged });
+  cacheGlossary(wiki.db, wiki.paths.glossary);
+  return { code, intent };
 }
 
 /** 다시 확인할 범위 (GUI의 ↻): 코드 경로(폴더·파일, 빈 문자열은 루트) 하나나, 문서 하나가 연결한 코드 */
@@ -400,7 +405,7 @@ export function rejectLinkProposal(wiki: Wiki, id: string, reason: string, now =
 /** 승인이 필요한 종류는 제안으로, 나머지는 바로 기록한다. 기록 후 동기화한다. */
 /** 문서 하나의 경고 (형식·크기·본문 값 인용). 쓰는 시점에 AI에게 바로 알리는 데 쓴다 */
 function warningsFor(wiki: Wiki, docPath: string): DocWarning[] {
-  return docWarnings(wiki.db, wiki.root, loadDocs(wiki.paths)).filter(w => w.path === docPath);
+  return docWarningsFor(wiki.db, wiki.paths).filter(w => w.path === docPath);
 }
 
 export function writeIntentDoc(
@@ -624,6 +629,8 @@ export interface Todo {
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
 export async function getOverview(wiki: Wiki): Promise<Overview> {
+  // 문서 폴더의 git status(Windows에서 40ms쯤)는 색인 확인·아래 계산과 함께 돌게 먼저 띄운다
+  const docStatus = recentPagesStatus(wiki.root, wiki.db);
   await refreshWiki(wiki);
   const docs = docSummaries(wiki);
   const pick = (type: string, status: string) => docs.filter(d => d.type === type && d.status === status);
@@ -639,7 +646,6 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     requests: listRequests(wiki).filter(r => r.status === 'open'),
     warnings: status.warnings.length,
     topics: topicTreeOf(wiki.db),
-    recent: recentPages(wiki.root, wiki.db),
     topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
     aiUnconfirmed: aiResolutions(intentCtx(wiki), wiki.config.review.watch).length,
     edited: approvalChanges(approvalCtx(wiki)).length,
@@ -649,6 +655,7 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     health: healthOf(wiki),
     activity: activityFeed(wiki.paths, wiki.db, HOME_SHOWN),
     reports: listReports(wiki.paths).slice(0, HOME_SHOWN),
+    recent: recentPages(wiki.root, wiki.db, undefined, await docStatus),
   };
 }
 
@@ -666,10 +673,12 @@ export type RecentEvent =
  * 같은 날 안에서는 시각을 아는 페이지 변경을 먼저 둔다 (타임라인과 같은 규칙, DEC-039).
  */
 export async function getRecentFeed(wiki: Wiki, limit = 300): Promise<RecentEvent[]> {
+  const docStatus = recentPagesStatus(wiki.root, wiki.db);
   await refreshWiki(wiki);
-  const pages: RecentEvent[] = recentPages(wiki.root, wiki.db, limit).map(p => ({ kind: 'page', day: p.changedAt ? localDate(new Date(p.changedAt)) : '', at: p.changedAt, page: p }));
+  const feed = activityFeed(wiki.paths, wiki.db, limit);
+  const pages: RecentEvent[] = recentPages(wiki.root, wiki.db, limit, await docStatus).map(p => ({ kind: 'page', day: p.changedAt ? localDate(new Date(p.changedAt)) : '', at: p.changedAt, page: p }));
   const reports: RecentEvent[] = listReports(wiki.paths).map(r => ({ kind: 'report', day: localDate(new Date(r.createdAt)), at: r.createdAt, report: r }));
-  const events: RecentEvent[] = [...reports, ...pages, ...activityFeed(wiki.paths, wiki.db, limit)];
+  const events: RecentEvent[] = [...reports, ...pages, ...feed];
   // 같은 날 안에서는 시각을 아는 것(보고서·페이지 수정)을 먼저, 그 안에서는 최신 순
   const timed = (e: RecentEvent) => (e.kind === 'page' || e.kind === 'report' ? e.at : null);
   return events
@@ -685,8 +694,9 @@ export async function getRecentFeed(wiki: Wiki, limit = 300): Promise<RecentEven
 
 /** 문서 탭의 표 */
 export async function getDocTable(wiki: Wiki): Promise<DocRow[]> {
+  const docStatus = docGitStatus(wiki.root);
   await refreshWiki(wiki);
-  return docTable(wiki.root, wiki.db);
+  return docTable(wiki.root, wiki.db, await docStatus);
 }
 
 function healthOf(wiki: Wiki): Overview['health'] {
@@ -960,8 +970,9 @@ export function renderPackageList(list: PackageList, t: Translate): string {
 
 /** wiki_context_for 끝에 붙이는 한 줄: 파일들이 속한 패키지와 그 패키지가 쓰는·쓰이는 패키지. 패키지가 둘 이상일 때만 */
 function packageContext(wiki: Wiki, paths: readonly string[]): string | null {
+  // 패키지 하나인 저장소는 패키지 사이 연결(저장소 전체 import 풀이)을 구하지 않는다. 파일 문맥마다 5ms쯤 들었다
+  if (loadPackages(wiki.db).packages.length < 2) return null;
   const list = packageList(wiki.db);
-  if (list.packages.length < 2) return null;
   const deepest = (path: string) => list.packages.filter(p => !p.dir || path === p.dir || path.startsWith(`${p.dir}/`)).sort((a, b) => b.dir.length - a.dir.length)[0];
   const hits = [...new Map(paths.map(deepest).filter((p): p is PackageView => !!p).map(p => [p.key, p])).values()];
   if (!hits.length) return null;
@@ -1080,7 +1091,7 @@ export async function getSymbolCalls(wiki: Wiki, path: string, symbol: string): 
 /** 코드 화면의 호출 그래프: 심볼 하나를 부르는 심볼과 그 심볼이 부르는 심볼(한 단계). 노드에 용어집 말과 걸린 결정을 붙인다 */
 export async function getCallNeighbors(wiki: Wiki, path: string, symbol: string): Promise<CallNeighbors> {
   const docs = docsAt(wiki.db);
-  const glossary = loadGlossary(wiki.paths.glossary);
+  const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
   const terms = new Map<string, string>();
   for (const [code, locs] of termLocations(wiki.db, glossary, wiki.config.describe.exclude)) for (const l of locs) if (!terms.has(`${l.path}#${l.symbol}`)) terms.set(`${l.path}#${l.symbol}`, glossary[code]!.term);
   return callNeighbors(wiki.db, wiki.paths.root, await loadParsers(), path, symbol, { docs, term: (p, s) => terms.get(`${p}#${s}`) ?? null });
@@ -1094,7 +1105,7 @@ export async function getSymbolRefs(wiki: Wiki, input: string, options: ServeOpt
   if (options.refresh !== false) await refreshWiki(wiki);
   const hash = input.indexOf('#');
   const normalized = hash > 0 ? `${toRepoRelative(wiki.root, resolve(wiki.root, input.slice(0, hash).trim()))}#${input.slice(hash + 1).trim()}` : input;
-  const resolved = resolveRefTarget(wiki.db, normalized, loadGlossary(wiki.paths.glossary));
+  const resolved = resolveRefTarget(wiki.db, normalized, loadGlossary(wiki.paths.glossary, wiki.db));
   if ('candidates' in resolved) return renderCandidates(wiki.t, input, resolved.candidates);
   const { path, symbol } = resolved.target;
   const parsers = await loadParsers();
@@ -1113,12 +1124,12 @@ export function getSourceFile(wiki: Wiki, path: string): SourceFile {
 
 /** 문서 검색: 용어집의 말·다른 말로 찾으면 그 코드 이름을 쓴 문서도 찾는다 */
 export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): DocHit[] {
-  return searchDocs(wiki.db, query, limit, loadGlossary(wiki.paths.glossary));
+  return searchDocs(wiki.db, query, limit, loadGlossary(wiki.paths.glossary, wiki.db));
 }
 
 /** 용어집 검색 (GUI 검색창·wiki_search) */
 export function searchGlossaryTerms(wiki: Wiki, query: string, limit?: number): TermHit[] {
-  const glossary = loadGlossary(wiki.paths.glossary);
+  const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
   const hits = searchGlossary(glossary, query, limit);
   const locs = termLocations(wiki.db, Object.fromEntries(hits.map(h => [h.code, glossary[h.code]!])), wiki.config.describe.exclude);
   return hits.map(h => {
@@ -1149,7 +1160,7 @@ export interface ServeOptions {
 
 /** 용어집의 코드 이름 중 지금 코드에서 찾지 못한 것. 색인에 없어도 필드·enum 값·모듈 경로로 코드에 있으면 뺀다 */
 function termsNotInCode(wiki: Wiki): string[] {
-  const missing = missingTerms(wiki.db, loadGlossary(wiki.paths.glossary));
+  const missing = missingTerms(wiki.db, loadGlossary(wiki.paths.glossary, wiki.db));
   if (!missing.length) return [];
   const checker = codeNameChecker(wiki.db, wiki.root);
   return missing.filter(code => !checker.exists(code));
@@ -1167,7 +1178,8 @@ export function indexedDescribeExcludes(wiki: Wiki): { pattern: string; n: numbe
   if (!patterns.length) return [];
   const paths = wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path);
   return patterns
-    .map(pattern => ({ pattern, n: paths.filter(p => matchesPattern(p, pattern)).length }))
+    // 규칙마다 파일 수천 개를 대므로 폴더 답을 기억하는 판정기를 쓴다 (matchesPattern과 같은 답)
+    .map(pattern => ({ pattern, n: paths.filter(excludeFilter([pattern])).length }))
     .filter(x => x.n >= UNTRACK_HINT_FILES);
 }
 
@@ -1269,7 +1281,7 @@ export async function addTasks(wiki: Wiki, input: AddTasksInput, now = new Date(
       const targets = selectExplainTargets(wiki.db, loadExplanations(wiki.paths.explanations), wiki.lang, exclude, { path, auto: !pinned });
       fresh = [...targets].map(([file, symbols]) => ({ kind: 'explain' as const, path: file, symbols, source: input.source }));
     } else if (input.kind === 'alias') {
-      fresh = [{ kind: 'alias' as const, targets: selectAliasTargets(wiki.db, loadGlossary(wiki.paths.glossary), path), source: input.source }];
+      fresh = [{ kind: 'alias' as const, targets: selectAliasTargets(wiki.db, loadGlossary(wiki.paths.glossary, wiki.db), path), source: input.source }];
     } else {
       const parts = input.part ? [input.part] : bootstrapParts('all');
       fresh = parts.flatMap((part): Omit<Task, 'id' | 'created_at'>[] =>
@@ -1314,11 +1326,11 @@ export async function nextTaskFor(wiki: Wiki, kind?: TaskKind): Promise<{ task: 
   if (!task) return null;
   let text =
     task.kind === 'explain' ? renderExplainTask(wiki.db, wiki.root, wiki.t, task)
-    : task.kind === 'alias' ? renderAliasTask(wiki.db, loadGlossary(wiki.paths.glossary), wiki.t, task)
+    : task.kind === 'alias' ? renderAliasTask(wiki.db, loadGlossary(wiki.paths.glossary, wiki.db), wiki.t, task)
     : renderBootstrapTask(wiki.db, wiki.t, wiki.config.describe.exclude, task);
   if (task.kind === 'explain') {
     // AI 세션에는 작업 코드에 나온 용어만 붙인다: 용어집 전체는 세션 맥락을 크게 먹는다 (실행기는 전체를 캐시로 넣는다)
-    const glossary = loadGlossary(wiki.paths.glossary);
+    const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
     const codes = termsIn(glossary, text);
     if (codes.length) text += `\n\n${wiki.t('tasks.explain.terms', { terms: renderTerms(glossary, codes) })}`;
   }
@@ -1385,7 +1397,7 @@ function saveAliasResult(wiki: Wiki, tasks: readonly Task[], task: Task, submitt
 
 /** 대상 하나의 지금 별칭 (용어의 다른 말, 문서의 검색 별칭) */
 function currentAliases(wiki: Wiki, key: string): string[] {
-  if (key.startsWith(TERM_KEY)) return loadGlossary(wiki.paths.glossary)[key.slice(TERM_KEY.length)]?.aliases ?? [];
+  if (key.startsWith(TERM_KEY)) return loadGlossary(wiki.paths.glossary, wiki.db)[key.slice(TERM_KEY.length)]?.aliases ?? [];
   const row = wiki.db.get<{ aliases: string | null }>('SELECT aliases FROM intent_docs WHERE id = ?', key.slice(DOC_KEY.length));
   return row?.aliases ? (JSON.parse(row.aliases) as string[]) : [];
 }
@@ -1399,7 +1411,7 @@ function applyAliases(wiki: Wiki, entries: ReadonlyMap<string, readonly string[]
   const terms = [...entries].filter(([key, added]) => key.startsWith(TERM_KEY) && added.length);
   if (terms.length) {
     updateFile(wiki.paths.glossary, () => {
-      let glossary = loadGlossary(wiki.paths.glossary);
+      let glossary = loadGlossary(wiki.paths.glossary, wiki.db);
       let dirty = false;
       for (const [key, added] of terms) {
         const code = key.slice(TERM_KEY.length);
@@ -1445,7 +1457,7 @@ export async function suggestAliases(wiki: Wiki, target: string, options: { prov
   const provider = options.provider ?? loadProvider(wiki.config.llm);
   const release = acquireRunLock(wiki.paths.runLock);
   try {
-    const glossary = loadGlossary(wiki.paths.glossary);
+    const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
     const key = selectAliasTargets(wiki.db, glossary, target)[0]!;
     const task: Task = { id: 'GUI', kind: 'alias', targets: [key], source: 'gui', created_at: now.toISOString() };
     const before = currentAliases(wiki, key).length;
@@ -1491,7 +1503,7 @@ export interface RunEstimate {
 export async function estimateRun(wiki: Wiki, now = new Date()): Promise<RunEstimate> {
   await refreshWiki(wiki);
   const tasks = loadTasks(wiki.paths.tasks);
-  const glossary = loadGlossary(wiki.paths.glossary);
+  const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
   const before = pendingExplain(tasks).reduce((n, x) => n + taskItems(x), 0);
   enqueue(tasks, staleExplainInputs(wiki, 'cli'), now);
   const pending = pendingRun(tasks);
@@ -1562,7 +1574,7 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
       res.usage.cacheWrite += u.cacheWrite ?? 0;
     };
     // 실행 중에는 같은 용어집을 쓴다: 작업마다 참고 자료가 같아야 캐시가 맞는다
-    const glossary = loadGlossary(wiki.paths.glossary);
+    const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
     const save = (id: string, explanations: Record<string, string>) =>
       updateFile(wiki.paths.tasks, () => {
         const tasks = loadTasks(wiki.paths.tasks);
@@ -1664,6 +1676,15 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
 export function olderVersionNotice(wiki: Wiki): string | null {
   const newer = newerFormat(wiki.paths.dir);
   return newer ? wiki.t('wiki.olderVersionNotice', newer) : null;
+}
+
+/**
+ * 위키를 열지 못했거나 처리 중 실패했을 때의 옛 판 알림. 더 새 판이 색인을 올렸거나(db.tooNew) 문서를 고쳤으면(wiki.olderVersion)
+ * 옛 판 hook은 실패로 끝나는데, 그때도 AI가 다시 시작을 안내하도록 알린다 (DEC-114). 언어는 시스템 언어를 쓴다
+ */
+export function olderVersionNoticeAt(root: string): string | null {
+  const newer = newerFormat(wikiPaths(root).dir);
+  return newer ? createTranslator(resolveLang('auto'))('wiki.olderVersionNotice', newer) : null;
 }
 
 /** 키를 보관하는 제공자. 지금은 Claude 하나다 (실행기가 꺼져 있어도 키를 넣고 확인할 수 있다) */
@@ -1893,7 +1914,7 @@ export interface GlossaryItem extends TermEntry {
 }
 
 export function getGlossary(wiki: Wiki): GlossaryItem[] {
-  const glossary = loadGlossary(wiki.paths.glossary);
+  const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
   const locs = termLocations(wiki.db, glossary, wiki.config.describe.exclude);
   // count: 맞는 심볼 자리 전체 수. 0이면 코드를 못 찾는 용어, 구분자 없는 이름이 여럿이면 흔한 이름이다
   return Object.entries(glossary).map(([code, e]) => ({ code, ...e, count: locs.get(code)?.length ?? 0, locations: (locs.get(code) ?? []).slice(0, 5) }));
@@ -1935,7 +1956,7 @@ export function writeTerms(wiki: Wiki, inputs: readonly TermInput[]): { saved: T
   const failed: { code: string; error: DevWikiError }[] = [];
   const applied: (TermInput & { code: string })[] = [];
   const next = updateFile(wiki.paths.glossary, () => {
-    let glossary = loadGlossary(wiki.paths.glossary);
+    let glossary = loadGlossary(wiki.paths.glossary, wiki.db);
     for (const input of inputs) {
       const code = input.code.trim();
       try {
@@ -1974,7 +1995,7 @@ export function setTermAliases(wiki: Wiki, code: string, aliases: readonly unkno
   const name = code.trim();
   const list = cleanAliases(aliases);
   updateFile(wiki.paths.glossary, () => {
-    const glossary = loadGlossary(wiki.paths.glossary);
+    const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
     if (!Object.hasOwn(glossary, name)) throw new DevWikiError('glossary.notFound', { code: name });
     const { aliases: _old, ...rest } = glossary[name]!;
     saveGlossary(wiki.paths.glossary, setTerm(glossary, name, { ...rest, ...(list.length && { aliases: list }) }), wiki.t('glossary.header'));
@@ -1984,7 +2005,7 @@ export function setTermAliases(wiki: Wiki, code: string, aliases: readonly unkno
 
 /** 문서 본문의 코드 이름 중 색인에 있는데 용어가 없는 것 (wiki_propose가 AI에게 등록을 권한다) */
 export function untermedCodeNames(wiki: Wiki, body: string): string[] {
-  return untermedNames(wiki.db, loadGlossary(wiki.paths.glossary), body);
+  return untermedNames(wiki.db, loadGlossary(wiki.paths.glossary, wiki.db), body);
 }
 
 /** 세션 시작 brief. 갱신 → 렌더링 → 사용 기록. */
@@ -1999,7 +2020,7 @@ export async function getBrief(wiki: Wiki, options: ServeOptions): Promise<Brief
 export async function getFileContext(wiki: Wiki, paths: readonly string[], options: ServeOptions): Promise<FileContext> {
   const rel = paths.map(p => toRepoRelative(wiki.root, resolve(wiki.root, p)));
   if (options.refresh !== false) await refreshWiki(wiki, { paths: rel });
-  const context = renderFileContext(wiki.db, wiki.t, rel, { reconfirmDays: wiki.config.lifecycle.reconfirmDays, glossary: loadGlossary(wiki.paths.glossary) });
+  const context = renderFileContext(wiki.db, wiki.t, rel, { reconfirmDays: wiki.config.lifecycle.reconfirmDays, glossary: loadGlossary(wiki.paths.glossary, wiki.db) });
   logUsage(wiki.paths.usageLog, { type: 'context', source: options.source, files: rel, docs: context.docIds });
   // 편집 전 주입(push)에는 넣지 않는다: 편집마다 토큰을 쓰고, 패키지 경계는 결정처럼 지킬 규칙이 아니다
   const pkg = packageContext(wiki, rel);
@@ -2087,24 +2108,36 @@ const pushCtx = (wiki: Wiki, sessionId: string, now: Date): PushContext => ({
  * Claude Code는 Windows에서 역슬래시 절대 경로를 넘긴다 (P0 실측).
  */
 function projectFile(wiki: Wiki, path: string): string | undefined {
-  const rel = toRepoRelative(wiki.root, resolve(wiki.root, path));
+  const raw = toRepoRelative(wiki.root, resolve(wiki.root, path));
   // '/'로 시작하면 다른 드라이브·UNC(\\host\share) 경로다
-  if (!rel || rel.startsWith('../') || rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) return undefined;
+  if (!raw || raw.startsWith('../') || raw.startsWith('/') || /^[A-Za-z]:/.test(raw)) return undefined;
+  const rel = storedCase(wiki, raw);
   if (isExcluded(rel, indexExclude(wiki)) && untrackedFolderOf(indexUntrackedFolders(wiki.db), rel) === undefined) return undefined;
   return rel;
 }
 
-export async function pushSessionStart(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
-  pruneSessions(wiki.paths, now);
-  await refreshWiki(wiki, { now });
-  const ctx = pushCtx(wiki, sessionId, now);
-  // 커밋 알림의 기준점: 세션을 시작할 때의 HEAD (첫 셸 명령의 커밋도 잡게)
-  onCommits(ctx, gitHead(wiki), () => []);
-  return onSessionStart(ctx, renderBriefFor(wiki));
+/** 대소문자를 가리지 않는 파일 시스템(Windows·macOS) */
+const CASE_INSENSITIVE_FS = process.platform === 'win32' || process.platform === 'darwin';
+
+/**
+ * 경로를 색인(없으면 디스크)의 대소문자 표기로 맞춘다. Windows·macOS에서는 `SRC/a.ts`로도 `src/a.ts`를 고칠 수 있는데,
+ * 연결 판정은 글자 그대로 비교해 편집 전 결정 차단·편집 뒤 알림이 통째로 빠졌다. 대소문자를 가리는 파일 시스템에서는 다른 파일이라 그대로 둔다
+ */
+function storedCase(wiki: Wiki, rel: string): string {
+  if (!CASE_INSENSITIVE_FS || wiki.db.get('SELECT 1 FROM files WHERE path = ?', rel)) return rel;
+  const hits = wiki.db.all<{ path: string }>('SELECT path FROM files WHERE lower(path) = lower(?)', rel);
+  return hits.length === 1 ? hits[0]!.path : diskCase(wiki.root, rel);
 }
 
-function gitHead(wiki: Wiki): string | undefined {
-  return git(wiki.root, ['rev-parse', 'HEAD'])?.trim() || undefined;
+export async function pushSessionStart(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
+  // 커밋 알림의 기준점: 세션을 시작할 때의 HEAD (첫 셸 명령의 커밋도 잡게). 색인 확인과 함께 띄워 git을 따로 기다리지 않는다
+  const head = gitAsync(wiki.root, ['rev-parse', 'HEAD']).then(out => out?.trim() || undefined);
+  pruneSessions(wiki.paths, now);
+  const ctx = pushCtx(wiki, sessionId, now);
+  markSessionStarted(ctx);
+  await refreshWiki(wiki, { now });
+  onCommits(ctx, await head, () => []);
+  return onSessionStart(ctx, renderBriefFor(wiki));
 }
 
 /** from 이후(그 커밋 제외), since 시각 이후에 만든 커밋. 브랜치만 옮긴 경우는 예전 커밋이라 빠진다 */
@@ -2152,12 +2185,17 @@ export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string,
   const file = projectFile(wiki, path);
   if (!file) {
     // 의도 문서(.devwiki/docs)를 고친 경우 등: 코드 인덱스 대상은 아니지만 문서 동기화는 필요하다.
+    // 위키 폴더 밖(프로젝트 밖의 임시 파일, dist/ 같은 제외 경로)은 문서와 관계없어 동기화하지 않는다
+    const rel = toRepoRelative(wiki.root, resolve(wiki.root, path));
+    if (!rel.toLowerCase().startsWith('.devwiki/')) return { kind: 'none' };
     syncIntentDocs(wiki, now);
-    return docEditNotices(wiki, pushCtx(wiki, sessionId, now), [toRepoRelative(wiki.root, resolve(wiki.root, path))]);
+    return docEditNotices(wiki, pushCtx(wiki, sessionId, now), [rel]);
   }
   const brokenBefore = brokenKeys(wiki.db);
+  const namesBefore = symbolNames(wiki, [file]);
   await refreshWiki(wiki, { paths: [file], now });
-  return onAfterEdit(pushCtx(wiki, sessionId, now), file, brokenBefore);
+  const ctx = pushCtx(wiki, sessionId, now);
+  return combineNotices(onAfterEdit(ctx, file, brokenBefore), removedNameNotices(wiki, ctx, namesBefore, [file]));
 }
 
 /**
@@ -2169,18 +2207,53 @@ export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Da
   const ctx = pushCtx(wiki, sessionId, now);
   // 같은 셸 명령 안에서 고치고 커밋한 파일은 status에 없다. 지난번 본 HEAD 이후 새 커밋이 바꾼 파일도 바뀐 파일로 친다.
   // 색인 비교에 맡기지 않는 이유: post-commit hook의 update가 먼저 색인을 갱신하면 바뀐 것으로 잡히지 않는다
-  const head = gitHead(wiki);
+  // status와 HEAD를 git 한 번으로 받고, 추적 파일 목록(ls-files)과 루트 접두는 그 git과 함께 띄운다.
+  // 셸 명령마다 도는 hook의 고정 비용이라, 차례로 부르면 Windows에서 git 셋이 100ms를 넘는다
+  const [repo, tracked] = await Promise.all([gitStatusAtAsync(wiki.root), gitTrackedFiles(wiki.root)]);
+  const head = repo?.head;
   const seen = lastSeenHead(ctx);
   const committed = head && seen && seen.head !== head ? committedFilesSince(wiki, seen.head, seen.at).flatMap(p => projectFile(wiki, p) ?? []) : [];
-  const status = gitChangedFiles(wiki.root, wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path));
+  const status = repo && gitChangedFiles(wiki.root, wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path), repo.entries, tracked);
   const candidates = status ? [...new Set([...status, ...committed])] : undefined;
   const brokenBefore = brokenKeys(wiki.db);
   // 스크립트·sed로 고친 의도 문서도 Edit로 고친 것과 같이 알린다. 문서는 코드 색인 밖이라 색인의 문서 해시로 바뀐 것을 찾는다
   const docsBefore = docHashes(wiki);
-  const { code } = await refreshWiki(wiki, candidates ? { paths: candidates, now } : { now });
+  const namesBefore = symbolNames(wiki, candidates);
+  const { code } = await refreshWiki(wiki, candidates ? { paths: candidates, gitNames: true, now } : { now });
   const changed = onFilesChanged(ctx, [...new Set([...code.changedPaths, ...code.removedPaths, ...committed])], 'shell', brokenBefore);
   const docs = docEditNotices(wiki, ctx, [...docHashes(wiki)].filter(([path, hash]) => docsBefore.get(path) !== hash).map(([path]) => path));
-  return [docs, onCommits(ctx, head, (from, since) => commitsSince(wiki, from, since))].reduce(combineNotices, changed);
+  const names = removedNameNotices(wiki, ctx, namesBefore, candidates);
+  return [names, docs, onCommits(ctx, head, (from, since) => commitsSince(wiki, from, since))].reduce(combineNotices, changed);
+}
+
+/** 파일들(없으면 전체)의 심볼 이름과 한정 이름. 코드 갱신 전후를 비교해 사라진 이름을 찾는다 */
+function symbolNames(wiki: Wiki, files?: readonly string[]): Set<string> {
+  const rows = files
+    ? wiki.db.all<{ name: string; qualified_name: string }>('SELECT name, qualified_name FROM symbols WHERE file IN (SELECT value FROM json_each(?))', JSON.stringify(files))
+    : wiki.db.all<{ name: string; qualified_name: string }>('SELECT name, qualified_name FROM symbols');
+  return new Set(rows.flatMap(r => [r.name, r.qualified_name]));
+}
+
+/**
+ * 코드 편집으로 사라진 심볼 이름을 쓰는 문서 본문을 알린다. 연결(covers) 없이 본문 백틱으로만 가리킨 이름은
+ * stale·끊김으로 잡히지 않아, 이름을 바꾼 AI가 모른 채 넘어가고 문서 경고로만 남았다.
+ * 사라진 이름이 없으면(대부분의 편집) 문서를 읽지 않는다. 다른 곳에 같은 이름이 있으면 알리지 않는다
+ */
+function removedNameNotices(wiki: Wiki, ctx: PushContext, before: ReadonlySet<string>, files?: readonly string[]): PushAction {
+  if (!before.size) return { kind: 'none' };
+  const after = symbolNames(wiki, files);
+  const gone = new Set([...before].filter(n => !after.has(n)));
+  if (!gone.size) return { kind: 'none' };
+  const checker = codeNameChecker(wiki.db, wiki.root);
+  const items: { docId: string; title: string; name: string }[] = [];
+  for (const d of wiki.db.all<{ id: string; title: string | null; status: string; body: string }>('SELECT id, title, status, body FROM intent_docs ORDER BY id')) {
+    if (ENDED_STATUSES.includes(d.status as DocStatus)) continue;
+    for (const name of bodyCodeNames(d.body)) {
+      if (!gone.has(name) && !gone.has(name.split(/::|\./).at(-1)!)) continue;
+      if (!checker.exists(name)) items.push({ docId: d.id, title: d.title ?? d.id, name });
+    }
+  }
+  return onCodeNamesRemoved(ctx, items);
 }
 
 /** 색인에 담긴 의도 문서의 경로 → 파일 해시 */

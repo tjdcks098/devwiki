@@ -13,7 +13,7 @@ DevWiki는 바이브코딩에서 AI가 프로젝트의 방향을 잃지 않게 �
 ## 세 층
 
 - **의도 문서**: `.devwiki/docs/`(승인된 것)와 `.devwiki/proposals/`(제안)의 Markdown이 원본이다. 비전·목표·비목표·결정·스펙·용어·메모, 그리고 이 페이지 같은 주제 페이지와 자료. → [[의도 문서와 승인]]
-- **용어집**: 코드 이름 → 사람이 읽는 말·정의를 `.devwiki/glossary.yaml`에 담는다(커밋한다). 문서 본문은 코드 이름을 백틱으로 쓰고 GUI가 말로 바꿔 보인다. AI는 `wiki_term`으로만 고친다([[DEC-086]], `src/core/glossary/glossary.ts`).
+- **용어집**: 코드 이름 → 사람이 읽는 말·정의를 `.devwiki/glossary.yaml`에 담는다(커밋한다). 문서 본문은 코드 이름을 백틱으로 쓰고 GUI가 말로 바꿔 보인다. AI는 `wiki_term`으로만 고친다([[DEC-086]], `src/core/glossary/glossary.ts`). 색인 갱신은 정리한 용어집을 내용 해시와 함께 색인에 사본으로 적고(`cacheGlossary`), 편집 전·읽기 hook은 해시가 맞을 때만 YAML 대신 그것을 읽는다.
 - **AI 작업 큐와 설명**: 초기 적재·심볼 쉬운 말 설명 작업은 `.devwiki/tasks.yaml`(커밋하지 않음)에 쌓이고, AI가 쓴 설명은 `.devwiki/explanations.yaml`에 `경로#심볼 → {text, hash}`로 담는다(커밋한다). 해시가 지금 코드와 다르면 낡은 설명이다([[DEC-108]] 제안, `src/core/tasks/`). 설명 작업은 AI 세션이나 실행기가 처리한다. 실행기는 `src/core/llm/`의 제공자(`LlmProvider`, 첫 구현 Claude)로 LLM을 직접 부르고, 설정 `llm.provider`를 사람이 켜야 돈다. API 키는 위키 밖 OS 암호화 보관소에 사용자 전체로 둔다(`src/core/llm/keystore.ts`, [[DEC-112]] 제안).
 - **검색 별칭 작업**: 용어의 다른 말과 주제·자료의 검색 별칭을 만드는 작업(`alias`, `src/core/tasks/alias.ts`)도 같은 큐와 실행기를 쓴다. GUI 별칭 칸의 "LLM 제안"은 큐 없이 하나를 만든다. 만든 말은 검토 없이 지금 말에 더하고, 엉뚱한 말은 검색 결과에 드러나 AI 세션이 고친다([[DEC-168]] 제안).
 - **설명 프롬프트의 용어집**: 실행기는 용어집 전체를 모든 작업에 같은 참고 자료(`ExplainRequest`의 `reference`)로 붙이고, Claude는 그 블록에 캐시 표시를 달아 둘째 작업부터 캐시에서 읽는다. AI 세션 작업 글에는 그 코드에 나온 용어만 붙인다(`renderTerms`·`termsIn`, [[DEC-115]] 제안).

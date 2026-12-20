@@ -61,7 +61,7 @@ created_at: 2026-12-18
 
 ## 인덱스와 동기화
 
-문서는 `src/core/intent/sync.ts`가 `intent_docs` 표로 옮긴다. 파일 지문으로 바뀐 것만 다시 읽고, 문서를 쓰는 동작 뒤에는 전체를 다시 맞춘다. 지문에는 `INTENT_RULES_VERSION`이 섞여 있어, 문서에서 인덱스를 만드는 규칙(링크 추출, 문서 경고 등)을 바꾸면 이 값을 올려 파일이 그대로여도 다시 만들게 한다. 읽지 못한 문서가 하나라도 있으면 검토 기록을 정리하지 않는다(잘못 지우지 않게). 이 위키를 더 새 판 DevWiki가 고쳤으면(`.devwiki/format.yaml`) 검토 기록을 정리하지도, `reviews.yaml`·`approvals.yaml`을 쓰지도 않고 메모리에서만 계산한다. `INTENT_RULES_VERSION`은 이 판 묶음과 함께 `src/core/format.ts`에 있다([[DEC-114]] 제안).
+문서는 `src/core/intent/sync.ts`가 `intent_docs` 표로 옮긴다. 파일 지문으로 바뀐 것만 다시 읽고, 문서를 쓰는 동작 뒤에는 전체를 다시 맞춘다. 지문에는 `INTENT_RULES_VERSION`이 섞여 있어, 문서에서 인덱스를 만드는 규칙(링크 추출, 문서 경고 등)을 바꾸면 이 값을 올려 파일이 그대로여도 다시 만들게 한다. 읽지 못한 문서가 하나라도 있으면 검토 기록을 정리하지 않는다(잘못 지우지 않게). 이 위키를 더 새 판 DevWiki가 고쳤으면(`.devwiki/format.yaml`) 검토 기록을 정리하지도, `reviews.yaml`·`approvals.yaml`을 쓰지도 않고 메모리에서만 계산한다. `INTENT_RULES_VERSION`은 이 판 묶음과 함께 `src/core/format.ts`에 있다([[DEC-114]] 제안). 현황·개요가 보이는 문서 경고(본문 코드 이름·값 인용·넓은 연결)는 `docWarningsFor`가 프로세스 안에 기억한다. 문서 지문, 색인 파일의 경로·해시, 추출 규칙 판, 색인 제외 목록, 루트와 `.devwiki` 아래 파일 이름이 그대로면 다시 계산하지 않는다.
 
 ## 정한 것
 

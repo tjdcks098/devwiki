@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
@@ -22,7 +22,7 @@ import {
   type Wiki,
 } from '../../../src/core/api.ts';
 import { NOTICE_ITEMS_MAX } from '../../../src/core/push/push.ts';
-import { pruneSessions, saveSession } from '../../../src/core/push/session.ts';
+import { loadSession, pruneSessions, saveSession } from '../../../src/core/push/session.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 const S = 'session-1';
@@ -163,6 +163,77 @@ test('편집으로 연결 대상이 사라지면 이유·후보·고칠 문서�
   assert.ok(!restored.text?.includes('can no longer be found'), '되살아나면 끊김을 알리지 않는다');
   rewrite(file, renamed);
   assert.match((await pushAfterEdit(wiki, S, file)).text ?? '', /can no longer be found/, '다시 끊기면 또 알린다');
+});
+
+test('편집이 문서 본문의 백틱 코드 이름을 없애면 알린다: 연결 없이 본문으로만 가리킨 이름, 편집·셸 모두, old: 표시와 이미 없던 이름은 빼고', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const dec = writeIntentDoc(wiki, {
+    type: 'decision',
+    title: 'Login rules',
+    body: '## Decision\n\n`AuthService.login` checks the password. `old:AuthService.signIn` was removed earlier.',
+    covers: ['README.md'],
+  });
+  acceptIntentDoc(wiki, dec.id);
+  const file = join(root, 'src/auth/service.ts');
+  const original = readFileSync(file, 'utf8');
+  const renamed = original.replace('login(user', 'loginUser(user');
+
+  rewrite(file, renamed);
+  const notice = await pushAfterEdit(wiki, S, file);
+  assert.ok(notice.text?.includes('removed code names that document bodies refer to'), notice.text);
+  assert.ok(notice.text!.includes(`${dec.id} (Login rules): \`AuthService.login\``), notice.text);
+  assert.ok(!notice.text!.includes('signIn'), notice.text);
+  assert.deepEqual(events(root).filter(e => e['event'] === 'code_names_removed').at(-1)?.['docs'], [dec.id]);
+
+  rewrite(file, renamed + '\n');
+  assert.ok(!(await pushAfterEdit(wiki, S, file)).text?.includes('removed code names'), '이미 없던 이름은 다시 알리지 않는다');
+
+  rewrite(file, original);
+  assert.ok(!(await pushAfterEdit(wiki, S, file)).text?.includes('removed code names'), '되살린 편집은 알리지 않는다');
+  rewrite(file, renamed);
+  const shell = await pushAfterShell(wiki, S);
+  assert.ok(shell.text?.includes(`${dec.id} (Login rules): \`AuthService.login\``), shell.text);
+});
+
+test('대소문자가 다른 경로로 고쳐도 같은 파일로 보고 편집 전 차단·편집 뒤 알림을 한다 (Windows·macOS)', { skip: process.platform !== 'win32' && process.platform !== 'darwin' }, async () => {
+  const { root, wiki } = await seeded();
+  const upper = join(root, 'SRC/AUTH/service.ts');
+  assert.equal(pushBeforeEdit(wiki, S, upper).kind, 'deny');
+  rewrite(join(root, 'src/auth/service.ts'), 'export class AuthService { other() {} }\n');
+  const after = await pushAfterEdit(wiki, S, upper);
+  assert.match(after.text ?? '', /Auth is required/);
+  assert.ok(events(root).filter(e => e['event'] === 'after_edit').at(-1)?.['file'] === 'src/auth/service.ts');
+  // 색인에 없는 새 파일은 디스크 표기로 맞춘다
+  writeFileSync(join(root, 'src/auth/fresh.ts'), 'export const x = 1;\n');
+  assert.equal(pushBeforeEdit(wiki, 'other', join(root, 'Src/Auth/fresh.ts')).kind, 'deny');
+});
+
+test('세션 시작의 색인 갱신이 실패해도 시작 시각은 남아, 그 세션의 열린 요청 확인이 꺼지지 않는다', async () => {
+  const { wiki } = await seeded();
+  const refresh = wiki.db.all.bind(wiki.db);
+  // 갱신 중 오류를 흉내 낸다 (큰 저장소의 시간 초과·잠금 실패 등)
+  wiki.db.all = (() => { throw new Error('boom'); }) as typeof wiki.db.all;
+  await assert.rejects(pushSessionStart(wiki, 'broken'));
+  wiki.db.all = refresh;
+  assert.ok(loadSession(wiki.paths, 'broken').startedAt);
+});
+
+test('응답 끝의 열린 요청 목록은 상한까지만 싣고 긴 요청은 자른다', async () => {
+  const { wiki } = await seeded();
+  await pushSessionStart(wiki, S);
+  for (let i = 0; i < NOTICE_ITEMS_MAX + 5; i++) addUserRequest(wiki, `요청 ${i} ${'가'.repeat(400)}`);
+  const text = pushStop(wiki, S, false).text!;
+  assert.equal((text.match(/^- REQ-/gm) ?? []).length, NOTICE_ITEMS_MAX);
+  assert.ok(!text.includes('가'.repeat(201)), '한 줄은 200자까지');
+});
+
+test('세션 상태 칸의 모양이 틀려도 hook이 실패하지 않고 그 칸만 비운다', async () => {
+  const { root, wiki } = await seeded();
+  mkdirSync(wiki.paths.sessions, { recursive: true });
+  writeFileSync(join(wiki.paths.sessions, 'odd.json'), JSON.stringify({ shown: null, changed: 'x', notified: [], edits: {}, startedAt: '2026-01-01T00:00:00.000Z' }));
+  assert.equal(pushBeforeEdit(wiki, 'odd', join(root, 'src/auth/service.ts')).kind, 'deny');
+  assert.equal(loadSession(wiki.paths, 'odd').startedAt, '2026-01-01T00:00:00.000Z', '맞는 칸은 그대로 둔다');
 });
 
 test('응답 끝: 이번 턴에 바꾼 파일이 있으면 한 번 막고 회고를 요청한다', async () => {

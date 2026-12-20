@@ -979,6 +979,7 @@ export const en = {
   'context.topicsHint': 'Read the full page and the decisions it records with wiki_page(id). If your change makes a description wrong, update the page narrative too.',
   'context.terms': 'Terms (use these words when explaining this code to the user)',
   'push.driftNotice': 'DevWiki: this edit changed constants whose values these documents quote in their body:\n{items}\nCheck that the values written in the body still match the code, and fix the body if not. Then call wiki_resolve_stale with a note on what you checked or fixed. The user confirms that record later. The edit is not blocked.',
+  'push.removedCodeNames': 'DevWiki: this edit removed code names that document bodies refer to:\n{items}\nIf you renamed it, rename the code back or update the document to the new name (do not edit an accepted document directly; tell the user). If the document means removed code on purpose, mark the name as `old:name`.',
   'push.docWarnings': 'DevWiki: the document you just wrote ({file}) has things to check:\n{items}',
   'push.untermed': 'DevWiki: the document you just wrote ({file}) uses code names without a term: {names}. Register a term and definition with wiki_term so the GUI shows a human-readable word.',
   'push.topicStaleNotice': 'DevWiki: this edit may have made these topic page descriptions out of date:\n{items}\nIf a description still holds, call wiki_resolve_stale with a note on what you checked; if not, fix that page narrative. The edit is not blocked.',

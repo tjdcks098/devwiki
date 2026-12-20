@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { addUserRequest, getBrief, getFileContext, getGlossary, getSymbolRefs, untermedCodeNames, updateCodeIndex, writeTerm } from '../../../src/core/api.ts';
+import { addUserRequest, getBrief, getFileContext, getGlossary, getSymbolRefs, refreshWiki, untermedCodeNames, updateCodeIndex, writeTerm } from '../../../src/core/api.ts';
 import { codeForTerm, isCodeName, loadGlossary, removeTerm } from '../../../src/core/glossary/glossary.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 import { fixJosa } from '../../../src/web/ui/josa.ts';
@@ -108,4 +108,55 @@ test('조사는 바꾼 말의 받침에 맞춘다', () => {
   assert.equal(fixJosa('창고', '에서'), '에서');
   assert.equal(fixJosa('API', '가'), '가', '끝이 한글이 아니면 그대로');
   assert.equal(fixJosa('창고', ' 이'), ' 이', '띄어 쓴 뒤는 조사가 아니다');
+});
+
+test('용어집 읽기 기억: 돌려준 값을 고쳐도 다음 읽기는 파일 그대로이고, 파일을 손으로 고치면 새 내용을 읽는다', () => {
+  const { wiki } = setup();
+  const file = wiki.paths.glossary;
+  writeFileSync(file, 'Depot:\n  term: 창고\n  def: 물건을 둔다.\n');
+  const first = loadGlossary(file);
+  first['Depot']!.term = '바뀜';
+  delete first['Depot'];
+  assert.equal(loadGlossary(file)['Depot']?.term, '창고');
+  writeFileSync(file, 'Depot:\n  term: 큰 창고\n  def: 물건을 많이 둔다.\n');
+  assert.equal(loadGlossary(file)['Depot']?.term, '큰 창고');
+});
+
+test('용어집 색인 사본: 색인 갱신이 내용 해시와 함께 적고, 읽기는 해시가 맞을 때만 쓰며, 틀린 YAML이면 지운다', async () => {
+  const { wiki } = setup();
+  const file = wiki.paths.glossary;
+  const cached = () => {
+    const value = wiki.db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'glossary_cache'")?.value;
+    return value === undefined ? undefined : { hash: value.slice(0, value.indexOf('\n')), json: value.slice(value.indexOf('\n') + 1) };
+  };
+  writeFileSync(file, 'Depot:\n  term: 창고\n  def: 물건을 둔다.\n');
+  await refreshWiki(wiki);
+  const first = cached()!;
+  assert.deepEqual(JSON.parse(first.json), { Depot: { term: '창고', def: '물건을 둔다.' } });
+  // 해시가 맞으면 YAML 대신 사본을 읽는다 (사본만 바꿔 확인)
+  wiki.db.run("UPDATE meta SET value = ? WHERE key = 'glossary_cache'", `${first.hash}\n${JSON.stringify({ Depot: { term: '사본', def: '사본.' } })}`);
+  assert.equal(loadGlossary(file, wiki.db)['Depot']?.term, '사본');
+  // 파일이 바뀌었는데 사본이 그대로면 사본을 쓰지 않는다
+  writeFileSync(file, 'Depot:\n  term: 큰 창고\n  def: 물건을 많이 둔다.\n');
+  assert.equal(loadGlossary(file, wiki.db)['Depot']?.term, '큰 창고');
+  await refreshWiki(wiki);
+  assert.notEqual(cached()!.hash, first.hash);
+  assert.equal(JSON.parse(cached()!.json)['Depot'].term, '큰 창고');
+  writeFileSync(file, 'Depot: [\n');
+  await refreshWiki(wiki);
+  assert.equal(cached(), undefined, '틀린 YAML이면 사본을 지우고 갱신은 계속한다');
+  assert.throws(() => loadGlossary(file, wiki.db), /glossary\.yaml/);
+  // 다른 판이 둔 사본(머리 판이 다름)은 내용이 같아도 쓰지 않는다
+  writeFileSync(file, 'Depot:\n  term: 창고\n  def: 물건을 둔다.\n');
+  await refreshWiki(wiki);
+  const sha = cached()!.hash.slice(cached()!.hash.indexOf(':') + 1);
+  wiki.db.run("UPDATE meta SET value = ? WHERE key = 'glossary_cache'", `0:${sha}\n${JSON.stringify({ Depot: { term: '옛 판', def: '옛 판.' } })}`);
+  writeFileSync(file, 'Depot:\n  term: 창고\n  def: 물건을 둔다.\n\n');
+  writeFileSync(file, 'Depot:\n  term: 창고\n  def: 물건을 둔다.\n');
+  assert.equal(loadGlossary(file, wiki.db)['Depot']?.term, '창고');
+  // 용어집을 못 읽어도(같은 이름의 폴더) 색인 갱신은 실패하지 않고 사본만 지운다
+  rmSync(file);
+  mkdirSync(file);
+  await refreshWiki(wiki);
+  assert.equal(cached(), undefined);
 });

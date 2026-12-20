@@ -12,9 +12,10 @@ import {
   getWorkingChanges,
   getWorkingSymbolCounts,
   openWiki,
+  pushAfterShell,
   updateCodeIndex,
 } from '../../../src/core/api.ts';
-import { gitChangedFiles } from '../../../src/core/code/files.ts';
+import { gitChangedFiles, gitStatusAt, gitStatusAtAsync, gitTrackedFiles } from '../../../src/core/code/files.ts';
 import { tempDir } from '../../helpers.ts';
 
 const FIXTURE = fileURLToPath(new URL('../../fixtures/sample-ts/', import.meta.url));
@@ -66,6 +67,45 @@ test('위키 루트가 저장소 하위 폴더여도 바뀐 파일·이력·diff
     const sc = await getSymbolChanges(wiki, file, second);
     assert.deepEqual(sc.added.map(s => s.name), ['added'], '커밋 시점 내용도 루트 기준으로 읽는다');
     assert.ok(getFileBlame(wiki, file).runs.length > 0);
+  } finally {
+    wiki.close();
+  }
+});
+
+test('하위 폴더 루트: 함께 띄우는 git(status·ls-files)도 루트 기준이고, 셸 뒤 hook은 루트 안 바뀐 파일과 지운 새 파일을 반영한다', { skip: !hasGit && 'git이 없음' }, async () => {
+  const top = tempDir();
+  const root = join(top, 'packages', 'app');
+  mkdirSync(root, { recursive: true });
+  cpSync(FIXTURE, root, { recursive: true });
+  mkdirSync(join(top, 'other'));
+  writeFileSync(join(top, 'other', 'x.ts'), 'export const x = 1;\n');
+  git(top, 'init', '-q');
+  git(top, 'config', 'user.email', 't@example.com');
+  git(top, 'config', 'user.name', 't');
+  git(top, 'config', 'core.autocrlf', 'false');
+  git(top, 'add', '-A');
+  git(top, 'commit', '-qm', 'first');
+  createWikiSkeleton(root);
+  const wiki = openWiki(root);
+  try {
+    await updateCodeIndex(wiki);
+    const file = 'src/auth/service.ts';
+    writeFileSync(join(root, file), readFileSync(join(root, file), 'utf8') + '\nexport function later() {}\n');
+    writeFileSync(join(root, 'src', 'fresh.ts'), 'export function fresh() {}\n');
+    writeFileSync(join(top, 'other', 'x.ts'), 'export const x = 2;\n');
+
+    assert.deepEqual(await gitStatusAtAsync(root), gitStatusAt(root), '기다리지 않는 판도 같은 status를 낸다');
+    const tracked = await gitTrackedFiles(root);
+    assert.ok(tracked?.has(file) && !tracked.has('src/fresh.ts') && ![...tracked].some(p => p.includes('other/')), '추적 파일도 루트 기준이다');
+
+    await pushAfterShell(wiki, 's');
+    const names = () => wiki.db.all<{ name: string }>("SELECT name FROM symbols WHERE name IN ('later', 'fresh')").map(r => r.name).sort();
+    assert.deepEqual(names(), ['fresh', 'later'], '셸이 고친 파일과 새 파일을 색인한다');
+    assert.ok(!wiki.db.all<{ path: string }>('SELECT path FROM files').some(r => r.path.includes('other/')), '루트 밖 파일은 넣지 않는다');
+
+    rmSync(join(root, 'src', 'fresh.ts'));
+    await pushAfterShell(wiki, 's');
+    assert.deepEqual(names(), ['later'], '셸로 지운 추적 안 된 새 파일을 색인에서 뺀다');
   } finally {
     wiki.close();
   }

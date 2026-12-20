@@ -1,7 +1,7 @@
 import { sha1 } from '../code/extract.ts';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { isExcluded, literalPrefix, matchesPattern, untrackedFolderOf } from '../code/files.ts';
+import { filterByPattern, isExcluded, literalPrefix, matchesPattern, untrackedFolderOf } from '../code/files.ts';
 import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { similarTargets } from '../search.ts';
@@ -67,7 +67,7 @@ type FileRow = { path: string; hash: string };
 export function structureText(db: Db, key: string, files?: readonly FileRow[]): string | null {
   const scope = coverScope('structure', key);
   const matched = scope.isGlob
-    ? (files ?? db.all<FileRow>('SELECT path, hash FROM files ORDER BY path')).filter(f => matchesPattern(f.path, scope.path)).map(f => f.path)
+    ? filterByPattern(files ?? db.all<FileRow>('SELECT path, hash FROM files ORDER BY path'), scope.path).map(f => f.path)
     : db.all<{ path: string }>('SELECT path FROM files WHERE path = ?', scope.path).map(f => f.path);
   if (matched.length === 0) return null;
   const lines: string[] = [];
@@ -158,7 +158,7 @@ function indexedHash(db: Db, cover: CoverTarget, files?: readonly FileRow[]): st
       return db.get<{ hash: string }>('SELECT hash FROM files WHERE path = ?', cover.key)?.hash ?? null;
     case 'glob': {
       const all = files ?? db.all<{ path: string; hash: string }>('SELECT path, hash FROM files ORDER BY path');
-      const matched = all.filter(f => matchesPattern(f.path, cover.key));
+      const matched = filterByPattern(all, cover.key);
       return matched.length ? sha1(matched.map(f => `${f.path}:${f.hash}`).join('\n')) : null;
     }
     case 'symbol': {

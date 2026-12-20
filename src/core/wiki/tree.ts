@@ -44,8 +44,15 @@ export function topicTree(topics: readonly TreeInput[]): TreeNode[] {
     const parent = t.parent !== null && !inCycle.has(t.id) ? nodes.get(t.parent) : undefined;
     (parent ? parent.children : roots).push(nodes.get(t.id)!);
   }
+  // TOPIC-9 < TOPIC-10처럼 번호를 수로 견준다. localeCompare(numeric)는 처음 부를 때 ICU 정렬을 띄워 세션 시작 hook이 9ms쯤 늦어진다
+  const compareIds = (a: string, b: string) => {
+    const [, pa = a, na = ''] = /^(.*?)(\d*)$/.exec(a) ?? [];
+    const [, pb = b, nb = ''] = /^(.*?)(\d*)$/.exec(b) ?? [];
+    if (pa !== pb) return pa < pb ? -1 : 1;
+    return Number(na || -1) - Number(nb || -1) || (a < b ? -1 : a > b ? 1 : 0);
+  };
   const sort = (list: TreeNode[]) => {
-    list.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+    list.sort((a, b) => compareIds(a.id, b.id));
     for (const n of list) sort(n.children);
   };
   sort(roots);

@@ -99,8 +99,10 @@ export function snapshotReviewed(db: Db, root: string): void {
 export function pruneSnapshots(db: Db): void {
   // 해소가 바뀐(다시 해소·되돌림) 기록은 지운다. 남은 해소의 이전 판 내용은 근거 diff에 쓰므로 함께 남긴다
   db.run('DELETE FROM review_prev WHERE NOT EXISTS (SELECT 1 FROM links l WHERE l.doc_id = review_prev.doc_id AND l.target = review_prev.target AND l.reviewed_hash = review_prev.new_hash)');
-  db.run(`DELETE FROM review_snapshots WHERE NOT EXISTS (SELECT 1 FROM links l WHERE l.target = review_snapshots.target AND l.reviewed_hash = review_snapshots.target_hash)
-    AND NOT EXISTS (SELECT 1 FROM review_prev p WHERE p.target = review_snapshots.target AND p.prev_hash = review_snapshots.target_hash)`);
+  // 쓰이는 (대상, 해시) 목록을 한 번 만들어 대본다. 행마다 연결 표를 훑으면 파일 5000개를 덮는 glob 연결에서 연결을 다시 쓸 때마다
+  // 13ms쯤 들었다. 두 열이 NOT NULL이고 NULL 검토 해시는 빼므로 NOT EXISTS와 같은 답이다
+  db.run(`DELETE FROM review_snapshots WHERE (target, target_hash) NOT IN
+    (SELECT target, reviewed_hash FROM links WHERE reviewed_hash IS NOT NULL UNION ALL SELECT target, prev_hash FROM review_prev)`);
   db.run('DELETE FROM snapshot_texts WHERE hash NOT IN (SELECT file_hash FROM review_snapshots)');
 }
 

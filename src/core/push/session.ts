@@ -47,7 +47,14 @@ export function loadSession(paths: WikiPaths, sessionId: string): SessionState {
   const file = fileOf(paths, sessionId);
   if (!existsSync(file)) return structuredClone(EMPTY);
   try {
-    return { ...structuredClone(EMPTY), ...(JSON.parse(readFileSync(file, 'utf8')) as Partial<SessionState>) };
+    const data = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return structuredClone(EMPTY);
+    // 칸의 모양이 틀리면(손으로 고침·옛 판) 그 칸만 빈 값으로 둔다. 그대로 두면 이 세션의 hook이 끝까지 TypeError로 실패한다
+    const isMap = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+    const fixed: Record<string, unknown> = { ...data };
+    for (const key of ['shown', 'notified'] as const) if (!isMap(data[key])) fixed[key] = {};
+    for (const key of ['changed', 'edits'] as const) if (!Array.isArray(data[key])) fixed[key] = [];
+    return { ...structuredClone(EMPTY), ...(fixed as Partial<SessionState>) };
   } catch {
     // 깨진 상태 파일 때문에 hook이 멈추면 안 된다. 처음부터 다시 시작한다.
     return structuredClone(EMPTY);

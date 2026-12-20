@@ -4,9 +4,9 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
-import { addLocalProject, createWikiSkeleton, findProject, isWikiRoot, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
+import { addLocalProject, createWikiSkeleton, findProject, isWikiRoot, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, markProjectUsed, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
 import { startHub } from '../../src/web/hub.ts';
-import { ensureProjectServer, hasDisplay, isDevCli, launchDetached, probe } from '../../src/web/launch.ts';
+import { describeProjects, ensureProjectServer, hasDisplay, isDevCli, launchDetached, probe } from '../../src/web/launch.ts';
 import { startServer } from '../../src/web/server.ts';
 import { runCli, setupFixtureWiki, tempDir } from '../helpers.ts';
 
@@ -177,6 +177,11 @@ test('허브: 등록된 프로젝트만 보이고 열며, 쓰기는 토큰이 �
   after(() => hub.close());
   const hubPort = Number(new URL(hub.url).port);
   assert.deepEqual(await probe(hubPort), { kind: 'hub' });
+  // 다른 사이트의 페이지는 허브 API를 읽지 못하고, 허브 화면으로 옮겨 오는 이동만 받는다
+  assert.equal((await call(hubPort, 'GET', '/api/projects', { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors' })).status, 403);
+  assert.equal((await call(hubPort, 'GET', '/api/events', { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' })).status, 403);
+  assert.notEqual((await call(hubPort, 'GET', '/', { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate' })).status, 403);
+  assert.equal((await call(hubPort, 'GET', '/api/hello', { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors' })).status, 200, '프로젝트 GUI(같은 사이트의 다른 포트)는 받는다');
 
   const list = (await call(hubPort, 'GET', '/api/projects')).json()['projects'] as { root: string; exists: boolean; running: boolean; port: number }[];
   const mine = list.find(p => p.root === root)!;
@@ -304,4 +309,33 @@ test('화면 없는 Linux(SSH로 붙은 서버)에서는 창을 열지 않고, �
   // 처리하지 않은 'error'는 이 시험 프로세스를 끝내 실패로 보인다
   launchDetached('devwiki-no-such-command-for-test', ['x']);
   await new Promise(r => setTimeout(r, 300));
+});
+
+test('프로젝트 목록은 최근에 연 순이다: 연 때를 적고(1분 안에 다시 열면 적지 않음), 열어 본 적 없으면 넣은 때로 센다 (REQ-129)', async () => {
+  const [a, b, c] = [wikiDir(), wikiDir(), wikiDir()];
+  for (const root of [a, b, c]) registerProject(root);
+  const order = async () => {
+    const mine = new Set([a, b, c]);
+    return (await describeProjects()).map(p => p.root).filter(r => mine.has(r));
+  };
+  assert.deepEqual(await order(), [c, b, a], '열어 본 적 없으면 나중에 넣은 것이 위다');
+  const t0 = new Date(Date.now() + 3_600_000);
+  markProjectUsed(a, t0);
+  assert.deepEqual(await order(), [a, c, b]);
+  markProjectUsed(b, new Date(t0.getTime() + 120_000));
+  assert.deepEqual(await order(), [b, a, c]);
+  markProjectUsed(a, new Date(t0.getTime() + 30_000));
+  assert.deepEqual(await order(), [b, a, c], '1분 안에 다시 열면 적지 않는다');
+  assert.equal(findProject(a)?.usedAt, t0.toISOString());
+  // 화면을 열면(첫 페이지) 그 프로젝트를 연 것으로 적는다
+  const { root, wiki } = setupFixtureWiki();
+  registerProject(root);
+  const handle = await startServer(wiki, { port: 0, selfCli: 'x' });
+  try {
+    await call(Number(new URL(handle.url).port), 'GET', '/');
+    assert.ok(findProject(root)?.usedAt, '첫 페이지를 열면 적는다');
+  } finally {
+    await handle.close();
+  }
+  for (const r of [a, b, c, root]) unregisterProject(r);
 });

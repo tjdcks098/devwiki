@@ -53,7 +53,8 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
   if (input.progress !== undefined && (!MILESTONE_PROGRESS.includes(input.progress) || input.progress === 'done' || input.progress === 'review')) {
     throw new DevWikiError('intent.badProgress', { value: String(input.progress) });
   }
-  const title = input.title?.trim();
+  // 제목은 한 줄이다: 줄바꿈이 들어오면 머리(# 제목)가 본문으로 갈라진다
+  const title = input.title?.replace(/\s+/g, ' ').trim();
   if (!title) throw new DevWikiError('intent.titleRequired');
   const aliases = cleanAliases(input.aliases ?? []);
   if (aliases.length && !ALIAS_TYPES.includes(input.type)) throw new DevWikiError('intent.aliasesNotForType', { id: input.type, types: ALIAS_TYPES.join(', ') });

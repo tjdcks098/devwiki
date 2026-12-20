@@ -1,10 +1,12 @@
 // 타임라인: 결정의 변화, 검토 기록, 연결 코드·페이지의 git 커밋을 시간순으로 합친다 (PLAN.md §13.3 "언제 어긋났어?").
 // 보여줄 때 git과 문서 frontmatter에서 만든다. 파일에 쓰지 않고 AI 토큰도 쓰지 않는다.
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import type { Db } from '../db/adapter.ts';
+import { readParsed } from '../fsx.ts';
 import { coverScope, NARRATIVE_TYPES, type CoverTarget } from '../intent/model.ts';
+import { docsFingerprint } from '../intent/store.ts';
 import { splitFrontmatter } from '../intent/parse.ts';
 import { coversPath } from '../link/links.ts';
 import { loadReviews, type Reviews } from '../link/reviews.ts';
@@ -47,9 +49,11 @@ export function frontmatterOf(root: string, path: string): Record<string, unknow
   const file = join(root, path);
   if (!existsSync(file)) return {};
   try {
-    const { frontmatter } = splitFrontmatter(readFileSync(file, 'utf8'));
-    const data = frontmatter === null ? null : (parse(frontmatter) as unknown);
-    return data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+    return readParsed(file, 'frontmatter', text => {
+      const { frontmatter } = splitFrontmatter(text);
+      const data = frontmatter === null ? null : (parse(frontmatter) as unknown);
+      return data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
+    });
   } catch {
     return {};
   }
@@ -228,10 +232,20 @@ export function docTimeline(paths: WikiPaths, db: Db, id: string, limit = 150): 
   };
 }
 
+// 활동 목록은 문서 파일(머리의 날짜)·검토 기록과 색인의 문서 목록으로만 정해진다. 홈·최근 탭마다 문서 200개의 머리를
+// 다시 읽고 복사하면 17ms쯤 들어, 문서·검토 기록 지문(stat만 함)과 문서 목록이 같으면 지난 결과를 쓴다
+const feedCache = new WeakMap<Db, { key: string; events: TimelineEvent[] }>();
+
 /** 홈의 최근 활동: 모든 문서의 상태 변화와 검토(사람·AI). git은 읽지 않는다 (페이지 변경은 recentPages가 따로 준다) */
 export function activityFeed(paths: WikiPaths, db: Db, limit = 30): TimelineEvent[] {
   const docs = db.all<ScopeDoc>('SELECT id, title, type, status, path FROM intent_docs');
-  return sortEvents([...docEvents(paths.root, docs, db), ...groupReviews(reviewEvents(loadReviews(paths.reviews), docs))]).slice(0, limit);
+  const key = `${docsFingerprint(paths)}\n${JSON.stringify(docs)}`;
+  let hit = feedCache.get(db);
+  if (hit?.key !== key) {
+    hit = { key, events: sortEvents([...docEvents(paths.root, docs, db), ...groupReviews(reviewEvents(loadReviews(paths.reviews), docs))]) };
+    feedCache.set(db, hit);
+  }
+  return structuredClone(hit.events.slice(0, limit));
 }
 
 /**

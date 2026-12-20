@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DevWikiError } from '../core/errors.ts';
-import { GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, listProjects, projectGuiPort, rootKey, windowsPowerShellEnv, type RegisteredProject } from '../core/api.ts';
+import { byRecentUse, GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, listProjects, markProjectUsed, projectGuiPort, rootKey, windowsPowerShellEnv, type RegisteredProject } from '../core/api.ts';
 
 /** 런처가 띄운 서버는 보는 창이 없으면 이만큼 뒤에 스스로 끝난다 */
 export const IDLE_EXIT_SECONDS = 300;
@@ -88,7 +88,10 @@ function spawnDetached(args: string[], how: { hiddenConsole?: boolean; devWatch?
     : how.hiddenConsole && process.platform === 'win32'
       ? ['-e', HIDDEN_CONSOLE_RELAY, ...args]
       : args;
-  spawn(process.execPath, argv, { cwd: homedir(), detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  // 띄우기 실패(홈 폴더 없음 등)는 비동기 'error'로 온다. 듣지 않으면 띄우라고 한 GUI 서버가 죽는다 (DEC-160)
+  spawn(process.execPath, argv, { cwd: homedir(), detached: true, stdio: 'ignore', windowsHide: true })
+    .on('error', () => {})
+    .unref();
 }
 
 async function waitFor(port: number, ok: (p: Probe) => boolean): Promise<boolean> {
@@ -152,12 +155,12 @@ export interface ProjectEntry {
 }
 
 /**
- * 등록된 프로젝트와 각 GUI 서버가 떠 있는지.
+ * 등록된 프로젝트와 각 GUI 서버가 떠 있는지. 최근에 연 순이다.
  * @param remotePort 원격 프로젝트의 지금 연결된 내 PC 포트 (허브만 안다)
  */
 export async function describeProjects(remotePort: (root: string) => number | undefined = () => undefined): Promise<ProjectEntry[]> {
   return Promise.all(
-    listProjects().map(async p => {
+    [...listProjects()].sort(byRecentUse).map(async p => {
       if (p.remote) {
         const port = remotePort(p.root) ?? 0;
         return { root: p.root, name: p.name, exists: true, port, running: port > 0, pinned: false, remote: p.remote.host, remoteVersion: p.remote.version };
@@ -179,6 +182,15 @@ export async function describeProjects(remotePort: (root: string) => number | un
   );
 }
 
+/** 프로젝트를 연 때를 적는다. 목록은 부가 기능이라 쓰지 못해도 여는 동작은 막지 않는다 */
+export function markUsed(root: string): void {
+  try {
+    markProjectUsed(root);
+  } catch {
+    // 목록 파일을 쓰지 못함: 정렬만 어긋난다
+  }
+}
+
 /** 등록된 프로젝트를 연다: GUI 서버를 보장하고, 새 창을 고르면 앱 창을 연다 */
 export async function openProject(
   project: RegisteredProject,
@@ -188,6 +200,7 @@ export async function openProject(
 ): Promise<{ url: string; newWindow: boolean }> {
   if (project.remote) throw new DevWikiError('app.remoteViaHub', { root: project.root });
   const { url } = await ensureProjectServer(project, selfCli);
+  markUsed(project.root);
   if (newWindow) openWindow(url);
   return { url, newWindow };
 }

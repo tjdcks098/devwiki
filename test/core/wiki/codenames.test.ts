@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { acceptIntentDoc, getBrief, getIntentStatus, refreshWiki, writeIntentDoc, writeTerm } from '../../../src/core/api.ts';
@@ -69,4 +69,48 @@ test('용어 등록과 brief: 색인 심볼이 아니어도 코드에 있는 이
   const brief = (await getBrief(wiki, { source: 'cli' })).text;
   assert.match(brief, /`RoleBook::assign`/);
   assert.doesNotMatch(brief, /`Brain::work`/);
+});
+
+test('문서 경고는 코드 글자를 기억해 다시 쓰되, 색인한 코드가 바뀌면 새 글자로 다시 찾는다', async () => {
+  const { root, wiki } = await withSim();
+  const doc = writeIntentDoc(wiki, { type: 'decision', title: 'Night', body: '## 결정\n\n`Zone::Dusk`가 오면 쉰다.' });
+  acceptIntentDoc(wiki, doc.id);
+  const unknown = () => getIntentStatus(wiki).warnings.filter(x => x.key.startsWith('intent.warn.unknownCodeName') && x.params['name'] === 'Zone::Dusk').map(x => x.params['name']);
+  assert.deepEqual(unknown(), ['Zone::Dusk']);
+  assert.deepEqual(unknown(), ['Zone::Dusk'], '두 번째는 기억한 글자로 같은 답을 낸다');
+  put(root, 'src/sim/mod.rs', 'pub mod calendar;\npub enum Zone {\n    Night,\n    Dusk,\n}\n');
+  await refreshWiki(wiki, { paths: ['src/sim/mod.rs'] });
+  assert.deepEqual(unknown(), [], '코드에 생긴 이름은 더 알리지 않는다');
+});
+
+test('문서 경고 기억: 코드 파일을 잠깐 못 읽은 결과는 기억하지 않아, 다시 읽히면 색인 갱신 없이도 경고가 사라진다', async () => {
+  const { root, wiki } = await withSim();
+  // 코드 글자(주석)에만 있는 이름이라, 파일을 읽어야 찾는다
+  put(root, 'src/sim/ledger.rs', '// Ledger::tally가 몫을 센다\npub fn tally() {}\n');
+  await refreshWiki(wiki, { paths: ['src/sim/ledger.rs'] });
+  const names = () => getIntentStatus(wiki).warnings.filter(x => x.key.startsWith('intent.warn.unknownCodeName')).map(x => String(x.params['name']));
+  const file = join(root, 'src/sim/ledger.rs');
+  // 색인은 그대로 두고 읽기만 실패하게 한다 (같은 이름의 폴더는 읽으면 EISDIR). 문서를 쓸 때도 이름을 찾으므로 그 전에 한다
+  renameSync(file, `${file}.bak`);
+  mkdirSync(file);
+  acceptIntentDoc(wiki, writeIntentDoc(wiki, { type: 'decision', title: 'Work', body: '## 결정\n\n`Ledger::tally`로 나눈다.' }).id);
+  assert.deepEqual(names(), ['Ledger::tally'], '못 읽은 파일의 이름은 찾지 못한다');
+  rmSync(file, { recursive: true });
+  renameSync(`${file}.bak`, file);
+  assert.deepEqual(names(), [], '다시 읽히면 다음 물음에서 찾는다');
+});
+
+test('문서 경고 기억: 문서가 바뀌거나 .devwiki 아래 파일 이름이 생기면 다시 구하고, 돌려준 값을 고쳐도 기억은 그대로다', async () => {
+  const { root, wiki } = await withSim();
+  const doc = writeIntentDoc(wiki, { type: 'decision', title: 'Later', body: '## 결정\n\n`later.txt`를 읽는다.' });
+  acceptIntentDoc(wiki, doc.id);
+  const names = () => getIntentStatus(wiki).warnings.filter(x => x.key.startsWith('intent.warn.unknownCodeName')).map(x => String(x.params['name'])).sort();
+  assert.deepEqual(names(), ['later.txt']);
+  const first = getIntentStatus(wiki).warnings;
+  first.length = 0;
+  assert.deepEqual(names(), ['later.txt'], '돌려준 배열을 비워도 다음 답은 그대로다');
+  writeIntentDoc(wiki, { type: 'decision', title: 'Swim', body: '## 결정\n\n`Zone::Swim`이면 쉰다.' });
+  assert.deepEqual(names(), ['Zone::Swim', 'later.txt'], '새 문서의 이름을 알린다');
+  put(root, '.devwiki/notes/later.txt', 'x');
+  assert.deepEqual(names(), ['Zone::Swim'], '.devwiki 아래 생긴 파일 이름은 있는 것으로 본다');
 });

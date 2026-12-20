@@ -1,11 +1,16 @@
 // Cargo 생태계(Rust): 루트 Cargo.toml의 [workspace] members·exclude와 각 멤버의 [package]·[lib]·의존 이름 바꾸기를 읽는다.
 // 다른 크레이트를 가리키는 use의 해석은 rust.ts에 있다 (모듈 파일 따라가기를 같이 쓰므로).
+import { createRequire } from 'node:module';
 import { posix } from 'node:path';
-import { parse as parseToml } from 'smol-toml';
 import { dirOf, joinRepo } from './paths.ts';
 import type { PackageIndex, PackageInfo, PackageSupport } from './types.ts';
 
 type Table = Record<string, unknown>;
+
+// smol-toml은 Cargo.toml을 읽을 때만 불러온다: 정적 import면 hook·CLI 프로세스마다 6ms쯤 더 든다.
+// 읽기가 동기라 require로 부른다 (Node 24는 ESM을 require로 불러온다)
+let toml: typeof import('smol-toml') | undefined;
+const parseToml = (text: string): unknown => (toml ??= createRequire(import.meta.url)('smol-toml') as typeof import('smol-toml')).parse(text);
 const isTable = (v: unknown): v is Table => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Date);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const text = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);

@@ -5,7 +5,7 @@ import { join, posix } from 'node:path';
 import test from 'node:test';
 import { getCodeView, getIndexStatus, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
 import { errorLines, loadParsers, withTree } from '../../../src/core/code/parser.ts';
-import { isExcluded, matchesPattern } from '../../../src/core/code/files.ts';
+import { excludeFilter, filterByPattern, gitStatusAt, isExcluded, matchesPattern } from '../../../src/core/code/files.ts';
 import { ancestors, INDEX_MAX_BYTES } from '../../../src/core/code/indexer.ts';
 import { DEFAULT_CONFIG } from '../../../src/core/config/index.ts';
 import { setupFixtureWiki as setup, tempDir } from '../../helpers.ts';
@@ -321,3 +321,77 @@ function caseInsensitive(): boolean {
   writeFileSync(join(dir, 'a.txt'), '');
   return existsSync(join(dir, 'A.TXT'));
 }
+
+test('excludeFilter는 isExcluded와 같은 답을 낸다 (폴더 답을 기억해도)', () => {
+  const exclude = [...DEFAULT_CONFIG.exclude, 'docs/gen/**', 'src/*.tmp', '**/.cache/**'];
+  const paths = [
+    'src/a.ts', 'src/b.tmp', 'src/x/c.tmp', 'node_modules/p/i.js', 'pkg/node_modules/p/i.js', 'docs/gen/a.md', 'docs/gen/.hidden',
+    'docs/genx/a.md', '.devwiki/index.db', '.devwiki/.gitignore', 'a/.cache/b/c.txt', 'a/b/.cache', 'dist', 'x/dist/y.js', 'README.md',
+  ];
+  const filter = excludeFilter(exclude);
+  // 같은 폴더를 여러 번 물어도 답이 같아야 한다
+  for (const p of [...paths, ...paths]) assert.equal(filter(p), isExcluded(p, exclude), p);
+});
+
+test('matchesPattern은 글자 조각으로 먼저 걸러도 경로와 상위 폴더 가상 파일에 glob을 모두 대본 답과 같다', () => {
+  const patterns = [
+    '**/node_modules/**', '**/.git/**', '.devwiki/**', 'src/**', 'src/a/*.ts', '**/x/*.ts', 'a/{b,c}/**', '**/b/c', '!a/b', 'a/**/z/*',
+    '**/Node_Modules/**', 'docs/gen/**', '**/*.lock', 'a/b', 'a/b/', '**/_', '[ab]/x/**', 'a/./b', './src/**', 'a/../a/b',
+  ];
+  const paths = [
+    'node_modules/p/i.js', 'pkg/node_modules/p/i.js', 'pkg/node_modulesx/i.js', 'a/.git/x', '.git/x', '.devwiki/a.md', 'src/a/b.ts', 'src/a/x/b.ts',
+    'q/x/y.ts', 'x/y.ts', '.h/x/y.ts', 'a/b/c', 'a/c/d', 'a/b', 'z/b/c', 'a/q/z/w', 'a/z/w', 'docs/gen/.h', 'b/x/y', 'a/x/q', 'y.lock', '_',
+  ];
+  const reference = (path: string, pattern: string) => {
+    const parts = path.split('/');
+    const candidates = [path, ...parts.slice(1).map((_, i) => `${parts.slice(0, i + 1).join('/')}/_`)];
+    return candidates.some(c => posix.matchesGlob(c, pattern));
+  };
+  for (const pattern of patterns) for (const path of paths) assert.equal(matchesPattern(path, pattern), reference(path, pattern), `${pattern} ${path}`);
+  // 같은 목록에 패턴을 여럿 대며 후보를 기억해도 경로마다 matchesPattern을 부른 답과 같다
+  const rows = paths.map(path => ({ path }));
+  for (const pattern of [...patterns, ...patterns]) {
+    assert.deepEqual(filterByPattern(rows, pattern).map(r => r.path), paths.filter(p => matchesPattern(p, pattern)), pattern);
+  }
+});
+
+test("excludeFilter는 '**/이름' 꼴 규칙을 이름으로 먼저 걸러도 isExcluded와 같은 답을 낸다 (점 폴더·점 파일·'_' 폴더·중괄호)", () => {
+  const exclude = ['**/*.lock', '**/package-lock.json', '**/{a,b}.txt', '**/_', '**/.env*', '**/x/*.ts'];
+  const paths = [
+    'x.lock', 'a/b.lock', '.github/c.lock', 'a/.lock', 'a/.x.lock', 'pkg/package-lock.json', 'package-lock.json', 'a/a.txt', 'b.txt',
+    'c/c.txt', 'dir/_', '_', 'q/_/r.ts', '.env.local', 'a/.env', 'deep/x/y/z.ts', 'deep/x/z.ts', 'x/z.ts', '.hidden/x/z.ts',
+  ];
+  const filter = excludeFilter(exclude);
+  for (const p of [...paths, ...paths]) assert.equal(filter(p), isExcluded(p, exclude), p);
+  for (const pattern of exclude) {
+    const one = excludeFilter([pattern]);
+    for (const p of paths) assert.equal(one(p), isExcluded(p, [pattern]), `${pattern} ${p}`);
+  }
+});
+
+test('gitStatusAt은 status와 HEAD를 한 번에 읽고, v1 꼴 상태와 이름 바꿈의 원래 경로를 준다', { skip: spawnSync('git', ['--version']).status !== 0 && 'git이 없음' }, () => {
+  const root = tempDir();
+  const g = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+  g('init', '-q');
+  writeFileSync(join(root, 'keep.ts'), 'a\n');
+  assert.equal(gitStatusAt(root)?.head, undefined, '커밋이 없으면 HEAD가 없다');
+  writeFileSync(join(root, 'old name.ts'), 'export const x = 1;\n'.repeat(20));
+  writeFileSync(join(root, 'gone.ts'), 'b\n');
+  g('add', '-A');
+  g('commit', '-qm', 'init');
+  const head = g('rev-parse', 'HEAD').stdout.trim();
+  writeFileSync(join(root, 'keep.ts'), 'changed\n');
+  rmSync(join(root, 'gone.ts'));
+  g('mv', 'old name.ts', 'new name.ts');
+  writeFileSync(join(root, 'fresh file.ts'), 'c\n');
+  const status = gitStatusAt(root)!;
+  assert.equal(status.head, head);
+  const byPath = Object.fromEntries(status.entries.map(e => [e.path, [e.xy, e.from]]));
+  assert.deepEqual(byPath, {
+    'keep.ts': [' M', null],
+    'gone.ts': [' D', null],
+    'new name.ts': ['R ', 'old name.ts'],
+    'fresh file.ts': ['??', null],
+  });
+  assert.deepEqual(gitStatusAt(root, ['keep.ts'])!.entries.map(e => e.path), ['keep.ts'], '경로로 좁힌다');
+});

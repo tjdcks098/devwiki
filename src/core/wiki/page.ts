@@ -1,5 +1,5 @@
 // 사람이 보는 위키 화면의 자동 부분을 보여줄 때 합성한다 (PLAN.md §13.2: Markdown에는 서술만 두고 나머지는 인덱스에서 만든다).
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
@@ -7,7 +7,7 @@ import { coverScope, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, type CoverTarget } fr
 import { coversPath, crowdedSymbols, type LinkState } from '../link/links.ts';
 import { sha1 } from '../code/extract.ts';
 import type { DiskEntry } from '../code/source.ts';
-import { isExcluded, pathsMatcher } from '../code/files.ts';
+import { excludeFilter, filterByPattern, gitStatusAt, gitStatusAtAsync, type GitRepoStatus } from '../code/files.ts';
 import { clipText, summaryOf } from '../render/text.ts';
 import { topicTree, type TreeNode } from './tree.ts';
 
@@ -184,6 +184,18 @@ export function git(root: string, args: string[]): string | undefined {
   return r.status === 0 ? r.stdout : undefined;
 }
 
+/**
+ * git을 기다리지 않고 부른다. 서로 기다릴 필요 없는 git 여럿을 함께 띄울 때 쓴다(Windows에서 git 하나가 30~40ms).
+ * 셸 명령마다 도는 hook처럼 git 출력이 파일 수만큼 커질 수 있는 곳에서 쓰므로 받는 크기는 64MiB까지다
+ */
+export function gitAsync(root: string, args: string[]): Promise<string | undefined> {
+  return new Promise(done =>
+    execFile('git', ['-c', 'core.quotePath=false', '-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) =>
+      done(err ? undefined : stdout),
+    ),
+  );
+}
+
 /*
  * 위키 루트가 저장소 최상위가 아닐 수 있다(모노레포의 하위 폴더). git은 경로를 명령마다 다른 기준으로 낸다:
  * ls-files·check-ignore·pathspec은 루트(-C) 기준이지만, status와 log·diff·show의 파일 이름은 최상위 기준이다.
@@ -203,6 +215,13 @@ export function gitPrefix(root: string): string {
     prefixes.set(root, prefix);
   }
   return prefix;
+}
+
+/** gitPrefix를 미리 구해 둔다. 다른 git과 함께 띄워, 뒤의 fromTop이 git을 따로 기다리지 않게 한다 */
+export async function loadGitPrefix(root: string): Promise<void> {
+  if (prefixes.has(root)) return;
+  const out = await gitAsync(root, ['rev-parse', '--show-prefix']);
+  if (out !== undefined) prefixes.set(root, out.trim());
 }
 
 /** status가 낸 최상위 기준 경로를 루트 기준으로. 루트 밖이면 null */
@@ -225,46 +244,84 @@ interface FileChange {
   uncommitted: boolean;
 }
 
+const DOC_DIRS = ['.devwiki/docs', '.devwiki/proposals'];
+/** 루트 → 문서 폴더의 마지막 커밋 기록과 그때의 HEAD. HEAD가 그대로면 log 결과가 같아 다시 부르지 않는다 */
+const lastCommits = new Map<string, { head: string; lastCommit: Map<string, { author: string; at: string }> }>();
+
+/** 문서 폴더의 파일마다 마지막 커밋 시각과 작성자. git 저장소가 아니면 undefined다 */
+function docLastCommits(root: string, head: string | undefined): Map<string, { author: string; at: string }> | undefined {
+  const hit = lastCommits.get(root);
+  if (head && hit?.head === head) return hit.lastCommit;
+  const log = git(root, ['log', '-n', '500', '--relative', '--format=%x00%an%x09%aI', '--name-only', '--', ...DOC_DIRS]);
+  if (log === undefined) return undefined;
+  const lastCommit = new Map<string, { author: string; at: string }>();
+  for (const entry of log.split('\0').slice(1)) {
+    const [line, ...files] = entry.split('\n');
+    const [author, at] = (line ?? '').split('\t');
+    // git은 작성자 시간대(+09:00)로, 파일 수정 시각은 UTC(Z)로 온다. 문자열로 정렬하므로 UTC ISO로 맞춘다.
+    const iso = at ? new Date(at).toISOString() : '';
+    for (const f of files.map(x => x.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: iso });
+  }
+  if (head) lastCommits.set(root, { head, lastCommit });
+  return lastCommit;
+}
+
+/**
+ * 문서 폴더의 git status를 기다리지 않고 띄운다. git 저장소가 아니면 null이다.
+ * 화면 API가 색인 확인·다른 계산을 하는 동안 git이 함께 돌게 먼저 띄워 두고, recentPages·docTable에 넘긴다
+ */
+export function docGitStatus(root: string): Promise<DocStatus> {
+  return gitStatusAtAsync(root, DOC_DIRS).then(s => s ?? null);
+}
+
+/**
+ * recentPages에 넘길 문서 폴더 git status를 먼저 띄운다. 승인된 서술 문서(주제·자료)가 없으면 recentPages가 git을 부르지 않으므로
+ * 띄우지 않고 undefined를 준다(그 사이 문서가 생겼으면 recentPages가 직접 읽는다)
+ */
+export function recentPagesStatus(root: string, db: Db): Promise<DocStatus | undefined> {
+  const any = db.get<{ x: number }>(`SELECT 1 AS x FROM intent_docs WHERE type IN (${NARRATIVE_TYPES.map(t => `'${t}'`).join(', ')}) AND status = 'accepted' LIMIT 1`);
+  return any ? docGitStatus(root) : Promise.resolve(undefined);
+}
+
+/** 문서 폴더의 git status. null은 git 저장소가 아닌 것이다 */
+export type DocStatus = GitRepoStatus | null;
+
 /**
  * 문서 파일마다 마지막으로 바뀐 때: 커밋 전 변경이면 파일 수정 시각, 아니면 마지막 커밋 시각과 작성자.
- * git을 두 번(log, status)만 부른다. git이 없으면 파일 수정 시각만 쓴다.
+ * git은 status(HEAD 포함) 한 번에, HEAD가 바뀌었을 때만 log를 더 부른다. git이 없으면 파일 수정 시각만 쓴다.
+ * status를 미리 띄워 두었으면(docGitStatus) 받아 쓰고, 없으면 여기서 읽는다
  */
-function fileChanges(root: string, paths: readonly string[]): Map<string, FileChange> {
-  const dirs = ['.devwiki/docs', '.devwiki/proposals'];
-  const lastCommit = new Map<string, { author: string; at: string }>();
-  const log = git(root, ['log', '-n', '500', '--relative', '--format=%x00%an%x09%aI', '--name-only', '--', ...dirs]);
-  if (log) {
-    for (const entry of log.split('\0').slice(1)) {
-      const [head, ...files] = entry.split('\n');
-      const [author, at] = (head ?? '').split('\t');
-      // git은 작성자 시간대(+09:00)로, 파일 수정 시각은 UTC(Z)로 온다. 문자열로 정렬하므로 UTC ISO로 맞춘다.
-      const iso = at ? new Date(at).toISOString() : '';
-      for (const f of files.map(x => x.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: iso });
-    }
-  }
-  const dirty = new Set(
-    (git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...dirs]) ?? '')
-      .split('\0')
-      .filter(Boolean)
-      .map(line => fromTop(root, line.slice(3))),
-  );
+function fileChanges(root: string, paths: readonly string[], docStatus?: DocStatus): Map<string, FileChange> {
+  const status = docStatus === undefined ? gitStatusAt(root, DOC_DIRS) : (docStatus ?? undefined);
+  // 커밋이 하나도 없으면 log가 실패해 undefined다. 그때는 예전처럼 커밋 전 변경을 status로만 판단한다
+  const log = status && docLastCommits(root, status.head);
+  const lastCommit = log ?? new Map<string, { author: string; at: string }>();
+  const dirty = new Set((status?.entries ?? []).map(e => e.path));
   const out = new Map<string, FileChange>();
   for (const path of paths) {
-    const file = join(root, path);
-    const mtime = existsSync(file) ? statSync(file).mtime.toISOString() : '';
     const commit = lastCommit.get(path);
     const uncommitted = dirty.has(path) || (!commit && log !== undefined);
-    out.set(path, { changedAt: uncommitted || !commit ? mtime : commit.at, author: uncommitted ? null : (commit?.author ?? null), uncommitted });
+    // 파일 수정 시각은 커밋 시각을 쓰지 않을 때만 본다 (문서 수백 개를 요청마다 stat하지 않게)
+    const file = join(root, path);
+    // existsSync와 statSync를 따로 부르면 Windows에서 문서 300개에 13ms가 더 든다. 없거나 못 읽으면 빈 값은 그대로다
+    const mtime = () => {
+      try {
+        return statSync(file, { throwIfNoEntry: false })?.mtime.toISOString() ?? '';
+      } catch {
+        return '';
+      }
+    };
+    out.set(path, { changedAt: uncommitted || !commit ? mtime() : commit.at, author: uncommitted ? null : (commit?.author ?? null), uncommitted });
   }
   return out;
 }
 
-export function recentPages(root: string, db: Db, limit = 10): RecentPage[] {
+export function recentPages(root: string, db: Db, limit = 10, docStatus?: DocStatus): RecentPage[] {
   const docs = db.all<DocBrief & { path: string; body: string }>(
     `SELECT id, title, type, status, path, body FROM intent_docs WHERE type IN (${NARRATIVE_TYPES.map(t => `'${t}'`).join(', ')}) AND status = 'accepted'`,
   );
   if (!docs.length) return [];
-  const changes = fileChanges(root, docs.map(d => d.path));
+  const changes = fileChanges(root, docs.map(d => d.path), docStatus);
   const pages = docs.map(d => ({ id: d.id, title: d.title, type: d.type, status: d.status, bodyHash: bodyHash(d.body), ...changes.get(d.path)! }));
   return pages.sort((a, b) => b.changedAt.localeCompare(a.changedAt)).slice(0, limit);
 }
@@ -286,10 +343,10 @@ function linkCounts(db: Db): Map<string, { links: number; stale: number; broken:
   return new Map(rows.map(r => [r.doc_id, { links: r.links, stale: r.stale, broken: r.broken }]));
 }
 
-export function docTable(root: string, db: Db): DocRow[] {
+export function docTable(root: string, db: Db, docStatus?: DocStatus): DocRow[] {
   const docs = db.all<DocBrief & { path: string; parent: string | null }>('SELECT id, title, type, status, path, parent FROM intent_docs');
   const byId = new Map(docs.map(d => [d.id, d]));
-  const changes = fileChanges(root, docs.map(d => d.path));
+  const changes = fileChanges(root, docs.map(d => d.path), docStatus);
   const counts = linkCounts(db);
   return docs.map(d => {
     const p = d.parent ? byId.get(d.parent) : undefined;
@@ -447,7 +504,16 @@ const describes = (l: { type: string }) => l.type === 'topic' || l.type === 'ref
  * 주제 설명 비율의 분모에 드는 파일인가: 이진 파일(그림 등)과 describe.exclude(lock 같은 생성물)만 뺀다.
  * 코드가 아닌 문서·설정과 테스트도 무엇을 위한 것인지 설명이 있어야 하므로 센다. 글자 여부를 아직 모르면(NULL) 센다
  */
-const isDescribable = (f: { path: string; text: number | null }, exclude: readonly string[]) => f.text !== 0 && !isExcluded(f.path, exclude);
+const isDescribable = (f: { path: string; text: number | null }, exclude: readonly string[]) => f.text !== 0 && !excludedBy(exclude)(f.path);
+
+// 제외 목록(설정이 다시 읽히면 새 배열)마다 폴더 답을 기억하는 판정기. 답은 패턴과 경로로만 정해져 오래 둬도 된다.
+// 코드 탭은 파일마다 describe.exclude를 대 보아, 파일 5000개에서 요청마다 14ms가 들었다
+const excludeFilters = new WeakMap<readonly string[], (path: string) => boolean>();
+function excludedBy(exclude: readonly string[]): (path: string) => boolean {
+  let filter = excludeFilters.get(exclude);
+  if (!filter) excludeFilters.set(exclude, (filter = excludeFilter(exclude)));
+  return filter;
+}
 
 /** 경로(디렉터리, 빈 문자열은 루트) 아래에서 주제·자료 페이지가 설명하지 않는 파일 전부. 경로 아래에 파일이 없으면 undefined */
 export function codeGaps(db: Db, path: string, exclude: readonly string[] = [], untracked: readonly string[] = []): CodeGapsView | undefined {
@@ -498,13 +564,14 @@ function linksAt(db: Db, items: readonly { key: string; probe: string }[]): Map<
     const index = scope.isGlob ? globs : exact;
     index.set(scope.path, [...(index.get(scope.path) ?? []), i]);
   });
+  // glob마다 경로 목록을 한 번에 거른다: 경로마다 후보를 한 번만 만들고 같은 폴더의 답은 다시 대지 않는다 (matchesPattern과 같은 답)
+  const probes = items.map(({ probe }) => ({ path: probe }));
+  const globHits = probes.map(() => [] as number[]);
+  const order = new Map(probes.map((p, i) => [p, i]));
+  for (const [pattern, ids] of globs) for (const p of filterByPattern(probes, pattern)) globHits[order.get(p)!]!.push(...ids);
   const out = new Map<string, CodeLinkInfo[]>();
-  for (const { key: f, probe } of items) {
-    const hit = [...(exact.get(f) ?? [])];
-    if (globs.size) {
-      const matches = pathsMatcher([probe]);
-      for (const [pattern, ids] of globs) if (matches(pattern)) hit.push(...ids);
-    }
+  for (const [n, { key: f }] of items.entries()) {
+    const hit = [...(exact.get(f) ?? []), ...globHits[n]!];
     if (!hit.length) continue;
     // SQL 순서(종류·ID)를 지킨다
     out.set(

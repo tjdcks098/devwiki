@@ -27,7 +27,8 @@ export interface DocWarning {
   params: MessageParams;
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+// Windows 편집기(메모장 등)가 붙이는 BOM이 앞에 있어도 frontmatter로 본다. 없으면 문서가 조용히 색인에서 빠진다
+const FRONTMATTER = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function splitFrontmatter(text: string): { frontmatter: string | null; body: string } {

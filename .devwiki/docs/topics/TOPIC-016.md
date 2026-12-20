@@ -17,7 +17,7 @@ GUI를 보려고 서버를 손으로 켜지 않게 하는 편의 기능이다. �
 
 ## 목록과 허브
 
-- **프로젝트 목록**: 사용자 전체 목록 `~/.devwiki-hub/projects.json`(`src/core/registry.ts`, 테스트는 `DEVWIKI_HOME`으로 돌림).
+- **프로젝트 목록**: 사용자 전체 목록 `~/.devwiki-hub/projects.json`(`src/core/registry.ts`, 테스트는 `DEVWIKI_HOME`으로 돌림). 허브와 프로젝트 메뉴는 최근에 연 순이다(`byRecentUse`): 허브·메뉴로 열 때와 화면 첫 페이지를 받을 때 연 때(`usedAt`)를 적고(`markProjectUsed`, 1분 안에 다시 열면 적지 않음), 열어 본 적 없으면 넣은 때로 센다(REQ-129).
   - 폴더 이름을 프로젝트의 `.devwiki`와 다르게 둔다. 같으면 홈에서 앱을 켤 때 홈이 프로젝트로 등록된다(2026-12-19에 실제로 겪음).
   - 프로젝트인지는 `.devwiki/config.yaml`이 있는지로 가린다(`isWikiRoot`).
   - `init`·`serve`·프로젝트 안의 `app`이 자동으로 넣고, `devwiki projects add|remove`로 바꾼다. hook·MCP는 넣지 않는다(자주 불리는 경로). 쓰지 못해도 경고만 하고 본 동작은 계속한다.

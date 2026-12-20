@@ -124,8 +124,11 @@ test('허브는 원격 프로젝트를 ssh 두 번으로 연다: 원격 serve를
   assert.equal(added.status, 200);
   assert.deepEqual(added.json['warnings'], []);
   const id = String(added.json['root']);
-  const opened = await post('open', { root: id });
+  // 같은 원격을 동시에 두 번 열어도(더블클릭·두 탭) 하나만 띄우고 같은 주소를 준다
+  const [opened, twin] = await Promise.all([post('open', { root: id }), post('open', { root: id })]);
   assert.equal(opened.status, 200, JSON.stringify(opened.json));
+  assert.equal(twin.json['url'], opened.json['url']);
+  assert.equal(calls().filter(c => c.some(a => a.includes(' serve '))).length, 1);
   const url = String(opened.json['url']);
   assert.match(url, /^http:\/\/127\.0\.0\.1:78\d\d\/$/);
   // 터널 너머는 원격 위키의 GUI이고, 프로젝트 메뉴 대신 내 PC 허브로 가는 링크를 받는다
