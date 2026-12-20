@@ -774,10 +774,10 @@ DEC-069:
       없고(git rev-parse는 기존대로 windowsHide), versions.ts의 npm·버전 확인 호출도
       windowsHide를 준다.
   src/web/launch.ts:
-    hash: b345c8831720dbcc26ddd7bb9dd733649a306ec5
+    hash: 74a6b60c93348ea627800e25894b1214f1381c8e
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: launch.ts의 spawnDetached는 windowsHide·숨은 콘솔 중계를 그대로 쓰고 'error' 리스너만 더했다.
+    note: launch.ts 변경은 describeProjects의 정렬 동률 처리뿐이다. 자식 프로세스 창 숨김은 그대로다.
   src/web/launch.ts#HIDDEN_CONSOLE_RELAY:
     hash: 6d093a27d8b99fe6bddf143b4f1db379781382f8
     reviewed_at: 2026-12-19
@@ -824,11 +824,10 @@ DEC-077:
     reviewed_by: ai
     note: 허브 변경은 토큰 비교를 tokenMatches로 바꾼 것뿐이다. 허브·런처 흐름은 그대로다(launch 시험 통과).
   src/web/launch.ts:
-    hash: b345c8831720dbcc26ddd7bb9dd733649a306ec5
+    hash: 74a6b60c93348ea627800e25894b1214f1381c8e
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: launch.ts 변경은 spawnDetached의 'error' 듣기뿐이다. 허브·런처·프로젝트 메뉴 흐름과 5분 유휴 종료는
-      바뀌지 않았다(launch 시험 13개 통과).
+    note: launch.ts 변경은 목록 정렬의 동률 처리뿐이다. 허브·런처·프로젝트 메뉴 흐름은 그대로다.
   src/web/ui/hub.tsx:
     hash: 23da86589b1f9f6aed99bac734f9a7d1fdfb5c4a
     reviewed_at: 2026-12-20
@@ -2643,8 +2642,12 @@ DEC-170:
     note: markProjectUsed는 그대로 목록에 있는 프로젝트만, 1분(USED_AT_MIN_GAP_MS) 안이면 적지 않는다. 1분
       안이면 잠금 없이 먼저 거르고, 적을 때만 잠금 안에서 다시 읽어 확인한다.
   src/web/launch.ts#describeProjects:
-    hash: 1046bc8808b85ae223d49f368c9b1b1007f5a5b1
+    hash: 707ab0c54b51fef04ae34fa87a9aa7831309541d
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: describeProjects가 목록을 거꾸로 놓은 뒤 byRecentUse로 정렬한다. 기준(usedAt, 없으면 addedAt)은
+      같고, 시각이 같을 때(같은 밀리초에 넣음) 나중에 넣은 것이 위로 오게 했다. CI Linux·macOS에서 순서가 뒤집히던 실패를
+      같은 밀리초를 고정한 시험으로 재현·확인.
   src/web/launch.ts#markUsed:
     hash: ecf676c135a2fc7e7c81519f2878f61addcc6291
     reviewed_at: 2026-12-20
@@ -2956,11 +2959,10 @@ TOPIC-001:
     reviewed_by: ai
     note: 토큰 비교를 일정 시간 비교로 바꾼 것뿐이라 구조 서술과 맞다.
   src/web/launch.ts:
-    hash: b345c8831720dbcc26ddd7bb9dd733649a306ec5
+    hash: 74a6b60c93348ea627800e25894b1214f1381c8e
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: hooks/main.ts·launch.ts·server.ts 변경은 실패 경로 보강(옛 판 알림, spawn error 듣기, 정적
-      파일 404)뿐이라 전체 구조 서술과 맞다.
+    note: launch.ts의 목록 정렬 동률 처리뿐이라 구조 서술과 맞다.
   src/web/server.ts:
     hash: 443d8dd3cc656dcade5363285e16f07754a60c87
     reviewed_at: 2026-12-20
@@ -3732,11 +3734,11 @@ TOPIC-016:
     reviewed_by: ai
     note: 허브의 토큰 비교 방식만 바뀌었다. 앱과 허브 서술과 맞다.
   src/web/launch.ts:
-    hash: b345c8831720dbcc26ddd7bb9dd733649a306ec5
+    hash: 74a6b60c93348ea627800e25894b1214f1381c8e
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: launch.ts는 spawn error 듣기, remote.ts는 동시 열기 합치기와 자기 연결만 정리하기다. 허브·원격 연결 흐름
-      서술과 맞고, remote.test에 동시 열기 확인을 더했다.
+    note: '"최근에 연 순, 열어 본 적 없으면 넣은 때"라는 서술은 그대로 맞다. 넣은 때가 같으면 나중에 넣은 것이 위인 동률 처리만
+      더했다.'
   src/web/launch.ts#FROM_SOURCE:
     hash: 4c8bf552134ddc1854fc7d5e32298d8851f9000b
     reviewed_at: 2026-12-19

@@ -160,7 +160,8 @@ export interface ProjectEntry {
  */
 export async function describeProjects(remotePort: (root: string) => number | undefined = () => undefined): Promise<ProjectEntry[]> {
   return Promise.all(
-    [...listProjects()].sort(byRecentUse).map(async p => {
+    // 거꾸로 놓고 정렬한다: 시각이 같으면(빠른 PC에서 같은 밀리초에 넣음) 정렬이 순서를 지키므로 나중에 넣은 것이 위다
+    [...listProjects()].reverse().sort(byRecentUse).map(async p => {
       if (p.remote) {
         const port = remotePort(p.root) ?? 0;
         return { root: p.root, name: p.name, exists: true, port, running: port > 0, pinned: false, remote: p.remote.host, remoteVersion: p.remote.version };

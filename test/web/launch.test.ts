@@ -311,9 +311,12 @@ test('화면 없는 Linux(SSH로 붙은 서버)에서는 창을 열지 않고, �
   await new Promise(r => setTimeout(r, 300));
 });
 
-test('프로젝트 목록은 최근에 연 순이다: 연 때를 적고(1분 안에 다시 열면 적지 않음), 열어 본 적 없으면 넣은 때로 센다 (REQ-129)', async () => {
+test('프로젝트 목록은 최근에 연 순이다: 연 때를 적고(1분 안에 다시 열면 적지 않음), 열어 본 적 없으면 넣은 때로 센다 (REQ-129)', async t => {
   const [a, b, c] = [wikiDir(), wikiDir(), wikiDir()];
+  // 빠른 PC에서는 같은 밀리초에 넣어 넣은 때가 같다(CI Linux·macOS에서 순서가 뒤집혔다). 그때도 나중에 넣은 것이 위다
+  const sameMs = t.mock.method(Date.prototype, 'toISOString', () => '2026-01-01T00:00:00.000Z');
   for (const root of [a, b, c]) registerProject(root);
+  sameMs.mock.restore();
   const order = async () => {
     const mine = new Set([a, b, c]);
     return (await describeProjects()).map(p => p.root).filter(r => mine.has(r));
