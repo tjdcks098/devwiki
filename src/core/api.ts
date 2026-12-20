@@ -282,6 +282,22 @@ export function syncIntentDocs(wiki: Wiki, now = new Date()): SyncResult {
 }
 
 /**
+ * 위키 파일을 쓴 뒤의 동기화. 쓰기는 이미 끝났으므로, 다른 DevWiki 작업(GUI 서버·hook 등)이 검토 기록 잠금을 쥐고 있어
+ * 동기화만 못 한 경우는 실패로 돌려주지 않는다. 실패로 돌려주면 다시 시도해 같은 문서가 하나 더 생긴다 (REQ-117).
+ * 문서 지문이 바뀌었으니 다음 동기화(hook·GUI·update)가 반영한다.
+ * @returns 동기화를 미뤘는지
+ */
+function syncAfterWrite(wiki: Wiki, now: Date): boolean {
+  try {
+    syncIntentDocs(wiki, now);
+    return false;
+  } catch (e) {
+    if (e instanceof DevWikiError && e.key === 'fs.lockTimeout') return true;
+    throw e;
+  }
+}
+
+/**
  * 파일 폴백 (DEC-103): 설정한 AI 지시 파일(기본 AGENTS.md)의 관리 구역을 지금 승인 문서로 맞춘다.
  * 내용이 같으면 쓰지 않는다. hook을 부르는 일마다가 아니라 update와 문서를 쓰는 동작 때만 부른다.
  * @returns 쓴 파일 (루트 기준)
@@ -321,7 +337,7 @@ export interface LinkChangeResult {
  */
 export function proposeLinkChange(wiki: Wiki, input: LinkChangeInput, now = new Date(), source = 'api'): LinkChangeResult {
   const { change, proposal } = changeLinks(wiki.paths, input, now, wiki.t('links.header'));
-  if (!proposal) syncIntentDocs(wiki, now);
+  if (!proposal) syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'link', action: proposal ? 'propose' : 'apply', id: change.doc.id, ...(proposal && { proposal: proposal.id }), source }, now);
   return {
     docId: change.doc.id,
@@ -367,7 +383,7 @@ export function acceptLinkProposal(wiki: Wiki, id: string, now = new Date(), sou
   const change = planAccept(wiki.paths, item);
   if (change.add.length || change.remove.length) writeCovers(wiki.paths, change.doc, change.next);
   takeLinkProposal(wiki.paths, id, wiki.t('links.header'));
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   rebaseApproval(approvalCtx(wiki), item.doc, now);
   logUsage(wiki.paths.usageLog, { type: 'link', action: 'accept', id: item.doc, proposal: id, source }, now);
 }
@@ -383,9 +399,14 @@ function warningsFor(wiki: Wiki, docPath: string): DocWarning[] {
   return docWarnings(wiki.db, wiki.root, loadDocs(wiki.paths)).filter(w => w.path === docPath);
 }
 
-export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), source = 'api'): WrittenDoc & { coverIssues: CoverIssue[]; broadCovers: BroadCover[]; warnings: DocWarning[] } {
+export function writeIntentDoc(
+  wiki: Wiki,
+  input: DocInput,
+  now = new Date(),
+  source = 'api',
+): WrittenDoc & { coverIssues: CoverIssue[]; broadCovers: BroadCover[]; warnings: DocWarning[]; syncDeferred?: true } {
   const written = createDoc(wiki.paths, input, now);
-  syncIntentDocs(wiki, now);
+  const syncDeferred = syncAfterWrite(wiki, now);
   // 제안 시각은 "제안 처리 지연"(축적 지표)을 재는 데 쓴다.
   logUsage(wiki.paths.usageLog, { type: 'intent', action: written.status === 'proposed' ? 'propose' : written.status === 'open' ? 'open' : 'record', id: written.id, docType: input.type, source }, now);
   const covers = (input.covers ?? []).flatMap(raw => parseCover(raw) ?? []);
@@ -395,6 +416,7 @@ export function writeIntentDoc(wiki: Wiki, input: DocInput, now = new Date(), so
     coverIssues: covers.flatMap(c => coverIssue(wiki.db, c) ?? []),
     broadCovers: covers.flatMap(c => broadCover(wiki.db, c, NARRATIVE_TYPES.includes(input.type)) ?? []),
     warnings: warningsFor(wiki, written.path),
+    ...(syncDeferred && { syncDeferred: true as const }),
   };
 }
 
@@ -403,14 +425,14 @@ export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date(), source
   const written = acceptProposal(wiki.paths, id, now);
   // 승인으로 내용이 바뀐 문서(비전 개정)는 기준점을 새로 잡는다 (DEC-095)
   forgetApprovals(approvalCtx(wiki), [written.id]);
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'intent', action: 'accept', id, source }, now);
   return written;
 }
 
 export function rejectIntentDoc(wiki: Wiki, id: string, reason: string, now = new Date(), source = 'api'): void {
   rejectProposal(wiki.paths, id, reason, now);
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'intent', action: 'reject', id, source }, now);
 }
 
@@ -525,7 +547,7 @@ export function setDocAliases(wiki: Wiki, id: string, aliases: readonly unknown[
   if (!ALIAS_TYPES.includes(row.type as DocType)) throw new DevWikiError('intent.aliasesNotForType', { id, types: ALIAS_TYPES.join(', ') });
   const list = cleanAliases(aliases);
   updateDocFile(wiki.paths.root, row.path, { aliases: list.length ? list : undefined });
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   return { id, aliases: list };
 }
 
@@ -715,7 +737,7 @@ export function confirmApprovalEdit(wiki: Wiki, id: string, now = new Date()): v
 /** 승인 뒤 직접 바뀐 문서를 승인 때의 제목·본문으로 되돌린다 */
 export function revertApprovalEdit(wiki: Wiki, id: string, now = new Date()): void {
   revertApprovalChange(approvalCtx(wiki), id);
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'approval', action: 'revert', id }, now);
 }
 
@@ -1061,7 +1083,7 @@ export async function getCallNeighbors(wiki: Wiki, path: string, symbol: string)
   const docs = docsAt(wiki.db);
   const glossary = loadGlossary(wiki.paths.glossary);
   const terms = new Map<string, string>();
-  for (const [code, locs] of termLocations(wiki.db, glossary)) for (const l of locs) if (!terms.has(`${l.path}#${l.symbol}`)) terms.set(`${l.path}#${l.symbol}`, glossary[code]!.term);
+  for (const [code, locs] of termLocations(wiki.db, glossary, wiki.config.describe.exclude)) for (const l of locs) if (!terms.has(`${l.path}#${l.symbol}`)) terms.set(`${l.path}#${l.symbol}`, glossary[code]!.term);
   return callNeighbors(wiki.db, wiki.paths.root, await loadParsers(), path, symbol, { docs, term: (p, s) => terms.get(`${p}#${s}`) ?? null });
 }
 
@@ -1099,7 +1121,7 @@ export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): Doc
 export function searchGlossaryTerms(wiki: Wiki, query: string, limit?: number): TermHit[] {
   const glossary = loadGlossary(wiki.paths.glossary);
   const hits = searchGlossary(glossary, query, limit);
-  const locs = termLocations(wiki.db, Object.fromEntries(hits.map(h => [h.code, glossary[h.code]!])));
+  const locs = termLocations(wiki.db, Object.fromEntries(hits.map(h => [h.code, glossary[h.code]!])), wiki.config.describe.exclude);
   return hits.map(h => {
     const at = locs.get(h.code)?.[0];
     return at ? { ...h, location: { path: at.path, symbol: at.symbol } } : h;
@@ -1134,6 +1156,22 @@ function termsNotInCode(wiki: Wiki): string[] {
   return missing.filter(code => !checker.exists(code));
 }
 
+/** 색인되는 describe.exclude 범위를 추적 해제하라고 권할 파일 수. 폴더째 데이터·사본이 걸린 경우만 잡는다 */
+export const UNTRACK_HINT_FILES = 100;
+
+/**
+ * describe.exclude 규칙 가운데 색인된 파일이 UNTRACK_HINT_FILES개 이상 걸린 것.
+ * describe.exclude를 색인 제외로 잘못 쓴 경우를 AI가 고치게 brief와 status에 알린다 (REQ-115)
+ */
+export function indexedDescribeExcludes(wiki: Wiki): { pattern: string; n: number }[] {
+  const patterns = wiki.config.describe.exclude;
+  if (!patterns.length) return [];
+  const paths = wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path);
+  return patterns
+    .map(pattern => ({ pattern, n: paths.filter(p => matchesPattern(p, pattern)).length }))
+    .filter(x => x.n >= UNTRACK_HINT_FILES);
+}
+
 /** brief 렌더링. MCP·CLI와 세션 시작 hook이 같은 내용을 보도록 한 곳에서 만든다. */
 function renderBriefFor(wiki: Wiki): Brief {
   return renderBrief(wiki.db, wiki.t, {
@@ -1142,6 +1180,7 @@ function renderBriefFor(wiki: Wiki): Brief {
     openRequests: loadRequests(wiki.paths).filter(r => r.status === 'open'),
     reconfirm: reconfirmBriefLines(reconfirmStatus(lifeCtx(wiki)), wiki.t, wiki.config.brief.reconfirmTop),
     missingTerms: termsNotInCode(wiki),
+    notices: indexedDescribeExcludes(wiki).map(x => wiki.t('brief.untrackHint', x)),
     ...(taskBriefLine(wiki) && { tasks: taskBriefLine(wiki)! }),
   });
 }
@@ -1757,7 +1796,7 @@ export interface GlossaryItem extends TermEntry {
 
 export function getGlossary(wiki: Wiki): GlossaryItem[] {
   const glossary = loadGlossary(wiki.paths.glossary);
-  const locs = termLocations(wiki.db, glossary);
+  const locs = termLocations(wiki.db, glossary, wiki.config.describe.exclude);
   // count: 맞는 심볼 자리 전체 수. 0이면 코드를 못 찾는 용어, 구분자 없는 이름이 여럿이면 흔한 이름이다
   return Object.entries(glossary).map(([code, e]) => ({ code, ...e, count: locs.get(code)?.length ?? 0, locations: (locs.get(code) ?? []).slice(0, 5) }));
 }
@@ -1784,7 +1823,7 @@ export function writeTerm(wiki: Wiki, input: TermInput): { code: string; found: 
     saveGlossary(wiki.paths.glossary, next, wiki.t('glossary.header'));
     return next;
   });
-  const locations = input.remove ? [] : (termLocations(wiki.db, { [code]: next[code]! }).get(code) ?? []);
+  const locations = input.remove ? [] : (termLocations(wiki.db, { [code]: next[code]! }, wiki.config.describe.exclude).get(code) ?? []);
   // 색인 심볼이 아니어도(필드·enum 값·모듈 경로) 코드에 있으면 찾은 것으로 본다. 경고가 정말 없는 이름에만 나와야 무시되지 않는다
   const found = input.remove || locations.length > 0 || codeNameChecker(wiki.db, wiki.root).exists(code);
   return { code, found, removed: !!input.remove, locations };
@@ -2114,7 +2153,7 @@ export async function getWork(wiki: Wiki): Promise<WorkView> {
 /** AI가 마일스톤 진행을 기록한다. done이면 완료를 제안한다(사람이 확정) */
 export function recordMilestoneProgress(wiki: Wiki, id: string, input: MilestoneUpdate, now = new Date()): MilestoneProgress {
   const progress = updateMilestone(wiki.paths, id, input, wiki.t, now);
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'milestone', action: input.done ? 'proposeDone' : 'progress', id }, now);
   return progress;
 }
@@ -2122,7 +2161,7 @@ export function recordMilestoneProgress(wiki: Wiki, id: string, input: Milestone
 /** 사람이 완료 제안을 확정(accept)하거나 되돌린다 */
 export function confirmWikiMilestone(wiki: Wiki, id: string, accept: boolean, reason?: string, now = new Date()): MilestoneProgress {
   const progress = confirmMilestone(wiki.paths, id, accept, wiki.t, now, reason);
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'milestone', action: accept ? 'confirm' : 'reopen', id }, now);
   return progress;
 }
@@ -2169,7 +2208,7 @@ export function getReconfirm(wiki: Wiki, now = new Date()): ReconfirmView {
 /** AI의 재확인 기록 (wiki_reconfirm) */
 export function recordReconfirm(wiki: Wiki, id: string, action: 'keep' | 'raise' | AiAction, note: string, area?: string, now = new Date()): void {
   aiReconfirm(lifeCtx(wiki, now), id, action, note, area);
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'reconfirm', source: 'ai', action, id }, now);
 }
 
@@ -2204,7 +2243,7 @@ export function humanReconfirm(wiki: Wiki, id: string, input: HumanReconfirm, no
     case 'confirmAi':
     case 'revertAi': reviewAiRecord(ctx, id, input.record, input.action === 'confirmAi', input.area); break;
   }
-  syncIntentDocs(wiki, now);
+  syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'reconfirm', source: 'human', action: input.action, id }, now);
 }
 

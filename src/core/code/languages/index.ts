@@ -40,6 +40,19 @@ export function languageOfExtension(ext: string): LanguageModule | undefined {
   return BY_EXTENSION.get(ext.toLowerCase());
 }
 
+/** 언어 모듈이 없는 흔한 문서·데이터·설정 파일 확장자 (코드가 아님) */
+const NON_CODE_EXTENSIONS = new Set(['.txt', '.csv', '.tsv', '.toml', '.xml', '.ini', '.cfg', '.conf', '.env', '.lock', '.log', '.rst', '.adoc', '.svg']);
+
+/**
+ * 심볼을 뽑지 않는 문서·데이터·설정 파일인가: 심볼 추출기가 없는 언어 모듈(markdown·json 등)이거나 흔한 비코드 확장자.
+ * 모르는 확장자(지원하지 않는 언어의 코드일 수 있다)는 코드로 본다.
+ */
+export function isNonCodeFile(path: string, lang: string | null): boolean {
+  if (lang !== null) return !BY_ID.get(lang)?.parse;
+  const dot = path.lastIndexOf('.');
+  return dot > path.lastIndexOf('/') && NON_CODE_EXTENSIONS.has(path.slice(dot).toLowerCase());
+}
+
 /** tree-sitter로 파싱하는 언어들 */
 export function parsedLanguages(): LanguageModule[] {
   return LANGUAGES.filter(l => l.parse);

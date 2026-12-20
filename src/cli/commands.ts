@@ -23,6 +23,7 @@ import {
   getPackages,
   renderPackageList,
   getIntentStatus,
+  indexedDescribeExcludes,
   INIT_MODES,
   initWiki,
   addTasks,
@@ -403,6 +404,7 @@ const statusCommand: Command = {
         for (const w of i.warnings.slice(0, MAX_LISTED)) ctx.out(`  ${ctx.t(w.key, w.params)}`);
         if (i.warnings.length > MAX_LISTED) ctx.out(`  ${ctx.t('cli.andMore', { count: i.warnings.length - MAX_LISTED })}`);
       }
+      for (const x of indexedDescribeExcludes(wiki)) ctx.out(ctx.t('brief.untrackHint', x));
       if (i.crowded.length) {
         ctx.out(ctx.t('status.crowded', { count: i.crowded.length, min: CROWDED_SYMBOL_DOCS }));
         for (const c of i.crowded.slice(0, MAX_LISTED)) ctx.out(`  ${c.target} ← ${c.docs.join(', ')}`);

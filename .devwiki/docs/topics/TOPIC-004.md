@@ -5,6 +5,8 @@ status: accepted
 title: 연결과 stale
 parent: TOPIC-001
 created_at: 2026-12-18
+covers:
+  - test/core/wiki/feedback.test.ts
 ---
 
 # 연결과 stale
@@ -17,6 +19,7 @@ created_at: 2026-12-18
 - **구조 연결**은 레이어·배치 같은 경계 규칙용이다. 해시를 파일 내용 대신 구조 글(`structureText`: 맞는 파일 경로와 파일마다 import 대상 줄)로 계산해, 파일이 생기거나 없어지거나 import가 바뀔 때만 stale이 된다. 키는 `structure:` 접두어를 붙인 그대로라 같은 범위의 glob에서 바꾸면 새 기준점으로 시작한다. 경로 판정은 접두어를 뗀 경로·glob으로 한다(`coverScope`, [[DEC-106]] 제안).
 - **넓은 연결 경고**: 심볼 40개(`BROAD_COVER_SYMBOLS`) 이상인 파일, 또는 규칙 문서에서 그만큼을 덮는 glob을 통째로 걸면 `wiki_propose`·`wiki_propose_link` 응답이 심볼로 좁히거나 구조 연결로 바꾸라고 알린다(`broadCover`). 저장은 적은 대로 한다. 작은 수정마다 stale이 되어 내용 없는 해소를 낳기 때문이다.
 - 주제 페이지는 `covers`에 더해 본문의 코드 링크도 연결로 읽는다(`src/core/wiki/refs.ts#bodyCovers`). 인라인 코드의 경로는 루트 기준, Markdown 링크는 문서 위치 기준이다. 처음 연결은 인덱스에 있는 파일만 하고, 한 번 연결된 대상은 지워져도 broken으로 남는다. 단 색인 제외 경로(설정 `exclude`, 파일 폴백의 지시 파일)는 지워진 것이 아니라 추적하지 않는 것이라, 연결된 적이 있어도 연결에서 빼고 기준점도 지운다(`isIndexExcluded`, [[DEC-111]] 제안). 본문에 심볼 40개 이상인 파일 경로를 쓰면 문서 경고로 심볼(`경로#이름`)로 고치게 한다(`broadBodyLinkWarnings`, [[DEC-106]] 제안).
+- 본문이 적은 문서·데이터·설정 파일(`isNonCodeFile`: markdown·json 등, .csv·.toml 같은 흔한 확장자)은 있고 없음만 본다. 출처로 적은 CLAUDE.md 같은 파일이 바뀔 때마다 주제가 stale이 되지 않게 한 것이다. 지워지거나 옮겨지면 끊김이다. 모르는 확장자는 코드로 보고 내용을 본다(`computeLinks`, [[DEC-151]] 제안).
 - 이미 있는 문서의 covers는 `wiki_propose_link`로 더하거나 뺀다. 사람이 승인한 문서는 연결 제안으로 담겨 검토 탭에서 승인할 때 반영되고, 주제 페이지 등은 바로 반영된다. 끊긴 연결은 옛 대상을 빼고 이동 후보를 더하는 제안 하나로 옮긴다(`src/core/intent/linkProposals.ts`, [[DEC-102]] 제안).
 - 문서를 쓸 때 covers 중 지금 없는 대상은 적은 대로 저장하되 이유와 후보를 알린다([[DEC-054]] 제안). 이유는 파일 없음·glob에 맞는 파일 없음·심볼을 읽지 못하는 언어·심볼 없음·색인 제외 경로 다섯이다(`src/core/link/links.ts#missingReason`). 색인 제외 경로는 후보 없이 covers에서 빼라고 알린다. `wiki_propose` 응답, 편집 뒤 알림([[DEC-055]] 제안), 할 일 탭의 끊긴 연결이 같은 판정(`src/core/link/links.ts#coverIssue`)을 쓴다.
 - 모든 문서는 본문이 값을 인용한 상수 이름도 연결로 읽는다(값 인용, 출처 `value`, `src/core/wiki/refs.ts#bodyConstRefs`, [[DEC-081]] 제안). 인라인 코드의 밑줄 있는 대문자 이름(`CAMP_RANGE`, `life::CAMP_RANGE`)을 색인 심볼로 푼다. 같은 이름이 여럿이면 `mod::` 단서, covers 안, 전에 연결한 것 순으로 고르고, 그래도 여럿이면 문서 경고를 낸다. 색인에 없는 이름은 비슷한 이름과 함께 문서 경고로 알리되, 코드 파일 본문에 나오는 이름(환경 변수 등)은 빼고 본다(`src/core/wiki/refs.ts#constRefWarnings`).
@@ -60,8 +63,14 @@ AI가 해소한 것을 사람이 확인할 때 "해소 직전 검토한 판 → 
 - **파일 전체 covers**는 세지 않는다. 그런 결정이 많은 파일은 심볼로 좁히는 게 먼저다.
 - **보이는 곳**: 할 일 탭, `status`, 코드 화면의 심볼 행. 사람 쪽에만 보이고 AI에게 push하지 않는다.
 
+## 테스트
+
+- **원격 프로젝트 피드백:** `test/core/wiki/feedback.test.ts`가 픽스처 위키에서 본다. 본문이 적은 비코드 파일(README)은 내용이 바뀌어도 정상이고 지우면 끊김이며 코드 파일은 stale이 되는지, 생성된 사본(describe.exclude)이 용어 자리에서 빠지는지, describe.exclude에 색인 파일이 많으면 추적 해제를 권하는지, 검토 기록 잠금을 쥔 채 문서를 쓰면 성공(동기화 미룸)으로 돌아오고 다음 동기화가 반영하는지. 잠금 시험은 잠금 대기(3초)만큼 걸린다. 실행: `node --test test/core/wiki/feedback.test.ts`.
+
 ## 정한 것
 
+- [[DEC-151]]
+- [[DEC-153]]
 - [[DEC-005]]
 - [[DEC-016]]
 - [[DEC-037]]

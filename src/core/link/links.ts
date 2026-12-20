@@ -4,6 +4,7 @@ import type { Db } from '../db/adapter.ts';
 import type { Translate } from '../i18n/index.ts';
 import { similarTargets } from '../search.ts';
 import { indexUntrackedFolders, isIndexExcluded } from '../code/indexer.ts';
+import { isNonCodeFile } from '../code/languages/index.ts';
 import { ACTIVE_STATUSES, coverScope, STRUCTURE_PREFIX, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import { bodyConstRefs, bodyCovers } from '../wiki/refs.ts';
 import type { Reviewer, Reviews } from './reviews.ts';
@@ -223,7 +224,8 @@ export interface LinkSyncResult {
  *   편집 중 frontmatter가 잠깐 깨진 문서를 "사라짐"으로 보고 기준점을 지우면 stale이 조용히 초기화되기 때문이다.
  */
 export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Reviews, today: string, prune: boolean): LinkSyncResult {
-  const files = db.all<{ path: string; hash: string }>('SELECT path, hash FROM files ORDER BY path');
+  const files = db.all<{ path: string; hash: string; lang: string | null }>('SELECT path, hash, lang FROM files ORDER BY path');
+  const nonCode = new Set(files.filter(f => isNonCodeFile(f.path, f.lang)).map(f => f.path));
   // 미결 결정도 코드에 연결해야 그 코드를 다룰 때 "임의로 정하지 말라"를 주입할 수 있다.
   const active = docs.filter(d => ACTIVE_STATUSES.includes(d.status));
   const rows: LinkRow[] = [];
@@ -241,8 +243,17 @@ export function computeLinks(db: Db, docs: readonly IntentDoc[], reviews: Review
       ...bodyConstRefs(db, doc, known, false).covers.filter(c => !written.has(c.key)).map(cover => ({ cover, source: 'value' as const })),
     ];
     for (const { cover, source } of targets) {
-      const current = targetHash(db, cover, files);
+      // 본문이 출처로 적은 문서·데이터·설정 파일(CLAUDE.md 등)은 있고 없음만 본다: 내용이 바뀔 때마다 그 파일을 적은
+      // 주제가 모두 stale이 되지 않게 한다. 지워지거나 옮겨지면 끊김으로 드러난다 (REQ-116)
+      const presence = source === 'body' && cover.kind === 'file' && nonCode.has(cover.key) ? sha1(`present:${cover.key}`) : null;
+      const current = presence ?? targetHash(db, cover, files);
       let entry = reviews[doc.id]?.[cover.key];
+      if (presence !== null && entry && entry.hash !== presence) {
+        // 내용 해시로 기록된 예전 기준점을 있고 없음 기준점으로 바꾼다
+        entry = { ...entry, hash: presence };
+        reviews[doc.id]![cover.key] = entry;
+        reviewsChanged = true;
+      }
       if (!entry && current !== null) {
         entry = { hash: current, reviewed_at: today };
         (reviews[doc.id] ??= {})[cover.key] = entry;

@@ -22,6 +22,66 @@ export interface DocHit {
   via?: string[];
 }
 
+const isAsciiAlnum = (c: string | undefined) => !!c && /[A-Za-z0-9]/.test(c);
+const isUpper = (c: string | undefined) => !!c && c >= 'A' && c <= 'Z';
+const isLower = (c: string | undefined) => !!c && c >= 'a' && c <= 'z';
+const isDigit = (c: string | undefined) => !!c && c >= '0' && c <= '9';
+
+/**
+ * text의 i 자리(i-1과 i 사이)가 영문 낱말 경계인가: 영문·숫자가 아닌 글자 옆, 글 끝, camelCase 조각 사이
+ * (`fooBar`의 B 앞, `HTTPServer`의 S 앞), 글자와 숫자 사이. 한글은 영문·숫자가 아니라 그 옆은 늘 경계다.
+ */
+function boundaryAt(text: string, i: number): boolean {
+  const a = text[i - 1];
+  const b = text[i];
+  if (!isAsciiAlnum(a) || !isAsciiAlnum(b)) return true;
+  if (isDigit(a) !== isDigit(b)) return true;
+  if (isLower(a) && isUpper(b)) return true;
+  return isUpper(a) && isUpper(b) && isLower(text[i + 1]);
+}
+
+/** 일치의 질: 3 낱말 통째, 2 낱말 앞부분, 1 낱말 안쪽 (`cap`이 `capture` 안), 0 없음 */
+export type MatchStrength = 0 | 1 | 2 | 3;
+
+export interface TextMatch {
+  strength: MatchStrength;
+  /** 가장 좋은 일치의 자리 (없으면 -1) */
+  at: number;
+  /** 받아들인 일치 수 (cap까지) */
+  count: number;
+}
+
+/**
+ * needle(소문자)이 text에 맞는지와 그 질. 영문·숫자로 시작하거나 끝나는 쪽만 낱말 경계를 본다:
+ * 한글은 붙여 쓴 말 안쪽도 찾아야 해 경계를 보지 않는다(DEC-149). 두 글자 이하 영문·숫자 낱말(`es`)은
+ * 안쪽 일치가 거의 모든 글에 있어 낱말 통째로 맞을 때만 받는다.
+ */
+export function matchText(text: string, needle: string, cap = 20): TextMatch {
+  const lower = text.toLowerCase();
+  // 소문자로 바꾸며 길이가 달라지는 글자(드묾)가 있으면 자리를 맞출 수 없어 소문자 글로 경계를 본다
+  const shape = lower.length === text.length ? text : lower;
+  const checkStart = isAsciiAlnum(needle[0]);
+  const checkEnd = isAsciiAlnum(needle[needle.length - 1]);
+  const short = /^[a-z0-9]{1,2}$/.test(needle);
+  let strength: MatchStrength = 0;
+  let at = -1;
+  let count = 0;
+  if (!needle) return { strength, at, count };
+  for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, i + 1)) {
+    const start = !checkStart || boundaryAt(shape, i);
+    const end = !checkEnd || boundaryAt(shape, i + needle.length);
+    const s: MatchStrength = start && end ? 3 : start ? 2 : 1;
+    if (short && s < 3) continue;
+    count++;
+    if (s > strength) {
+      strength = s;
+      at = i;
+    }
+    if (count >= cap && strength === 3) break;
+  }
+  return { strength, at, count: Math.min(count, cap) };
+}
+
 /** 이름 앞뒤가 식별자 글자가 아닌 자리. `run`이 `runTask` 안에서 맞지 않게 한다 */
 function identAt(text: string, name: string): number {
   const isIdent = (c: string | undefined) => !!c && /[A-Za-z0-9_$]/.test(c);
@@ -32,24 +92,19 @@ function identAt(text: string, name: string): number {
 }
 
 /**
- * 검색 낱말이 가리키는 용어: 말이나 다른 말에 낱말이 들어 있거나, 낱말에 말이 들어 있는 것.
+ * 검색 낱말이 가리키는 용어: 말이나 다른 말에 낱말이 맞거나, 낱말에 말이 들어 있는 것.
  * 붙여 쓴 검색어("데이터전처리기")도 용어("전처리기")를 찾게 양쪽을 본다. 두 글자 미만은 넓게 맞아 보지 않는다.
+ * 영문은 matchText의 경계 규칙을 따른다(두 글자 이하는 낱말 통째로만).
  */
 function termsForWord(glossary: Glossary, word: string): { code: string; term: string }[] {
   if ([...word].length < 2) return [];
   const out: { code: string; term: string }[] = [];
   for (const [code, e] of Object.entries(glossary)) {
-    const names = [e.term, ...(e.aliases ?? [])].map(n => n.toLowerCase()).filter(n => [...n].length >= 2);
-    if (names.some(n => n.includes(word) || word.includes(n))) out.push({ code, term: e.term });
+    const names = [e.term, ...(e.aliases ?? [])].filter(n => [...n].length >= 2);
+    if (names.some(n => matchText(n, word).strength > 0 || matchText(word, n.toLowerCase()).strength > 0)) out.push({ code, term: e.term });
   }
   return out;
 }
-
-const count = (text: string, word: string, cap = 20) => {
-  let n = 0;
-  for (let at = text.indexOf(word); at >= 0 && n < cap; at = text.indexOf(word, at + word.length)) n++;
-  return n;
-};
 
 /**
  * 본문의 맞은 자리 앞뒤를 한 줄로 잘라 [일치]를 표시한다. 맞은 자리가 없으면(제목·별칭만 맞음) 본문 앞부분.
@@ -73,35 +128,41 @@ interface DocRow {
 }
 
 /**
- * 문서 검색. 낱말이 제목·검색 별칭·본문 어디에 들어 있으면(붙여 쓴 합성어 안쪽도) 맞고, 일부 낱말만 맞아도 보인다.
+ * 낱말 하나의 점수: 일치의 질(경계)이 먼저이고 자리(제목·별칭이 본문보다 앞)가 그다음이다.
+ * 통째 제목 7, 통째 본문 6, 앞부분 제목 5, 앞부분 본문 4, 안쪽 제목 3, 안쪽 본문 2. 용어로 넓혀 맞은 것은 2.
+ */
+const wordScore = (title: MatchStrength, body: MatchStrength) => Math.max(title ? title * 2 + 1 : 0, body * 2);
+const VIA_SCORE = 2;
+
+/**
+ * 문서 검색. 낱말이 제목·검색 별칭·본문 어디에 들어 있으면(한글은 붙여 쓴 합성어 안쪽도) 맞고, 일부 낱말만 맞아도 보인다.
+ * 영문은 낱말 경계로 맞은 것을 앞에 두고, 두 글자 이하 영문은 낱말 통째로만 맞는다(matchText).
  * 낱말이 용어집의 말·다른 말이면 그 코드 이름을 쓴 문서도 맞는다.
- * 순서: 대체·거절된 문서는 뒤로(DEC-051), 그 안에서 맞은 낱말 수 → 제목·별칭에 맞은 수 → 그대로 맞은 수 → 본문에 나온 횟수.
+ * 순서: 대체·거절된 문서는 뒤로(DEC-051), 그 안에서 검색어 전체가 제목·별칭에 통째로 든 문서 → 맞은 낱말 수
+ * → 낱말 점수 합(wordScore) → 본문에 나온 횟수.
  * 뜻으로 찾지는 않는다(NOGO-001). 문서는 많아야 수백 개라 색인 없이 표를 읽어 비교한다.
  */
 export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary = {}): DocHit[] {
   const words = queryWords(query);
   if (!words.length) return [];
+  const phrase = query.trim().toLowerCase().replace(/\s+/g, ' ');
   const expansions = new Map(words.map(w => [w, termsForWord(glossary, w)]));
   const rows = db.all<DocRow>('SELECT id, type, status, title, body, aliases FROM intent_docs');
   const scored = [];
   for (const row of rows) {
-    const title = row.title.toLowerCase();
-    const aliases = row.aliases ? (JSON.parse(row.aliases) as string[]).map(a => a.toLowerCase()) : [];
-    const body = row.body.toLowerCase();
-    let matched = 0, strong = 0, direct = 0, times = 0;
+    const heads = [row.title, ...(row.aliases ? (JSON.parse(row.aliases) as string[]) : [])];
+    const headStrength = (needle: string) => Math.max(0, ...heads.map(h => matchText(h, needle).strength)) as MatchStrength;
+    let matched = 0, score = 0, times = 0;
     let first: { at: number; len: number } | null = null;
     const via = new Set<string>();
     for (const w of words) {
-      const inTitle = title.includes(w) || aliases.some(a => a.includes(w));
-      const at = body.indexOf(w);
-      if (inTitle || at >= 0) {
+      const head = headStrength(w);
+      const body = matchText(row.body, w);
+      if (head || body.strength) {
         matched++;
-        direct++;
-        if (inTitle) strong++;
-        if (at >= 0) {
-          times += count(body, w);
-          first ??= { at, len: w.length };
-        }
+        score += wordScore(head, body.strength);
+        times += body.count;
+        if (body.at >= 0) first ??= { at: body.at, len: w.length };
         continue;
       }
       for (const { code, term } of expansions.get(w)!) {
@@ -110,11 +171,15 @@ export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary
         via.add(term);
         if (at >= 0) first ??= { at, len: code.length };
       }
-      if (via.size) matched++;
+      if (via.size) {
+        matched++;
+        score += VIA_SCORE;
+      }
     }
     if (!matched) continue;
     const ended = ENDED_STATUSES.includes(row.status as DocStatus) ? 1 : 0;
-    scored.push({ row, key: [ended, -matched, -strong, -direct, -times], first, via });
+    const whole = headStrength(phrase) === 3 ? 1 : 0;
+    scored.push({ row, key: [ended, -whole, -matched, -score, -times], first, via });
   }
   scored.sort((a, b) => {
     for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i]! - b.key[i]!;
@@ -140,25 +205,32 @@ export interface TermHit {
 }
 
 /**
- * 용어집 검색: 말·다른 말·코드 이름에 낱말이 들어 있으면 앞에, 정의에만 들어 있으면 뒤에 둔다.
- * 일부 낱말만 맞아도 보이고, 맞은 낱말이 많은 것이 먼저다.
+ * 용어집 검색: 말·다른 말·코드 이름에 낱말이 맞으면 앞에, 정의에만 맞으면 뒤에 둔다.
+ * 일부 낱말만 맞아도 보이고, 맞은 낱말이 많은 것 → 이름에 맞은 수 → 일치의 질 순이다. 맞춤 규칙은 matchText다
+ * (`es`가 `BootstrapIngress` 안에서 맞지 않는다).
  */
 export function searchGlossary(glossary: Glossary, query: string, limit = 6): TermHit[] {
   const words = queryWords(query);
   if (!words.length) return [];
   const scored = [];
   for (const [code, e] of Object.entries(glossary)) {
-    const names = [e.term, code, ...(e.aliases ?? [])].map(n => n.toLowerCase());
-    const def = e.def.toLowerCase();
-    let matched = 0, strong = 0;
+    const names = [e.term, code, ...(e.aliases ?? [])];
+    let matched = 0, strong = 0, quality = 0;
     for (const w of words) {
-      const named = names.some(n => n.includes(w) || ([...n].length >= 2 && w.includes(n)));
+      const named = Math.max(
+        0,
+        ...names.map(n => Math.max(matchText(n, w).strength, [...n].length >= 2 ? matchText(w, n.toLowerCase()).strength : 0)),
+      );
+      const inDef = matchText(e.def, w).strength;
       if (named) strong++;
-      if (named || def.includes(w)) matched++;
+      if (named || inDef) {
+        matched++;
+        quality += Math.max(named, inDef);
+      }
     }
-    if (matched) scored.push({ hit: { code, term: e.term, def: e.def, ...(e.aliases?.length && { aliases: e.aliases }) }, matched, strong });
+    if (matched) scored.push({ hit: { code, term: e.term, def: e.def, ...(e.aliases?.length && { aliases: e.aliases }) }, matched, strong, quality });
   }
-  scored.sort((a, b) => b.matched - a.matched || b.strong - a.strong || a.hit.term.localeCompare(b.hit.term));
+  scored.sort((a, b) => b.matched - a.matched || b.strong - a.strong || b.quality - a.quality || a.hit.term.localeCompare(b.hit.term));
   return scored.slice(0, limit).map(s => s.hit);
 }
 

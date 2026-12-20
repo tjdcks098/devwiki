@@ -106,3 +106,26 @@ test('용어의 다른 말만 바꾸면 말·정의는 그대로다 (GUI)', asyn
   assert.equal(item().term, '비밀번호 해시');
   assert.throws(() => setTermAliases(wiki, 'nope', ['x']), isKey('glossary.notFound'));
 });
+
+test('영문은 낱말 경계로 맞은 것을 앞에 두고, 두 글자 이하 영문은 낱말 통째로만 맞는다 (REQ-116)', async () => {
+  const { wiki } = await setup();
+  const part = writeIntentDoc(wiki, { type: 'note', title: '화면 capture 흐름', body: '찍는다.' }, NOW).id;
+  const whole = writeIntentDoc(wiki, { type: 'note', title: '한도 메모', body: 'cap 값을 넘지 않는다.' }, NOW).id;
+  assert.deepEqual(searchIntentDocs(wiki, 'cap').map(h => h.id), [whole, part], '통째 일치(본문)가 앞부분 일치(제목)보다 앞, 앞부분 일치도 보인다');
+
+  const es = writeIntentDoc(wiki, { type: 'note', title: '대구 ES 색인', body: '`esIndex`를 쓴다.' }, NOW).id;
+  writeIntentDoc(wiki, { type: 'note', title: 'BootstrapIngress 설정', body: 'Uploader는 results를 올린다.' }, NOW);
+  assert.deepEqual(searchIntentDocs(wiki, 'es').map(h => h.id), [es], '`es`는 Ingress·results 안에서 맞지 않고, camelCase 조각(esIndex)에는 맞는다');
+
+  writeTerm(wiki, { code: 'BootstrapIngress', term: '부트스트랩 입구', def: '처음 요청을 받는다' });
+  writeTerm(wiki, { code: 'CopyBatchResultUploader', term: '결과 올리기', def: '묶음 결과를 올린다' });
+  writeTerm(wiki, { code: 'EsClient', term: '검색 엔진 연결', def: 'ES에 붙는다' });
+  assert.deepEqual(searchGlossaryTerms(wiki, '대구 es').map(t => t.code), ['EsClient'], '짧은 낱말이 코드 이름 안쪽에 맞아 용어가 붙지 않는다');
+});
+
+test('검색어 전체가 제목·별칭에 통째로 든 문서가 그 말을 본문에 더 많이 쓴 문서보다 앞이다 (REQ-116)', async () => {
+  const { wiki } = await setup();
+  const hub = writeIntentDoc(wiki, { type: 'topic', title: '대구 ES 리허설', body: '현장 모음.' }, NOW).id;
+  const mention = writeIntentDoc(wiki, { type: 'note', title: '대구 일정과 ES 리허설 회고', body: '대구 ES 리허설은 [[대구 ES 리허설]]에 모았다. 대구 ES 리허설 둘째 날.' }, NOW).id;
+  assert.deepEqual(searchIntentDocs(wiki, '대구 ES 리허설').map(h => h.id), [hub, mention]);
+});

@@ -179,6 +179,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         const head = t(key, { id: w.id, path: w.path });
         // 찾지 못한 연결과 문서 경고(틀린 상수 이름 등)는 그대로 저장되므로, 이 자리에서 알려야 AI가 바로 고친다
         const parts = [head];
+        if (w.syncDeferred) parts.push(t('mcp.syncDeferred', { id: w.id }));
         if (w.coverIssues.length) parts.push('', t('mcp.coverIssues', { path: w.path }), ...w.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`));
         // 넓은 연결은 작은 수정마다 stale이 되어 내용 없는 해소를 낳는다. 저장은 하되 좁히게 알린다
         if (w.broadCovers.length) parts.push('', ...w.broadCovers.map(b => `- ${describeBroadCover(t, b)}`));

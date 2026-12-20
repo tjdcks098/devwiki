@@ -25,6 +25,8 @@ export interface BriefOptions {
   reconfirm?: readonly string[];
   /** 색인에서 찾지 못한 용어의 코드 이름 (이름이 바뀌었거나 없어짐) */
   missingTerms?: readonly string[];
+  /** 설정 점검 줄 (색인되는 describe.exclude 범위 등). stale 절에 붙는다 */
+  notices?: readonly string[];
   /** AI 작업 큐 대기 안내 한 줄 (대기가 없으면 없음). 위키가 비어 있어도 보인다: 초기 적재가 그때 필요하다 */
   tasks?: string;
 }
@@ -144,6 +146,7 @@ export function renderBrief(db: Db, t: Translate, options: BriefOptions): Brief 
   for (const line of options.reconfirm ?? []) add('reconfirm', line);
   for (const d of goals) add('goals', docLine(d), d.id);
   for (const s of stale.slice(0, options.staleTop)) add('stale', `- ${s.doc_id} → ${s.target}`);
+  for (const n of options.notices ?? []) add('stale', n);
   if (options.missingTerms?.length) add('stale', t('brief.termsMissing', { n: options.missingTerms.length, names: options.missingTerms.slice(0, 10).map(c => `\`${c}\``).join(', ') }));
   // 목차는 결정보다 먼저 채운다. 결정이 많으면 예산이 결정으로 다 차서 목차가 아예 빠졌다(W5에서 DevWiki 결정 40개로 확인).
   // 목차는 주제 수만큼의 짧은 줄이라 작고, 어디를 읽을지 알려주는 길잡이라 빠지면 wiki_page를 쓸 단서가 없다.

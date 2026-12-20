@@ -7,6 +7,7 @@ import { writeFileAtomic } from '../fsx.ts';
 import { parse, stringify } from 'yaml';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
+import { isExcluded } from '../code/files.ts';
 
 export interface TermEntry {
   /** 사람이 읽는 말 (GUI가 코드 이름 대신 보인다) */
@@ -144,9 +145,20 @@ function locate(index: SymbolIndex, code: string): TermLocation[] {
   return (/::|\./.test(code) ? index.byQualified.get(code) : index.byName.get(code)) ?? [];
 }
 
-export function termLocations(db: Db, glossary: Glossary): Map<string, TermLocation[]> {
+/**
+ * 용어마다 그 코드 이름이 맞는 심볼 자리.
+ * @param generated 설정 describe.exclude: 그 경로(빌드 출력·사본 같은 생성물)의 자리는 다른 자리가 있으면 뺀다.
+ *   생성된 사본 때문에 "여러 곳에 맞음" 경고가 나지 않게 한다. 생성물에만 있으면 그대로 둔다
+ */
+export function termLocations(db: Db, glossary: Glossary, generated: readonly string[] = []): Map<string, TermLocation[]> {
   const index = symbolIndex(db);
-  return new Map(Object.keys(glossary).map(code => [code, locate(index, code)]));
+  return new Map(
+    Object.keys(glossary).map(code => {
+      const all = locate(index, code);
+      const own = generated.length ? all.filter(l => !isExcluded(l.path, generated)) : all;
+      return [code, own.length ? own : all];
+    }),
+  );
 }
 
 /** 색인에서 찾지 못한 용어 (코드 이름이 바뀌었거나 없어짐) */
