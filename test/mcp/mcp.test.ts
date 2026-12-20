@@ -4,6 +4,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { acceptIntentDoc, refreshWiki, writeIntentDoc } from '../../src/core/api.ts';
+import { loadGlossary } from '../../src/core/glossary/glossary.ts';
 import { setupFixtureWiki } from '../helpers.ts';
 
 const CLI = fileURLToPath(new URL('../../src/cli/main.ts', import.meta.url));
@@ -30,7 +31,7 @@ test('MCP 서버는 도구 10개를 제공하고 core와 같은 결과를 준다
     assert.match(instructions, /wiki_context_for/, '연결할 때 사용 흐름을 안내한다');
     for (const tool of ['wiki_brief', 'wiki_propose', 'wiki_request_add', 'wiki_resolve_stale']) assert.ok(instructions.includes(tool), tool);
     const tools = (await client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_milestone', 'wiki_packages', 'wiki_page', 'wiki_propose', 'wiki_propose_link', 'wiki_reconfirm', 'wiki_reconfirm_triage', 'wiki_refs', 'wiki_report', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search', 'wiki_task_submit', 'wiki_tasks_add', 'wiki_tasks_next', 'wiki_term']);
+    assert.deepEqual(tools, ['wiki_brief', 'wiki_context_for', 'wiki_milestone', 'wiki_packages', 'wiki_page', 'wiki_propose', 'wiki_propose_link', 'wiki_reconfirm', 'wiki_reconfirm_triage', 'wiki_refs', 'wiki_report', 'wiki_request_add', 'wiki_request_update', 'wiki_resolve_stale', 'wiki_search', 'wiki_task_submit', 'wiki_tasks_add', 'wiki_tasks_next', 'wiki_term', 'wiki_terms']);
 
     assert.match(text(await client.callTool({ name: 'wiki_brief', arguments: {} })), /Auth is required/);
     assert.match(text(await client.callTool({ name: 'wiki_context_for', arguments: { paths: ['src/auth/service.ts'] } })), /Every handler checks the token\./);
@@ -95,6 +96,62 @@ test('MCP 서버는 도구 10개를 제공하고 core와 같은 결과를 준다
   }
 });
 
+test('wiki_term은 생략한 칸을 지금 값으로 두고, wiki_resolve_stale은 covers에 없는 대상을 거절하며, wiki_page는 파일 경로를 알린다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  await refreshWiki(wiki);
+  const dec = writeIntentDoc(wiki, { type: 'decision', title: 'Auth is required', body: '## Decision\n\nCheck tokens.', covers: ['src/auth/**'], strength: 'must' });
+  acceptIntentDoc(wiki, dec.id);
+  const entry = () => loadGlossary(wiki.paths.glossary)['hashPassword'];
+
+  const client = await connect(root);
+  try {
+    const term = (args: Record<string, unknown>) => client.callTool({ name: 'wiki_term', arguments: { code: 'hashPassword', ...args } }) as Promise<TextResult>;
+    await term({ term: 'password hash', def: 'Hashes a password.', aliases: ['digest', 'Digest', ' salt '] });
+    assert.deepEqual(entry()?.aliases, ['digest', 'salt'], '겹친 다른 말은 하나로 줄인다');
+
+    // 사람이 GUI에서 넣은 다른 말이 있어도, AI가 정의만 고치면 그대로 남는다
+    assert.match(text(await term({ def: 'Hashes a password with salt.' })), /Term recorded: `hashPassword` = password hash/);
+    assert.deepEqual(entry(), { term: 'password hash', def: 'Hashes a password with salt.', aliases: ['digest', 'salt'] });
+    await term({ aliases: [] });
+    assert.deepEqual(entry(), { term: 'password hash', def: 'Hashes a password with salt.' }, '빈 배열은 다른 말을 지운다');
+
+    const fresh = (await client.callTool({ name: 'wiki_term', arguments: { code: 'AuthService', aliases: ['auth'] } })) as TextResult;
+    assert.equal(fresh.isError, true, '새 용어는 term과 def가 필요하다');
+
+    // 용어 정리: 여러 개를 한 번에. 틀린 항목은 건너뛰고 나머지는 저장한다
+    const bulk = text(await client.callTool({
+      name: 'wiki_terms',
+      arguments: {
+        items: [
+          { code: 'AuthService', term: 'auth service', def: 'Checks tokens.' },
+          { code: 'hashPassword', aliases: ['digest'] },
+          { code: 'NoDef', term: 'no definition' },
+          { code: 'Missing', remove: true },
+          { code: 'Nowhere', term: 'nowhere', def: 'Not in the code.' },
+        ],
+      },
+    }));
+    assert.match(bulk, /Recorded 3 terms and removed 0/);
+    assert.match(bulk, /Not found in the current code \(saved as written\): `Nowhere`/);
+    assert.match(bulk, /2 entries were not saved[\s\S]*- NoDef: [\s\S]*- Missing: /);
+    const glossary = loadGlossary(wiki.paths.glossary);
+    assert.deepEqual(glossary['hashPassword'], { term: 'password hash', def: 'Hashes a password with salt.', aliases: ['digest'] }, '생략한 칸은 유지한다');
+    assert.equal(glossary['AuthService']?.term, 'auth service');
+    assert.equal(glossary['NoDef'], undefined);
+    const strict = (await client.callTool({ name: 'wiki_terms', arguments: { items: [{ code: 'X', term: 'x', def: 'y', note: 'stray' }] } })) as TextResult;
+    assert.equal(strict.isError, true, '항목 안의 모르는 칸도 거부한다');
+
+    const wrong = (await client.callTool({ name: 'wiki_resolve_stale', arguments: { id: dec.id, note: 'checked', target: 'src/auth/service.ts' } })) as TextResult;
+    assert.equal(wrong.isError, true, '없는 대상을 0개 해소로 넘기지 않는다');
+    assert.match(text(wrong), /Write it exactly as listed: src\/auth\/\*\*/);
+    assert.match(text(await client.callTool({ name: 'wiki_resolve_stale', arguments: { id: dec.id, note: 'checked', target: './src/auth/**' } })), /Resolved 0 stale/);
+
+    assert.match(text(await client.callTool({ name: 'wiki_page', arguments: { id: dec.id } })), new RegExp(`decision · accepted · \\.devwiki/docs/decisions/${dec.id}\\.md`));
+  } finally {
+    await client.close();
+  }
+});
+
 test('MCP 도구는 읽기 전용 여부를 표시한다', async () => {
   const { root } = setupFixtureWiki();
   const client = await connect(root);
@@ -117,6 +174,7 @@ test('MCP 도구는 읽기 전용 여부를 표시한다', async () => {
       wiki_request_add: false,
       wiki_request_update: false,
       wiki_term: false,
+      wiki_terms: false,
       wiki_tasks_add: false,
       wiki_tasks_next: true,
       wiki_task_submit: false,

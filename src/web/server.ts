@@ -96,6 +96,7 @@ import {
   searchIntentDocs,
   setDocAliases,
   setTermAliases,
+  suggestAliases,
   refreshWiki,
   resolveStaleLinks,
   watchWiki,
@@ -347,6 +348,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui');
     if (resource === 'docs' && id && action === 'aliases') return setDocAliases(wiki, id, stringList(body['aliases']), new Date());
     if (resource === 'glossary' && id === 'aliases' && !action) return setTermAliases(wiki, str(body['code']) ?? '', stringList(body['aliases']));
+    if (resource === 'aliases' && id === 'suggest' && !action) return suggestAliases(wiki, str(body['target']) ?? '');
     if (resource === 'docs' && id && action === 'reject') {
       rejectIntentDoc(wiki, id, str(body['reason']) ?? '', new Date(), 'gui');
       return { ok: true };
@@ -525,7 +527,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     const [resource, id, sub] = parts;
     if (resource === 'hello' && !id) return { app: 'devwiki', root: wiki.paths.root, pid: process.pid, dev: process.env['DEVWIKI_DEV'] === '1', version: PACKAGE_VERSION } satisfies HelloInfo;
     if (resource === 'update' && !id) return updates.get();
-    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined, source: FROM_SOURCE, ...(options.hubUrl && { hubUrl: options.hubUrl }) };
+    if (resource === 'messages') return { lang: wiki.lang, messages: guiMessages(wiki), hub: options.selfCli !== undefined, source: FROM_SOURCE, llm: wiki.config.llm.provider !== 'none', ...(options.hubUrl && { hubUrl: options.hubUrl }) };
     if (resource === 'overview') {
       recordUsage(wiki, { type: 'gui.view', page: 'home' });
       return getOverview(wiki);

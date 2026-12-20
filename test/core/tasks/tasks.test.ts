@@ -106,7 +106,7 @@ test('init light는 의도·주제 적재만, full은 과거 결정과 설명까
   assert.deepEqual([light.bootstrap > 0, light.explain], [true, 0]);
   assert.equal(listTasks(wiki).some(x => x.part === 'decisions'), false);
   const brief = (await getBrief(wiki, { source: 'test' })).text;
-  assert.match(brief, /waiting \(bootstrap \d+, explain 0\)/);
+  assert.match(brief, /waiting \(bootstrap \d+, explain 0, alias 0\)/);
   clearTasks(wiki);
   const full = await queueInitTasks(wiki, 'full');
   assert.ok(full.explain > 0);

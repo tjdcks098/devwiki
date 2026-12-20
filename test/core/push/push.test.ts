@@ -343,6 +343,21 @@ test('observe 모드에서는 문서 직접 편집의 경고도 기록만 한다
   }
 });
 
+test('셸 명령으로 고친 의도 문서도 용어가 없는 코드 이름과 경고를 알리고, 이미 본 문서는 다시 알리지 않는다', async () => {
+  const { root, wiki } = await seeded();
+  const w = writeIntentDoc(wiki, { type: 'topic', title: 'Auth', body: 'Login goes through the service.' });
+  const doc = join(root, w.path);
+  await pushAfterShell(wiki, S);
+
+  // sed나 스크립트로 주제 파일을 고친 경우: Edit hook이 불리지 않는다
+  rewrite(doc, readFileSync(doc, 'utf8').replace('Login goes through the service.', 'Login goes through `AuthService` with `NO_SUCH_LIMIT`.'));
+  const notice = await pushAfterShell(wiki, S);
+  assert.equal(notice.kind, 'notice');
+  assert.match(notice.text!, new RegExp(`you just wrote \\(${w.path.replace(/\./g, '\\.')}\\) uses code names without a term: \`AuthService\``));
+  assert.match(notice.text!, /NO_SUCH_LIMIT/, '문서 경고도 함께 알린다');
+  assert.equal((await pushAfterShell(wiki, S)).kind, 'none', '바뀌지 않은 문서는 다시 알리지 않는다');
+});
+
 test('주제 페이지를 직접 고치면 용어가 없는 코드 이름을 알리고, 용어를 등록하거나 효력이 끝난 문서면 알리지 않는다', async () => {
   const { root, wiki } = await seeded();
   const w = writeIntentDoc(wiki, { type: 'topic', title: 'Auth', body: 'Login goes through the service.' });

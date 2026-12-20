@@ -17,17 +17,18 @@ AI 도구와 사람이 DevWiki에 닿는 입구들이다. 모두 core의 api 모
 |---|---|
 | `wiki_brief` | 프로젝트 방향 요약 |
 | `wiki_context_for` | 파일에 걸린 결정과 주제 요약. 저장소에 패키지가 둘 이상이면 끝에 그 파일의 패키지와 쓰는·쓰이는 패키지 한 줄(편집 전 push에는 없음, [[DEC-118]] 제안) |
-| `wiki_page` | 위키 페이지 전문(서술 + 자동 부분) |
-| `wiki_search` | 의도 문서와 용어집 검색. 글자 포함·일부 낱말 일치, 용어로 찾은 문서는 그 말을 붙이고, 용어는 말 = 코드 이름: 정의로 준다 |
+| `wiki_page` | 위키 페이지 전문(서술 + 자동 부분). 머리줄에 문서 파일 경로를 적어, 주제·자료를 직접 고칠 때 경로를 짐작하지 않게 한다 |
+| `wiki_search` | 의도 문서와 용어집 검색. 글자 포함·일부 낱말 일치, 용어로 찾은 문서는 그 말을 붙이고(다른 말로 맞았으면 `말(다른 말)`), 용어는 말 = 코드 이름: 정의로 준다. 검색 별칭·다른 말로만 맞은 결과에는 그 말을 붙여 엉뚱한 별칭을 AI가 고치게 한다([[DEC-168]] 제안) |
 | `wiki_refs` | 심볼 하나를 누가 부르고(import로 확인된 곳과 이름만 같은 곳을 나눔) 무엇을 부르는지, 그 자리들에 걸린 결정 ID. 대상은 `경로#심볼` 또는 이름(여럿이면 후보 목록)이고, 심볼 이름에 없으면 용어집의 말·다른 말로 찾는다. 줄 코드는 싣지 않는다(`src/core/render/symbolRefs.ts`, [[DEC-085]]) |
 | `wiki_packages` | 저장소의 패키지(npm·pnpm·Cargo 워크스페이스 멤버, 단일 패키지 저장소의 루트)와 진입점·파일 수, import 기준 쓰는·쓰이는 패키지(파일 쌍 수), 읽지 못한 manifest. 인자 없음(`renderPackageList`, CLI `devwiki packages`와 같은 글) |
-| `wiki_propose` | 문서 제안·기록(주제 페이지는 `parent`로 목차 지정, 마일스톤은 `order`·`due`·`progress`). covers 중 지금 코드에 없는 대상은 이유·후보와 고칠 파일 경로를, 본문 백틱 코드 이름 중 색인에 있고 용어가 없는 것(상수 제외, 10개까지)은 `wiki_term` 등록 권유를 응답에 덧붙인다 |
-| `wiki_term` | 용어집(`.devwiki/glossary.yaml`)에 코드 이름 하나의 말(term)·정의(def)·다른 말(aliases)을 넣거나 고치고 `remove`로 지운다. 색인에 그 심볼이 없거나, 구분자 없는 이름이 심볼 여러 곳에 맞으면(흔한 이름) 그 자리들과 `Type::name`으로 좁히라는 경고를 붙이되 저장한다(`src/core/glossary/glossary.ts`, [[DEC-086]]) |
-| `wiki_tasks_add` | AI 작업 큐에 담기. `explain`은 경로(디렉터리면 export된 심볼 중 주석이 없거나 사용자 언어가 아닌 것만, 파일·`파일#심볼`이면 그것), `bootstrap`은 초기 적재 갈래 `part`(intent·decisions·topics, 없으면 셋). 사용자가 설명·적재를 부탁할 때 쓴다([[DEC-087]] 제안) |
+| `wiki_propose` | 늘 새 문서를 만드는 제안·기록. 이미 있는 주제·자료는 파일을 직접 고치라고 설명에 적는다(주제 페이지는 `parent`로 목차 지정, 마일스톤은 `order`·`due`·`progress`). covers 중 지금 코드에 없는 대상은 이유·후보와 고칠 파일 경로를, 본문 백틱 코드 이름 중 색인에 있고 용어가 없는 것(상수 제외, 10개까지)은 `wiki_term` 등록 권유를 응답에 덧붙인다 |
+| `wiki_terms` | 용어 여러 개(200개까지)를 한 번에 넣거나 고친다. 항목은 `wiki_term`과 같은 칸이고, 용어집을 한 번만 쓴다. 틀린 항목은 이유와 함께 건너뛰고 나머지는 저장한다. 대량 정리 때 용어집 파일을 직접 고치지 않게 한다([[DEC-169]] 제안) |
+| `wiki_term` | 용어집(`.devwiki/glossary.yaml`)에 코드 이름 하나의 말(term)·정의(def)·다른 말(aliases)을 넣거나 고치고 `remove`로 지운다. 이미 있는 용어는 넘긴 칸만 바뀌고 생략한 칸은 지금 값을 둔다. `aliases`는 넘기면 목록 전체를 바꾸고 빈 배열이면 지운다(사람이 GUI에서 넣은 다른 말을 정의만 고치는 호출이 지우지 않게, [[DEC-166]] 제안). 색인에 그 심볼이 없거나, 구분자 없는 이름이 심볼 여러 곳에 맞으면(흔한 이름) 그 자리들과 `Type::name`으로 좁히라는 경고를 붙이되 저장한다(`src/core/glossary/glossary.ts`, [[DEC-086]]) |
+| `wiki_tasks_add` | AI 작업 큐에 담기. `explain`은 경로(디렉터리면 export된 심볼 중 주석이 없거나 사용자 언어가 아닌 것만, 파일·`파일#심볼`이면 그것), `bootstrap`은 초기 적재 갈래 `part`(intent·decisions·topics, 없으면 셋), `alias`는 검색 별칭 만들기(비우면 별칭 없는 용어·주제·자료 전부, 코드 이름·문서 ID면 그것 하나). 사용자가 설명·적재·별칭을 부탁할 때 쓴다([[DEC-087]], [[DEC-168]] 제안) |
 | `wiki_tasks_next` | 다음 작업 꺼내기(읽기 전용, 초기 적재 먼저). 할 일, 시그니처·기존 주석·본문 또는 자료 목록·기존 문서, 제출 방법이 함께 온다. 사용자가 처리를 요청할 때만 부른다 |
-| `wiki_task_submit` | 결과 제출. 설명은 `explanations`(심볼 → 설명, 빠진 심볼은 작업에 남고 작업에 없는 것은 받지 않음), 적재는 제안을 마친 뒤 `note`. 적재 제안은 `wiki_propose`에 `task`로 작업 ID를 주면 머리말 `origin: bootstrap`이 붙는다 |
+| `wiki_task_submit` | 결과 제출. 설명은 `explanations`(심볼 → 설명, 빠진 심볼은 작업에 남고 작업에 없는 것은 받지 않음), 별칭은 `aliases`(대상 열쇠 → 말 목록, 지금 말에 더함, 빈 목록도 답), 적재는 제안을 마친 뒤 `note`. 적재 제안은 `wiki_propose`에 `task`로 작업 ID를 주면 머리말 `origin: bootstrap`이 붙는다 |
 | `wiki_propose_link` | 이미 있는 문서의 연결 대상(covers)을 더하거나 뺀다(`reason` 필수). 사람이 승인한 비전·목표·비목표·결정·마일스톤은 연결 제안(LINK-NNN, `.devwiki/link-proposals.yaml`)으로 담겨 사람이 승인할 때 반영되고, 나머지는 바로 반영된다. 찾지 못한 대상은 적은 대로 두고 이유를 덧붙인다(`src/core/intent/linkProposals.ts`, [[DEC-102]] 제안) |
-| `wiki_resolve_stale` | stale 해소(메모 필수) |
+| `wiki_resolve_stale` | stale 해소(메모 필수). `target`으로 covers 항목 하나만 해소하고, covers에 없는 값이면 적힌 목록과 함께 거절한다(조용히 0개 해소로 끝나지 않게) |
 | `wiki_request_add` / `wiki_request_update` | 요청 목록(추가할 때 마일스톤을 붙일 수 있음) |
 | `wiki_milestone` | 승인된 마일스톤의 진행 기록(note 필수). `done: true`면 완료를 제안하고 사람이 확정한다 |
 | `wiki_reconfirm` | 결정·목표·비목표의 재확인 기록(note 필수): keep(유지, 확인일 갱신), raise(재확인함에 올림), applies·excepts(새 영역 `area`에 적용하는지). keep·applies·excepts는 사람이 검토 탭에서 확인하거나 되돌린다 |

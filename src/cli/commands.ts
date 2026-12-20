@@ -313,7 +313,7 @@ const tasksCommand: Command = {
         }
         const plan = await estimateRun(wiki);
         if (!plan.enabled) throw new DevWikiError('llm.disabled');
-        ctx.out(ctx.t('tasks.run.plan', { provider: plan.provider, model: plan.model, tasks: plan.tasks, symbols: plan.symbols, stale: plan.staleSymbols, tokens: plan.inputTokens }));
+        ctx.out(ctx.t('tasks.run.plan', { provider: plan.provider, model: plan.model, tasks: plan.tasks, symbols: plan.symbols, stale: plan.staleSymbols, aliases: plan.aliasTargets, tokens: plan.inputTokens }));
         if (!plan.tasks && !plan.waitingBatches) {
           ctx.out(ctx.t('tasks.run.nothing'));
           return EXIT.ok;
@@ -340,6 +340,12 @@ const tasksCommand: Command = {
       }
       if (action === 'clear') {
         ctx.out(ctx.t('tasks.cli.cleared', { n: clearTasks(wiki) }));
+        return EXIT.ok;
+      }
+      if (action === 'add' && kind === 'alias') {
+        const r = await addTasks(wiki, { kind, ...(arg !== undefined && { path: arg }), source: 'cli' });
+        ctx.out(ctx.t('tasks.cli.added', { tasks: r.added.length, items: r.items }));
+        ctx.out(ctx.t('tasks.cli.hint'));
         return EXIT.ok;
       }
       if (action === 'add' && (kind === 'explain' || kind === 'bootstrap')) {

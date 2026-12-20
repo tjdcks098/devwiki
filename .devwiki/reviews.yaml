@@ -106,11 +106,11 @@ DEC-015:
       연결도 coversPath로 같은 파일 판정을 받는다.
 DEC-016:
   src/core/intent/sync.ts#resolveStale:
-    hash: 58c5a90111afa2dbb9b1d7af7760f36df94ccb71
-    reviewed_at: 2026-12-19
+    hash: b9fe2d4fdd5dbf149eab336cdd23e54e9e7a9c2d
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: AI 해소의 메모 필수·주체 기록은 그대로다. resolveStale은 읽기-해소-저장을 reviews 잠금 안에서 하고 빈 파일이면
-      멈출 뿐이다.
+    note: resolveStale은 여전히 AI 해소에 note를 요구하고 reviewer·note를 기록한다. target이 covers에
+      없을 때 거절하는 검사만 더했다(DEC-166 제안). server.ts는 인자 설명과 응답의 term 값만 바뀌었다.
   src/core/link/links.ts#resolveLinks:
     hash: 10bd81552f0061884590eeffcaf3543045ce6f65
     reviewed_at: 2026-12-19
@@ -118,17 +118,17 @@ DEC-016:
     note: resolveLinks가 drift도 해소하게 됐고, AI 해소는 여전히 note 필수·주체 기록
     confirmed_at: 2026-12-19
   src/mcp/server.ts:
-    hash: e204510f46bc55802b04a1df410347ba4a07bca6
+    hash: 7c20fd7fccc54034760d1a0093f3e7c086b7b1f5
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: mcp/server.ts의 변경은 wiki_report verification을 strictObject로 바꾼 것뿐이다.
-      wiki_resolve_stale의 note 필수와 해소 주체 기록은 그대로다.
+    note: server.ts 변경은 wiki_terms 도구 추가, wiki_task_submit의 aliases 인자, wiki_search의
+      별칭 표시다. wiki_resolve_stale은 note 필수와 AI 해소 기록을 그대로 둔다.
 DEC-018:
   src/core/push/push.ts:
-    hash: 915f315b48e66019f82aa018cc085c3eab8942f3
+    hash: bd760ac298eeb737fafca1c9552fff145b8742f0
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: onDocEdited에 용어 안내를 더했을 뿐이다. 편집 전 1회 차단과 본 결정 기준은 그대로다.
+    note: push.ts는 onDocEdited 문구에 file 인자만 넘기게 바뀌었다. 편집 전 1회 차단과 "본 것" 판정은 그대로다.
   src/core/push/session.ts:
     hash: a74d13edb779b67f75a0654d550cb92962d29a77
     reviewed_at: 2026-12-19
@@ -173,11 +173,12 @@ DEC-021:
       src/web/update-api.ts·supervise.ts는 web 어댑터 안에서 core/api만 부르고, CLI는
       core/api와 web 어댑터(supervise)를 부른다. 어댑터끼리 부르지 않아 결정과 맞다.
   structure:src/core/api.ts:
-    hash: 7baeae6bbc7d262c35c5f00b83d2b41d6e1f975c
+    hash: 4abb3d860f7c6d3586a930cd3b339a7d681a9032
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 검색·별칭 판단은 core(search.ts, api.ts의
-      setDocAliases·setTermAliases·searchGlossaryTerms)에 두고 server·MCP는 부르기만 한다.
+    note: 별칭 작업(selectAliasTargets 등)은 core/tasks/alias.ts와 api.ts에 있고, MCP·CLI·GUI
+      서버는 api의 addTasks·submitTask·suggestAliases·writeTerms만 부른다. 어댑터에 도메인 로직이
+      없다.
     confirmed_at: 2026-12-20
   structure:src/git/**:
     hash: 7a8b6563d816b7f91eb0b8f9d9b8305b7a98eb54
@@ -209,12 +210,12 @@ DEC-021:
       watchActiveVersion을 부르는 것도 허용된 방향이다.
 DEC-022:
   src/core/api.ts#pushAfterShell:
-    hash: 0bdf5bf2af053f3b6c6427cfaa5cd81a87343ffb
+    hash: 26fc3212863b819a81b1f3f7679730fe83b1e8e6
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: pushAfterShell은 여전히 git status로 후보를 추리고 색인과 견줘 바뀐 파일을 편집처럼 처리한다. 결정이 걸린
-      파일은 blind로 기록된다. 더한 것은 지난번 본 HEAD 이후 새 커밋의 파일을 후보와 바뀐 파일에 넣는 것이고, 결정의 목적(셸
-      편집도 stale·회고에 넣기)을 더 지킨다(DEC-164 제안).
+    note: pushAfterShell은 여전히 셸이 바꾼 파일을 찾아 편집과 같이 처리한다(onFilesChanged 'shell'). 셸이
+      고친 의도 문서도 같은 알림을 받게 넓혔고, 이 결정과 같은 방향이다(DEC-167 제안).
+    confirmed_at: 2026-12-20
   src/core/code/files.ts#gitChangedFiles:
     hash: 1e5365a1b7caef3ae72bede93ca6543dff664ff4
     reviewed_at: 2026-12-19
@@ -307,11 +308,11 @@ DEC-035:
     note: SSE로 위키 변경을 바로 알리는 구조는 그대로다. 감시를 걸지 못하거나 감시 중 오류가 나면 감시만 접고 서버는 계속 돌게
       했다(DEC-160 제안).
   src/web/server.ts:
-    hash: b2372b88975e8888254da35fdec96f85f9de5649
+    hash: 88d5d882972fdc3a5c8b3b8b3b09225a55059e65
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: SSE로 위키 변경을 바로 알리는 구조는 그대로다. 감시를 걸지 못하거나 감시 중 오류가 나면 감시만 접고 서버는 계속 돌게
-      했다(DEC-160 제안).
+    note: server.ts 변경은 POST aliases/suggest 경로와 messages 응답의 llm 칸뿐이다. 별칭 저장은 기존 쓰기
+      경로(updateFile·syncAfterWrite)를 타서 SSE 알림이 그대로 난다.
   src/web/ui/api.ts#onWikiChange:
     hash: 4fc7af0ac2da1b2dae55c7b14a4fbb13ebbd7323
     reviewed_at: 2026-12-20
@@ -360,10 +361,10 @@ DEC-041:
     hash: 8d09164952de3a4efb778772414fdd3d9e0f0512
     reviewed_at: 2026-12-18
   src/core/push/push.ts:
-    hash: 915f315b48e66019f82aa018cc085c3eab8942f3
+    hash: bd760ac298eeb737fafca1c9552fff145b8742f0
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 문서 직접 편집 알림에 용어 안내를 더했다. 막지 않고 알리는 방식이라 결정과 맞다. brief 순서는 그대로다.
+    note: 문서 알림은 여전히 막지 않고 알리기만 한다(kind notice). brief 순서와 무관하다.
   src/core/render/brief.ts:
     hash: 7fd4da7d33856042b8eccaf21dce0e2c6511d25e
     reviewed_at: 2026-12-20
@@ -377,8 +378,10 @@ DEC-041:
       막지 않고 알린다.
     confirmed_at: 2026-12-19
   src/core/render/page.ts:
-    hash: 6a79487a7dcabd60685c71da3d8d8dba29deec02
-    reviewed_at: 2026-12-18
+    hash: 70bc11d752f50aed8e34065cd30965b6d8ce9436
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: render/page.ts의 wiki_page 머리줄에 파일 경로만 더했다. 주제 알림 방식과 brief 순서는 그대로다.
   src/core/wiki/refs.ts#bodyCovers:
     hash: 3c0e48a0c28971628649eb9c0e42acaecc3097e1
     reviewed_at: 2026-12-19
@@ -406,11 +409,11 @@ DEC-043:
       startServer의 /files/ 이미지 경로도 그대로이고 새 API 경로만 추가됨."
     confirmed_at: 2026-12-18
   src/web/server.ts#startServer:
-    hash: 1f4ff9d0a9e99d89054dff5097e247fa7206d302
+    hash: c79a514d596ca717d2bee8e689072c6244b7a61d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: "startServer 변경은 세 가지다: 응답을 보낸 뒤 예외면 연결만 끊음, 감시 실패 처리, 보고서 iframe 본문을 헤더보다
-      먼저 만듦. 저장소 이미지의 읽기 전용 제공은 바뀌지 않았다."
+    note: startServer 안의 변경은 별칭 제안 경로와 messages의 llm 칸이다. 문서 이전 plan/apply와 이미지 읽기
+      경로는 바뀌지 않았다.
   src/web/ui/markdown.tsx:
     hash: 70c4a664cb85591c7c70be1faeedd028643493c0
     reviewed_at: 2026-12-20
@@ -482,24 +485,23 @@ DEC-050:
     note: getIntentDoc은 aliases를 더 줄 뿐 covers 상태 계산은 그대로다. schema·sync는 aliases 열만
       더했다.
   src/core/intent/sync.ts:
-    hash: 37de0575ee32066c9ef00e6097d0c4925cd70c0c
+    hash: c96c3ead7c88efcc7edafca28427a16e6904139d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: getIntentDoc은 aliases를 더 줄 뿐 covers 상태 계산은 그대로다. schema·sync는 aliases 열만
-      더했다.
+    note: sync.ts에서 resolveStale의 target 검사만 바뀌었고, 검토 화면용 covers 저장·상태 표시 로직은 그대로다.
 DEC-051:
   src/core/search.ts#searchDocs:
-    hash: e9a8794cf51e354e71dd12b2bade14c50f4d3934
+    hash: 83958988687c0178dd94712d8bb1010b98f5d5bf
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: searchDocs 정렬 키의 첫 자리는 여전히 대체·거절(ended)이다. 시험 "검색은 제목에 맞은 문서를 앞에, 대체·거절된
-      문서를 뒤에" 통과.
+    note: searchDocs는 맞은 별칭(alias)만 더 담고, 효력 있는 문서를 먼저 두는 정렬과 대체·거절 문서 처리는 그대로다.
+      DocPage는 AliasEditor에 suggest만 넘긴다.
   src/web/ui/main.tsx#DocPage:
-    hash: 3521e1a5250867c5a76e221c69b18245ec6e2d07
+    hash: 1739309db786b82a37ae3cc8410d739630e55b29
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: searchDocs는 대체·거절 문서를 첫 정렬 키로 뒤로 보낸다(시험 "검색은 제목에 맞은 문서를 앞에, 대체·거절된 문서를 뒤에"
-      통과). DocPage는 별칭 칸만 더했다.
+    note: searchDocs는 맞은 별칭(alias)만 더 담고, 효력 있는 문서를 먼저 두는 정렬과 대체·거절 문서 처리는 그대로다.
+      DocPage는 AliasEditor에 suggest만 넘긴다.
   src/web/ui/main.tsx#statusMatch:
     hash: f1f95fea8a68c09ac2de8045f3a8c5e2bacec930
     reviewed_at: 2026-12-18
@@ -561,11 +563,11 @@ DEC-054:
     note: missingReason은 여전히 이유를 알리고 적은 대로 저장한다. 추적 해제 폴더 안쪽에서 없는 경로는 '제외' 대신 없는
       파일(glob은 맞는 것 없음)로 알린다.
   src/mcp/server.ts:
-    hash: e204510f46bc55802b04a1df410347ba4a07bca6
+    hash: 7c20fd7fccc54034760d1a0093f3e7c086b7b1f5
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: mcp/server.ts 변경은 wiki_report 검증 칸의 엄격 검사뿐이다. 없는 연결 대상을 적은 대로 저장하고 이유·후보를
-      알리는 흐름은 그대로다.
+    note: server.ts 변경(wiki_terms, aliases 제출, 검색 별칭 표시)은
+      wiki_propose·wiki_propose_link의 연결 대상 경고와 저장 방식을 건드리지 않는다.
 DEC-055:
   src/core/link/links.ts#coverIssue:
     hash: 267bfd37cf1357ef3686305c4da493858d3a08a0
@@ -680,10 +682,10 @@ DEC-063:
     reviewed_by: ai
     note: 스키마 v10은 review_prev를 건드리지 않는다.
   src/core/intent/sync.ts#resolveStale:
-    hash: 58c5a90111afa2dbb9b1d7af7760f36df94ccb71
-    reviewed_at: 2026-12-19
+    hash: b9fe2d4fdd5dbf149eab336cdd23e54e9e7a9c2d
+    reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 해소 직전 해시를 review_prev에 남기는 흐름은 그대로다. before 맵을 잠금 안에서 만들어 밖으로 돌려줄 뿐이다.
+    note: resolveStale의 해소 직전 해시 기록(recordResolution)과 순서는 그대로다. 앞에 target 검사만 더했다.
   src/core/link/snapshots.ts:
     hash: 91dc0ce924ec7fb5e6af127ce3ebf02f14d5f88d
     reviewed_at: 2026-12-19
@@ -691,16 +693,21 @@ DEC-063:
     note: 해소 근거 diff 경로(review_prev)는 그대로이고 구조 연결도 같은 스냅숏을 쓴다.
 DEC-064:
   src/core/api.ts#pushAfterEdit:
-    hash: d527887b6ce9680833251ce85609ddbb56861684
+    hash: ee2fcd487244fccb602c446bc0a1f04b0c1a3f00
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: pushAfterEdit의 문서 편집 갈래만 바뀌었다(용어 안내 추가). 코드 편집 갈래의 brokenKeys 비교는 그대로다.
+    note: pushAfterEdit·pushAfterShell 모두 갱신 전에 brokenKeys로 끊김 상태를 잡아
+      onAfterEdit·onFilesChanged에 넘기는 흐름 그대로다. 문서 갈래는 공통 함수 docEditNotices로 옮겼을
+      뿐이다.
+    confirmed_at: 2026-12-20
   src/core/api.ts#pushAfterShell:
-    hash: 0bdf5bf2af053f3b6c6427cfaa5cd81a87343ffb
+    hash: 26fc3212863b819a81b1f3f7679730fe83b1e8e6
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: brokenKeys는 여전히 색인 갱신 전에 잡고, onFilesChanged가 이 편집이 끊은 것과 원래 끊긴 것을 나눈다. 커밋
-      파일을 더해도 갱신 전 목록과 견주는 방식은 그대로다.
+    note: pushAfterEdit·pushAfterShell 모두 갱신 전에 brokenKeys로 끊김 상태를 잡아
+      onAfterEdit·onFilesChanged에 넘기는 흐름 그대로다. 문서 갈래는 공통 함수 docEditNotices로 옮겼을
+      뿐이다.
+    confirmed_at: 2026-12-20
   src/core/push/push.ts#brokenKeys:
     hash: 55277c3df91601c042eaaac8f795dee31697d735
     reviewed_at: 2026-12-18
@@ -712,10 +719,10 @@ DEC-064:
       색인 경로를 gitChangedFiles에 넘긴다.
 DEC-065:
   src/mcp/server.ts:
-    hash: e204510f46bc55802b04a1df410347ba4a07bca6
+    hash: 7c20fd7fccc54034760d1a0093f3e7c086b7b1f5
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: MCP instructions 문구와 보내는 방식은 바뀌지 않았다. wiki_report 인자 검사만 엄격해졌다.
+    note: instructions는 그대로 연결 때 보낸다. 새 도구 설명(mcp.tool.terms)과 검색·작업 도구 설명만 바뀌었다.
 DEC-066:
   src/core/link/links.ts#CROWDED_SYMBOL_DOCS:
     hash: 31670589e1a596237c67e0e71fa7d2af8687d7d9
@@ -998,11 +1005,11 @@ DEC-088:
     hash: 2b07443138138b18adbf7d6e5092b2910384e58c
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx#GlossaryTable:
-    hash: 178e313f3435087b9ce41811f33fcffd92833482
+    hash: 2084283e7765c3d536ba7c049730ccac32e94703
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: "용어집 표에서 다른 말만 사람이 고치게 한 것은 승인된 DEC-149가 정했다. 문서 탭 안의 #/glossary 갈래, DB 표,
-      점검 필터(코드 없음·흔한 이름)는 그대로다. 말·정의는 여전히 AI만 wiki_term으로 고친다."
+    note: GlossaryTable은 같은 갈래(#/glossary)의 표 그대로다. 다른 말 칸의 AliasEditor(DEC-149로 이미
+      둠)에 실행기가 켜져 있을 때만 "LLM 제안" 버튼을 더했다. 점검 필터는 그대로다.
 DEC-089:
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
@@ -1062,11 +1069,11 @@ DEC-092:
     reviewed_by: ai
     note: 보안 규칙은 그대로다. report-frame의 escapeHtml을 내보내 서버와 함께 쓴다(같은 구현).
   src/web/server.ts#startServer:
-    hash: 1f4ff9d0a9e99d89054dff5097e247fa7206d302
+    hash: c79a514d596ca717d2bee8e689072c6244b7a61d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 다른 사이트 요청 거부, 경로 글자 검사, 보고서 iframe 되돌리기는 그대로다. 보고서 iframe은 본문을 먼저 만든 뒤 같은
-      CSP 헤더로 답한다.
+    note: 새 POST aliases/suggest는 다른 쓰기 경로와 같은 핸들러 안에 있어, 다른 사이트 요청 거부와 같은 출처 검사를
+      그대로 거친다. 파일 경로 검사는 바뀌지 않았다.
   src/web/ui/main.tsx#ReportFrame:
     hash: a6ef45b2ba0853b85ae12e26446fba22e9b144e1
     reviewed_at: 2026-12-19
@@ -1089,11 +1096,10 @@ DEC-093:
     hash: 7b2b00630d272fc2e73205ee40f6125071c6f324
     reviewed_at: 2026-12-19
   src/core/intent/sync.ts:
-    hash: 37de0575ee32066c9ef00e6097d0c4925cd70c0c
+    hash: c96c3ead7c88efcc7edafca28427a16e6904139d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: setDocAliases는 updateDocFile(원자적 쓰기), setTermAliases는 updateFile 잠금 안에서 다시
-      읽고 쓴다.
+    note: reviews.yaml은 여전히 updateFile 잠금 안에서 다시 읽고 쓴다. 바뀐 것은 잠금 전 target 검사뿐이다.
   src/core/lifecycle/reconfirm.ts#locked:
     hash: 233efd5697e309b2a452d502aa7ba134f78ffcef
     reviewed_at: 2026-12-19
@@ -1313,11 +1319,11 @@ DEC-101:
     hash: 2e040531dbf9c839a8d789e793c739cee751203e
     reviewed_at: 2026-12-19
   src/core/push/push.ts#onDocEdited:
-    hash: 819a7d5bb8cb9736eaf47ef6605d1aa783d2e74b
+    hash: f6cb56962428ad7427d728429f6007dbaee4ff5f
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: onDocEdited는 여전히 decide를 거쳐 observe면 기록만 하고, 문서 경고 목록은
-      capped(NOTICE_ITEMS_MAX)로 자른다. 용어 안내 줄을 덧붙였고, 그 목록도 UNTERMED_MAX(10)로 자른다.
+    note: onDocEdited는 여전히 경고 목록을 capped(20개)로 자르고 decide로 기록한다(observe면 기록만). 문구에
+      경로만 더했고, 셸이 바꾼 문서도 NOTICE_ITEMS_MAX개까지만 본다.
   src/core/wiki/migrate.ts:
     hash: d522bbebf139c711edcc35a3328cd3190f0292b5
     reviewed_at: 2026-12-19
@@ -1416,11 +1422,11 @@ DEC-104:
     hash: 6a168a5fd02557560addcc2377cc1ddb89e0c2f2
     reviewed_at: 2026-12-19
   src/core/api.ts#writeTerm:
-    hash: 4f129733bc9845e3c4fbd7cb7a80d36ced600632
+    hash: 76ffb2270b650f44074e04c2c1c04111cc1c8063
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 용어집 저장·wiki_term 쓰기는 그대로다. 흔한 이름 경고의 자리 수에서 describe.exclude 생성물 자리만 뺀다(다른
-      자리가 없으면 그대로, DEC-152 제안).
+    note: writeTerm은 writeTerms(한 번 쓰기)를 항목 하나로 부르고 실패를 던진다. 용어는 여전히 glossary.yaml에
+      wiki_term·wiki_terms로 모인다.
     confirmed_at: 2026-12-20
   src/core/glossary/glossary.ts:
     hash: d1dbb57d6b0c1d35ea8351cdee170923448da92b
@@ -1481,24 +1487,29 @@ DEC-106:
     reviewed_at: 2026-12-19
 DEC-107:
   src/mcp/server.ts#createMcpServer:
-    hash: d090c389c3ff8a7e558f7c423e4bb195d4a7ad39
+    hash: 675d3c840a4047fa74ac7a9548dd9c4db25e7520
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: wiki_report의 verification 바깥 객체도 args(strictObject)로 바꿔, 모르는 칸(not_run)을
-      거부하고 받는 칸을 알린다. 결정을 더 넓게 지키는 변경이다.
+    note: 새 wiki_terms는 items 배열과 항목(termItem)을 모두 z.strictObject로 받고,
+      wiki_task_submit의 aliases도 strict 인자 안에 있다. 시험에서 항목 안의 모르는 칸이 거부되는 것을
+      확인했다.
 DEC-108:
   src/core/api.ts#addTasks:
-    hash: 935e8b4fafea9e77d980444e5d7a166939fbb89d
-    reviewed_at: 2026-12-19
+    hash: 72666cc6c4dbad74bf70ff879c2d4dd8a8bf6a87
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 별칭 작업(alias)도 tasks.yaml 큐에 담고 사용자가 요청할 때만 처리한다(AI 세션 또는 실행기). 실행기 설명은 그대로
+      미검토로 저장한다. 별칭은 미검토 표시 없이 바로 쓰는데, 이는 설명이 아닌 별칭에 대한 별도 결정 DEC-168(제안)에 적었다.
+    confirmed_at: 2026-12-20
   src/core/api.ts#listUnreviewedExplanations:
     hash: 0f0ab477f13086ccfc0671ef8889cbbed184ccd3
     reviewed_at: 2026-12-19
   src/core/api.ts#nextTaskFor:
-    hash: 0e8fc04209c473bb301f7d6b25ca56f4b34eec52
+    hash: f065d1b0fc1e92d07b19988aab8387d571ba4d26
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 큐·처리 주체·미검토 표시는 그대로다. nextTaskFor가 작업 글 끝에 나온 용어를 덧붙이고, TaskRunner는 결과 문구에
-      캐시 토큰을 더 보일 뿐이다.
+    note: 별칭 작업(alias)도 tasks.yaml 큐에 담고 사용자가 요청할 때만 처리한다(AI 세션 또는 실행기). 실행기 설명은 그대로
+      미검토로 저장한다. 별칭은 미검토 표시 없이 바로 쓰는데, 이는 설명이 아닌 별칭에 대한 별도 결정 DEC-168(제안)에 적었다.
     confirmed_at: 2026-12-20
   src/core/api.ts#proposalOrigin:
     hash: c0824905d65ba64e062dd9b2cdd2005db70f5015
@@ -1513,8 +1524,12 @@ DEC-108:
     hash: 4299fd388e999fd4d0baf6f235e14ce51b9dceab
     reviewed_at: 2026-12-19
   src/core/api.ts#submitTask:
-    hash: 1ef22e6547bd9650eb0d9387c50d6d6c7523a096
-    reviewed_at: 2026-12-19
+    hash: 31981e51a40de1beddad339a7d473e0e628dbeaf
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 별칭 작업(alias)도 tasks.yaml 큐에 담고 사용자가 요청할 때만 처리한다(AI 세션 또는 실행기). 실행기 설명은 그대로
+      미검토로 저장한다. 별칭은 미검토 표시 없이 바로 쓰는데, 이는 설명이 아닌 별칭에 대한 별도 결정 DEC-168(제안)에 적었다.
+    confirmed_at: 2026-12-20
   src/core/tasks/explain.ts#EXPLAIN_LINES:
     hash: dbbd4f7f8e50d8513f9ca10504aeed5b146da20e
     reviewed_at: 2026-12-19
@@ -1528,18 +1543,18 @@ DEC-108:
     hash: ad7bcd15f670984c95788a1a93a40f06f926a7d6
     reviewed_at: 2026-12-19
   src/web/ui/main.tsx#TaskRunner:
-    hash: bd1d5a2ba6fde5bd5603abdd0517f22bfb12d35e
+    hash: 27c2535d749f2d62ed2e3a2820ef81bc2feebb01
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 큐·처리 주체·미검토 표시는 그대로다. nextTaskFor가 작업 글 끝에 나온 용어를 덧붙이고, TaskRunner는 결과 문구에
-      캐시 토큰을 더 보일 뿐이다.
+    note: 별칭 작업(alias)도 tasks.yaml 큐에 담고 사용자가 요청할 때만 처리한다(AI 세션 또는 실행기). 실행기 설명은 그대로
+      미검토로 저장한다. 별칭은 미검토 표시 없이 바로 쓰는데, 이는 설명이 아닌 별칭에 대한 별도 결정 DEC-168(제안)에 적었다.
 DEC-110:
   src/core/api.ts#runTasks:
-    hash: 414e083222ed86c3b42be93a796816903b3152b4
+    hash: 0475eacccae139517027f816744bf9288ce92ff4
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 묶음은 여전히 CLI --batch로만 보내고 묶음 ID 표시·다음 실행 거두기도 그대로다. 묶음 요청의 system이 캐시 표시가
-      달린 두 블록이 됐을 뿐이다.
+    note: runTasks는 pendingRun으로 설명·별칭 작업을 고르고, 묶음은 여전히 CLI --batch로만 보내며 보낸 작업에 묶음
+      ID를 적어 다른 처리에서 뺀다. enqueue의 alias 갈래는 겹침을 빼고 TASK_BATCH로 나눌 뿐이다.
     confirmed_at: 2026-12-20
   src/core/llm/claude.ts#claudeProvider:
     hash: 4b6510d8670af6b41167018f8f73e251d6071d31
@@ -1548,8 +1563,11 @@ DEC-110:
     note: 묶음은 여전히 CLI --batch로만 보내고 묶음 ID 표시·다음 실행 거두기도 그대로다. 묶음 요청의 system이 캐시 표시가
       달린 두 블록이 됐을 뿐이다.
   src/core/tasks/queue.ts#enqueue:
-    hash: 71515c3870eff32db18b2fc2c52274e9bea1d24d
-    reviewed_at: 2026-12-19
+    hash: f883ec19edf500629cd4d1d38fa0d5ee41913712
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: runTasks는 pendingRun으로 설명·별칭 작업을 고르고, 묶음은 여전히 CLI --batch로만 보내며 보낸 작업에 묶음
+      ID를 적어 다른 처리에서 뺀다. enqueue의 alias 갈래는 겹침을 빼고 TASK_BATCH로 나눌 뿐이다.
   src/core/tasks/queue.ts#nextTask:
     hash: d9a065bdf3b7b3f04d16ca3b529be2c89f5cee44
     reviewed_at: 2026-12-19
@@ -1558,12 +1576,12 @@ DEC-112:
     hash: f960cde8682ce80ea221aec126fc5533531b8b19
     reviewed_at: 2026-12-19
   src/core/api.ts#estimateRun:
-    hash: 5cbe1b7c0fe44880e2d66faa3f767cd928bc644b
+    hash: 48683dc2b5bb2ad17d7d76786a5f9c239618597a
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 제공자 인터페이스로 부르는 구조, provider none이면 안 도는 것, 키 보관, 실행 잠금은 그대로다.
-      ExplainRequest에 reference, LlmUsage에 캐시 토큰을 더하고 Claude가 참고 자료를 캐시
-      표시한다(DEC-115 제안).
+    note: estimateRun·runTasks는 같은 제공자 인터페이스(LlmProvider.explain)로 별칭 작업도 보낸다. GUI의
+      suggestAliases는 loadProvider를 거쳐 provider none이면 llm.disabled로 거절하고,
+      acquireRunLock으로 한 번에 하나만 돈다. 버튼도 llm이 켜졌을 때만 보인다.
     confirmed_at: 2026-12-20
   src/core/api.ts#getLlmSettings:
     hash: 24ce689513f4389cd48e02e544cf2e98601c4003
@@ -1576,12 +1594,12 @@ DEC-112:
     hash: 094a9636b8eb735cd8de4ca2791b3405fb7a6f7f
     reviewed_at: 2026-12-19
   src/core/api.ts#runTasks:
-    hash: 414e083222ed86c3b42be93a796816903b3152b4
+    hash: 0475eacccae139517027f816744bf9288ce92ff4
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 제공자 인터페이스로 부르는 구조, provider none이면 안 도는 것, 키 보관, 실행 잠금은 그대로다.
-      ExplainRequest에 reference, LlmUsage에 캐시 토큰을 더하고 Claude가 참고 자료를 캐시
-      표시한다(DEC-115 제안).
+    note: estimateRun·runTasks는 같은 제공자 인터페이스(LlmProvider.explain)로 별칭 작업도 보낸다. GUI의
+      suggestAliases는 loadProvider를 거쳐 provider none이면 llm.disabled로 거절하고,
+      acquireRunLock으로 한 번에 하나만 돈다. 버튼도 llm이 켜졌을 때만 보인다.
     confirmed_at: 2026-12-20
   src/core/api.ts#saveLlmKey:
     hash: 901aebd467fa0508be0ef05273cedfac00ac3934
@@ -1685,8 +1703,12 @@ DEC-114:
     reviewed_at: 2026-12-20
 DEC-115:
   src/core/api.ts#nextTaskFor:
-    hash: 0e8fc04209c473bb301f7d6b25ca56f4b34eec52
+    hash: f065d1b0fc1e92d07b19988aab8387d571ba4d26
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: nextTaskFor의 설명 작업은 그대로 그 코드에 나온 용어만 붙인다. 별칭 작업 글은 대상의 이름·정의를 직접 담고, 실행기의
+      별칭 요청에는 용어집 참고 자료를 붙이지 않는다(이유는 DEC-168 제안에 적음). 설명 작업의 캐시 방식은 바뀌지 않았다.
+    confirmed_at: 2026-12-20
   src/core/glossary/glossary.ts#renderTerms:
     hash: 48c0ecea122c5c6352341915d48373ede66bd368
     reviewed_at: 2026-12-20
@@ -1771,10 +1793,11 @@ DEC-119:
     hash: 9d2e9a291a966ae41eb6fa65c3ea6d748065b274
     reviewed_at: 2026-12-20
   src/core/api.ts#writeTerm:
-    hash: 4f129733bc9845e3c4fbd7cb7a80d36ced600632
+    hash: 76ffb2270b650f44074e04c2c1c04111cc1c8063
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: writeTerm의 found 판정(색인 자리나 codeNameChecker)은 그대로다. 자리 목록만 생성물을 뺀다.
+    note: "writeTerm·writeTerms는 지금 코드에 없는 이름을 경고하고(found=false, codeNameChecker) 적은
+      대로 저장한다. 문서 본문 백틱 검사와 old:·ext: 표시 규칙은 바뀌지 않았다."
     confirmed_at: 2026-12-20
   src/core/intent/sync.ts#docWarnings:
     hash: 1a34cc40dba51c66daf888dbb7df505aa5e8f1af
@@ -1933,11 +1956,11 @@ DEC-133:
     note: 127.0.0.1 전용, Host·Origin·토큰 검사는 그대로다. 서버·허브의 catch에 응답 뒤 예외 방어만 더했다. 원격
       다계정 문제(RPT-004 H1)는 별도 설계 과제로 남는다.
   src/web/server.ts:
-    hash: b2372b88975e8888254da35fdec96f85f9de5649
+    hash: 88d5d882972fdc3a5c8b3b8b3b09225a55059e65
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 127.0.0.1 전용, Host·Origin·토큰 검사는 그대로다. 서버·허브의 catch에 응답 뒤 예외 방어만 더했다. 원격
-      다계정 문제(RPT-004 H1)는 별도 설계 과제로 남는다.
+    note: 새 POST aliases/suggest는 기존 POST 처리 안에 있어 Host 검사, isSameOrigin, 실행 토큰을 그대로
+      거친다. 화면의 새 버튼은 Preact 요소로 그리고 HTML 문자열을 쓰지 않는다.
   src/web/server.ts#isLoopbackHost:
     hash: fd51d05164f4905f541e614ab856cd6dc30d9bf7
     reviewed_at: 2026-12-20
@@ -1994,11 +2017,11 @@ DEC-137:
     hash: fdb5152fc26698e54a864292825ade4ee939e6e6
     reviewed_at: 2026-12-20
   src/web/server.ts#startServer:
-    hash: 1f4ff9d0a9e99d89054dff5097e247fa7206d302
+    hash: c79a514d596ca717d2bee8e689072c6244b7a61d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: refreshWiki의 미루기(deferCodeScan)와 1분 주기 확인은 그대로다. 입구에서 설정 파일이 바뀌었는지 stat 한
-      번으로 보는 것만 더했다.
+    note: startServer 변경은 별칭 제안 경로와 messages의 llm 칸이다. 코드 확인 주기(1분 뒤 확인, 새로고침 버튼)와
+      요청마다 하는 문서 동기화는 그대로다.
   src/web/ui/main.tsx#RefreshButton:
     hash: 437325860dd0b881929b494548dcbcea03f8fdfc
     reviewed_at: 2026-12-20
@@ -2253,30 +2276,42 @@ DEC-149:
     hash: 01410239fc164c60563759cd6e63a54ce0864a41
     reviewed_at: 2026-12-20
   src/core/search.ts#searchDocs:
-    hash: e9a8794cf51e354e71dd12b2bade14c50f4d3934
+    hash: 83958988687c0178dd94712d8bb1010b98f5d5bf
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 검색 순서는 승인된 DEC-150이 DEC-149의 "순서" 줄을 대신해 정했다(검색어 전체 제목·별칭 → 맞은 낱말 수 → 낱말
-      점수 → 횟수, 영문 경계·짧은 말 통째). 글자 포함 검색, 용어로 넓히기, 주제·자료 별칭과 setDocAliases는 그대로다.
+    note: 검색은 여전히 제목·별칭·본문 포함과 용어 말로 넓히기다. 별칭으로만 맞았으면 그 말(DocHit.alias,
+      TermHit.byAlias)을 더 알릴 뿐이다. AliasEditor는 사람이 고치는 기능을 그대로 두고 LLM 제안 버튼만
+      더했다.
   src/core/search.ts#searchGlossary:
-    hash: 829e6c403b504acf52d3c31dc1aacfcc32f73b29
+    hash: 193692a9d72d151dd7fc78d33c0895be2abacc6a
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 검색 순서는 승인된 DEC-150이 DEC-149의 "순서" 줄을 대신해 정했다(검색어 전체 제목·별칭 → 맞은 낱말 수 → 낱말
-      점수 → 횟수, 영문 경계·짧은 말 통째). 글자 포함 검색, 용어로 넓히기, 주제·자료 별칭과 setDocAliases는 그대로다.
+    note: 검색은 여전히 제목·별칭·본문 포함과 용어 말로 넓히기다. 별칭으로만 맞았으면 그 말(DocHit.alias,
+      TermHit.byAlias)을 더 알릴 뿐이다. AliasEditor는 사람이 고치는 기능을 그대로 두고 LLM 제안 버튼만
+      더했다.
   src/web/ui/main.tsx#AliasEditor:
-    hash: b0bd52907471ea9cacfcc3721e942c8a615724e1
+    hash: e9ad714fe37d7475a9a595f3aa71651a9fd338ee
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 검색은 여전히 제목·별칭·본문 포함과 용어 말로 넓히기다. 별칭으로만 맞았으면 그 말(DocHit.alias,
+      TermHit.byAlias)을 더 알릴 뿐이다. AliasEditor는 사람이 고치는 기능을 그대로 두고 LLM 제안 버튼만
+      더했다.
 DEC-150:
   src/core/search.ts#matchText:
     hash: 57292b7d86d46e81387adba5147b00cd520b3012
     reviewed_at: 2026-12-20
   src/core/search.ts#searchDocs:
-    hash: e9a8794cf51e354e71dd12b2bade14c50f4d3934
+    hash: 83958988687c0178dd94712d8bb1010b98f5d5bf
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 영문 낱말 경계 우선, 두 글자 이하 영문 통째 일치, 제목·별칭 통째 일치 우선의 순위 규칙은 그대로다. 결과에 맞은 별칭 표시만
+      더했고 search 시험 7개가 통과했다.
   src/core/search.ts#searchGlossary:
-    hash: 829e6c403b504acf52d3c31dc1aacfcc32f73b29
+    hash: 193692a9d72d151dd7fc78d33c0895be2abacc6a
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 영문 낱말 경계 우선, 두 글자 이하 영문 통째 일치, 제목·별칭 통째 일치 우선의 순위 규칙은 그대로다. 결과에 맞은 별칭 표시만
+      더했고 search 시험 7개가 통과했다.
 DEC-151:
   src/core/code/languages/index.ts#isNonCodeFile:
     hash: 59ab08a4fe3f41ca2060a8ae113adfa82ca459ea
@@ -2356,8 +2391,11 @@ DEC-160:
     hash: b851346f130ceb5c614639af96ae2f310aae477e
     reviewed_at: 2026-12-20
   src/web/server.ts#startServer:
-    hash: 1f4ff9d0a9e99d89054dff5097e247fa7206d302
+    hash: c79a514d596ca717d2bee8e689072c6244b7a61d
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 새 경로는 기존 요청 처리의 try/catch 안에 있어, 응답을 보낸 뒤의 예외는 그 연결만 끊는 처리를 그대로 탄다. 감시 실패
+      처리는 바뀌지 않았다.
 DEC-161:
   src/web/update-api.ts#createUpdateApi:
     hash: 3373b455795b700c899dda1f2ee75239962c1b3e
@@ -2375,20 +2413,98 @@ DEC-163:
     reviewed_at: 2026-12-20
 DEC-164:
   src/core/api.ts#pushAfterShell:
-    hash: 0bdf5bf2af053f3b6c6427cfaa5cd81a87343ffb
+    hash: 26fc3212863b819a81b1f3f7679730fe83b1e8e6
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 지난번 본 HEAD 이후 커밋이 바꾼 파일을 후보와 changed에 더하는 부분은 그대로다. 문서 해시 비교와 문서 알림을 뒤에
+      더했다.
+    confirmed_at: 2026-12-20
   src/core/push/push.ts#lastSeenHead:
     hash: 14b942e57cbbfa33b871992b6f1bb3e113b93902
     reviewed_at: 2026-12-20
 DEC-165:
   src/core/api.ts#pushAfterEdit:
-    hash: d527887b6ce9680833251ce85609ddbb56861684
+    hash: ee2fcd487244fccb602c446bc0a1f04b0c1a3f00
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 직접 고친 문서의 용어 없는 코드 이름 알림은 같은 기준(ENDED_STATUSES 제외, untermedCodeNames,
+      UNTERMED_MAX)으로 docEditNotices에 옮겼고, 셸로 고친 문서에도 적용된다(DEC-167 제안).
+    confirmed_at: 2026-12-20
   src/core/push/push.ts#UNTERMED_MAX:
     hash: 3473f8dcdc9ff7b73e666157be38249920b1616b
     reviewed_at: 2026-12-20
   src/core/push/push.ts#onDocEdited:
-    hash: 819a7d5bb8cb9736eaf47ef6605d1aa783d2e74b
+    hash: f6cb56962428ad7427d728429f6007dbaee4ff5f
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: 직접 고친 문서의 용어 없는 코드 이름 알림은 같은 기준(ENDED_STATUSES 제외, untermedCodeNames,
+      UNTERMED_MAX)으로 docEditNotices에 옮겼고, 셸로 고친 문서에도 적용된다(DEC-167 제안).
+DEC-166:
+  src/core/api.ts#writeTerm:
+    hash: 76ffb2270b650f44074e04c2c1c04111cc1c8063
+    reviewed_at: 2026-12-20
+  src/core/intent/sync.ts#resolveStale:
+    hash: b9fe2d4fdd5dbf149eab336cdd23e54e9e7a9c2d
+    reviewed_at: 2026-12-20
+  src/core/render/page.ts#renderWikiPage:
+    hash: a836b9d9d8a1aae57ca8ac6fd0a30223e5e8b543
+    reviewed_at: 2026-12-20
+DEC-167:
+  src/core/api.ts#docEditNotices:
+    hash: 368a1522836d75e0db9abdbb939a64f25cd9bc96
+    reviewed_at: 2026-12-20
+  src/core/api.ts#pushAfterShell:
+    hash: 26fc3212863b819a81b1f3f7679730fe83b1e8e6
+    reviewed_at: 2026-12-20
+  src/core/push/push.ts#NOTICE_ITEMS_MAX:
+    hash: 4dc73b691a44e9fbf89bc0793c079a6ee901cd8c
+    reviewed_at: 2026-12-20
+  src/core/push/push.ts#onDocEdited:
+    hash: f6cb56962428ad7427d728429f6007dbaee4ff5f
+    reviewed_at: 2026-12-20
+DEC-168:
+  src/core/api.ts#applyAliases:
+    hash: 0316c397585b97758e8c7fdebd3d8bb12a4d24dd
+    reviewed_at: 2026-12-20
+  src/core/api.ts#saveAliasResult:
+    hash: 9ef3be0898dadaf4dff8b2e7c1f899950b7e063c
+    reviewed_at: 2026-12-20
+  src/core/api.ts#suggestAliases:
+    hash: 3d54981636da0b8a040af324e739d572daa73ba6
+    reviewed_at: 2026-12-20
+  src/core/api.ts#taskRequest:
+    hash: 9bd78ceb8039a25b0d4ad4cbb1321f900f95ed9d
+    reviewed_at: 2026-12-20
+  src/core/search.ts#searchDocs:
+    hash: 83958988687c0178dd94712d8bb1010b98f5d5bf
+    reviewed_at: 2026-12-20
+  src/core/search.ts#searchGlossary:
+    hash: 193692a9d72d151dd7fc78d33c0895be2abacc6a
+    reviewed_at: 2026-12-20
+  src/core/tasks/alias.ts:
+    hash: edc20a9a11115bd16b59967919f7863929869813
+    reviewed_at: 2026-12-20
+  src/core/tasks/alias.ts#ALIAS_EXCERPT:
+    hash: 213753cf63bff5865d6ad206b2be1c9bcc14b31e
+    reviewed_at: 2026-12-20
+  src/core/tasks/queue.ts#TASK_BATCH:
+    hash: b9cb1701087a2d8efa77f657925108b6b89f0b09
+    reviewed_at: 2026-12-20
+  src/core/tasks/queue.ts#TASK_KINDS:
+    hash: eb38ce6b002e78c2162e730e4be44aa47b02bb4a
+    reviewed_at: 2026-12-20
+  src/web/ui/main.tsx#AliasEditor:
+    hash: e9ad714fe37d7475a9a595f3aa71651a9fd338ee
+    reviewed_at: 2026-12-20
+DEC-169:
+  src/core/api.ts#writeTerm:
+    hash: 76ffb2270b650f44074e04c2c1c04111cc1c8063
+    reviewed_at: 2026-12-20
+  src/core/api.ts#writeTerms:
+    hash: 94347fd2496316e3f3e409175f7528600663d9c5
+    reviewed_at: 2026-12-20
+  src/mcp/server.ts#TERMS_MAX:
+    hash: 96064f891b6c9894caf745289fd62bc24a088d9d
     reviewed_at: 2026-12-20
 GOAL-003:
   structure:src/core/code/**:
@@ -2399,23 +2515,26 @@ GOAL-003:
       맞다.
 GOAL-004:
   structure:src/core/api.ts:
-    hash: 7baeae6bbc7d262c35c5f00b83d2b41d6e1f975c
+    hash: 4abb3d860f7c6d3586a930cd3b339a7d681a9032
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: GUI 검색창과 wiki_search가 같은 searchIntentDocs·searchGlossaryTerms를 쓴다.
+    note: 별칭 만들기와 용어 대량 쓰기는 api.ts 한
+      곳(addTasks·submitTask·runTasks·suggestAliases·writeTerms)에 있고,
+      MCP·CLI·GUI가 같은 함수와 같은 용어집·문서 파일을 본다.
     confirmed_at: 2026-12-20
 NOGO-001:
   src/core/search.ts:
-    hash: 540bca94c0c29a428d460aed0e900bc499e837a9
+    hash: dc463490ec0db86bf1e0ce9aa9554db2546e1fb9
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 글자 비교에 영문 낱말 경계와 점수만 더했다. 임베딩·의미 검색은 없다.
+    note: search.ts는 여전히 글자 포함·낱말 일치와 용어집 말 넓히기만 한다. 별칭은 LLM이 미리 만들어 파일에 적는 말이고, 검색할
+      때 임베딩이나 의미 검색을 쓰지 않는다.
 NOTE-001:
   src/core/push/push.ts:
-    hash: 915f315b48e66019f82aa018cc085c3eab8942f3
+    hash: bd760ac298eeb737fafca1c9552fff145b8742f0
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 편집 전 1회 차단 동작은 바뀌지 않았다. 편집 뒤 문서 알림 문구만 늘었다.
+    note: push.ts의 편집 전 차단 로직은 바뀌지 않았다. onDocEdited 문구 인자만 바뀌었다.
 NOTE-002:
   package.json:
     hash: 587fdd1ff818df32ce74846cb4ad2dfef90c80fe
@@ -2433,11 +2552,11 @@ NOTE-002:
     confirmed_at: 2026-12-19
 TOPIC-001:
   src/cli/commands.ts:
-    hash: a2a9b396e65c6a2eba66960d137fa5226cb51e51
+    hash: 195fc8daa4bc2704fc1798b34ccd8c51de6ea133
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: commands.ts에 upgrade 명령을, i18n에 upgrade 문구를 더했다. 전체 구조 서술(입구가 core api를
-      부르고 문구는 사전에 둠)은 그대로 맞다. 세부는 TOPIC-009와 TOPIC-016에 적었다.
+    note: '"검색 별칭 작업" 항목을 더해 alias 작업·LLM 제안·바로 저장을 적었다. 어댑터 구조, i18n 위치,
+      CLI·MCP·GUI 서버 설명은 바뀐 코드와 맞다.'
   src/core/format.ts:
     hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
     reviewed_at: 2026-12-20
@@ -2458,20 +2577,25 @@ TOPIC-001:
     reviewed_by: ai
     note: 전체 구조 서술은 그대로 맞다. 바뀐 세부(검색, 본문 연결, 추적 해제 안내)는 TOPIC-002·004에 고쳐 적었다.
   src/core/i18n/en.ts:
-    hash: 83be6cbe78342fbde94724196cc72b4021eab621
+    hash: 1d48299ae1619c069d0f7ccf977330ae234aeb12
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: i18n에 push.untermed 문구 하나를 더했을 뿐이라 전체 구조 서술과 어긋나는 것이 없다.
+    note: '"검색 별칭 작업" 항목을 더해 alias 작업·LLM 제안·바로 저장을 적었다. 어댑터 구조, i18n 위치,
+      CLI·MCP·GUI 서버 설명은 바뀐 코드와 맞다.'
   src/core/i18n/ko.ts:
-    hash: de35f21e167c18f092e3b1b992edccf94f083dd7
+    hash: e6b9720f7a074ad624f5cb169acc0f671898b04e
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: i18n에 push.untermed 문구 하나를 더했을 뿐이라 전체 구조 서술과 어긋나는 것이 없다.
+    note: '"검색 별칭 작업" 항목을 더해 alias 작업·LLM 제안·바로 저장을 적었다. 어댑터 구조, i18n 위치,
+      CLI·MCP·GUI 서버 설명은 바뀐 코드와 맞다.'
   src/core/llm/keystore.ts:
     hash: db0be1e3ff2e7c5cf28b9383527ebc95cdffb241
     reviewed_at: 2026-12-20
     reviewed_by: ai
     note: i18n에 키링 문구 둘, keystore.ts에 키링 확인을 더했다. 전체 구조 서술은 그대로 맞다.
+  src/core/tasks/alias.ts:
+    hash: edc20a9a11115bd16b59967919f7863929869813
+    reviewed_at: 2026-12-20
   src/core/wiki/page.ts#git:
     hash: b847896322972e7d3c52d250fb7bfef1dc9a093e
     reviewed_at: 2026-12-19
@@ -2488,12 +2612,11 @@ TOPIC-001:
     note: fsx 절에 판 검사(DEC-114)를 더했다. i18n에 wiki.olderVersion·olderVersionNotice 두 키만
       더했고 hook·MCP 서술은 그대로 맞다.
   src/mcp/server.ts:
-    hash: e204510f46bc55802b04a1df410347ba4a07bca6
+    hash: 7c20fd7fccc54034760d1a0093f3e7c086b7b1f5
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 바뀐 내용은 i18n 문구(update.remoteHint 추가, untracked 문구 2개 삭제), MCP의 wiki_report
-      인자 검사, 서버·허브의 응답 뒤 예외 방어다. 전체 구조 서술(core api 하나를 입구들이 부름, 문구 사전)은 그대로 맞고,
-      세부는 하위 주제에 반영했다.
+    note: '"검색 별칭 작업" 항목을 더해 alias 작업·LLM 제안·바로 저장을 적었다. 어댑터 구조, i18n 위치,
+      CLI·MCP·GUI 서버 설명은 바뀐 코드와 맞다.'
   src/web/hub.ts:
     hash: 3f5a98b3713a1e35af69e5e4cf42852fd25d816b
     reviewed_at: 2026-12-20
@@ -2508,12 +2631,11 @@ TOPIC-001:
     note: 원격 연결(remote.ts, 어댑터), serve --hub-url, 문구가 더해졌다. 전체 구조(core/api와 어댑터) 서술은
       그대로 맞다. 자세한 내용은 TOPIC-016 원격 절에 있다.
   src/web/server.ts:
-    hash: b2372b88975e8888254da35fdec96f85f9de5649
+    hash: 88d5d882972fdc3a5c8b3b8b3b09225a55059e65
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 바뀐 내용은 i18n 문구(update.remoteHint 추가, untracked 문구 2개 삭제), MCP의 wiki_report
-      인자 검사, 서버·허브의 응답 뒤 예외 방어다. 전체 구조 서술(core api 하나를 입구들이 부름, 문구 사전)은 그대로 맞고,
-      세부는 하위 주제에 반영했다.
+    note: '"검색 별칭 작업" 항목을 더해 alias 작업·LLM 제안·바로 저장을 적었다. 어댑터 구조, i18n 위치,
+      CLI·MCP·GUI 서버 설명은 바뀐 코드와 맞다.'
   src/web/ui/main.tsx#App:
     hash: 3a876286a9ac49ba5e5b35d55165dfc0812fbb57
     reviewed_at: 2026-12-20
@@ -2636,11 +2758,11 @@ TOPIC-002:
     hash: 602d16e841797092b7371a4c022580f82421c945
     reviewed_at: 2026-12-19
   src/core/search.ts:
-    hash: 540bca94c0c29a428d460aed0e900bc499e837a9
+    hash: dc463490ec0db86bf1e0ce9aa9554db2546e1fb9
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 검색 절을 영문 경계·검색어 전체 우선 순서로 고쳐 적고 테스트 항목을 늘렸다. isNonCodeFile 추가는 TOPIC-004에
-      적었다. package.json은 판 번호만 바뀌었다.
+    note: 검색 서술(글자 포함·용어로 넓히기·순위)은 search.ts와 맞다. 맞은 별칭 표시는 TOPIC-009 wiki_search 줄과
+      DEC-168 제안에 적었다.
   test/core/code/extract.test.ts:
     hash: eed3095e548ebbb4cc9f42de3468b4870db49fbd
     reviewed_at: 2026-12-20
@@ -2648,11 +2770,11 @@ TOPIC-002:
     hash: ba8f072518a7e85e4bdc89d4ef244350f9c77693
     reviewed_at: 2026-12-20
   test/core/intent/search.test.ts:
-    hash: 8d82560fcecebb1dfe68799776872a50dcfc2af7
+    hash: cbf18532cf0accc963fea3af4c5060a53efffe70
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 검색 절을 영문 경계·검색어 전체 우선 순서로 고쳐 적고 테스트 항목을 늘렸다. isNonCodeFile 추가는 TOPIC-004에
-      적었다. package.json은 판 번호만 바뀌었다.
+    note: 검색 서술(글자 포함·용어로 넓히기·순위)은 search.ts와 맞다. 맞은 별칭 표시는 TOPIC-009 wiki_search 줄과
+      DEC-168 제안에 적었다.
 TOPIC-003:
   src/core/format.ts:
     hash: a6fe765a16169fdac4e0c57bb6fe8d208e338adf
@@ -2709,10 +2831,10 @@ TOPIC-003:
     note: 흐름 6번(비전 개정)과 '승인 뒤 바뀐 내용' 절을 더했다. doclog·reconfirm 쓰기는 원자적·잠금으로 바뀌었고 서술과
       어긋나지 않는다.
   src/core/intent/sync.ts:
-    hash: 37de0575ee32066c9ef00e6097d0c4925cd70c0c
+    hash: c96c3ead7c88efcc7edafca28427a16e6904139d
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: 종류 절에 주제·자료의 aliases 필드를 적었다.
+    note: sync.ts의 해소 target 검사만 바뀌었다. 의도 문서 종류·승인 흐름 서술은 그대로 맞다.
   src/core/lifecycle/reconfirm.ts#reconfirmStatus:
     hash: ec61527f173d3983a02a99c2c05b53bfa329a785
     reviewed_at: 2026-12-19
@@ -2799,6 +2921,9 @@ TOPIC-004:
     reviewed_by: ai
     note: feedback.test.ts에 REQ-118 시험 하나를 더했을 뿐 테스트 절의 서술(무엇을 보는지)은 맞다.
 TOPIC-005:
+  src/core/api.ts#docEditNotices:
+    hash: 368a1522836d75e0db9abdbb939a64f25cd9bc96
+    reviewed_at: 2026-12-20
   src/core/api.ts#getWikiReport:
     hash: d5f39a60efeb39e0bafedb23d76429f1d3d51144
     reviewed_at: 2026-12-19
@@ -2806,18 +2931,23 @@ TOPIC-005:
     note: push 동작은 그대로이고 구조 연결도 같은 파일 판정을 받는다.
     confirmed_at: 2026-12-19
   src/core/api.ts#pushAfterShell:
-    hash: 0bdf5bf2af053f3b6c6427cfaa5cd81a87343ffb
+    hash: 26fc3212863b819a81b1f3f7679730fe83b1e8e6
     reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: '"편집·셸 명령 뒤" 줄에 셸로 고친 문서도 문서 해시 비교로 찾아 같은 알림을 붙이고(20개 문서까지,
+      docEditNotices) 알림에 경로를 적는다는 서술을 더했다.'
+    confirmed_at: 2026-12-20
   src/core/lifecycle/reconfirm.ts#takeTriageNag:
     hash: 17f1c1e1188a3764d43f9c7ec4787eba8168a56f
     reviewed_at: 2026-12-19
     reviewed_by: ai
     note: push·세션·보고서 흐름 서술은 그대로 맞다. 저장 방식 세부는 TOPIC-001에 있다.
   src/core/push/push.ts:
-    hash: 915f315b48e66019f82aa018cc085c3eab8942f3
+    hash: bd760ac298eeb737fafca1c9552fff145b8742f0
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: '"언제 무엇을" 표의 편집 뒤 칸에, 직접 편집한 문서에도 용어 안내가 나간다는 서술을 더했다.'
+    note: '"편집·셸 명령 뒤" 줄에 셸로 고친 문서도 문서 해시 비교로 찾아 같은 알림을 붙이고(20개 문서까지,
+      docEditNotices) 알림에 경로를 적는다는 서술을 더했다.'
   src/core/push/push.ts#NOTICE_ITEMS_MAX:
     hash: 4dc73b691a44e9fbf89bc0793c079a6ee901cd8c
     reviewed_at: 2026-12-19
@@ -2828,10 +2958,11 @@ TOPIC-005:
     hash: 7e0b05e8e36c4085faf6eed0952f676b7f3e84c6
     reviewed_at: 2026-12-19
   src/core/push/push.ts#onDocEdited:
-    hash: 819a7d5bb8cb9736eaf47ef6605d1aa783d2e74b
+    hash: f6cb56962428ad7427d728429f6007dbaee4ff5f
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: '"언제 무엇을" 표의 편집 뒤 칸에, 직접 편집한 문서에도 용어 안내가 나간다는 서술을 더했다.'
+    note: '"편집·셸 명령 뒤" 줄에 셸로 고친 문서도 문서 해시 비교로 찾아 같은 알림을 붙이고(20개 문서까지,
+      docEditNotices) 알림에 경로를 적는다는 서술을 더했다.'
   src/core/push/session.ts:
     hash: a74d13edb779b67f75a0654d550cb92962d29a77
     reviewed_at: 2026-12-19
@@ -2873,8 +3004,11 @@ TOPIC-006:
     note: 요청 목록 서술은 그대로 맞다. ID 형식(REQ-NNN)이 같다.
 TOPIC-007:
   src/core/render/page.ts:
-    hash: 6a79487a7dcabd60685c71da3d8d8dba29deec02
-    reviewed_at: 2026-12-18
+    hash: 70bc11d752f50aed8e34065cd30965b6d8ce9436
+    reviewed_at: 2026-12-20
+    reviewed_by: ai
+    note: wiki_page 머리줄에 파일 경로를 더했다. 서술은 "전문은 wiki_page"뿐이라 어긋나지 않고, 자세한 설명은
+      TOPIC-009 표에 적었다.
   src/core/wiki/migrate.ts:
     hash: d522bbebf139c711edcc35a3328cd3190f0292b5
     reviewed_at: 2026-12-19
@@ -2919,11 +3053,11 @@ TOPIC-008:
     note: watch.ts의 error 처리와 server.ts의 감시 실패·응답 뒤 예외 방어를 확인했다. 바로 반영 절에 그 항목을
       더했다(DEC-160 제안).
   src/web/server.ts:
-    hash: b2372b88975e8888254da35fdec96f85f9de5649
+    hash: 88d5d882972fdc3a5c8b3b8b3b09225a55059e65
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: watch.ts의 error 처리와 server.ts의 감시 실패·응답 뒤 예외 방어를 확인했다. 바로 반영 절에 그 항목을
-      더했다(DEC-160 제안).
+    note: GUI 서버 서술(127.0.0.1, 토큰, 경로 처리)은 그대로 맞다. 새 경로는 별칭 제안 하나이고,
+      TOPIC-001·TOPIC-009와 DEC-168 제안에 적었다.
   src/web/ui/chip.tsx:
     hash: 59533177b4a0a6695a437b500fcae021b4672781
     reviewed_at: 2026-12-18
@@ -2954,11 +3088,11 @@ TOPIC-009:
     hash: 2bbff327f27a6d6d4f44cee147c5897ec4857ef5
     reviewed_at: 2026-12-18
   src/cli/commands.ts:
-    hash: a2a9b396e65c6a2eba66960d137fa5226cb51e51
+    hash: 195fc8daa4bc2704fc1798b34ccd8c51de6ea133
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: CLI 절의 명령 목록에 upgrade(--check·--latest·판 번호, 내릴 때 경고)를 더했다. serve·hub의 판
-      따라가기는 TOPIC-016 서버 수명 절에 적었다.
+    note: MCP 표에 wiki_terms 줄을 더하고, wiki_search(맞은 별칭 표시), wiki_tasks_add(alias),
+      wiki_task_submit(aliases) 줄을 고쳤다. CLI 서술은 commands.ts와 맞다.
   src/core/glossary/glossary.ts:
     hash: d1dbb57d6b0c1d35ea8351cdee170923448da92b
     reviewed_at: 2026-12-20
@@ -3007,17 +3141,17 @@ TOPIC-009:
     hash: 70ea88513e751085dfd39069cef6565210b58973
     reviewed_at: 2026-12-20
   src/mcp/server.ts:
-    hash: e204510f46bc55802b04a1df410347ba4a07bca6
+    hash: 7c20fd7fccc54034760d1a0093f3e7c086b7b1f5
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: wiki_report 검증 칸이 strictObject가 된 것을 표에 적었다. update-api의 원격 막기는 원격 GUI를
-      다루는 TOPIC-016에 적었다. 그 밖의 도구 목록과 업데이트 흐름은 그대로다.
+    note: MCP 표에 wiki_terms 줄을 더하고, wiki_search(맞은 별칭 표시), wiki_tasks_add(alias),
+      wiki_task_submit(aliases) 줄을 고쳤다. CLI 서술은 commands.ts와 맞다.
   src/mcp/server.ts#createMcpServer:
-    hash: d090c389c3ff8a7e558f7c423e4bb195d4a7ad39
+    hash: 675d3c840a4047fa74ac7a9548dd9c4db25e7520
     reviewed_at: 2026-12-20
     reviewed_by: ai
-    note: wiki_report 검증 칸이 strictObject가 된 것을 표에 적었다. update-api의 원격 막기는 원격 GUI를
-      다루는 TOPIC-016에 적었다. 그 밖의 도구 목록과 업데이트 흐름은 그대로다.
+    note: MCP 표에 wiki_terms 줄을 더하고, wiki_search(맞은 별칭 표시), wiki_tasks_add(alias),
+      wiki_task_submit(aliases) 줄을 고쳤다. CLI 서술은 commands.ts와 맞다.
   src/web/update-api.ts:
     hash: d2c10546d28d140497d39ac93dbade981e27d816
     reviewed_at: 2026-12-20

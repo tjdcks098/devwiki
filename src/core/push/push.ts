@@ -207,8 +207,8 @@ export const UNTERMED_MAX = 10;
 export function onDocEdited(ctx: PushContext, file: string, warnings: readonly string[], untermed: readonly string[] = []): PushAction {
   if (!warnings.length && !untermed.length) return NONE;
   const parts: string[] = [];
-  if (warnings.length) parts.push(ctx.t('push.docWarnings', { items: capped(ctx.t, warnings.map(w => `- ${w}`)).join('\n') }));
-  if (untermed.length) parts.push(ctx.t('push.untermed', { names: untermed.slice(0, UNTERMED_MAX).map(n => `\`${n}\``).join(', ') }));
+  if (warnings.length) parts.push(ctx.t('push.docWarnings', { file, items: capped(ctx.t, warnings.map(w => `- ${w}`)).join('\n') }));
+  if (untermed.length) parts.push(ctx.t('push.untermed', { file, names: untermed.slice(0, UNTERMED_MAX).map(n => `\`${n}\``).join(', ') }));
   return decide(ctx, 'doc_edit', { kind: 'notice', text: parts.join('\n\n') }, { file, warnings: warnings.length, untermed: untermed.length });
 }
 

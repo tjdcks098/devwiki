@@ -12,7 +12,7 @@ import type { WikiPaths } from '../paths.ts';
 import { broadBodyLinkWarnings, constRefWarnings, extractDocRefs, resolveRef } from '../wiki/refs.ts';
 import { unknownCodeNameWarnings } from '../wiki/codeNames.ts';
 import { localDate } from '../time.ts';
-import { DOC_STATUSES, type DocStatus, type IntentDoc } from './model.ts';
+import { DOC_STATUSES, parseCover, type DocStatus, type IntentDoc } from './model.ts';
 import type { DocWarning } from './parse.ts';
 import { docsFingerprint, loadDocs, type LoadedDocs } from './store.ts';
 
@@ -143,7 +143,13 @@ export function resolveStale(ctx: IntentContext, docId: string, now: Date, input
   const note = input.note?.trim();
   if (input.reviewer === 'ai' && !note) throw new DevWikiError('intent.resolveNoteRequired');
   const loaded = loadDocs(ctx.paths);
-  if (!loaded.docs.some(d => d.id === docId)) throw new DevWikiError('intent.notFound', { id: docId });
+  const doc = loaded.docs.find(d => d.id === docId);
+  if (!doc) throw new DevWikiError('intent.notFound', { id: docId });
+  // 대상을 틀리게 적으면 "0개 해소"로 끝나 AI가 해소된 줄 안다. covers에 없으면 적힌 목록과 함께 거절한다
+  const coverKey = input.coverKey === undefined ? undefined : parseCover(input.coverKey)?.key;
+  if (input.coverKey !== undefined && (coverKey === undefined || !doc.covers.some(c => c.key === coverKey))) {
+    throw new DevWikiError('intent.resolveNotCovered', { id: docId, target: input.coverKey, covers: doc.covers.map(c => c.key).join(', ') || '-' });
+  }
   const today = localDate(now);
   const { reviews, before, resolved } = updateFile(ctx.paths.reviews, () => {
     const reviews = loadReviewsGuarded(ctx);
@@ -152,7 +158,7 @@ export function resolveStale(ctx: IntentContext, docId: string, now: Date, input
     const resolved = resolveLinks(rows, reviews, docId, today, {
       reviewer: input.reviewer,
       ...(note ? { note } : {}),
-      ...(input.coverKey !== undefined ? { coverKey: input.coverKey } : {}),
+      ...(coverKey !== undefined ? { coverKey } : {}),
     });
     if (reviewsChanged || resolved > 0) saveReviews(ctx.paths.reviews, reviews, ctx.t('reviews.header'));
     return { reviews, before, resolved };

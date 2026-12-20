@@ -1,12 +1,12 @@
 // AI 작업 큐: 사람이나 init이 쌓아 두고, 사용자가 처리를 요청할 때만 처리한다. 평소 작업 중에는 알리지 않는다.
-// 처리하는 쪽은 둘이다: 사용자의 AI 세션(wiki_tasks_next)과, 설명 작업만 맡는 실행기(devwiki tasks run·GUI 실행 버튼, MS-003).
+// 처리하는 쪽은 둘이다: 사용자의 AI 세션(wiki_tasks_next)과, 설명·별칭 작업을 맡는 실행기(devwiki tasks run·GUI 실행 버튼, MS-003).
 // 파일은 .devwiki/tasks.yaml이고 커밋하지 않는다(처리하면 지워지는 일시 상태). DB를 다시 만들어도 남게 파일에 둔다.
 import { existsSync, readFileSync } from 'node:fs';
 import { writeFileAtomic } from '../fsx.ts';
 import { parse, stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
 
-export const TASK_KINDS = ['explain', 'bootstrap'] as const;
+export const TASK_KINDS = ['explain', 'bootstrap', 'alias'] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 /** 초기 적재의 갈래: 비전·목표·비목표 / 과거 결정 / 설명 없는 파일의 주제 페이지 */
 export const BOOTSTRAP_PARTS = ['intent', 'decisions', 'topics'] as const;
@@ -24,6 +24,8 @@ export interface Task {
   symbols?: string[];
   /** bootstrap topics: 설명할 파일 */
   files?: string[];
+  /** alias: 별칭을 만들 대상 열쇠 (`term:코드 이름`·`doc:문서 ID`, tasks/alias.ts) */
+  targets?: string[];
   source: TaskSource;
   created_at: string;
   /** 실행기가 묶음(batch)으로 보내 결과를 기다리는 중이면 그 묶음 ID. 그동안은 꺼내지도 합치지도 않는다 */
@@ -67,6 +69,22 @@ export function enqueue(tasks: Task[], fresh: readonly Omit<Task, 'id' | 'create
       }
       for (let i = 0; i < rest.length; i += TASK_BATCH) {
         const task: Task = { ...f, id: `TASK-${next++}`, symbols: rest.slice(i, i + TASK_BATCH), created_at: now.toISOString() };
+        tasks.push(task);
+        added.push(task);
+      }
+      continue;
+    }
+    if (f.kind === 'alias') {
+      // 별칭 대상은 경로가 없다: 담긴 적 없는 대상만 덜 찬 작업부터 채우고, 넘치면 새 작업으로 나눈다
+      const have = new Set(tasks.filter(x => x.kind === 'alias').flatMap(x => x.targets ?? []));
+      let rest = [...new Set(f.targets ?? [])].filter(k => !have.has(k));
+      for (const open of tasks.filter(x => x.kind === 'alias' && !x.batch && (x.targets?.length ?? 0) < TASK_BATCH)) {
+        const room = TASK_BATCH - (open.targets?.length ?? 0);
+        open.targets = [...(open.targets ?? []), ...rest.slice(0, room)];
+        rest = rest.slice(room);
+      }
+      for (let i = 0; i < rest.length; i += TASK_BATCH) {
+        const task: Task = { ...f, id: `TASK-${next++}`, targets: rest.slice(i, i + TASK_BATCH), created_at: now.toISOString() };
         tasks.push(task);
         added.push(task);
       }

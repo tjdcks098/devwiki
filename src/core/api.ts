@@ -12,11 +12,12 @@ import { docsAt, renderCandidates, renderSymbolRefs, resolveRefTarget } from './
 import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
 import { acceptExplanations, currentExplanationHash, explanationKey, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
 import { acquireRunLock, explainRequest, requestTokens } from './tasks/run.ts';
-import { effectiveModel, loadProvider, type LlmModel, type LlmProvider, type LlmUsage } from './llm/provider.ts';
+import { acceptAliases, DOC_KEY, mergeAliases, renderAliasTask, selectAliasTargets, TERM_KEY } from './tasks/alias.ts';
+import { effectiveModel, loadProvider, type ExplainRequest, type LlmModel, type LlmProvider, type LlmUsage } from './llm/provider.ts';
 import { newerFormat } from './format.ts';
 import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
-import { loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type TermEntry, type TermLocation } from './glossary/glossary.ts';
+import { loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type Glossary, type TermEntry, type TermLocation } from './glossary/glossary.ts';
 import { codeNameChecker } from './wiki/codeNames.ts';
 import { dirDeps, dirGraph, fileDeps, packageGraph, packageList, type DirDeps, type DirGraph, type FileDeps, type PackageGraph, type PackageList, type PackageView } from './code/deps.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
@@ -36,7 +37,7 @@ import { aiResolutions, confirmResolutions, docWarnings, intentStatus, reopenRes
 import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
-import { brokenKeys, lastSeenHead, onAfterEdit, onCommits, onBeforeEdit, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
+import { brokenKeys, lastSeenHead, NOTICE_ITEMS_MAX, onAfterEdit, onCommits, onBeforeEdit, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
 import { editsSince, pruneSessions } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
@@ -1198,7 +1199,7 @@ export interface TaskView {
   createdAt: string;
 }
 
-const taskItems = (x: Pick<Task, 'symbols' | 'files'>) => x.symbols?.length ?? x.files?.length ?? 1;
+const taskItems = (x: Pick<Task, 'symbols' | 'files' | 'targets'>) => x.symbols?.length ?? x.files?.length ?? x.targets?.length ?? 1;
 const taskView = (x: Task): TaskView => ({
   id: x.id,
   kind: x.kind,
@@ -1237,12 +1238,12 @@ function taskBriefLine(wiki: Wiki): string | null {
   const tasks = loadTasks(wiki.paths.tasks);
   if (!tasks.length) return null;
   const n = (k: TaskKind) => tasks.filter(x => x.kind === k).length;
-  return wiki.t('brief.tasksLine', { n: tasks.length, bootstrap: n('bootstrap'), explain: n('explain') });
+  return wiki.t('brief.tasksLine', { n: tasks.length, bootstrap: n('bootstrap'), explain: n('explain'), alias: n('alias') });
 }
 
 export interface AddTasksInput {
   kind: TaskKind;
-  /** explain: 파일·디렉터리('' 전체)·'파일#심볼' / bootstrap topics: 디렉터리 */
+  /** explain: 파일·디렉터리('' 전체)·'파일#심볼' / bootstrap topics: 디렉터리 / alias: 대상 하나('' 별칭 없는 것 모두) */
   path?: string;
   /** bootstrap만. 없으면 세 갈래 모두 */
   part?: BootstrapPart;
@@ -1267,6 +1268,8 @@ export async function addTasks(wiki: Wiki, input: AddTasksInput, now = new Date(
       const pinned = path.includes('#') || !!wiki.db.get('SELECT 1 FROM files WHERE path = ?', path);
       const targets = selectExplainTargets(wiki.db, loadExplanations(wiki.paths.explanations), wiki.lang, exclude, { path, auto: !pinned });
       fresh = [...targets].map(([file, symbols]) => ({ kind: 'explain' as const, path: file, symbols, source: input.source }));
+    } else if (input.kind === 'alias') {
+      fresh = [{ kind: 'alias' as const, targets: selectAliasTargets(wiki.db, loadGlossary(wiki.paths.glossary), path), source: input.source }];
     } else {
       const parts = input.part ? [input.part] : bootstrapParts('all');
       fresh = parts.flatMap((part): Omit<Task, 'id' | 'created_at'>[] =>
@@ -1309,7 +1312,10 @@ export async function nextTaskFor(wiki: Wiki, kind?: TaskKind): Promise<{ task: 
   const tasks = loadTasks(wiki.paths.tasks);
   const task = nextTask(tasks, kind);
   if (!task) return null;
-  let text = task.kind === 'explain' ? renderExplainTask(wiki.db, wiki.root, wiki.t, task) : renderBootstrapTask(wiki.db, wiki.t, wiki.config.describe.exclude, task);
+  let text =
+    task.kind === 'explain' ? renderExplainTask(wiki.db, wiki.root, wiki.t, task)
+    : task.kind === 'alias' ? renderAliasTask(wiki.db, loadGlossary(wiki.paths.glossary), wiki.t, task)
+    : renderBootstrapTask(wiki.db, wiki.t, wiki.config.describe.exclude, task);
   if (task.kind === 'explain') {
     // AI 세션에는 작업 코드에 나온 용어만 붙인다: 용어집 전체는 세션 맥락을 크게 먹는다 (실행기는 전체를 캐시로 넣는다)
     const glossary = loadGlossary(wiki.paths.glossary);
@@ -1324,6 +1330,8 @@ export interface SubmitTaskInput {
   explanations?: Record<string, string>;
   /** bootstrap: 무엇을 제안했는지 한 줄 */
   note?: string;
+  /** alias: 대상 열쇠 → 더할 말 */
+  aliases?: Record<string, string[]>;
 }
 
 /** 작업 결과를 받는다. 설명은 저장하고, 빠진 심볼이 있으면 그것만 남긴 채 작업을 둔다 */
@@ -1335,6 +1343,10 @@ export async function submitTask(wiki: Wiki, id: string, input: SubmitTaskInput)
     if (task.kind === 'explain') {
       if (!input.explanations || !Object.keys(input.explanations).length) throw new DevWikiError('tasks.needExplanations', { id });
       return saveExplainResult(wiki, tasks, task, input.explanations);
+    }
+    if (task.kind === 'alias') {
+      if (!input.aliases || !Object.keys(input.aliases).length) throw new DevWikiError('tasks.needAliases', { id });
+      return saveAliasResult(wiki, tasks, task, input.aliases);
     }
     if (!input.note?.trim()) throw new DevWikiError('tasks.needNote', { id });
     const rest = tasks.filter(x => x.id !== id);
@@ -1359,6 +1371,94 @@ function saveExplainResult(wiki: Wiki, tasks: readonly Task[], task: Task, submi
   return { done: !r.missing.length, saved, missing: r.missing, unknown: r.unknown, remaining: rest.length };
 }
 
+/**
+ * 별칭 작업의 결과를 지금 말에 더해 저장하고 큐를 줄인다 (tasks 잠금 안에서 부른다). 답이 없는 대상은 작업에 남긴다.
+ * saved는 말이 실제로 늘어난 대상 수다
+ */
+function saveAliasResult(wiki: Wiki, tasks: readonly Task[], task: Task, submitted: Record<string, string | readonly string[]>, now = new Date()) {
+  const r = acceptAliases(task, submitted);
+  const saved = applyAliases(wiki, r.entries, now);
+  const rest = r.missing.length ? tasks.map(x => (x.id === task.id ? withoutBatch({ ...x, targets: r.missing }) : x)) : tasks.filter(x => x.id !== task.id);
+  saveQueue(wiki, rest);
+  return { done: !r.missing.length, saved, missing: r.missing, unknown: r.unknown, remaining: rest.length };
+}
+
+/** 대상 하나의 지금 별칭 (용어의 다른 말, 문서의 검색 별칭) */
+function currentAliases(wiki: Wiki, key: string): string[] {
+  if (key.startsWith(TERM_KEY)) return loadGlossary(wiki.paths.glossary)[key.slice(TERM_KEY.length)]?.aliases ?? [];
+  const row = wiki.db.get<{ aliases: string | null }>('SELECT aliases FROM intent_docs WHERE id = ?', key.slice(DOC_KEY.length));
+  return row?.aliases ? (JSON.parse(row.aliases) as string[]) : [];
+}
+
+/**
+ * 만든 말을 대상의 지금 말에 더한다 (사람·AI가 넣은 말은 그대로). 그 사이 지워졌거나 효력이 끝난 대상은 건너뛴다.
+ * 말이 늘어난 대상 수를 돌려준다
+ */
+function applyAliases(wiki: Wiki, entries: ReadonlyMap<string, readonly string[]>, now: Date): number {
+  let changed = 0;
+  const terms = [...entries].filter(([key, added]) => key.startsWith(TERM_KEY) && added.length);
+  if (terms.length) {
+    updateFile(wiki.paths.glossary, () => {
+      let glossary = loadGlossary(wiki.paths.glossary);
+      let dirty = false;
+      for (const [key, added] of terms) {
+        const code = key.slice(TERM_KEY.length);
+        const e = Object.hasOwn(glossary, code) ? glossary[code]! : undefined;
+        if (!e) continue;
+        const merged = mergeAliases(e.aliases ?? [], added, [e.term, code]);
+        if (merged.length === (e.aliases?.length ?? 0)) continue;
+        glossary = setTerm(glossary, code, { ...e, aliases: merged });
+        dirty = true;
+        changed++;
+      }
+      if (dirty) saveGlossary(wiki.paths.glossary, glossary, wiki.t('glossary.header'));
+    });
+  }
+  let docsChanged = false;
+  for (const [key, added] of entries) {
+    if (!key.startsWith(DOC_KEY) || !added.length) continue;
+    const row = wiki.db.get<{ type: string; status: string; path: string; title: string; aliases: string | null }>('SELECT type, status, path, title, aliases FROM intent_docs WHERE id = ?', key.slice(DOC_KEY.length));
+    if (!row || !ALIAS_TYPES.includes(row.type as DocType) || ENDED_STATUSES.includes(row.status as DocStatus)) continue;
+    const current = row.aliases ? (JSON.parse(row.aliases) as string[]) : [];
+    const merged = mergeAliases(current, added, [row.title]);
+    if (merged.length === current.length) continue;
+    updateDocFile(wiki.paths.root, row.path, { aliases: merged });
+    docsChanged = true;
+    changed++;
+  }
+  if (docsChanged) syncAfterWrite(wiki, now);
+  return changed;
+}
+
+/** 작업 하나를 실행기에 보낼 글. 설명은 용어집 전체를 참고 자료로, 별칭은 작업 글에 지금 말을 싣는다 */
+function taskRequest(wiki: Wiki, task: Task, glossary: Glossary): ExplainRequest {
+  if (task.kind !== 'alias') return explainRequest(wiki.db, wiki.root, wiki.t, task, glossary);
+  return { id: task.id, system: wiki.t('llm.alias.system'), prompt: renderAliasTask(wiki.db, glossary, wiki.t, task, false) };
+}
+
+/**
+ * GUI의 "별칭 제안": 대상 하나(`term:코드 이름`·`doc:문서 ID`)의 별칭을 실행기로 바로 만들어 지금 말에 더한다 (REQ-126).
+ * 큐를 거치지 않고, 실행기 잠금으로 다른 실행과 겹치지 않게 한다
+ */
+export async function suggestAliases(wiki: Wiki, target: string, options: { provider?: LlmProvider } = {}, now = new Date()): Promise<{ key: string; aliases: string[]; added: number }> {
+  if (!target.trim()) throw new DevWikiError('tasks.aliasTargetNotFound', { target });
+  const provider = options.provider ?? loadProvider(wiki.config.llm);
+  const release = acquireRunLock(wiki.paths.runLock);
+  try {
+    const glossary = loadGlossary(wiki.paths.glossary);
+    const key = selectAliasTargets(wiki.db, glossary, target)[0]!;
+    const task: Task = { id: 'GUI', kind: 'alias', targets: [key], source: 'gui', created_at: now.toISOString() };
+    const before = currentAliases(wiki, key).length;
+    const reply = await provider.explain(taskRequest(wiki, task, glossary));
+    applyAliases(wiki, acceptAliases(task, reply.explanations).entries, now);
+    const aliases = currentAliases(wiki, key);
+    recordUsage(wiki, { type: 'llm.alias', provider: provider.name, model: provider.model, source: 'gui', added: aliases.length - before, input: reply.usage.input, output: reply.usage.output });
+    return { key, aliases, added: aliases.length - before };
+  } finally {
+    release();
+  }
+}
+
 /** 낡은 설명을 큐에 담을 작업 모양으로 (이미 담긴 심볼은 enqueue가 건너뛴다) */
 function staleExplainInputs(wiki: Wiki, source: TaskSource): Omit<Task, 'id' | 'created_at'>[] {
   const stale = staleExplainTargets(wiki.db, loadExplanations(wiki.paths.explanations), wiki.config.describe.exclude);
@@ -1366,6 +1466,8 @@ function staleExplainInputs(wiki: Wiki, source: TaskSource): Omit<Task, 'id' | '
 }
 
 const pendingExplain = (tasks: readonly Task[]) => tasks.filter(x => x.kind === 'explain' && !x.batch);
+/** 실행기가 맡는 작업(설명·별칭) 중 묶음으로 기다리지 않는 것 */
+const pendingRun = (tasks: readonly Task[]) => tasks.filter(x => x.kind !== 'bootstrap' && !x.batch);
 
 export interface RunEstimate {
   provider: Config['llm']['provider'];
@@ -1377,6 +1479,8 @@ export interface RunEstimate {
   symbols: number;
   /** 그중 실행할 때 새로 담길 낡은 설명 수 */
   staleSymbols: number;
+  /** 보낼 별칭 작업의 대상 수 (tasks에 별칭 작업도 들어 있다) */
+  aliasTargets: number;
   /** 보낼 글 길이로 어림한 입력 토큰. 출력과 생각 토큰은 들어 있지 않다 */
   inputTokens: number;
   /** 결과를 기다리는 묶음 수 */
@@ -1390,8 +1494,8 @@ export async function estimateRun(wiki: Wiki, now = new Date()): Promise<RunEsti
   const glossary = loadGlossary(wiki.paths.glossary);
   const before = pendingExplain(tasks).reduce((n, x) => n + taskItems(x), 0);
   enqueue(tasks, staleExplainInputs(wiki, 'cli'), now);
-  const pending = pendingExplain(tasks);
-  const symbols = pending.reduce((n, x) => n + taskItems(x), 0);
+  const pending = pendingRun(tasks);
+  const symbols = pendingExplain(tasks).reduce((n, x) => n + taskItems(x), 0);
   return {
     provider: wiki.config.llm.provider,
     model: effectiveModel(wiki.config.llm),
@@ -1399,7 +1503,8 @@ export async function estimateRun(wiki: Wiki, now = new Date()): Promise<RunEsti
     tasks: pending.length,
     symbols,
     staleSymbols: symbols - before,
-    inputTokens: pending.reduce((n, x) => n + requestTokens(explainRequest(wiki.db, wiki.root, wiki.t, x, glossary)), 0),
+    aliasTargets: pending.reduce((n, x) => n + (x.kind === 'alias' ? taskItems(x) : 0), 0),
+    inputTokens: pending.reduce((n, x) => n + requestTokens(taskRequest(wiki, x, glossary)), 0),
     waitingBatches: new Set(tasks.flatMap(x => (x.batch ? [x.batch] : []))).size,
   };
 }
@@ -1430,7 +1535,7 @@ export interface RunTasksResult {
   submitted?: { batch: string; tasks: number };
   waitingBatches: number;
   usage: Required<LlmUsage>;
-  /** 남은 설명 작업 수 (묶음으로 기다리는 것 제외) */
+  /** 남은 설명·별칭 작업 수 (묶음으로 기다리는 것 제외) */
   remaining: number;
 }
 
@@ -1438,8 +1543,9 @@ export interface RunTasksResult {
 const FATAL_LLM_ERRORS = new Set(['llm.auth', 'llm.sdkMissing', 'llm.disabled']);
 
 /**
- * 실행기 (MS-003): 설명 작업을 설정의 LLM 제공자로 처리한다. 사람이 CLI나 GUI에서 요청할 때만 돈다.
- * 순서: 끝난 묶음 거두기 → 낡은 설명 담기 → 보내기(바로 또는 묶음) → 저장. 저장한 설명은 미검토로 표시한다
+ * 실행기 (MS-003): 설명·별칭 작업을 설정의 LLM 제공자로 처리한다. 사람이 CLI나 GUI에서 요청할 때만 돈다.
+ * 순서: 끝난 묶음 거두기 → 낡은 설명 담기 → 보내기(바로 또는 묶음) → 저장. 저장한 설명은 미검토로 표시하고,
+ * 별칭은 지금 말에 더해 바로 쓴다(엉뚱한 말은 검색 결과에 붙어 보여 AI 세션이 고친다, REQ-126)
  */
 export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date()): Promise<RunTasksResult> {
   const provider = input.provider ?? loadProvider(wiki.config.llm);
@@ -1462,8 +1568,8 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
         const tasks = loadTasks(wiki.paths.tasks);
         const task = tasks.find(x => x.id === id);
         // 그 사이 사람이 큐를 비웠으면 버린다
-        if (!task || task.kind !== 'explain') return false;
-        const r = saveExplainResult(wiki, tasks, task, explanations, 'runner');
+        if (!task || task.kind === 'bootstrap') return false;
+        const r = task.kind === 'alias' ? saveAliasResult(wiki, tasks, task, explanations, now) : saveExplainResult(wiki, tasks, task, explanations, 'runner');
         res.saved += r.saved;
         (r.done ? res.done : res.partial).push(id);
         return true;
@@ -1508,10 +1614,10 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
     });
 
     // 3. 보내기
-    const pick = pendingExplain(loadTasks(wiki.paths.tasks)).slice(0, input.limit ?? Infinity);
+    const pick = pendingRun(loadTasks(wiki.paths.tasks)).slice(0, input.limit ?? Infinity);
     if (input.batch) {
       if (pick.length) {
-        const batchId = await provider.submitBatch!(pick.map(x => explainRequest(wiki.db, wiki.root, wiki.t, x, glossary)));
+        const batchId = await provider.submitBatch!(pick.map(x => taskRequest(wiki, x, glossary)));
         const ids = new Set(pick.map(x => x.id));
         updateFile(wiki.paths.tasks, () => saveQueue(wiki, loadTasks(wiki.paths.tasks).map(x => (ids.has(x.id) ? { ...x, batch: batchId } : x))));
         res.submitted = { batch: batchId, tasks: pick.length };
@@ -1521,7 +1627,7 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
       for (const [index, task] of pick.entries()) {
         input.onProgress?.({ index, total: pick.length, id: task.id, path: task.path ?? '' });
         try {
-          const reply = await provider.explain(explainRequest(wiki.db, wiki.root, wiki.t, task, glossary));
+          const reply = await provider.explain(taskRequest(wiki, task, glossary));
           addUsage(reply.usage);
           save(task.id, reply.explanations);
         } catch (e) {
@@ -1530,7 +1636,7 @@ export async function runTasks(wiki: Wiki, input: RunTasksInput, now = new Date(
         }
       }
     }
-    res.remaining = pendingExplain(loadTasks(wiki.paths.tasks)).length;
+    res.remaining = pendingRun(loadTasks(wiki.paths.tasks)).length;
     recordUsage(wiki, {
       type: 'llm.run',
       provider: provider.name,
@@ -1801,24 +1907,66 @@ export interface TermInput {
   remove?: boolean;
 }
 
+/** 용어 하나를 쓴 결과. locations는 그 코드 이름이 가리키는 심볼 자리다 */
+export interface TermResult {
+  code: string;
+  term: string;
+  found: boolean;
+  removed: boolean;
+  locations: TermLocation[];
+}
+
 /**
- * 용어 하나를 넣거나 고치거나 지운다. locations는 그 코드 이름이 가리키는 심볼 자리다.
+ * 용어 하나를 넣거나 고치거나 지운다.
  * 없으면(색인에 없음) 경고하되 적은 대로 저장하고, 여럿이면(흔한 이름) 다른 코드를 가리킨 백틱까지 같은 말로 바뀌므로 좁히라고 경고한다
  */
-export function writeTerm(wiki: Wiki, input: TermInput): { code: string; found: boolean; removed: boolean; locations: TermLocation[] } {
-  const code = input.code.trim();
+export function writeTerm(wiki: Wiki, input: TermInput): TermResult {
+  const r = writeTerms(wiki, [input]);
+  if (r.failed.length) throw r.failed[0]!.error;
+  return r.saved[0]!;
+}
+
+/**
+ * 용어 여러 개를 용어집 파일 한 번 쓰기로 넣거나 고치거나 지운다 (wiki_terms). 순서대로 적용한다.
+ * 틀린 항목(새 용어인데 정의가 없음, 없는 용어 지우기 등)은 건너뛰고 이유를 돌려주며 나머지는 저장한다:
+ * 용어 정리처럼 수십 개를 한 번에 보낼 때 하나 때문에 모두 다시 보내지 않게 한다
+ */
+export function writeTerms(wiki: Wiki, inputs: readonly TermInput[]): { saved: TermResult[]; failed: { code: string; error: DevWikiError }[] } {
+  const failed: { code: string; error: DevWikiError }[] = [];
+  const applied: (TermInput & { code: string })[] = [];
   const next = updateFile(wiki.paths.glossary, () => {
-    const glossary = loadGlossary(wiki.paths.glossary);
-    const next = input.remove
-      ? removeTerm(glossary, code)
-      : setTerm(glossary, code, { term: input.term ?? '', def: input.def ?? '', ...(input.aliases && { aliases: input.aliases }) });
-    saveGlossary(wiki.paths.glossary, next, wiki.t('glossary.header'));
-    return next;
+    let glossary = loadGlossary(wiki.paths.glossary);
+    for (const input of inputs) {
+      const code = input.code.trim();
+      try {
+        // 생략한 칸은 지금 값을 둔다: 말·정의만 고치는 호출이 사람이 GUI에서 넣은 다른 말을 지우지 않게.
+        // aliases는 넘기면 목록 전체를 바꾸고, 빈 배열이면 지운다
+        const prev = Object.hasOwn(glossary, code) ? glossary[code] : undefined;
+        const aliases = input.aliases !== undefined ? cleanAliases(input.aliases) : (prev?.aliases ?? []);
+        glossary = input.remove
+          ? removeTerm(glossary, code)
+          : setTerm(glossary, code, { term: input.term ?? prev?.term ?? '', def: input.def ?? prev?.def ?? '', ...(aliases.length && { aliases }) });
+        applied.push({ ...input, code });
+      } catch (e) {
+        if (!(e instanceof DevWikiError)) throw e;
+        failed.push({ code, error: e });
+      }
+    }
+    if (applied.length) saveGlossary(wiki.paths.glossary, glossary, wiki.t('glossary.header'));
+    return glossary;
   });
-  const locations = input.remove ? [] : (termLocations(wiki.db, { [code]: next[code]! }, wiki.config.describe.exclude).get(code) ?? []);
+  const kept = applied.filter(i => !i.remove && Object.hasOwn(next, i.code));
+  const locs = termLocations(wiki.db, Object.fromEntries(kept.map(i => [i.code, next[i.code]!])), wiki.config.describe.exclude);
+  let checker: ReturnType<typeof codeNameChecker> | undefined;
   // 색인 심볼이 아니어도(필드·enum 값·모듈 경로) 코드에 있으면 찾은 것으로 본다. 경고가 정말 없는 이름에만 나와야 무시되지 않는다
-  const found = input.remove || locations.length > 0 || codeNameChecker(wiki.db, wiki.root).exists(code);
-  return { code, found, removed: !!input.remove, locations };
+  const exists = (code: string) => (checker ??= codeNameChecker(wiki.db, wiki.root)).exists(code);
+  const saved = applied.map((i): TermResult => {
+    // 같은 호출 안에서 나중 항목이 지웠으면 지운 것으로 본다
+    const removed = !!i.remove || !Object.hasOwn(next, i.code);
+    const locations = removed ? [] : (locs.get(i.code) ?? []);
+    return { code: i.code, term: removed ? '' : next[i.code]!.term, found: removed || locations.length > 0 || exists(i.code), removed, locations };
+  });
+  return { saved, failed };
 }
 
 /** 용어의 다른 말(검색 별칭)만 바꾼다 (GUI). 말과 정의는 그대로 두고, 비면 필드를 지운다 */
@@ -2005,13 +2153,7 @@ export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string,
   if (!file) {
     // 의도 문서(.devwiki/docs)를 고친 경우 등: 코드 인덱스 대상은 아니지만 문서 동기화는 필요하다.
     syncIntentDocs(wiki, now);
-    // 문서를 직접 고쳤으면 그 문서의 경고(틀린 상수 이름 등)와 용어가 없는 코드 이름을 바로 알린다. 막지는 않는다.
-    // 주제 페이지는 wiki_propose 없이 파일을 바로 고치는 일이 많아, 제안 응답에만 두면 새로 쓴 코드 이름이 용어 없이 남는다
-    const docPath = toRepoRelative(wiki.root, resolve(wiki.root, path));
-    const loaded = loadDocs(wiki.paths);
-    const warnings = docWarnings(wiki.db, wiki.root, loaded).filter(w => w.path === docPath).map(w => wiki.t(w.key, w.params));
-    const doc = loaded.docs.find(d => d.path === docPath && !ENDED_STATUSES.includes(d.status));
-    return onDocEdited(pushCtx(wiki, sessionId, now), docPath, warnings, doc ? untermedCodeNames(wiki, doc.body) : []);
+    return docEditNotices(wiki, pushCtx(wiki, sessionId, now), [toRepoRelative(wiki.root, resolve(wiki.root, path))]);
   }
   const brokenBefore = brokenKeys(wiki.db);
   await refreshWiki(wiki, { paths: [file], now });
@@ -2033,9 +2175,33 @@ export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Da
   const status = gitChangedFiles(wiki.root, wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path));
   const candidates = status ? [...new Set([...status, ...committed])] : undefined;
   const brokenBefore = brokenKeys(wiki.db);
+  // 스크립트·sed로 고친 의도 문서도 Edit로 고친 것과 같이 알린다. 문서는 코드 색인 밖이라 색인의 문서 해시로 바뀐 것을 찾는다
+  const docsBefore = docHashes(wiki);
   const { code } = await refreshWiki(wiki, candidates ? { paths: candidates, now } : { now });
   const changed = onFilesChanged(ctx, [...new Set([...code.changedPaths, ...code.removedPaths, ...committed])], 'shell', brokenBefore);
-  return combineNotices(changed, onCommits(ctx, head, (from, since) => commitsSince(wiki, from, since)));
+  const docs = docEditNotices(wiki, ctx, [...docHashes(wiki)].filter(([path, hash]) => docsBefore.get(path) !== hash).map(([path]) => path));
+  return [docs, onCommits(ctx, head, (from, since) => commitsSince(wiki, from, since))].reduce(combineNotices, changed);
+}
+
+/** 색인에 담긴 의도 문서의 경로 → 파일 해시 */
+function docHashes(wiki: Wiki): Map<string, string> {
+  return new Map(wiki.db.all<{ path: string; file_hash: string }>('SELECT path, file_hash FROM intent_docs').map(r => [r.path, r.file_hash]));
+}
+
+/**
+ * 직접 고친 의도 문서의 경고(틀린 상수 이름 등)와 용어가 없는 코드 이름을 알린다. 막지는 않는다.
+ * 주제 페이지는 wiki_propose 없이 파일을 바로 고치는 일이 많아, 제안 응답에만 두면 새로 쓴 코드 이름이 용어 없이 남는다.
+ * 셸 명령이 문서를 한꺼번에 바꿔도(브랜치 이동 등) 알림이 문맥을 덮지 않게 NOTICE_ITEMS_MAX개 문서까지만 본다
+ */
+function docEditNotices(wiki: Wiki, ctx: PushContext, docPaths: readonly string[]): PushAction {
+  if (!docPaths.length) return { kind: 'none' };
+  const loaded = loadDocs(wiki.paths);
+  const warnings = docWarnings(wiki.db, wiki.root, loaded);
+  return docPaths.slice(0, NOTICE_ITEMS_MAX).reduce<PushAction>((acc, docPath) => {
+    const doc = loaded.docs.find(d => d.path === docPath && !ENDED_STATUSES.includes(d.status));
+    const mine = warnings.filter(w => w.path === docPath).map(w => wiki.t(w.key, w.params));
+    return combineNotices(acc, onDocEdited(ctx, docPath, mine, doc ? untermedCodeNames(wiki, doc.body) : []));
+  }, { kind: 'none' });
 }
 
 export function pushStop(wiki: Wiki, sessionId: string, stopActive: boolean, now = new Date()): PushAction {

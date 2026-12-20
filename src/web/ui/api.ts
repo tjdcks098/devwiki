@@ -471,6 +471,7 @@ export interface RunEstimate {
   tasks: number;
   symbols: number;
   staleSymbols: number;
+  aliasTargets: number;
   inputTokens: number;
   waitingBatches: number;
 }
@@ -589,6 +590,8 @@ export interface DocHit {
   snippet: string;
   /** 용어집의 말로 맞은 경우 그 말 */
   via?: string[];
+  /** 검색 별칭으로만 맞은 경우 그 별칭 */
+  alias?: string[];
 }
 
 /** 검색창의 용어 결과 (core/search.ts) */
@@ -629,7 +632,7 @@ export interface UsageResult {
 /** AI 작업 큐의 작업 하나 (서버 TaskView) */
 export interface TaskView {
   id: string;
-  kind: 'explain' | 'bootstrap';
+  kind: 'explain' | 'bootstrap' | 'alias';
   part?: 'intent' | 'decisions' | 'topics';
   path?: string;
   count: number;

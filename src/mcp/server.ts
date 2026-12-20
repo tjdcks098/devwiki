@@ -21,6 +21,7 @@ import {
   submitTask,
   TASK_KINDS,
   writeTerm,
+  writeTerms,
   getWikiPage,
   recordMilestoneProgress,
   recordReconfirm,
@@ -49,6 +50,8 @@ type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean
  */
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
+/** wiki_terms 한 번에 받는 용어 수. 용어 정리 한 묶음은 넉넉히 받되, 응답이 문맥을 덮지 않게 둔다 */
+const TERMS_MAX = 200;
 
 export function createMcpServer(wiki: Wiki, version: string): McpServer {
   const { t } = wiki;
@@ -102,7 +105,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.page'),
       annotations: READ_ONLY,
-      inputSchema: args({ id: z.string() }),
+      inputSchema: args({ id: z.string().describe(t('mcp.arg.pageId')) }),
     },
     ({ id }) => run('wiki_page', () => getWikiPage(wiki, id, { source: 'mcp' }))(),
   );
@@ -112,16 +115,16 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     {
       description: t('mcp.tool.search'),
       annotations: READ_ONLY,
-      inputSchema: args({ query: z.string().describe(t('mcp.arg.query')), limit: z.number().int().min(1).max(50).optional() }),
+      inputSchema: args({ query: z.string().describe(t('mcp.arg.query')), limit: z.number().int().min(1).max(50).optional().describe(t('mcp.arg.searchLimit')) }),
     },
     ({ query, limit }) =>
       run('wiki_search', () => {
         const hits = searchIntentDocs(wiki, query, limit);
         const terms = searchGlossaryTerms(wiki, query, 5);
         if (!hits.length && !terms.length) return t('mcp.noResults');
-        const lines = hits.map(h => `- ${h.id} [${h.type}/${h.status}] ${h.title} — ${h.snippet}${h.via ? ` ${t('mcp.search.via', { terms: h.via.join(', ') })}` : ''}`);
+        const lines = hits.map(h => `- ${h.id} [${h.type}/${h.status}] ${h.title} — ${h.snippet}${h.via ? ` ${t('mcp.search.via', { terms: h.via.join(', ') })}` : ''}${h.alias ? ` ${t('mcp.search.alias', { aliases: h.alias.join(', ') })}` : ''}`);
         // 용어는 말 → 코드 이름을 알려 준다. AI가 그 코드 이름으로 wiki_refs·wiki_context_for를 이어 부를 수 있다
-        if (terms.length) lines.push('', t('mcp.search.terms'), ...terms.map(x => `- ${x.term} = \`${x.code}\`: ${x.def}`));
+        if (terms.length) lines.push('', t('mcp.search.terms'), ...terms.map(x => `- ${x.term} = \`${x.code}\`: ${x.def}${x.byAlias ? ` ${t('mcp.search.termAlias', { aliases: x.byAlias.join(', ') })}` : ''}`));
         return lines.join('\n');
       })(),
   );
@@ -146,7 +149,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         title: z.string(),
         body: z.string().optional().describe(t('mcp.arg.body')),
         covers: z.array(z.string()).optional().describe(t('mcp.arg.covers')),
-        supersedes: z.string().optional(),
+        supersedes: z.string().optional().describe(t('mcp.arg.supersedes')),
         strength: z.enum(['must', 'should']).optional(),
         open: z.boolean().optional().describe(t('mcp.arg.open')),
         parent: z.string().optional().describe(t('mcp.arg.parent')),
@@ -256,6 +259,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       inputSchema: args({
         task_id: z.string().min(1),
         explanations: z.record(z.string(), z.string()).optional().describe(t('mcp.arg.taskExplanations')),
+        aliases: z.record(z.string(), z.array(z.string())).optional().describe(t('mcp.arg.taskAliases')),
         note: z.string().optional().describe(t('mcp.arg.taskNote')),
       }),
     },
@@ -263,6 +267,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       run('wiki_task_submit', async () => {
         const r = await submitTask(wiki, input.task_id, {
           ...(input.explanations !== undefined && { explanations: input.explanations }),
+          ...(input.aliases !== undefined && { aliases: input.aliases }),
           ...(input.note !== undefined && { note: input.note }),
         });
         return [
@@ -302,7 +307,42 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           : r.locations.length > 1
             ? [t('mcp.termAmbiguous', { code: r.code, n: r.locations.length, items: r.locations.slice(0, 5).map(l => `- ${l.path}#${l.symbol}`).join('\n') })]
             : [];
-        return [t('mcp.termSet', { code: r.code, term: input.term ?? '' }), ...warn].join('\n');
+        return [t('mcp.termSet', { code: r.code, term: r.term }), ...warn].join('\n');
+      })(),
+  );
+
+  const termItem = z.strictObject({
+    code: z.string().min(1).describe(t('mcp.arg.termCode')),
+    term: z.string().optional().describe(t('mcp.arg.term')),
+    def: z.string().optional().describe(t('mcp.arg.termDef')),
+    aliases: z.array(z.string()).optional().describe(t('mcp.arg.termAliases')),
+    remove: z.boolean().optional().describe(t('mcp.arg.termRemove')),
+  });
+  server.registerTool(
+    'wiki_terms',
+    {
+      description: t('mcp.tool.terms'),
+      annotations: WRITES,
+      inputSchema: args({ items: z.array(termItem).min(1).max(TERMS_MAX).describe(t('mcp.arg.termItems')) }),
+    },
+    ({ items }) =>
+      run('wiki_terms', () => {
+        const r = writeTerms(wiki, items.map(i => ({
+          code: i.code,
+          ...(i.term !== undefined && { term: i.term }),
+          ...(i.def !== undefined && { def: i.def }),
+          ...(i.aliases !== undefined && { aliases: i.aliases }),
+          ...(i.remove !== undefined && { remove: i.remove }),
+        })));
+        const removed = r.saved.filter(x => x.removed).length;
+        const noCode = r.saved.filter(x => !x.found).map(x => `\`${x.code}\``);
+        const ambiguous = r.saved.filter(x => x.locations.length > 1).map(x => `\`${x.code}\`(${x.locations.length})`);
+        return [
+          t('mcp.termsSaved', { saved: r.saved.length - removed, removed }),
+          ...(noCode.length ? [t('mcp.termsNoCode', { codes: noCode.join(', ') })] : []),
+          ...(ambiguous.length ? [t('mcp.termsAmbiguous', { items: ambiguous.join(', ') })] : []),
+          ...(r.failed.length ? [t('mcp.termsFailed', { n: r.failed.length }), ...r.failed.map(f => `- ${f.code}: ${f.error.format(t)}`)] : []),
+        ].join('\n');
       })(),
   );
 

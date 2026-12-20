@@ -18,8 +18,10 @@ export interface DocHit {
   status: string;
   title: string;
   snippet: string;
-  /** 용어집의 말·다른 말로 맞은 경우 그 말 (본문에는 그 코드 이름이 있다) */
+  /** 용어집의 말·다른 말로 맞은 경우 그 말. 다른 말로 맞았으면 `말(다른 말)` (본문에는 그 코드 이름이 있다) */
   via?: string[];
+  /** 제목·본문에는 없고 검색 별칭으로만 맞은 낱말의 그 별칭. 엉뚱한 별칭을 알아보고 고치게 보인다 */
+  alias?: string[];
 }
 
 const isAsciiAlnum = (c: string | undefined) => !!c && /[A-Za-z0-9]/.test(c);
@@ -99,9 +101,14 @@ function identAt(text: string, name: string): number {
 function termsForWord(glossary: Glossary, word: string): { code: string; term: string }[] {
   if ([...word].length < 2) return [];
   const out: { code: string; term: string }[] = [];
+  const hits = (n: string) => [...n].length >= 2 && (matchText(n, word).strength > 0 || matchText(word, n.toLowerCase()).strength > 0);
   for (const [code, e] of Object.entries(glossary)) {
-    const names = [e.term, ...(e.aliases ?? [])].filter(n => [...n].length >= 2);
-    if (names.some(n => matchText(n, word).strength > 0 || matchText(word, n.toLowerCase()).strength > 0)) out.push({ code, term: e.term });
+    if (hits(e.term)) out.push({ code, term: e.term });
+    else {
+      // 다른 말로만 맞았으면 그 말을 붙여, 엉뚱한 다른 말 때문에 넓어진 결과를 알아보게 한다
+      const alias = e.aliases?.find(hits);
+      if (alias) out.push({ code, term: `${e.term}(${alias})` });
+    }
   }
   return out;
 }
@@ -150,14 +157,20 @@ export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary
   const rows = db.all<DocRow>('SELECT id, type, status, title, body, aliases FROM intent_docs');
   const scored = [];
   for (const row of rows) {
-    const heads = [row.title, ...(row.aliases ? (JSON.parse(row.aliases) as string[]) : [])];
+    const aliases = row.aliases ? (JSON.parse(row.aliases) as string[]) : [];
+    const heads = [row.title, ...aliases];
     const headStrength = (needle: string) => Math.max(0, ...heads.map(h => matchText(h, needle).strength)) as MatchStrength;
     let matched = 0, score = 0, times = 0;
     let first: { at: number; len: number } | null = null;
     const via = new Set<string>();
+    const byAlias = new Set<string>();
     for (const w of words) {
       const head = headStrength(w);
       const body = matchText(row.body, w);
+      if (head && !body.strength && !matchText(row.title, w).strength) {
+        const alias = aliases.find(a => matchText(a, w).strength > 0);
+        if (alias) byAlias.add(alias);
+      }
       if (head || body.strength) {
         matched++;
         score += wordScore(head, body.strength);
@@ -179,19 +192,20 @@ export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary
     if (!matched) continue;
     const ended = ENDED_STATUSES.includes(row.status as DocStatus) ? 1 : 0;
     const whole = headStrength(phrase) === 3 ? 1 : 0;
-    scored.push({ row, key: [ended, -whole, -matched, -score, -times], first, via });
+    scored.push({ row, key: [ended, -whole, -matched, -score, -times], first, via, byAlias });
   }
   scored.sort((a, b) => {
     for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i]! - b.key[i]!;
     return a.row.title.length - b.row.title.length || a.row.id.localeCompare(b.row.id);
   });
-  return scored.slice(0, limit).map(({ row, first, via }) => ({
+  return scored.slice(0, limit).map(({ row, first, via, byAlias }) => ({
     id: row.id,
     type: row.type,
     status: row.status,
     title: row.title,
     snippet: snippetOf(row.body, first),
     ...(via.size && { via: [...via] }),
+    ...(byAlias.size && { alias: [...byAlias] }),
   }));
 }
 
@@ -200,6 +214,8 @@ export interface TermHit {
   term: string;
   def: string;
   aliases?: string[];
+  /** 말·코드 이름·정의에는 없고 다른 말로만 맞은 낱말의 그 다른 말 */
+  byAlias?: string[];
   /** 그 코드의 첫 자리 (API가 채운다). 화면이 누르면 그 코드로 간다 */
   location?: { path: string; symbol: string };
 }
@@ -216,7 +232,13 @@ export function searchGlossary(glossary: Glossary, query: string, limit = 6): Te
   for (const [code, e] of Object.entries(glossary)) {
     const names = [e.term, code, ...(e.aliases ?? [])];
     let matched = 0, strong = 0, quality = 0;
+    const byAlias = new Set<string>();
+    const nameHit = (n: string, w: string) => Math.max(matchText(n, w).strength, [...n].length >= 2 ? matchText(w, n.toLowerCase()).strength : 0);
     for (const w of words) {
+      if (!nameHit(e.term, w) && !nameHit(code, w) && !matchText(e.def, w).strength) {
+        const alias = e.aliases?.find(a => nameHit(a, w) > 0);
+        if (alias) byAlias.add(alias);
+      }
       const named = Math.max(
         0,
         ...names.map(n => Math.max(matchText(n, w).strength, [...n].length >= 2 ? matchText(w, n.toLowerCase()).strength : 0)),
@@ -228,7 +250,7 @@ export function searchGlossary(glossary: Glossary, query: string, limit = 6): Te
         quality += Math.max(named, inDef);
       }
     }
-    if (matched) scored.push({ hit: { code, term: e.term, def: e.def, ...(e.aliases?.length && { aliases: e.aliases }) }, matched, strong, quality });
+    if (matched) scored.push({ hit: { code, term: e.term, def: e.def, ...(e.aliases?.length && { aliases: e.aliases }), ...(byAlias.size && { byAlias: [...byAlias] }) }, matched, strong, quality });
   }
   scored.sort((a, b) => b.matched - a.matched || b.strong - a.strong || b.quality - a.quality || a.hit.term.localeCompare(b.hit.term));
   return scored.slice(0, limit).map(s => s.hit);

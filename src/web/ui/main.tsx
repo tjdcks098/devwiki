@@ -86,6 +86,8 @@ let hubAvailable = false;
 let hubUrl = '';
 /** 서버가 소스(.ts)로 실행 중인 dev 판인지. 로고의 "Dev"를 dev 판은 붉은 계열, 일반 판은 푸른 계열로 칠한다 */
 let devBuild = false;
+/** 실행기(LLM)가 켜져 있는지. 켜져 있으면 별칭 편집기에 "LLM 제안" 버튼을 둔다 (REQ-126) */
+let llmOn = false;
 
 /** 허브를 (필요하면 띄워) 같은 창에서 연다 */
 function openHub(e: Event) {
@@ -744,6 +746,7 @@ function TaskRunner({ done }: { done: () => void }) {
           plan.tasks ? (
             <div class="card">
               <p class="small">{t('gui.tasks.runConfirm', { model: plan.model, tasks: plan.tasks, symbols: plan.symbols, stale: plan.staleSymbols, tokens: plan.inputTokens })}</p>
+              {plan.aliasTargets > 0 && <p class="small">{t('gui.tasks.runAlias', { n: plan.aliasTargets })}</p>}
               <div class="buttons">
                 <button class="primary" disabled={state.busy} onClick={start}>{t('gui.tasks.runSend')}</button>{' '}
                 <button onClick={() => setPlan(null)}>{t('gui.action.cancel')}</button>
@@ -798,10 +801,17 @@ function TaskQueue() {
     setBusy(true);
     post('tasks/clear').then(() => (setBusy(false), reload()), () => setBusy(false));
   };
-  const label = (x: TaskView) => (x.kind === 'bootstrap' ? t(`gui.tasks.bootstrap.${x.part ?? 'intent'}`) : t('gui.tasks.explain'));
+  const label = (x: TaskView) => (x.kind === 'bootstrap' ? t(`gui.tasks.bootstrap.${x.part ?? 'intent'}`) : t(x.kind === 'alias' ? 'gui.tasks.alias' : 'gui.tasks.explain'));
+  const addAliases = () => {
+    setBusy(true);
+    post('tasks', { kind: 'alias', path: '' }).then(() => (setBusy(false), reload()), () => setBusy(false));
+  };
   return (
     <Section id="work-tasks" title={t('gui.tasks.title')} count={data.length}>
       <TaskRunner done={reload} />
+      <div class="actions">
+        <button disabled={busy} title={t('gui.tasks.addAliasesHint')} onClick={addAliases}>{t('gui.tasks.addAliases')}</button>
+      </div>
       {data.length === 0 ? (
         <p class="muted">{t('gui.tasks.empty')}</p>
       ) : (
@@ -813,6 +823,7 @@ function TaskQueue() {
                 <span class="doc-id">{x.id}</span> <Tag tone={x.kind === 'bootstrap' ? 'info' : 'muted'}>{label(x)}</Tag>{' '}
                 {x.path !== undefined && x.path !== '' && (x.kind === 'explain' ? <a href={codeHref(x.path)}><code>{x.path}</code></a> : <code>{x.path}</code>)}{' '}
                 {x.kind === 'explain' || x.part === 'topics' ? <span class="muted small">{t(x.kind === 'explain' ? 'gui.tasks.symbols' : 'gui.tasks.files', { n: x.count })}</span> : null}
+                {x.kind === 'alias' ? <span class="muted small">{t('gui.tasks.targets', { n: x.count })}</span> : null}
               </li>
             ))}
           </ul>
@@ -1461,7 +1472,12 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
         <p class="muted small">{t('gui.doc.file', { path: data.path })}</p>
         {data.aliases && (
           <p>
-            <AliasEditor label={t('gui.aliases.label')} aliases={data.aliases} save={list => post(`docs/${enc(data.id)}/aliases`, { aliases: list }).then(reload)} />
+            <AliasEditor
+              label={t('gui.aliases.label')}
+              aliases={data.aliases}
+              save={list => post(`docs/${enc(data.id)}/aliases`, { aliases: list }).then(reload)}
+              suggest={() => post('aliases/suggest', { target: `doc:${data.id}` }).then(reload)}
+            />
           </p>
         )}
         <Supersession doc={data} />
@@ -2143,9 +2159,10 @@ function DocsTabs({ glossary }: { glossary: boolean }) {
 
 /**
  * 검색 별칭 보기·고치기 (주제·자료 페이지, 용어집의 다른 말). 쉼표로 나눠 적고 저장하면 서버가 다듬어 쓴다.
+ * 실행기가 켜져 있으면 "LLM 제안"으로 만든 말을 지금 말에 더한다 (REQ-126).
  * 표의 행 안에 놓여도 행으로 넘어가지 않게 누름은 여기서 멈춘다
  */
-function AliasEditor({ label, aliases, save }: { label: string; aliases: string[]; save: (list: string[]) => Promise<unknown> }) {
+function AliasEditor({ label, aliases, save, suggest }: { label: string; aliases: string[]; save: (list: string[]) => Promise<unknown>; suggest?: () => Promise<unknown> }) {
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -2155,10 +2172,25 @@ function AliasEditor({ label, aliases, save }: { label: string; aliases: string[
       setText(aliases.join(', '));
       setError('');
     };
+    const ask = () => {
+      setBusy(true);
+      setError('');
+      suggest!().then(
+        () => setBusy(false),
+        (e: Error) => (setBusy(false), setError(t('gui.aliases.suggestFailed', { message: e.message }))),
+      );
+    };
     return (
       <span class="aliases small" onClick={stop}>
         {aliases.length ? <><span class="muted">{label}:</span> {aliases.join(', ')} </> : null}
-        <button class="link" title={t('gui.aliases.hint')} onClick={edit}>{aliases.length ? t('gui.aliases.edit') : `+ ${label}`}</button>
+        <button class="link" title={t('gui.aliases.hint')} disabled={busy} onClick={edit}>{aliases.length ? t('gui.aliases.edit') : `+ ${label}`}</button>
+        {suggest && llmOn && (
+          <>
+            {' '}
+            <button class="link" title={t('gui.aliases.suggestHint')} disabled={busy} onClick={ask}>{busy ? t('gui.aliases.suggesting') : t('gui.aliases.suggest')}</button>
+          </>
+        )}
+        {error && <span class="error"> {error}</span>}
       </span>
     );
   }
@@ -2229,7 +2261,12 @@ function GlossaryTable() {
         <>
           <strong>{g.term}</strong>
           <div>
-            <AliasEditor label={t('gui.glossary.aliases')} aliases={g.aliases ?? []} save={list => post('glossary/aliases', { code: g.code, aliases: list }).then(reload)} />
+            <AliasEditor
+              label={t('gui.glossary.aliases')}
+              aliases={g.aliases ?? []}
+              save={list => post('glossary/aliases', { code: g.code, aliases: list }).then(reload)}
+              suggest={() => post('aliases/suggest', { target: `term:${g.code}` }).then(reload)}
+            />
           </div>
         </>
       ),
@@ -4458,6 +4495,7 @@ function SearchBox() {
               </div>
               <div class="muted small"><Snippet text={h.snippet} /></div>
               {h.via && <div class="muted small">{t('gui.search.via', { terms: h.via.join(', ') })}</div>}
+              {h.alias && <div class="muted small">{t('gui.search.alias', { aliases: h.alias.join(', ') })}</div>}
             </li>
           ))}
           {termHits.length > 0 && <li class="search-group muted small" role="presentation">{t('gui.search.terms')}</li>}
@@ -4887,9 +4925,10 @@ const PROJECT = { name: projectMeta?.getAttribute('content') ?? '', root: projec
 const mainEl = () => document.querySelector('main');
 
 const root = document.getElementById('app')!;
-get<{ lang: string; messages: Record<string, string>; hub?: boolean; source?: boolean; hubUrl?: string }>('messages').then(
-  ({ lang, messages: loaded, hub, source, hubUrl: remoteHub }) => {
+get<{ lang: string; messages: Record<string, string>; hub?: boolean; source?: boolean; hubUrl?: string; llm?: boolean }>('messages').then(
+  ({ lang, messages: loaded, hub, source, hubUrl: remoteHub, llm }) => {
     messages = loaded;
+    llmOn = llm === true;
     hubAvailable = hub === true;
     hubUrl = remoteHub ?? '';
     devBuild = source === true;

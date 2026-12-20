@@ -61,7 +61,10 @@ test('용어의 말·다른 말로 찾으면 그 코드 이름을 쓴 문서도 
   writeIntentDoc(wiki, { type: 'note', title: '무관', body: '`rehash`만 쓴다.' }, NOW);
   const hits = searchIntentDocs(wiki, 'pw');
   assert.deepEqual(hits.map(h => h.id), [uses]);
-  assert.deepEqual(hits[0]!.via, ['비밀번호 해시']);
+  assert.deepEqual(hits[0]!.via, ['비밀번호 해시(pw hash)'], '다른 말로만 맞았으면 그 다른 말을 붙여 엉뚱한 다른 말을 알아보게 한다');
+  assert.deepEqual(searchIntentDocs(wiki, '비밀번호')[0]!.via, ['비밀번호 해시'], '말로 맞으면 말만 보인다');
+  assert.deepEqual(searchGlossaryTerms(wiki, 'pw').map(x => [x.code, x.byAlias]), [['hashPassword', ['pw hash']]], '용어도 다른 말로만 맞은 것을 알린다');
+  assert.equal(searchGlossaryTerms(wiki, '비밀번호')[0]!.byAlias, undefined);
   assert.match(hits[0]!.snippet, /\[hashPassword\]/);
   assert.deepEqual(searchIntentDocs(wiki, '해시값'), [], '`hash`는 hashPassword·rehash 안에서 맞지 않는다');
   const terms = searchGlossaryTerms(wiki, '해시');
@@ -76,7 +79,10 @@ test('주제·자료의 검색 별칭: 제목처럼 치고, 화면에서 고치�
   const topic = writeIntentDoc(wiki, { type: 'topic', title: '수집 파이프라인', body: '가져온 파일을 정리한다.', aliases: ['ETL', ' etl ', ''] }, NOW);
   assert.deepEqual(frontmatter(root, topic.path)['aliases'], ['ETL'], '겹침·빈 값은 버린다');
   const note = writeIntentDoc(wiki, { type: 'note', title: '메모', body: 'ETL 작업은 밤에.' }, NOW).id;
-  assert.deepEqual(searchIntentDocs(wiki, 'etl').map(h => h.id), [topic.id, note], '별칭에 맞은 문서가 본문에만 맞은 문서보다 앞');
+  const etl = searchIntentDocs(wiki, 'etl');
+  assert.deepEqual(etl.map(h => h.id), [topic.id, note], '별칭에 맞은 문서가 본문에만 맞은 문서보다 앞');
+  assert.deepEqual(etl.map(h => h.alias), [['ETL'], undefined], '제목·본문에 없고 별칭으로만 맞은 것을 알린다');
+  assert.equal(searchIntentDocs(wiki, '수집')[0]!.alias, undefined, '제목으로 맞으면 별칭 표시가 없다');
   assert.deepEqual((await getIntentDoc(wiki, topic.id)).aliases, ['ETL']);
   assert.equal((await getIntentDoc(wiki, decision)).aliases, undefined, '별칭을 쓰지 않는 종류는 칸이 없다');
 

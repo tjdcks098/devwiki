@@ -6,8 +6,8 @@ import { pageExtras, type DocBrief } from '../wiki/page.ts';
 import { clipText } from './text.ts';
 
 export function renderWikiPage(db: Db, t: Translate, id: string): string | null {
-  const doc = db.get<DocBrief & { body: string; implementation: string | null }>(
-    'SELECT id, title, type, status, body, implementation FROM intent_docs WHERE id = ?',
+  const doc = db.get<DocBrief & { body: string; implementation: string | null; path: string }>(
+    'SELECT id, title, type, status, body, implementation, path FROM intent_docs WHERE id = ?',
     id,
   );
   if (!doc) return null;
@@ -15,7 +15,7 @@ export function renderWikiPage(db: Db, t: Translate, id: string): string | null 
   const links = db.all<{ target: string; state: string; source: string }>('SELECT target, state, source FROM links WHERE doc_id = ? ORDER BY source, target', doc.id);
   const line = (d: DocBrief) => `- ${d.id} ${d.title} (${d.type} · ${d.status})`;
 
-  const lines = [`# ${doc.id} ${doc.title}`, t('page.meta', { type: doc.type, status: doc.status }) + (doc.implementation ? ` · ${doc.implementation}` : '')];
+  const lines = [`# ${doc.id} ${doc.title}`, t('page.meta', { type: doc.type, status: doc.status }) + (doc.implementation ? ` · ${doc.implementation}` : '') + ` · ${doc.path}`];
   if (extras.parent) lines.push(t('page.parent', { id: extras.parent.id, title: extras.parent.title }));
   lines.push('', doc.body.replace(/^#\s+.*(\r?\n)+/, '').trim());
 

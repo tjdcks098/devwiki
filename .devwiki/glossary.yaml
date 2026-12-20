@@ -48,6 +48,9 @@ appendAccessLog:
 Applicability:
   term: 영역 판단
   def: 결정이 새 영역에 적용되는지(적용·예외)에 대한 판단.
+applyAliases:
+  term: 별칭 적용
+  def: 받은 별칭을 용어집과 문서 머리에 더해 쓴다. 지워졌거나 효력이 끝난 대상은 건너뛴다.
 ApprovalEdits:
   term: 승인 뒤 바뀐 문서
   def: 승인 뒤 직접 바뀐 문서를 diff로 보고 받아들이거나 되돌리는 검토 탭 영역.
@@ -169,6 +172,10 @@ DirGraphView:
 DocChip:
   term: 문서 칩
   def: 종류 색 점과 ID·제목을 한 줄로 보이는 작은 문서 링크.
+docEditNotices:
+  term: 문서 편집 알림 모으기
+  def: 직접 고친 의도 문서들(Edit 하나 또는 셸 명령이 바꾼 여러 개)의 문서 경고와 용어 없는 코드 이름을 문서마다 알림으로 만들어
+    하나로 합친다. 20개 문서까지만 본다.
 docTable:
   term: 문서 표
   def: 결정·문서 탭 표의 행들.
@@ -207,6 +214,9 @@ ExplainOutput:
 explainRequest:
   term: 설명 요청 만들기
   def: 설명 작업을 LLM에 보낼 시스템 지시와 작업 글로 바꾼다. AI 세션용 제출 안내는 싣지 않는다.
+ExplainRequest:
+  term: 실행기 요청
+  def: 실행기가 LLM 제공자에 보내는 요청 하나. 시스템 글, 함께 붙는 참고 자료, 작업 글을 담는다.
 ExplanationReview:
   term: 실행기 설명 판정
   def: 실행기가 쓴 설명을 확인·고치기·지우기 하는 화면 부품. 검토 탭과 코드 탭에 같이 둔다.
@@ -444,6 +454,9 @@ matchText:
 maxSerial:
   term: 가장 큰 번호
   def: PREFIX-NNN 꼴 ID들 가운데 가장 큰 번호.
+mergeAliases:
+  term: 별칭 합치기
+  def: 지금 말 뒤에 새 말을 더하고, 이름과 같거나 겹친 말은 뺀다.
 MilestoneConfirm:
   term: 마일스톤 완료 확인 버튼
   def: 완료 확인을 기다리는 마일스톤을 확정하거나 이유와 함께 되돌리는 버튼 묶음. 검토 탭·마일스톤 문서 페이지·작업 탭 카드가 같이 쓴다.
@@ -522,6 +535,10 @@ PackageSupport:
   term: 패키지 인식 훅
   def: 언어 모듈이 내보내는 패키지 처리 묶음. 생태계 이름, manifest인지 보는 isManifest, manifest를 읽어 패키지
     목록을 내는 read, 진입점 파일을 고르는 entry를 둔다.
+parseCover:
+  term: 연결 대상 읽기
+  def: covers 항목 하나(문자열이나 심볼 객체)를 해석해 종류(파일·glob·심볼·구조 연결)와 정리한 키로 바꾼다. 경로 구분자와 앞의
+    ./를 맞춘다.
 pathsMatcher:
   term: glob 묶음 맞춤
   def: 경로 여럿 중 하나라도 glob에 맞는지 빠르게 묻는 함수를 만든다.
@@ -721,6 +738,9 @@ searchGlossary:
 searchGlossaryTerms:
   term: 용어 검색 결과
   def: 검색창·wiki_search가 보이는 용어 결과. 용어 검색에 그 코드의 첫 자리를 붙인다.
+selectAliasTargets:
+  term: 별칭 대상 고르기
+  def: 별칭 작업에 담을 용어·주제·자료를 고른다. 비우면 별칭 없는 것 모두, 주면 그것 하나.
 selectExplainTargets:
   term: 설명 대상 고르기
   def: 쉬운 말 설명이 없거나 낡은 심볼을 골라 작업 큐에 담는다.
@@ -787,6 +807,9 @@ structureText:
 structureVersion:
   term: 검토 당시 구조
   def: 구조 연결의 구조 글을 가상 파일 하나로 담고 비교하는 판.
+suggestAliases:
+  term: 별칭 하나 만들기
+  def: GUI의 "LLM 제안"으로 대상 하나의 별칭을 실행기로 만들어 지금 말에 더한다. 큐를 쓰지 않는다.
 superviseSelf:
   term: 감독 프로세스
   def: 런처로 띄운 serve·hub가 얇은 부모로 남아 실제 서버를 자식으로 띄우고, 자식이 다시 띄워 달라는 코드(75)로 끝나면 새
@@ -822,6 +845,9 @@ tally:
 Task:
   term: 작업
   def: AI 작업 큐의 작업 하나(초기 적재, 쉬운 말 설명).
+taskRequest:
+  term: 작업 요청 만들기
+  def: 큐의 작업 하나를 실행기에 보낼 요청으로 만든다. 설명 작업과 별칭 작업을 나눠 그린다.
 TermEntry:
   term: 용어 항목
   def: "용어집 항목 하나: 말, 정의, 다른 말."
@@ -934,6 +960,12 @@ writeIntentDoc:
 writeReport:
   term: 보고서 저장
   def: AI가 쓴 보고서를 .devwiki/reports/에 저장하고 요청한 세션에 붙인다.
+writeTerm:
+  term: 용어 쓰기
+  def: 용어 하나를 넣거나 고친다. 넘긴 칸만 바꾸고, 틀리면 오류를 던진다.
+writeTerms:
+  term: 용어 여러 개 쓰기
+  def: 용어 여러 개를 용어집 한 번 쓰기로 넣거나 고친다. 틀린 항목은 이유와 함께 건너뛰고 나머지는 저장한다.
 writeUserSettings:
   term: 사용자 설정 쓰기
   def: ~/.devwiki-hub/settings.json을 임시 파일을 옮겨 바꾸는 방식으로 쓴다.
