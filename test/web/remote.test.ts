@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { findProject, listProjects } from '../../src/core/api.ts';
+import { findProject, listProjects, registerProject } from '../../src/core/api.ts';
 import { DevWikiError } from '../../src/core/errors.ts';
 import { startHub } from '../../src/web/hub.ts';
 import { probe } from '../../src/web/launch.ts';
@@ -155,6 +155,34 @@ test('허브는 원격 프로젝트를 ssh 두 번으로 연다: 원격 serve를
   const until = Date.now() + 10_000;
   while ((await probe(Number(new URL(url).port), 500)).kind !== 'free' && Date.now() < until) await new Promise(r => setTimeout(r, 100));
   assert.equal((await probe(Number(new URL(url).port), 500)).kind, 'free');
+});
+
+test('다시 띄우기: 원격 serve·터널을 끝내고 원격 판을 다시 찾아 같은 주소로 다시 띄우며, 로컬 프로젝트는 받지 않는다', async () => {
+  const { post, projects, calls } = await hubWithRemote();
+  const id = String((await post('remote/add', { host: 'server', path: REMOTE_PATH })).json['root']);
+  const url = String((await post('open', { root: id })).json['url']);
+  const serves = () => calls().filter(c => c.some(a => a.includes(' serve '))).length;
+  const probes = () => calls().filter(c => c.some(a => a.startsWith('bash -lic'))).length;
+  const [servesBefore, probesBefore] = [serves(), probes()];
+  const firstHello = (await (await fetch(`${url}api/hello`)).json()) as { pid: number };
+  // 그 사이 원격에서 판을 올렸다: 허브와 같은 판이라고 적혀 있어도 다시 찾는다
+  process.env['FAKE_SSH_PROBE'] = probeOutput({ version: '9.9.9' });
+  // 다시 띄우기와 열기가 겹쳐도 serve는 하나만 새로 뜬다
+  const [restarted, opened] = await Promise.all([post('restart', { root: id }), post('open', { root: id })]);
+  assert.equal(restarted.status, 200, JSON.stringify(restarted.json));
+  assert.equal(restarted.json['url'], url, '내 PC 포트가 풀리기를 기다려 같은 주소로 연다');
+  assert.equal(opened.json['url'], url);
+  assert.equal(restarted.json['version'], '9.9.9');
+  assert.equal(serves() - servesBefore, 1);
+  assert.equal(probes() - probesBefore, 1);
+  const secondHello = (await (await fetch(`${url}api/hello`)).json()) as { pid: number };
+  assert.notEqual(secondHello.pid, firstHello.pid, '새 serve');
+  assert.equal((await projects()).find(p => p.root === id)?.remoteVersion, '9.9.9', '목록도 원격 판을 따라간다');
+  // 로컬 프로젝트는 다시 띄우기 대상이 아니다
+  const { root: local } = setupFixtureWiki();
+  registerProject(local);
+  assert.equal((await post('restart', { root: local })).status, 404);
+  await post('remove', { root: id });
 });
 
 test('원격 판이 내 PC와 달라도 열고 목록이 판 차이를 알리며, 옛 판이라 띄우지 못하면 같은 판 설치를 안내한다', async () => {

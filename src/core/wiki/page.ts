@@ -1,6 +1,6 @@
 // 사람이 보는 위키 화면의 자동 부분을 보여줄 때 합성한다 (PLAN.md §13.2: Markdown에는 서술만 두고 나머지는 인덱스에서 만든다).
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { coverScope, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, type CoverTarget } from '../intent/model.ts';

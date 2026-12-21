@@ -37,7 +37,8 @@ export function TermText({ item, gotoLabel }: { item: GlossaryItem; gotoLabel: s
 
 const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^[\]\n]+\]\])|(!\[[^\]]*\]\([^)\s]+\))|(\[[^\]]+\]\([^)\s]+\))/g;
 /** 서버가 내주는 이미지 종류 (src/web/server.ts IMAGE_TYPES와 같게). SVG는 스크립트를 품을 수 있어 뺀다 */
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
+/** 서버가 내주는 그림 종류 (core/wiki/images.ts의 DOC_IMAGE_TYPES와 같게 둔다) */
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg)$/i;
 
 /** 본문 링크를 화면 링크로 바꾸는 데 필요한 것. 없으면 글자 그대로 보여준다 */
 export interface LinkContext {

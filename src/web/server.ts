@@ -106,6 +106,7 @@ import {
   type Wiki,
   acceptLinkProposal,
   rejectLinkProposal,
+  DOC_IMAGE_TYPES,
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
@@ -125,14 +126,6 @@ export const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
 };
 
-/** 문서 본문의 이미지로 내주는 종류. SVG는 스크립트를 품을 수 있어 뺀다 (DEC-020) */
-const IMAGE_TYPES: Record<string, string> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-};
 
 export interface ServeOptions {
   port: number;
@@ -165,13 +158,20 @@ export const PACKAGE_VERSION = PACKAGE.version;
 export const REQUIRED_NODE = PACKAGE.engines?.node ?? '';
 
 /** 응답 공통 헤더. 허브 서버도 같이 쓴다 */
-export function send(res: ServerResponse, status: number, body: unknown, type = 'application/json; charset=utf-8'): void {
+/** 앱 페이지와 API의 CSP: 페이지가 외부 리소스를 불러오거나 다른 곳으로 요청을 보내지 못하게 한다 */
+const APP_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
+/**
+ * 문서 그림의 CSP. SVG는 스크립트를 품을 수 있다. 문서 안에서는 img로만 그려 스크립트가 돌지 않지만, 주소를 바로 열면
+ * 이 서버의 출처로 돌 수 있으므로 sandbox로 출처를 떼고 스크립트·외부 불러오기를 막는다
+ */
+const IMAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+
+export function send(res: ServerResponse, status: number, body: unknown, type = 'application/json; charset=utf-8', csp = APP_CSP): void {
   res.writeHead(status, {
     'content-type': type,
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-    // 페이지가 외부 리소스를 불러오거나 다른 곳으로 요청을 보내지 못하게 한다.
-    'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    'content-security-policy': csp,
   });
   // 문자열과 파일 바이트는 그대로, 나머지(API 결과)만 JSON으로 보낸다.
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
@@ -230,6 +230,33 @@ export function tokenMatches(given: string | string[] | undefined, token: string
 
 export function isSameOrigin(origin: string | undefined, host: string | undefined): boolean {
   return origin === undefined || origin.replace(/^https?:\/\//, '').toLowerCase() === (host ?? '').toLowerCase();
+}
+
+/**
+ * 문서가 보여주는 저장소 안의 그림 (/files/<루트 기준 경로>). 읽기 전용이고 그림 종류(`DOC_IMAGE_TYPES`)만 준다.
+ * 링크를 따라가도 저장소 밖으로 나가지 않도록 실제 경로(realpath)로 확인하고, SVG를 바로 열어도 스크립트가 돌지 않게 IMAGE_CSP를 붙인다
+ */
+export function serveRepoImage(repoRoot: string, path: string, res: ServerResponse): void {
+  let rel: string;
+  try {
+    rel = decodeURIComponent(path.slice('/files/'.length));
+  } catch {
+    throw new HttpError(400, 'bad path');
+  }
+  const type = DOC_IMAGE_TYPES[extname(rel).toLowerCase()];
+  const root = realpathSync(repoRoot);
+  // 드라이브 루트(D:\)는 이미 구분자로 끝난다. sep를 또 붙이면 어떤 파일과도 맞지 않아 모두 404였다
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  const file = resolve(root, rel);
+  // 파일 시스템에 묻기 전에 글자로 루트 안인지 본다. \\host\share 같은 UNC 경로면 existsSync가 SMB로 접속해
+  // 인증 정보(NTLM)를 보내고 그동안 서버가 멈춘다
+  const inside = file.toLowerCase().startsWith(prefix.toLowerCase());
+  const real = type && inside && existsSync(file) ? realpathSync(file) : null;
+  if (!real || !real.startsWith(prefix) || !statSync(real).isFile()) {
+    send(res, 404, 'not found', 'text/plain; charset=utf-8');
+    return;
+  }
+  send(res, 200, readFileSync(real), type!, IMAGE_CSP);
 }
 
 export class HttpError extends Error {
@@ -567,7 +594,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'todo' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'todo' });
       const todo = await getTodo(wiki);
-      return { ...todo, warnings: todo.warnings.map(w => ({ path: w.path, message: wiki.t(w.key, w.params) })), crowdedMin: CROWDED_SYMBOL_DOCS };
+      return { ...todo, warnings: todo.warnings.map(w => ({ path: w.path, message: wiki.t(w.key, w.params), ...(w.doc && { doc: w.doc }) })), crowdedMin: CROWDED_SYMBOL_DOCS };
     }
     if (resource === 'graph' && !id) {
       recordUsage(wiki, { type: 'gui.view', page: 'graph' });
@@ -820,33 +847,6 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
   };
 
   /**
-   * 문서가 보여주는 저장소 안의 이미지 (/files/<루트 기준 경로>). 읽기 전용이고 이미지 종류만 준다.
-   * 링크를 따라가도 저장소 밖으로 나가지 않도록 실제 경로(realpath)로 확인한다.
-   */
-  const serveRepoImage = (path: string, res: ServerResponse) => {
-    let rel: string;
-    try {
-      rel = decodeURIComponent(path.slice('/files/'.length));
-    } catch {
-      throw new HttpError(400, 'bad path');
-    }
-    const type = IMAGE_TYPES[extname(rel).toLowerCase()];
-    const root = realpathSync(wiki.paths.root);
-    // 드라이브 루트(D:\)는 이미 구분자로 끝난다. sep를 또 붙이면 어떤 파일과도 맞지 않아 모두 404였다
-    const prefix = root.endsWith(sep) ? root : root + sep;
-    const file = resolve(root, rel);
-    // 파일 시스템에 묻기 전에 글자로 루트 안인지 본다. \\host\share 같은 UNC 경로면 existsSync가 SMB로 접속해
-    // 인증 정보(NTLM)를 보내고 그동안 서버가 멈춘다
-    const inside = file.toLowerCase().startsWith(prefix.toLowerCase());
-    const real = type && inside && existsSync(file) ? realpathSync(file) : null;
-    if (!real || !real.startsWith(prefix) || !statSync(real).isFile()) {
-      send(res, 404, 'not found', 'text/plain; charset=utf-8');
-      return;
-    }
-    send(res, 200, readFileSync(real), type!);
-  };
-
-  /**
    * 보고서 본문 (/reports/<ID>): AI가 쓴 HTML을 격리된 페이지로 준다 (DEC-048). 앱 페이지와 달리
    * CSP sandbox로 출처를 없애고 바깥 요청을 막는다(문서 이동은 CSP로 못 막아 앱이 되돌린다). 앱은 이 주소를 iframe으로만 연다.
    */
@@ -885,7 +885,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       }
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
-        if (url.pathname.startsWith('/files/')) serveRepoImage(url.pathname, res);
+        if (url.pathname.startsWith('/files/')) serveRepoImage(wiki.paths.root, url.pathname, res);
         else if (url.pathname.startsWith('/reports/')) serveReportFrame(url.pathname, res);
         else serveStatic(url.pathname, res);
         return;

@@ -143,6 +143,11 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
         if (newWindow) (options.openWindow ?? openAppWindow)(url);
         return send(res, 200, { url, newWindow });
       }
+      if (path === 'restart' && project.remote) {
+        const { url } = await remotes.restart(project);
+        markUsed(project.root);
+        return send(res, 200, { url, version: findProject(project.root)?.remote?.version ?? null });
+      }
       if (path === 'open') return send(res, 200, await openProject(project, options.selfCli, newWindow, options.openWindow));
       if (path === 'remove') {
         remotes.close(project.root);

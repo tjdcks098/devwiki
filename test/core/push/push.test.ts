@@ -60,12 +60,13 @@ test('세션 시작에 brief를 주입하고, 승인된 문서가 없으면 주�
   assert.match(action.text!, /Auth is required/);
 });
 
-test('읽을 때 걸린 결정을 세션당 한 번만 붙이고, 결정 문서가 바뀌면 다시 붙인다', async () => {
+test('읽을 때 걸린 결정을 제목만 세션당 한 번 붙이고, 결정 문서가 바뀌면 다시 붙인다', async () => {
   const { root, wiki, id } = await seeded();
   const file = join(root, 'src/auth/service.ts');
   const first = await pushRead(wiki, S, file);
   assert.equal(first.kind, 'attach');
-  assert.match(first.text!, /Every handler checks the token\./);
+  assert.match(first.text!, new RegExp(`- ${id} \\[must\\] Auth is required`));
+  assert.doesNotMatch(first.text!, /Every handler checks the token\./, '본문은 고치기 전에 보인다');
   assert.equal((await pushRead(wiki, S, file)).kind, 'none', '같은 결정은 다시 붙이지 않는다');
   assert.equal((await pushRead(wiki, 'other-session', file)).kind, 'attach', '세션마다 따로 센다');
 
@@ -78,7 +79,7 @@ test('읽을 때 걸린 결정을 세션당 한 번만 붙이고, 결정 문서�
   writeFileSync(doc, readFileSync(doc, 'utf8').replace('Every handler checks the token.', 'Every handler checks a signed token.'));
   const again = await pushRead(wiki, S, file);
   assert.equal(again.kind, 'attach');
-  assert.match(again.text!, /signed token/);
+  assert.match(again.text!, /Auth is required/);
 
   assert.equal((await pushRead(wiki, S, join(root, 'README.md'))).kind, 'none', '걸린 결정이 없으면 아무것도 하지 않는다');
 });
@@ -93,16 +94,20 @@ test('보여주지 않은 결정이 걸린 파일의 첫 편집은 한 번 막�
   assert.equal(pushBeforeEdit(wiki, S, file).kind, 'none', '재시도는 통과');
   assert.equal(pushBeforeEdit(wiki, S, join(root, 'src/auth/new-file.ts')).kind, 'none', '같은 결정이 걸린 다른 파일도 다시 막지 않는다');
 
-  // 먼저 읽은 파일은 막지 않는다.
+  // 읽기는 제목만 보였으므로 먼저 읽었어도 첫 편집은 막고 본문을 보인다. 그 뒤 다시 읽어도 제목은 붙지 않는다.
   await pushRead(wiki, 'reader', file);
+  const afterRead = pushBeforeEdit(wiki, 'reader', file);
+  assert.equal(afterRead.kind, 'deny');
+  assert.match(afterRead.text!, /Every handler checks the token\./);
   assert.equal(pushBeforeEdit(wiki, 'reader', file).kind, 'none');
+  assert.equal((await pushRead(wiki, 'reader', file)).kind, 'none');
 
   // 걸린 결정이 있는 새 파일도, 그 결정을 처음 보는 세션이면 첫 생성을 막는다.
   assert.equal(pushBeforeEdit(wiki, 'fresh', join(root, 'src/auth/new-file.ts')).kind, 'deny');
   assert.equal(pushBeforeEdit(wiki, 'fresh', join(root, 'src/types.ts')).kind, 'none');
 
   const before = events(root).filter(e => e['event'] === 'before_edit' && e['linked']);
-  assert.deepEqual(before.map(e => e['exposed']), ['now', 'earlier', 'earlier', 'earlier', 'now'], '도달률 지표를 위해 노출 시점을 기록한다');
+  assert.deepEqual(before.map(e => e['exposed']), ['now', 'earlier', 'earlier', 'now', 'earlier', 'now'], '도달률 지표를 위해 노출 시점을 기록한다');
 });
 
 test('편집 후 새로 stale이 된 연결을 한 번만 알린다', async () => {
@@ -461,4 +466,16 @@ test('7일 지난 세션 상태 파일은 정리한다', async () => {
   pruneSessions(wiki.paths, new Date());
   assert.equal(existsSync(old), false);
   assert.equal(existsSync(join(root, '.devwiki/sessions/new.json')), true);
+});
+
+test('읽기 첨부의 제목 줄은 미결 표시와 검토 뒤 바뀐 연결 수를 함께 보인다', async () => {
+  const { root, wiki, id } = await seeded();
+  const open = writeIntentDoc(wiki, { type: 'decision', title: 'Token storage', open: true, body: '## Question\n\nCookie or header?', covers: ['src/auth/**'] });
+  const file = join(root, 'src/auth/service.ts');
+  rewrite(file, 'export class AuthService { changed = true }\n');
+  await refreshWiki(wiki);
+  const text = (await pushRead(wiki, 'titles', file)).text!;
+  assert.match(text, new RegExp(`- ${open.id} \\[open\\] Token storage`));
+  assert.match(text, new RegExp(`- ${id} \\[must\\] Auth is required ⚠ 1 linked targets changed since review`));
+  assert.match(text, /shown before you edit this file/);
 });

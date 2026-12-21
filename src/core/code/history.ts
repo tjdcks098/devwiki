@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { posix } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import type { Db } from '../db/adapter.ts';
 import { git, gitAsync, lit, revPath } from '../wiki/page.ts';

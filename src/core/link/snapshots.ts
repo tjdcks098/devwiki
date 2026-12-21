@@ -4,7 +4,6 @@
 // 끼어들 필요 없이 동기화 한 곳에서 처리한다. 인덱스를 다시 만들면 사라지고, 그때는 git 기록에서 찾는다.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import { matchesPattern } from '../code/files.ts';

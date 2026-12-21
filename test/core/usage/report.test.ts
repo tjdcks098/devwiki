@@ -160,3 +160,14 @@ test('getReport는 위키의 지금 상태(연결률, 대기 제안)와 제안 �
   assert.equal(r.links.decisions, 0, '제안은 아직 승인된 결정이 아니다');
   assert.equal(r.checks.linkRate, null);
 });
+
+test('hook 오류는 횟수와 함께 마지막 날짜와 첫 줄을 준다', () => {
+  const r = computeReport([
+    ev('hook.error', { event: 'PostToolUse', message: 'old' }, '2026-12-15T01:00:00Z'),
+    ev('hook.error', { event: 'Stop', message: 'boom\nstack' }, '2026-12-18T01:00:00Z'),
+  ], STATE, {}, NOW);
+  assert.equal(r.hookErrors, 2);
+  assert.equal(r.lastHookError?.message, 'boom');
+  assert.match(r.lastHookError?.day ?? '', /^2026-12-1[78]$/);
+  assert.equal(computeReport([], STATE, {}, NOW).lastHookError, null);
+});

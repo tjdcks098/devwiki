@@ -437,7 +437,8 @@ export interface Todo {
   broken: (LinkIssue & { reason: string; lang: string | null; candidates: string[] })[];
   open: DocSummary[];
   milestones: WorkMilestone[];
-  warnings: { path: string; message: string }[];
+  /** doc: 그 파일로 색인된 문서 (없으면 머리가 깨졌거나 ID가 겹친 파일) */
+  warnings: { path: string; message: string; doc?: { id: string; title: string } }[];
   crowded: { target: string; docs: string[] }[];
   crowdedMin: number;
   /** 점검에 걸린 용어(코드 없음·흔한 이름) */

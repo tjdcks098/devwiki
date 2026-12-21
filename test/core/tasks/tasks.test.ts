@@ -22,8 +22,6 @@ import { acceptExplanations, docServesAsExplanation, explanationsOfFile, loadExp
 import { enqueue, TASK_BATCH, type Task } from '../../../src/core/tasks/queue.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 
-const symbolsOf = (path: string, tasks = [] as ReturnType<typeof listTasks>) => tasks.find(x => x.kind === 'explain' && x.path === path);
-
 test('디렉터리는 export된 심볼 중 주석이 설명 노릇을 못 하는 것만, 파일은 고른 그대로 담는다', async () => {
   const { wiki } = setup();
   await addTasks(wiki, { kind: 'explain', path: 'src/util', source: 'cli' });

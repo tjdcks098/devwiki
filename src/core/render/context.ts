@@ -56,6 +56,11 @@ export interface ContextOptions {
   now?: Date;
   /** 용어집. 주면 그 파일들에 정의된 코드의 말을 붙여, AI가 사용자에게 설명할 때 같은 말을 쓰게 한다 */
   glossary?: Glossary;
+  /**
+   * 결정을 제목 한 줄씩만 보인다. 읽기 첨부가 쓴다: 읽기만 하는 파일에 결정 본문 수십 KB가 붙지 않게 하고,
+   * 본문은 그 파일을 고치기 전(편집 전 차단)에 보인다
+   */
+  titlesOnly?: boolean;
 }
 
 export function renderFileContext(db: Db, t: Translate, paths: readonly string[], options: ContextOptions = {}): FileContext {
@@ -88,11 +93,18 @@ export function renderFileContext(db: Db, t: Translate, paths: readonly string[]
     ...ids,
   );
 
-  const lines = docs.length ? [`# ${t('context.title')}`, '', t('brief.rule')] : [];
+  const lines = docs.length ? [`# ${t('context.title')}`, '', t(options.titlesOnly ? 'context.titlesOnly' : 'brief.rule')] : [];
+  if (docs.length && options.titlesOnly) lines.push('');
   const today = localDate(options.now ?? new Date());
-  const areas = docs.length ? newAreaNotes(db, paths) : [];
+  const areas = docs.length && !options.titlesOnly ? newAreaNotes(db, paths) : [];
   for (const d of docs) {
     const entry = byDoc.get(d.id)!;
+    if (options.titlesOnly) {
+      const tag = d.status === 'open' ? t('context.openTag') : (d.strength ?? 'should');
+      const stale = entry.stale.size ? ` ⚠ ${t('context.titleStale', { n: entry.stale.size })}` : '';
+      lines.push(`- ${d.id} [${tag}] ${d.title}${stale}`);
+      continue;
+    }
     if (d.status === 'open') {
       lines.push('', `## ${d.id} [${t('context.openTag')}] ${d.title}`, `${t('context.appliesTo')}: ${[...entry.files].join(', ')}`, `⚠ ${t('context.openWarning')}`);
       const question = section(d.body, 'question');

@@ -112,8 +112,11 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
   const todo = (await call(port, 'GET', '/api/todo')).json() as { ai: { docId: string; target: string; note: string }[] };
   assert.deepEqual(todo.ai.map(r => [r.docId, r.target, r.note]), [[accepted, 'src/auth/**', 'still checks tokens']]);
   writeFileSync(join(root, '.devwiki', 'docs', 'broken.md'), '---\nid: DEC-900\ntype: nonsense\n---\n');
-  const warned = (await call(port, 'GET', '/api/todo')).json() as { warnings: { path: string; message: string }[] };
-  assert.ok(warned.warnings.some(w => w.path.endsWith('broken.md')));
+  writeFileSync(join(root, '.devwiki', 'docs', 'goal-nocovers.md'), '---\nid: GOAL-900\ntype: goal\nstatus: accepted\ntitle: 덮지 않은 목표\n---\n');
+  const warned = (await call(port, 'GET', '/api/todo')).json() as { warnings: { path: string; message: string; doc?: { id: string; title: string } }[] };
+  // 색인된 문서의 경고는 그 문서로 가는 링크를 달고, 색인되지 못한 파일은 경로만 보인다
+  assert.equal(warned.warnings.find(w => w.path.endsWith('broken.md'))?.doc, undefined);
+  assert.deepEqual(warned.warnings.find(w => w.path.endsWith('goal-nocovers.md'))?.doc, { id: 'GOAL-900', title: '덮지 않은 목표' });
   assert.ok(warned.warnings.every(w => w.message && !/^\w+(\.\w+)+$/.test(w.message)), 'GUI에는 번역한 문구를 준다');
   const graph = (await call(port, 'GET', '/api/graph')).json() as { nodes: { id: string }[] };
   assert.ok(graph.nodes.some(n => n.id === accepted));
@@ -396,7 +399,7 @@ test('타임라인 API: 문서별 타임라인과 결정 로그', async () => {
   assert.equal((await call(port, 'GET', '/api/docs/DEC-999/timeline')).status, 404);
 });
 
-test('/files/는 저장소 안의 이미지만 읽기 전용으로 준다 (SVG·코드·저장소 밖은 404)', async () => {
+test('/files/는 저장소 안의 그림만 읽기 전용으로 주고, SVG는 스크립트를 막는 헤더를 붙인다 (코드·저장소 밖은 404)', async () => {
   const { root, port, write } = await serve();
   const { mkdirSync, writeFileSync } = await import('node:fs');
   mkdirSync(join(root, 'docs'), { recursive: true });
@@ -405,14 +408,21 @@ test('/files/는 저장소 안의 이미지만 읽기 전용으로 준다 (SVG·
   writeFileSync(join(root, '..', 'outside-devwiki-test.png'), 'x');
   after(() => import('node:fs').then(fs => fs.rmSync(join(root, '..', 'outside-devwiki-test.png'), { force: true })));
 
-  const png = await new Promise<{ status: number; type: string }>((resolve, reject) => {
-    request({ host: '127.0.0.1', port, path: '/files/docs/shot.png', headers: { host: `127.0.0.1:${port}` } }, res => {
-      res.resume();
-      resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type']) });
-    }).on('error', reject).end();
-  });
-  assert.deepEqual(png, { status: 200, type: 'image/png' });
-  for (const path of ['/files/docs/x.svg', '/files/src/auth/service.ts', '/files/%2e%2e/outside-devwiki-test.png', '/files/..%2foutside-devwiki-test.png', '/files/docs/none.png']) {
+  const head = (path: string) =>
+    new Promise<{ status: number; type: string; csp: string }>((resolve, reject) => {
+      request({ host: '127.0.0.1', port, path, headers: { host: `127.0.0.1:${port}` } }, res => {
+        res.resume();
+        resolve({ status: res.statusCode ?? 0, type: String(res.headers['content-type']), csp: String(res.headers['content-security-policy']) });
+      }).on('error', reject).end();
+    });
+  assert.deepEqual((({ status, type }) => ({ status, type }))(await head('/files/docs/shot.png')), { status: 200, type: 'image/png' });
+  // SVG는 주소로 바로 열어도 sandbox라 이 서버의 출처로 스크립트가 돌지 않는다
+  const svg = await head('/files/docs/x.svg');
+  assert.equal(svg.status, 200);
+  assert.equal(svg.type, 'image/svg+xml');
+  assert.match(svg.csp, /\bsandbox\b/);
+  assert.match(svg.csp, /default-src 'none'/);
+  for (const path of ['/files/src/auth/service.ts', '/files/%2e%2e/outside-devwiki-test.png', '/files/..%2foutside-devwiki-test.png', '/files/docs/none.png']) {
     assert.equal((await call(port, 'GET', path)).status, 404, path);
   }
   assert.equal((await write('/files/docs/shot.png')).status, 405);

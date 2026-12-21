@@ -85,6 +85,7 @@ function ProjectsPage() {
   const [projects, setProjects] = useState<HubProject[] | null>(null);
   const [version, setVersion] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState<string | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [adding, setAdding] = useState<'local' | 'remote' | null>(null);
   const load = () => get<{ version: string; projects: HubProject[] }>('projects').then(r => (setVersion(r.version), setProjects(r.projects)), (e: Error) => setNote({ ok: false, text: e.message }));
@@ -112,6 +113,24 @@ function ProjectsPage() {
       },
       (e: Error) => {
         setBusy(null);
+        setNote({ ok: false, text: t('hub.failed', { error: e.message }) });
+      },
+    );
+  };
+  const restart = (p: HubProject) => {
+    setBusy(p.root);
+    setRestarting(p.root);
+    setNote(null);
+    post<{ url: string; version: string | null }>('restart', { root: p.root }).then(
+      r => {
+        setBusy(null);
+        setRestarting(null);
+        setNote({ ok: true, text: t('hub.restarted', { name: p.name, version: r.version ?? '?' }) });
+        void load();
+      },
+      (e: Error) => {
+        setBusy(null);
+        setRestarting(null);
         setNote({ ok: false, text: t('hub.failed', { error: e.message }) });
       },
     );
@@ -205,6 +224,11 @@ function ProjectsPage() {
                 <button disabled={!p.exists || busy !== null} onClick={() => open(p, true)}>
                   {t('hub.openNewWindow')}
                 </button>
+                {p.remote && state === 'running' && (
+                  <button disabled={busy !== null} title={t('hub.restartTitle')} onClick={() => restart(p)}>
+                    {restarting === p.root ? t('hub.restarting') : t('hub.restart')}
+                  </button>
+                )}
                 <button class="hub-remove" disabled={busy !== null} title={t('hub.remove')} aria-label={t('hub.remove')} onClick={() => remove(p)}>
                   ✕
                 </button>

@@ -1,7 +1,7 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { ensureLine, updateFile, writeFileAtomic } from './fsx.ts';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { readUserSettings, writeUserSettings } from './home.ts';
 import { diskCase, indexStatus, indexUntrackedFolders, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { readDiskPath, readSource, readUntrackedSource, type SourceFile } from './code/source.ts';
@@ -10,7 +10,7 @@ import { findCalls, type CallResult } from './code/calls.ts';
 import { callNeighbors, type CallNeighbors } from './code/callGraph.ts';
 import { docsAt, renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
 import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
-import { acceptExplanations, currentExplanationHash, explanationKey, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
+import { acceptExplanations, currentExplanationHash, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
 import { acquireRunLock, explainRequest, requestTokens } from './tasks/run.ts';
 import { acceptAliases, DOC_KEY, mergeAliases, renderAliasTask, selectAliasTargets, TERM_KEY } from './tasks/alias.ts';
 import { effectiveModel, loadProvider, type ExplainRequest, type LlmModel, type LlmProvider, type LlmUsage } from './llm/provider.ts';
@@ -67,13 +67,14 @@ export {
   type RegisteredProject,
   type RemoteInfo,
 } from './registry.ts';
+export { DOC_ASSETS_DIR, DOC_IMAGE_TYPES } from './wiki/images.ts';
 export { CROWDED_SYMBOL_DOCS, describeBroadCover, describeCoverIssue, type BroadCover, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
 export { windowsPowerShellEnv } from './llm/keystore.ts';
 export { activateVersion, currentVersion, installVersion, isVersion, launcherEntry, nodeBelowRequired, RELEASE_REPO, releaseAssetUrl, versionCli, versionPaths, type InstallVersionResult, type VersionPaths } from './versions.ts';
 export { checkForUpdate, compareVersions, installedVersions, KEEP_VERSIONS, pickLatest, pruneVersions, readUpdateState, setAutoCheck, UPDATE_CHECK_INTERVAL_MS, updateCheckDue, type ReleaseInfo, type UpdateState } from './updates.ts';
 export { ensureLine, writeFileAtomic } from './fsx.ts';
 export { ACCESS_LOG_MAX_BYTES, appendAccessLog, formatAccessLine, readAccessLog, type AccessEntry, type AccessKind } from './usage/access.ts';
-import { readAccessLog, type AccessEntry } from './usage/access.ts';
+import { readAccessLog } from './usage/access.ts';
 import { findProject, hubAccessLogFile, isWikiRoot, registerProject } from './registry.ts';
 import { updateDocFile } from './intent/doclog.ts';
 import { ALIAS_TYPES, cleanAliases, CODELESS_TYPES, coverScope, ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus, type DocType } from './intent/model.ts';
@@ -648,8 +649,11 @@ export interface Todo {
   open: DocSummary[];
   /** AI가 완료를 제안해 사람의 확정을 기다리는 마일스톤 */
   milestones: WorkMilestone[];
-  /** 문서 경고. 메시지 키 그대로이고, 보여주는 쪽(GUI 서버)이 번역한다 (DEC-010) */
-  warnings: IntentStatus['warnings'];
+  /**
+   * 문서 경고. 메시지 키 그대로이고, 보여주는 쪽(GUI 서버)이 번역한다 (DEC-010).
+   * doc: 그 파일로 색인된 문서. 파일 이름이 아닌 색인 경로로 찾아, 머리가 깨졌거나 ID가 겹쳐 빠진 파일은 없다
+   */
+  warnings: (IntentStatus['warnings'][number] & { doc?: { id: string; title: string } })[];
   /** 기능이 몰린 심볼. 서로 다른 문서 여럿이 직접 건 함수·타입 */
   crowded: IntentStatus['crowded'];
   /** 점검에 걸린 용어(코드 없음·흔한 이름). 용어집 표의 점검 필터와 같은 판정이다 */
@@ -755,6 +759,7 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
   await refreshWiki(wiki);
   const docs = docSummaries(wiki);
   const titles = new Map(docs.map(d => [d.id, d.title]));
+  const byPath = new Map(docs.map(d => [d.path, { id: d.id, title: d.title }]));
   const status = getIntentStatus(wiki);
   const watch = wiki.config.review.watch;
   const ai = aiResolutions(intentCtx(wiki), watch);
@@ -772,7 +777,10 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
     }),
     open: docs.filter(d => d.status === 'open'),
     milestones: workMilestones(wiki).filter(m => m.status === 'accepted' && m.progress === 'review'),
-    warnings: status.warnings,
+    warnings: status.warnings.map(w => {
+      const doc = byPath.get(w.path);
+      return doc ? { ...w, doc } : w;
+    }),
     crowded: status.crowded,
     terms: getGlossary(wiki).filter(g => g.issue),
     reconfirm: getReconfirm(wiki),
@@ -1185,7 +1193,12 @@ export function searchCodeNames(wiki: Wiki, query: string, limit?: number): Code
 }
 
 export function getIntentStatus(wiki: Wiki): IntentStatus {
-  return intentStatus(intentCtx(wiki));
+  const status = intentStatus(intentCtx(wiki));
+  if (!wiki.unknownConfigKeys.length) return status;
+  // 설정 키 오타는 기본값으로 조용히 돌아가 사람도 AI도 모른다. 문서 경고와 같은 자리(status·검토 탭)에 보인다
+  const file = relative(wiki.root, wiki.paths.config).replaceAll('\\', '/');
+  const config = wiki.unknownConfigKeys.map(key => ({ path: file, key: 'config.unknownKey' as const, params: { key, file } }));
+  return { ...status, warnings: [...status.warnings, ...config] };
 }
 
 // ── AI에게 주는 텍스트 ──────────────────────────────────────

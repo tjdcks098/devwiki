@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ParseArgsConfig } from 'node:util';
 import { DevWikiError } from '../core/errors.ts';
@@ -966,7 +966,7 @@ function formatReport(r: Report, t: Translate, values: Record<string, unknown>):
   );
   out.push('', t('report.links', { linked: r.links.linked, decisions: r.links.decisions, pct: pct(r.links.rate), check: check(r.checks.linkRate), target: pct(THRESHOLDS.linkRate) }));
   out.push('', t('report.human', { views: r.human.guiViews, approvals: r.human.approvals, active: r.human.activeWeeks, weeks: r.human.weeks, check: check(r.checks.humanWeekly) }));
-  if (r.hookErrors) out.push('', t('report.hookErrors', { n: r.hookErrors }));
+  if (r.hookErrors) out.push('', t('report.hookErrors', { n: r.hookErrors, day: r.lastHookError?.day ?? '-', message: r.lastHookError?.message ?? '' }));
   return out;
 }
 

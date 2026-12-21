@@ -3988,7 +3988,8 @@ function TodoPage({ focus }: { focus: string | null }) {
             {data.warnings.map((w, k) => (
               <li key={k}>
                 {/* 메시지는 CLI용으로 경로를 앞에 붙여 오므로, 경로를 따로 보이는 여기서는 뗀다.
-                    파일 이름으로 문서 칩을 달지 않는다: 문서의 기준은 frontmatter id라 파일 이름과 다르거나(중복 id) 색인되지 않았을 수 있다 */}
+                    문서 링크는 서버가 색인 경로로 찾은 것만 단다: 파일 이름은 frontmatter id와 다르거나(중복 id) 색인되지 않았을 수 있다 */}
+                {w.doc && <><DocLink doc={w.doc} />{' '}</>}
                 <code class="small">{w.path}</code>
                 <div class="small">{w.message.startsWith(`${w.path}: `) ? w.message.slice(w.path.length + 2) : w.message}</div>
               </li>

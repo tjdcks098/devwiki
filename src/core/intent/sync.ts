@@ -13,6 +13,7 @@ import { pruneSnapshots, recordResolution, snapshotReviewed } from '../link/snap
 import type { WikiPaths } from '../paths.ts';
 import { broadBodyLinkWarnings, constRefWarnings, extractDocRefs, resolveRef } from '../wiki/refs.ts';
 import { takeCodeReadFailure, unknownCodeNameWarnings } from '../wiki/codeNames.ts';
+import { imageState, imageWarnings } from '../wiki/images.ts';
 import { localDate } from '../time.ts';
 import { DOC_STATUSES, parseCover, type DocStatus, type IntentDoc } from './model.ts';
 import type { DocWarning } from './parse.ts';
@@ -313,10 +314,19 @@ export interface IntentStatus {
  * 동기화 결과(SyncResult)의 경고에는 넣지 않는다. 동기화는 편집마다 hook에서 돌아 코드 파일을 읽을 여유가 없다.
  */
 export function docWarnings(db: Db, root: string, loaded: LoadedDocs): DocWarning[] {
-  return [...loaded.warnings, ...constRefWarnings(db, root, loaded.docs), ...unknownCodeNameWarnings(db, root, loaded.docs), ...broadBodyLinkWarnings(db, loaded.docs)];
+  return docWarningsChecked(db, root, loaded).warnings;
 }
 
-const warningsCache = new WeakMap<Db, { key: string; warnings: DocWarning[] }>();
+/** 경고와 함께, 그림 검사가 확인한 저장소 경로를 준다 (그 파일들은 색인 밖일 수 있어 캐시 열쇠에 따로 넣는다) */
+function docWarningsChecked(db: Db, root: string, loaded: LoadedDocs): { warnings: DocWarning[]; images: string[] } {
+  const images = imageWarnings(root, loaded.docs);
+  return {
+    warnings: [...loaded.warnings, ...constRefWarnings(db, root, loaded.docs), ...unknownCodeNameWarnings(db, root, loaded.docs), ...broadBodyLinkWarnings(db, loaded.docs), ...images.warnings],
+    images: images.checked,
+  };
+}
+
+const warningsCache = new WeakMap<Db, { key: string; images: string[]; imageState: string; warnings: DocWarning[] }>();
 
 /**
  * 문서 경고의 입력 열쇠: 문서·검토 기록의 지문, 색인 파일의 경로·해시와 추출 규칙 판, 색인 제외 목록, 루트와 .devwiki 아래 파일 이름.
@@ -340,11 +350,11 @@ function warningsKey(db: Db, paths: WikiPaths): string {
 export function docWarningsFor(db: Db, paths: WikiPaths): DocWarning[] {
   const key = warningsKey(db, paths);
   const hit = warningsCache.get(db);
-  if (hit?.key === key) return structuredClone(hit.warnings);
+  if (hit?.key === key && hit.imageState === imageState(paths.root, hit.images)) return structuredClone(hit.warnings);
   takeCodeReadFailure(db);
-  const warnings = docWarnings(db, paths.root, loadDocs(paths));
+  const { warnings, images } = docWarningsChecked(db, paths.root, loadDocs(paths));
   if (takeCodeReadFailure(db)) warningsCache.delete(db);
-  else warningsCache.set(db, { key, warnings: structuredClone(warnings) });
+  else warningsCache.set(db, { key, images, imageState: imageState(paths.root, images), warnings: structuredClone(warnings) });
   return warnings;
 }
 

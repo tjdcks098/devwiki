@@ -395,3 +395,13 @@ test('지문이 같은 동기화는 캐시 머리(문서 수·경고)만 읽어 
   assert.deepEqual((await refreshWiki(wiki)).intent, full, '깨진 캐시는 없는 것으로 보고 문서를 다시 읽는다');
   assert.ok(JSON.parse(wiki.db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'intent_cache'")!.value).docs.length > 0, '캐시를 다시 쓴다');
 });
+
+test('설정 파일의 알 수 없는 키(오타)는 상태 경고로 보인다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  assert.ok(!getIntentStatus(wiki).warnings.some(w => w.key === 'config.unknownKey'));
+  const file = join(root, '.devwiki', 'config.yaml');
+  writeFileSync(file, readFileSync(file, 'utf8') + '\nlifecyle:\n  reconfirmDays: 3\n');
+  await refreshWiki(wiki);
+  const found = getIntentStatus(wiki).warnings.filter(w => w.key === 'config.unknownKey');
+  assert.deepEqual(found, [{ path: '.devwiki/config.yaml', key: 'config.unknownKey', params: { key: 'lifecyle', file: '.devwiki/config.yaml' } }]);
+});

@@ -105,15 +105,19 @@ export function onPrompt(ctx: PushContext, prompt = ''): PushAction {
  */
 const REPORT_REQUEST = /보고서|리포트|\breports?\b/i;
 
-/** 파일을 읽었을 때: 걸린 결정을 붙인다. 같은 내용은 세션당 한 번만. */
-const contextFor = (ctx: PushContext, file: string) =>
-  renderFileContext(ctx.db, ctx.t, [file], { reconfirmDays: ctx.reconfirmDays, now: ctx.now, glossary: loadGlossary(ctx.paths.glossary, ctx.db) });
+const contextFor = (ctx: PushContext, file: string, titlesOnly = false) =>
+  renderFileContext(ctx.db, ctx.t, [file], { reconfirmDays: ctx.reconfirmDays, now: ctx.now, glossary: loadGlossary(ctx.paths.glossary, ctx.db), titlesOnly });
 
+/**
+ * 파일을 읽었을 때: 걸린 결정은 제목만, 주제 요약과 용어는 그대로 붙인다. 같은 내용은 세션당 한 번만.
+ * 결정 제목은 `title:ID`로 따로 기억해, 편집 전 차단이 본문을 보여줄 기회를 남긴다
+ */
 export function onRead(ctx: PushContext, file: string): PushAction {
-  const context = contextFor(ctx, file);
+  const context = contextFor(ctx, file, true);
   if (!context.text) return decide(ctx, 'read', NONE, { file });
   return withSession(ctx, state => {
-    if (!markShown(state, [...context.docs, ...context.topics, ...context.terms])) return decide(ctx, 'read', NONE, { file, reason: 'already-shown' });
+    const titles = context.docs.map(d => ({ id: `title:${d.id}`, hash: d.hash }));
+    if (!markShown(state, [...titles, ...context.topics, ...context.terms])) return decide(ctx, 'read', NONE, { file, reason: 'already-shown' });
     return decide(ctx, 'read', { kind: 'attach', text: context.text! }, { file, docs: context.docIds });
   });
 }

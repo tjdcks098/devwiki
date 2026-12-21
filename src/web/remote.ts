@@ -7,6 +7,8 @@ import { GUI_PORT_MAX, GUI_PORT_MIN, nodeBelowRequired, portForKey, registerRemo
 import { IDLE_EXIT_SECONDS, probe } from './launch.ts';
 
 const START_TIMEOUT_MS = 30_000;
+/** 다시 띄울 때 끝낸 터널의 내 PC 포트가 풀리기를 기다리는 시간. 넘으면 다음 칸 포트로 연다 */
+const PORT_RELEASE_MS = 3_000;
 const PROBE_TIMEOUT_MS = 30_000;
 const BEGIN = '__DEVWIKI_BEGIN__';
 const END = '__DEVWIKI_END__';
@@ -148,6 +150,8 @@ export interface RemoteConnections {
   open(project: RegisteredProject): Promise<{ url: string }>;
   /** 이어진 원격의 내 PC 포트 */
   port(root: string): number | undefined;
+  /** 이어진 원격을 끝내고 원격의 지금 판으로 바로 다시 띄운다. 원격 판을 다시 찾아 목록에 적는다 */
+  restart(project: RegisteredProject): Promise<{ url: string }>;
   close(root: string): void;
   closeAll(): void;
   readonly size: number;
@@ -237,9 +241,10 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
     throw new DevWikiError('app.noFreePort', { port: first, min: GUI_PORT_MIN, max: GUI_PORT_MAX });
   };
 
-  const openOnce = async (project: RegisteredProject): Promise<{ url: string }> => {
+  /** @param fresh 원격 판을 늘 다시 찾는다(다시 띄우기: 원격에서 판을 올렸어도 허브와 같은 판이면 찾지 않던 것을 막는다) */
+  const openOnce = async (project: RegisteredProject, fresh = false): Promise<{ url: string }> => {
     const existing = live.get(project.root);
-    if (existing && (await probe(existing.port, 500)).kind === 'project') return { url: `http://127.0.0.1:${existing.port}/` };
+    if (!fresh && existing && (await probe(existing.port, 500)).kind === 'project') return { url: `http://127.0.0.1:${existing.port}/` };
     drop(project.root);
     let info = project.remote;
     if (!info) throw new DevWikiError('remote.notRemote', { root: project.root });
@@ -249,7 +254,7 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
       return registerRemote({ ...info!, node: found.node, nodeVersion: found.nodeVersion, cli: found.cli, version: found.version }).remote!;
     };
     // 판이 다르면 그 사이 원격을 올렸을 수 있어 한 번 다시 찾는다(목록이 보이는 판도 맞춘다)
-    if (info.version !== local.version) info = await refresh();
+    if (fresh || info.version !== local.version) info = await refresh();
     let started = await start(project, info);
     // 저장한 경로로 실행하지 못하면(원격에서 node·devwiki를 옮김) 한 번 다시 찾아 띄운다
     if ('failed' in started) {
@@ -267,14 +272,33 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
   // 같은 원격을 동시에 여는 요청(더블클릭·두 탭)은 진행 중인 열기 하나를 함께 기다린다.
   // 따로 열면 serve·터널이 둘 생기고, 앞 연결이 끝날 때 뒤 연결을 지웠다
   const opening = new Map<string, Promise<{ url: string }>>();
+  const track = (root: string, p: Promise<{ url: string }>) => {
+    const tracked = p.finally(() => opening.delete(root));
+    opening.set(root, tracked);
+    return tracked;
+  };
+
+  /**
+   * 다시 띄우기: 진행 중인 열기를 기다린 뒤 연결을 끝내고 다시 연다. 내 PC 포트가 풀릴 때까지 잠깐 기다려 같은 주소로 열면,
+   * 열려 있던 원격 창이 그 주소로 다시 이어지고 판이 바뀌었으면 스스로 새로 고친다
+   */
+  const restartOnce = async (project: RegisteredProject): Promise<{ url: string }> => {
+    const old = live.get(project.root)?.port;
+    drop(project.root);
+    for (const until = Date.now() + PORT_RELEASE_MS; old !== undefined && Date.now() < until; ) {
+      if ((await probe(old, 300)).kind === 'free') break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return openOnce(project, true);
+  };
 
   return {
     open(project) {
-      const pending = opening.get(project.root);
-      if (pending) return pending;
-      const p = openOnce(project).finally(() => opening.delete(project.root));
-      opening.set(project.root, p);
-      return p;
+      return opening.get(project.root) ?? track(project.root, openOnce(project));
+    },
+    restart(project) {
+      const before = opening.get(project.root)?.catch(() => undefined) ?? Promise.resolve();
+      return track(project.root, before.then(() => restartOnce(project)));
     },
     port: root => live.get(root)?.port,
     close: drop,

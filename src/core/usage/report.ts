@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import type { PushMode } from '../config/index.ts';
 import { INCIDENT_KINDS, type IncidentKind } from './log.ts';
+import { localDate } from '../time.ts';
 
 export interface UsageRecord {
   ts: string;
@@ -96,6 +97,8 @@ export interface Report {
   links: { decisions: number; linked: number; rate: number | null };
   human: { guiViews: number; approvals: number; weeks: number; activeWeeks: number };
   hookErrors: number;
+  /** 마지막 hook 오류의 날짜(이 PC 시간대)와 첫 줄. 오류 수만으로는 지금도 나는지 알 수 없어 함께 보인다 */
+  lastHookError: { day: string; message: string } | null;
   checks: { reach: boolean | null; linkRate: boolean | null; proposals: boolean; humanWeekly: boolean | null };
 }
 
@@ -156,6 +159,7 @@ export function computeReport(all: readonly UsageRecord[], current: CurrentState
   const human = { guiViews: 0, approvals: 0, weeks: 0, activeWeeks: 0 };
   const humanWeeks = new Set<string>();
   let hookErrors = 0;
+  let lastHookError: { ts: string; message: string } | null = null;
 
   for (const e of events) {
     switch (e.type) {
@@ -224,6 +228,7 @@ export function computeReport(all: readonly UsageRecord[], current: CurrentState
         break;
       case 'hook.error':
         hookErrors++;
+        if (!lastHookError || e.ts >= lastHookError.ts) lastHookError = { ts: e.ts, message: String(e['message'] ?? '').split('\n')[0]!.slice(0, 160) };
         break;
     }
   }
@@ -263,6 +268,7 @@ export function computeReport(all: readonly UsageRecord[], current: CurrentState
     links: { decisions: current.decisions, linked: current.linkedDecisions, rate: ratio(current.linkedDecisions, current.decisions) },
     human,
     hookErrors,
+    lastHookError: lastHookError && { day: localDate(new Date(lastHookError.ts)), message: lastHookError.message },
     checks: {
       reach: inject?.reach == null ? null : inject.reach >= THRESHOLDS.reach,
       linkRate: current.decisions ? current.linkedDecisions / current.decisions >= THRESHOLDS.linkRate : null,

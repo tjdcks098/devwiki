@@ -80,4 +80,5 @@ ssh로 접속하는 서버의 프로젝트도 허브에서 연다. 결정은 DEC
 - **원격 화면:** 프로젝트 메뉴 대신 "← 내 PC 허브" 링크를 보인다(`isHubUrl`로 검사한 루프백 주소만).
 - **수명:** 원격 serve는 보는 화면이 없으면 5분 뒤 끝나고, 그러면 터널도 닫힌다. 원격 연결이 있는 동안 허브는 유휴 종료하지 않는다.
 - **업데이트:** 원격 화면은 설치·판 바꾸기·다시 시작을 받지 않고, 내 PC 허브를 업데이트한 뒤 다시 열라고 안내한다(`src/web/update-api.ts#createUpdateApi`). 감독이 다시 띄우면 포트가 바뀌어 터널이 끊기고, 원격 판은 허브 판을 따라가야 하기 때문이다([[DEC-161]] 제안).
-- **시험:** `test/web/remote.test.ts`(실행: `node --test test/web/remote.test.ts`)가 넣기, 열기, 다시 찾기, 판 차이, 허브 수명을 본다. 가짜 ssh(`test/web/fake-ssh.ts`, `DEVWIKI_SSH`로 바꿔 끼움)가 터널을 TCP 중계로, 원격 serve를 같은 프로세스 안의 GUI 서버로 흉내 낸다. 실제 ssh와 원격 셸은 보지 않는다.
+- **다시 띄우기:** 이어진 원격 줄에는 "다시 띄우기" 버튼이 있다(`POST /api/restart`, `createRemoteConnections`의 `restart`). 원격 serve와 터널을 끝내고, 원격 판을 다시 찾아 목록에 적은 뒤 바로 다시 띄운다. 끝낸 내 PC 포트가 풀리기를 3초(`PORT_RELEASE_MS`)까지 기다려 같은 주소로 열므로, 열려 있던 원격 창은 그 주소로 다시 이어지고 판이 바뀌었으면 스스로 새로 고친다. 원격에서 판을 올려도 떠 있는 원격 serve는 따라가지 않아서다([[DEC-181]] 제안). 로컬 프로젝트는 판을 바꾸면 스스로 다시 뜨므로 버튼이 없다.
+- **시험:** `test/web/remote.test.ts`(실행: `node --test test/web/remote.test.ts`)가 넣기, 열기, 다시 띄우기, 다시 찾기, 판 차이, 허브 수명을 본다. 가짜 ssh(`test/web/fake-ssh.ts`, `DEVWIKI_SSH`로 바꿔 끼움)가 터널을 TCP 중계로, 원격 serve를 같은 프로세스 안의 GUI 서버로 흉내 낸다. 실제 ssh와 원격 셸은 보지 않는다.

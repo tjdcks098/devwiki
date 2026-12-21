@@ -5,6 +5,11 @@ import { sleep } from '../fsx.ts';
 /** 다른 프로세스의 쓰기 잠금을 기다리는 최대 시간 */
 const BUSY_TIMEOUT_MS = 5000;
 const SQLITE_BUSY = 5;
+/**
+ * 검사점 뒤 WAL 파일을 이 크기로 줄인다. 기본은 줄이지 않아, 큰 갱신 한 번에 커진 WAL(이 저장소에서 7.5MB)이 계속 남는다.
+ * 자동 검사점 기준(1000쪽, 약 4MB)과 같게 둔다
+ */
+const WAL_SIZE_LIMIT_BYTES = 4 * 1024 * 1024;
 
 // 새 DB를 여러 프로세스가 동시에 WAL로 바꾸면 SQLite는 교착을 피하려고 busy_timeout을 기다리지 않고 바로 locked를 낸다.
 // 그래서 이 문장만 같은 시간 안에서 다시 시도한다
@@ -50,6 +55,7 @@ export class Db {
     this.#db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
     if (!options.readOnly) {
       enableWal(this.#db);
+      this.#db.exec(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`);
       this.#db.exec('PRAGMA synchronous = NORMAL');
     }
     this.#db.exec('PRAGMA foreign_keys = ON');

@@ -55,7 +55,6 @@ function layout(graph: WikiGraph): { pos: Map<string, Pos>; primary: Set<string>
   };
   const seen = new Set<string>();
   for (const r of roots) place(r, 0, seen);
-  const width = Math.max(1, slot, graph.nodes.filter(n => n.type === 'goal' || n.type === 'non-goal').length) * SLOT;
   const mid = ((slot - 1) * SLOT) / 2;
 
   // 위 두 줄: 비전, 목표·비목표 (트리 폭 가운데에 맞춘다)
