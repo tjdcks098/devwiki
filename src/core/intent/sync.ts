@@ -276,12 +276,13 @@ function writeDocsIndex(db: Db, docs: readonly IntentDoc[]): void {
   db.run('DELETE FROM doc_refs');
   for (const d of docs) {
     db.run(
-      `INSERT INTO intent_docs (id, type, status, path, title, decided_at, last_confirmed, strength, body, file_hash, covers, parent, implementation, supersedes, plan, applicability, aliases)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO intent_docs (id, type, status, path, title, decided_at, last_confirmed, strength, body, file_hash, covers, parent, implementation, supersedes, plan, applicability, aliases, codeless)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       d.id, d.type, d.status, d.path, d.title, d.decidedAt, d.lastConfirmed, d.strength, d.body, d.fileHash, JSON.stringify(d.covers),
       d.parent, d.implementation, d.supersedes, d.milestone ? JSON.stringify(d.milestone) : null,
       d.applicability.length ? JSON.stringify(d.applicability) : null,
       d.aliases.length ? JSON.stringify(d.aliases) : null,
+      d.codelessConfirmed,
     );
     for (const target of extractDocRefs(d.body)) {
       db.run('INSERT INTO doc_refs (from_id, target, resolved_id) VALUES (?, ?, ?)', d.id, target, resolveRef(target, docs));

@@ -8,7 +8,10 @@ proposed_at: 2026-12-17
 accepted_at: 2026-12-17
 decided_at: 2026-12-17
 last_confirmed: 2026-12-17
-covers: []
+covers:
+  - structure: src/core/code/languages/**
+  - structure: src/web/ui/source.tsx
+  - structure: src/web/ui/callgraph.tsx
 ---
 
 # 모르는 언어의 코드도 사람이 구조와 구현을 검토할 수 있게 한다

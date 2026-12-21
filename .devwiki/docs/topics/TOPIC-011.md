@@ -7,6 +7,12 @@ parent: TOPIC-008
 created_at: 2026-12-18
 covers:
   - test/core/code/untracked.test.ts
+aliases:
+  - 코드 탭
+  - 코드 보기
+  - 파일 화면
+  - 디렉터리 화면
+  - 심볼 표
 ---
 
 # 코드 화면

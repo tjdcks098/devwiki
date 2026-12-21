@@ -9,6 +9,12 @@ covers:
   - test/core/code/extract.test.ts
   - test/core/code/langdeps.test.ts
   - test/core/intent/search.test.ts
+aliases:
+  - 코드 색인
+  - 인덱스
+  - index.db
+  - 심볼 인덱스
+  - 인덱서
 ---
 
 # 코드 인덱스

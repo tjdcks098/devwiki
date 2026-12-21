@@ -9,6 +9,7 @@ accepted_at: 2026-12-17
 decided_at: 2026-12-17
 last_confirmed: 2026-12-17
 covers: []
+codeless_confirmed: 2026-12-21
 ---
 
 # 특정 도메인(예: AI 서비스 개발) 전용으로 만들지 않는다

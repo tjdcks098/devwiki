@@ -40,6 +40,8 @@ export interface ApprovedContent {
   title: string;
   body: string;
   covers?: string[];
+  /** "코드와 무관함" 확인일. 이 칸을 넣기 전에 담은 기준점은 없다(그때는 확인일이 없었다) */
+  codeless?: string | null;
 }
 
 interface DocRow {
@@ -50,10 +52,14 @@ interface DocRow {
   body: string;
   /** CoverTarget[] JSON */
   covers: string;
+  codeless: string | null;
 }
 
-/** 지금 해시 판: 2부터 covers가 들어간다 (연결을 바꾸는 것도 사람이 승인할 일이라서, DEC-102) */
-const HASH_VERSION = 2;
+/**
+ * 지금 해시 판: 2부터 covers가 들어간다 (연결을 바꾸는 것도 사람이 승인할 일이라서, DEC-102).
+ * 3부터 "코드와 무관함" 확인일이 들어간다: 사람만 적는 칸이라, AI가 직접 적으면 바뀐 문서로 잡혀야 한다
+ */
+const HASH_VERSION = 3;
 
 const SNAPSHOT = (id: string) => `approved_body:${id}`;
 const APPROVAL_TYPES = (Object.keys(TYPE_INFO) as DocType[]).filter(type => TYPE_INFO[type].needsApproval);
@@ -79,7 +85,8 @@ const coverKeys = (d: DocRow): string[] => (JSON.parse(d.covers) as { key: strin
 
 function hashOf(d: DocRow, version = HASH_VERSION): string {
   const base = `${d.title ?? ''}\n${withoutLogs(d.body)}`;
-  const text = version >= 2 ? `${base}\n\ncovers:\n${[...coverKeys(d)].sort().join('\n')}` : base;
+  let text = version >= 2 ? `${base}\n\ncovers:\n${[...coverKeys(d)].sort().join('\n')}` : base;
+  if (version >= 3) text += `\n\ncodeless: ${d.codeless ?? ''}`;
   return createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
 
@@ -104,12 +111,12 @@ function saveApprovals(file: string, approvals: Approvals, header: string): void
 
 function approvedDocs(db: Db): DocRow[] {
   return db.all<DocRow>(
-    `SELECT id, type, path, title, body, covers FROM intent_docs WHERE status = 'accepted' AND type IN (${APPROVAL_TYPES.map(() => '?').join(', ')})`,
+    `SELECT id, type, path, title, body, covers, codeless FROM intent_docs WHERE status = 'accepted' AND type IN (${APPROVAL_TYPES.map(() => '?').join(', ')})`,
     ...APPROVAL_TYPES,
   );
 }
 
-const contentOf = (d: DocRow): ApprovedContent => ({ title: d.title ?? '', body: d.body, covers: coverKeys(d) });
+const contentOf = (d: DocRow): ApprovedContent => ({ title: d.title ?? '', body: d.body, covers: coverKeys(d), codeless: d.codeless });
 
 function snapshot(db: Db, d: DocRow): void {
   db.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', SNAPSHOT(d.id), JSON.stringify(contentOf(d)));
@@ -219,7 +226,9 @@ export function revertApprovalChange(ctx: ApprovalCtx, id: string): void {
   const covers = before.covers && (JSON.parse(d.covers) as CoverTarget[]).length + before.covers.length > 0
     ? { covers: before.covers.length ? before.covers.flatMap(raw => parseCover(raw) ?? []).map(coverToYaml) : undefined }
     : {};
-  writeFileAtomic(file, updateFrontmatter(`---\n${frontmatter ?? ''}\n---\n\n${before.body}\n`, { title: before.title || undefined, ...covers }));
+  // 확인일을 담기 전의 기준점이면 그때는 확인일이 없었다
+  const codeless = { codeless_confirmed: before.codeless ?? undefined };
+  writeFileAtomic(file, updateFrontmatter(`---\n${frontmatter ?? ''}\n---\n\n${before.body}\n`, { title: before.title || undefined, ...covers, ...codeless }));
 }
 
 /** 기준점을 지운다. 다음 동기화에서 지금 내용으로 다시 잡힌다 (제안을 승인해 내용이 바뀔 때) */

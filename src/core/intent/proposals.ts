@@ -147,6 +147,8 @@ export function acceptProposal(paths: WikiPaths, id: string, now: Date): Written
     accepted_at: today,
     decided_at: lifecycle ? (doc.decidedAt ?? today) : undefined,
     last_confirmed: lifecycle ? today : undefined,
+    // "코드와 무관함" 확인은 승인된 문서에 사람이 버튼으로만 적는다. 제안 파일은 AI가 고칠 수 있어 적힌 것을 믿지 않는다
+    codeless_confirmed: undefined,
   });
   mkdirSync(dirname(to), { recursive: true });
   writeFileAtomic(to, updated);

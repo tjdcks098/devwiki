@@ -5,6 +5,11 @@ status: accepted
 title: GUI
 parent: TOPIC-007
 created_at: 2026-12-18
+aliases:
+  - 웹 화면
+  - 로컬 웹 UI
+  - devwiki serve
+  - 화면 구성
 ---
 
 # GUI
@@ -21,7 +26,7 @@ created_at: 2026-12-18
 | 결정 | DB 표: ID·제목·상태·강도·구현·주제·코드 연결·결정일·최근 코드 변경. 열 머리로 정렬, 검색과 상태·강도·구현·주제·최근 코드 변경(커밋 전, 7일 안, 30일 안, 30일 넘게 그대로) 필터 |
 | 코드 | 디렉터리 → 파일. 파일은 걸린 문서, 심볼 표, 의존 관계, 소스, 변경 이력 → [[코드 화면]] |
 | 문서 | DB 표(ID·종류·제목·상태·상위 주제·코드 연결·마지막 수정, `GET /api/doc-table`)와 문서 페이지 → [[문서 페이지와 할 일]]. 위의 "문서 / 용어집" 갈래로 용어집 표(`#/glossary`, `GET /api/glossary`)를 본다: 말(다른 말)·코드 이름·정의·코드 위치, 검색과 점검 필터(코드 없음, 흔한 이름). 행을 누르면 그 코드의 첫 자리로 간다. 말·정의 고치기는 AI의 `wiki_term` 몫이고([[DEC-086]]), 사람은 검색에 걸릴 다른 말만 칸 안에서 고친다(`setTermAliases`, [[DEC-149]] 제안). `#/docs/…`는 문서 페이지 주소라 용어집은 따로 `#/glossary`를 쓴다 |
-| 검토 | `#/review`(옛 `#/todo`). 제안 승인·거절, AI 해소 확인, 마일스톤 완료 확인, 검토 필요, 끊긴 연결, 미결 결정, 문서 경고, 기능이 몰린 코드 → [[문서 페이지와 할 일#할 일]] |
+| 검토 | `#/review`(옛 `#/todo`). 제안 승인·거절, AI 해소 확인, 마일스톤 완료 확인, 검토 필요, 끊긴 연결, 미결 결정, 문서 경고, 기능이 몰린 코드, 용어 경고 → [[문서 페이지와 할 일#할 일]] |
 | 작업 | `#/work`(옛 `#/requests`, `GET /api/work`). 마일스톤 카드(진행 배지, 목표 날짜, 요약, 닫힌 요청 수, 붙은 요청)와 마일스톤 없는 요청. 완료된 마일스톤은 접어 둔다([[DEC-082]] 제안). 그 사이에 AI 작업 큐(작업 ID·종류·대상·수, 30개까지, 비우기, 처리 요청 방법 안내, `GET /api/tasks`·`POST /api/tasks/clear`, [[DEC-108]] 제안). 큐 위의 "실행기로 처리"(`TaskRunner`)는 작업 수·예상 토큰을 보이고 확인을 받은 뒤 서버가 비동기로 돌리며, 화면은 진행 상태를 묻는다(`GET /api/tasks/estimate`·`POST /api/tasks/run`·`GET /api/tasks/run`, [[DEC-109]] 제안) |
 | 보고서 | `#/reports/<ID>`. 따로 탭은 없다 → [[문서 페이지와 할 일#보고서]] |
 | 설정 | `#/settings`. 탭이 아니라 상단 막대 오른쪽 톱니 링크(`SettingsPage`). 맨 위 언어(자동·한국어·English, config.yaml의 language에 쓰고 이 서버 문구도 바로 바꾼 뒤 페이지를 새로 엶, 환경 변수 DEVWIKI_LANG이 덮으면 알림, `GET`·`POST /api/settings/language`, `setLanguage`), 실행기 켜기·끄기(동의 문구 확인), 모델·effort 선택(모델 목록은 `GET /api/settings/models`로 조회, `POST /api/settings/model`, [[DEC-113]] 제안), API 키 보관·지우기(끝 4자리와 보관 방식만 보임), 연결 확인(`GET /api/settings`, `POST /api/settings/llm`·`key`·`check`, [[DEC-112]] 제안) |

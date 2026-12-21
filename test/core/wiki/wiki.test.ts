@@ -13,7 +13,7 @@ import { setupFixtureWiki } from '../../helpers.ts';
 
 const doc = (id: string, type: IntentDoc['type'], title: string, extra: Partial<IntentDoc> = {}): IntentDoc => ({
   id, type, status: 'accepted', title, body: '', covers: [], supersedes: null, decidedAt: null, lastConfirmed: null,
-  strength: null, rejectedReason: null, parent: null, aliases: [], implementation: null, milestone: null, applicability: [], path: `.devwiki/docs/${id}.md`, fileHash: '', ...extra,
+  strength: null, rejectedReason: null, parent: null, aliases: [], implementation: null, milestone: null, applicability: [], codelessConfirmed: null, path: `.devwiki/docs/${id}.md`, fileHash: '', ...extra,
 });
 
 test('[[링크]]는 코드 블록 밖에서만 읽고, 보이는 글자(|)는 떼고, 중복 없이 순서대로 준다', () => {

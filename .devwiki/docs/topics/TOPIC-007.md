@@ -5,6 +5,11 @@ status: accepted
 title: 위키 페이지
 parent: TOPIC-001
 created_at: 2026-12-18
+aliases:
+  - 주제 페이지
+  - 위키 페이지 구조
+  - 위키 서술
+  - 자동 부분
 ---
 
 # 위키 페이지

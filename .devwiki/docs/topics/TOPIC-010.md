@@ -5,6 +5,12 @@ status: accepted
 title: 효과 검증
 parent: TOPIC-001
 created_at: 2026-12-18
+aliases:
+  - 효과 측정
+  - 효과 검증 기록
+  - 사용 로그
+  - M1b
+  - usage.log
 ---
 
 # 효과 검증

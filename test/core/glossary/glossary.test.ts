@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { addUserRequest, getBrief, getFileContext, getGlossary, getSymbolRefs, refreshWiki, untermedCodeNames, updateCodeIndex, writeTerm } from '../../../src/core/api.ts';
+import { addUserRequest, getBrief, getFileContext, getGlossary, getSymbolRefs, getTodo, refreshWiki, untermedCodeNames, updateCodeIndex, writeTerm } from '../../../src/core/api.ts';
 import { codeForTerm, isCodeName, loadGlossary, removeTerm } from '../../../src/core/glossary/glossary.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 import { fixJosa } from '../../../src/web/ui/josa.ts';
@@ -37,6 +37,42 @@ test('이름이 여러 심볼에 맞으면 자리를 모두 돌려주고, 좁힌
   writeTerm(wiki, { code: 'Gone', term: '없음', def: '없는 코드.' });
   const counts = Object.fromEntries((await getGlossary(wiki)).map(i => [i.code, i.count]));
   assert.deepEqual(counts, { 'AuthService.login': 1, Gone: 0, login: 2 }, 'GUI 용어집 표가 코드 없음·흔한 이름을 가린다');
+  // 점검 판정은 서버 한 곳에서: 좁힌 이름은 경고가 아니고, 검토 탭 "용어 경고"는 걸린 것만 받는다
+  const issues = Object.fromEntries((await getGlossary(wiki)).map(i => [i.code, i.issue ?? null]));
+  assert.deepEqual(issues, { 'AuthService.login': null, Gone: 'missing', login: 'ambiguous' });
+  assert.deepEqual((await getTodo(wiki)).terms.map(g => `${g.code}:${g.issue}`), ['Gone:missing', 'login:ambiguous']);
+});
+
+test('같은 뜻으로 묶은 흔한 이름은 경고하지 않고, 곳 수가 늘면 다시 경고한다', async () => {
+  const { root, wiki } = setup();
+  writeFileSync(join(root, 'src', 'login.ts'), 'export function login(): void {}\n');
+  await updateCodeIndex(wiki);
+  assert.equal(writeTerm(wiki, { code: 'login', term: '로그인', def: '들어가기.' }).ambiguous, true);
+  const shared = writeTerm(wiki, { code: 'login', shared: true });
+  assert.equal(shared.ambiguous, false, '묶은 뒤에는 wiki_term도 흔한 이름으로 경고하지 않는다');
+  assert.equal(loadGlossary(wiki.paths.glossary).login!.shared, 2, '묶을 때의 곳 수를 기록한다');
+  assert.equal(loadGlossary(wiki.paths.glossary).login!.term, '로그인', '말·정의는 그대로');
+  const item = () => getGlossary(wiki).find(g => g.code === 'login')!;
+  assert.equal(item().issue, undefined);
+  assert.deepEqual((await getTodo(wiki)).terms.map(g => g.code), []);
+  // 생략한 칸은 지금 값을 둔다: 말만 고쳐도 묶음 표시가 남는다
+  writeTerm(wiki, { code: 'login', def: '들어간다.' });
+  assert.equal(loadGlossary(wiki.paths.glossary).login!.shared, 2);
+  // 같은 이름의 심볼이 하나 더 생기면 새 자리가 다른 뜻일 수 있어 다시 경고한다
+  writeFileSync(join(root, 'src', 'login2.ts'), 'export function login(): void {}\n');
+  await updateCodeIndex(wiki);
+  assert.equal(item().issue, 'ambiguous');
+  assert.deepEqual((await getTodo(wiki)).terms.map(g => `${g.code}:${g.shared}`), ['login:2']);
+  writeTerm(wiki, { code: 'login', shared: true });
+  assert.equal(loadGlossary(wiki.paths.glossary).login!.shared, 3, '다시 묶으면 새 곳 수로 기록한다');
+  writeTerm(wiki, { code: 'login', shared: false });
+  assert.equal(loadGlossary(wiki.paths.glossary).login!.shared, undefined, 'false면 묶음 표시를 뗀다');
+  // 한 곳에만 맞는 이름은 묶을 것이 없다
+  writeTerm(wiki, { code: 'AuthService', term: '인증 서비스', def: '로그인을 맡는다.' });
+  assert.throws(() => writeTerm(wiki, { code: 'AuthService', shared: true }), /sharedSingle/);
+  // 손으로 넣은 틀린 값은 읽을 때 버린다
+  writeFileSync(wiki.paths.glossary, 'Depot:\n  term: 창고\n  def: 쌓는 곳\n  shared: 1\n');
+  assert.equal(loadGlossary(wiki.paths.glossary).Depot!.shared, undefined);
 });
 
 test('틀린 항목은 빼고 읽고, 말·다른 말로 코드 이름을 찾는다', () => {

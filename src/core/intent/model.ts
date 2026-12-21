@@ -115,10 +115,18 @@ export interface IntentDoc {
   milestone: MilestoneInfo | null;
   /** 결정 이후 생긴 영역(디렉터리)에 적용하는지 판단한 기록 (수명 관리 대상만, DEC-084) */
   applicability: Applicability[];
+  /** 사람이 "코드와 무관함"을 확인한 날 (목표·비목표만, CODELESS_TYPES). GUI 버튼만 적는다 */
+  codelessConfirmed: string | null;
   /** 루트 기준 '/' 표기 */
   path: string;
   fileHash: string;
 }
+
+/**
+ * covers: []로 둘 때 사람의 확인을 받는 문서 종류. 목표·비목표는 코드를 걸지 않아도 경고가 없어 AI가 쉽게 비워 두는데,
+ * 그러면 그 코드를 고칠 때 밀어 넣어지지 않는다. 확인 전까지 검토 탭에 남는다
+ */
+export const CODELESS_TYPES: readonly DocType[] = ['goal', 'non-goal'];
 
 /** 검색용 별칭을 쓰는 문서 종류. 승인 없이 AI·사람이 고치는 서술 문서라, 별칭을 더해도 승인 기준점이 흔들리지 않는다 */
 export const ALIAS_TYPES: readonly DocType[] = ['topic', 'reference'];

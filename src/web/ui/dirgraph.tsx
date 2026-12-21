@@ -169,7 +169,7 @@ export function DirGraphView({ graph, labels, hrefOf, nameOf }: { graph: Pick<Di
                 <ul class="plain dep-list">
                   {g.list.map(e => (
                     <li key={g.other(e)}>
-                      <button class="link-button" onClick={() => setPicked(g.other(e))}><code>{name(g.other(e))}</code></button>{' '}
+                      <button type="button" class="ghost-link" onClick={() => setPicked(g.other(e))}><code>{name(g.other(e))}</code></button>{' '}
                       <span class="muted small">{labels.count(e.files, e.links)}</span>
                     </li>
                   ))}

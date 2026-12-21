@@ -9,6 +9,12 @@ covers:
   - structure: src/web/remote.ts
   - test/web/remote.test.ts
   - test/web/fake-ssh.ts
+aliases:
+  - 앱 허브
+  - 프로젝트 허브
+  - 허브 앱
+  - 프로젝트 목록
+  - 런처
 ---
 
 # 앱과 허브

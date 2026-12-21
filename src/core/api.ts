@@ -76,7 +76,7 @@ export { ACCESS_LOG_MAX_BYTES, appendAccessLog, formatAccessLine, readAccessLog,
 import { readAccessLog, type AccessEntry } from './usage/access.ts';
 import { findProject, hubAccessLogFile, isWikiRoot, registerProject } from './registry.ts';
 import { updateDocFile } from './intent/doclog.ts';
-import { ALIAS_TYPES, cleanAliases, coverScope, ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus, type DocType } from './intent/model.ts';
+import { ALIAS_TYPES, cleanAliases, CODELESS_TYPES, coverScope, ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus, type DocType } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
 import { searchCode, searchDocs, searchGlossary, similarTargets, type CodeHit, type DocHit, type TermHit } from './search.ts';
@@ -479,6 +479,8 @@ export interface DocDetail extends DocSummary {
   progress?: MilestoneRow['progress'];
   /** 검색용 별칭. 별칭을 쓰는 종류(주제·자료)만 있고(빈 목록 포함), 화면은 이것이 있을 때 고치는 칸을 보인다 */
   aliases?: string[];
+  /** 코드를 걸지 않은(covers: []) 승인된 목표·비목표만: 사람이 "코드와 무관함"을 확인한 날(아직이면 null) */
+  codeless?: { confirmed: string | null };
 }
 
 function docSummaries(wiki: Wiki): DocSummary[] {
@@ -512,8 +514,8 @@ function symbolDocOf(db: Db, kind: string, key: string): { symbolDoc?: string } 
 /** 문서 상세: 본문, 적어 둔 covers와 그 상태(제안·대체 문서 포함), 위키 관계(부모·자식·링크·대체) */
 export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
   await refreshWiki(wiki);
-  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string; implementation: string | null; file_hash: string; aliases: string | null }>(
-    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers, implementation, file_hash, aliases FROM intent_docs WHERE id = ?',
+  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string; implementation: string | null; file_hash: string; aliases: string | null; codeless: string | null }>(
+    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers, implementation, file_hash, aliases, codeless FROM intent_docs WHERE id = ?',
     id,
   );
   if (!row) throw new DevWikiError('intent.notFound', { id });
@@ -543,7 +545,40 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
     ...(rejection ? { rejection } : {}),
     ...(progress ? { progress } : {}),
     ...(ALIAS_TYPES.includes(row.type as DocType) && { aliases: row.aliases ? (JSON.parse(row.aliases) as string[]) : [] }),
+    ...(isCodeless(row) && { codeless: { confirmed: row.codeless } }),
   };
+}
+
+/** 코드를 걸지 않은 승인된 목표·비목표인가: 이 문서만 "코드와 무관함" 확인을 받는다 */
+const isCodeless = (row: { type: string; status: string; covers: string }) =>
+  row.status === 'accepted' && CODELESS_TYPES.includes(row.type as DocType) && (JSON.parse(row.covers) as unknown[]).length === 0;
+
+/** 코드를 걸지 않았고 사람이 아직 "코드와 무관함"을 확인하지 않은 목표·비목표 */
+function unconfirmedCodeless(wiki: Wiki): DocSummary[] {
+  return wiki.db
+    .all<DocSummary & { covers: string }>(
+      `SELECT id, type, status, title, path, covers FROM intent_docs WHERE codeless IS NULL AND status = 'accepted' AND type IN (${CODELESS_TYPES.map(() => '?').join(', ')}) ORDER BY type, id`,
+      ...CODELESS_TYPES,
+    )
+    .filter(isCodeless)
+    .map(({ covers: _covers, ...d }) => d);
+}
+
+/**
+ * 사람이 코드를 걸지 않은 목표·비목표를 "코드와 무관함"으로 확인한다 (GUI 버튼만 부른다. AI 도구에는 없다).
+ * 확인일은 승인 기준점에 들어가므로, 승인 뒤 바뀐 내용이 확인을 기다리는 문서는 그것부터 처리하게 한다
+ */
+export function confirmCodeless(wiki: Wiki, id: string, now = new Date()): { id: string; confirmed: string } {
+  const row = wiki.db.get<{ type: string; status: string; covers: string; path: string }>('SELECT type, status, covers, path FROM intent_docs WHERE id = ?', id);
+  if (!row) throw new DevWikiError('intent.notFound', { id });
+  if (!isCodeless(row)) throw new DevWikiError('intent.codelessNotApplicable', { id });
+  if (hasApprovalChange(approvalCtx(wiki), id)) throw new DevWikiError('links.pendingEdit', { id });
+  const confirmed = localDate(now);
+  updateDocFile(wiki.paths.root, row.path, { codeless_confirmed: confirmed });
+  syncAfterWrite(wiki, now);
+  rebaseApproval(approvalCtx(wiki), id, now);
+  logUsage(wiki.paths.usageLog, { type: 'approval', action: 'codeless', id }, now);
+  return { id, confirmed };
 }
 
 /**
@@ -617,6 +652,8 @@ export interface Todo {
   warnings: IntentStatus['warnings'];
   /** 기능이 몰린 심볼. 서로 다른 문서 여럿이 직접 건 함수·타입 */
   crowded: IntentStatus['crowded'];
+  /** 점검에 걸린 용어(코드 없음·흔한 이름). 용어집 표의 점검 필터와 같은 판정이다 */
+  terms: GlossaryItem[];
   /** 재확인함과 사람 확인을 기다리는 AI 재확인 기록 (DEC-084) */
   reconfirm: ReconfirmView;
   /** 승인 뒤 제목·본문이 직접 바뀐 문서 (DEC-095) */
@@ -625,6 +662,8 @@ export interface Todo {
   links: LinkProposalView[];
   /** 실행기가 써서 사람이 아직 안 본 설명 (MS-003) */
   explanations: UnreviewedExplanation[];
+  /** 코드를 걸지 않았고(covers: []) 사람이 "코드와 무관함"을 확인하지 않은 목표·비목표 */
+  codeless: DocSummary[];
 }
 
 /** 사람이 처음 보는 화면의 요약 (GUI 홈). AI가 받는 brief와 같은 인덱스·같은 요청 목록을 쓴다 (GOAL-004). */
@@ -735,10 +774,12 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
     milestones: workMilestones(wiki).filter(m => m.status === 'accepted' && m.progress === 'review'),
     warnings: status.warnings,
     crowded: status.crowded,
+    terms: getGlossary(wiki).filter(g => g.issue),
     reconfirm: getReconfirm(wiki),
     edited: approvalChanges(approvalCtx(wiki)),
     links: listLinkProposals(wiki),
     explanations: listUnreviewedExplanations(wiki),
+    codeless: unconfirmedCodeless(wiki),
   };
 }
 
@@ -1911,13 +1952,31 @@ export interface GlossaryItem extends TermEntry {
   /** 맞는 심볼 자리 전체 수 (locations는 앞 5곳만) */
   count: number;
   locations: TermLocation[];
+  /** 점검에 걸린 까닭. missing: 코드를 못 찾음, ambiguous: 구분자 없는 이름이 심볼 여러 곳에 맞음 */
+  issue?: 'missing' | 'ambiguous';
 }
+
+/**
+ * 용어의 점검 결과. 구분자(::·.)로 좁힌 이름은 여러 곳에 맞아도 사람이 고른 범위라 흔한 이름으로 보지 않는다.
+ * 같은 뜻으로 묶은 용어(shared)는 지금 곳 수가 묶을 때보다 늘었을 때만 흔한 이름이다
+ */
+function termIssue(code: string, count: number, shared?: number): GlossaryItem['issue'] {
+  if (count === 0) return 'missing';
+  return count > 1 && !/::|\./.test(code) && !sharedCovers(count, shared) ? 'ambiguous' : undefined;
+}
+
+/** 같은 뜻으로 묶을 때 확인한 곳 수가 지금 곳 수를 덮는지 */
+const sharedCovers = (count: number, shared?: number) => shared !== undefined && count <= shared;
 
 export function getGlossary(wiki: Wiki): GlossaryItem[] {
   const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
   const locs = termLocations(wiki.db, glossary, wiki.config.describe.exclude);
   // count: 맞는 심볼 자리 전체 수. 0이면 코드를 못 찾는 용어, 구분자 없는 이름이 여럿이면 흔한 이름이다
-  return Object.entries(glossary).map(([code, e]) => ({ code, ...e, count: locs.get(code)?.length ?? 0, locations: (locs.get(code) ?? []).slice(0, 5) }));
+  return Object.entries(glossary).map(([code, e]) => {
+    const count = locs.get(code)?.length ?? 0;
+    const issue = termIssue(code, count, e.shared);
+    return { code, ...e, count, locations: (locs.get(code) ?? []).slice(0, 5), ...(issue ? { issue } : {}) };
+  });
 }
 
 export interface TermInput {
@@ -1925,6 +1984,8 @@ export interface TermInput {
   term?: string;
   def?: string;
   aliases?: string[];
+  /** true면 지금 맞는 곳 수를 같은 뜻으로 묶었다고 기록하고(2곳 이상만), false면 묶음 표시를 뗀다. 생략하면 지금 값을 둔다 */
+  shared?: boolean;
   remove?: boolean;
 }
 
@@ -1935,6 +1996,8 @@ export interface TermResult {
   found: boolean;
   removed: boolean;
   locations: TermLocation[];
+  /** 흔한 이름 경고가 필요한지: 여러 곳에 맞고, 같은 뜻으로 묶은 곳 수가 지금 곳 수를 덮지 못한다 */
+  ambiguous: boolean;
 }
 
 /**
@@ -1964,9 +2027,15 @@ export function writeTerms(wiki: Wiki, inputs: readonly TermInput[]): { saved: T
         // aliases는 넘기면 목록 전체를 바꾸고, 빈 배열이면 지운다
         const prev = Object.hasOwn(glossary, code) ? glossary[code] : undefined;
         const aliases = input.aliases !== undefined ? cleanAliases(input.aliases) : (prev?.aliases ?? []);
+        const shared = input.shared === undefined ? prev?.shared : input.shared ? sharedCount(wiki, code) : undefined;
         glossary = input.remove
           ? removeTerm(glossary, code)
-          : setTerm(glossary, code, { term: input.term ?? prev?.term ?? '', def: input.def ?? prev?.def ?? '', ...(aliases.length && { aliases }) });
+          : setTerm(glossary, code, {
+              term: input.term ?? prev?.term ?? '',
+              def: input.def ?? prev?.def ?? '',
+              ...(aliases.length && { aliases }),
+              ...(shared !== undefined && { shared }),
+            });
         applied.push({ ...input, code });
       } catch (e) {
         if (!(e instanceof DevWikiError)) throw e;
@@ -1985,9 +2054,17 @@ export function writeTerms(wiki: Wiki, inputs: readonly TermInput[]): { saved: T
     // 같은 호출 안에서 나중 항목이 지웠으면 지운 것으로 본다
     const removed = !!i.remove || !Object.hasOwn(next, i.code);
     const locations = removed ? [] : (locs.get(i.code) ?? []);
-    return { code: i.code, term: removed ? '' : next[i.code]!.term, found: removed || locations.length > 0 || exists(i.code), removed, locations };
+    const ambiguous = !removed && locations.length > 1 && !sharedCovers(locations.length, next[i.code]!.shared);
+    return { code: i.code, term: removed ? '' : next[i.code]!.term, found: removed || locations.length > 0 || exists(i.code), removed, locations, ambiguous };
   });
   return { saved, failed };
+}
+
+/** 같은 뜻으로 묶을 곳 수: 지금 그 이름이 맞는 심볼 자리 수. 한 곳 이하면 묶을 것이 없어 거절한다 */
+function sharedCount(wiki: Wiki, code: string): number {
+  const n = termLocations(wiki.db, { [code]: { term: '', def: '' } }, wiki.config.describe.exclude).get(code)?.length ?? 0;
+  if (n < 2) throw new DevWikiError('glossary.sharedSingle', { code, n });
+  return n;
 }
 
 /** 용어의 다른 말(검색 별칭)만 바꾼다 (GUI). 말과 정의는 그대로 두고, 비면 필드를 지운다 */

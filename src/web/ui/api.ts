@@ -189,6 +189,8 @@ export interface DocDetail extends DocSummary {
   progress?: WorkMilestone['progress'];
   /** 검색용 별칭. 별칭을 쓰는 종류(주제·자료)만 있다 */
   aliases?: string[];
+  /** 코드를 걸지 않은 승인된 목표·비목표만: 사람이 "코드와 무관함"을 확인한 날 */
+  codeless?: { confirmed: string | null };
 }
 
 export interface DocBrief {
@@ -438,6 +440,8 @@ export interface Todo {
   warnings: { path: string; message: string }[];
   crowded: { target: string; docs: string[] }[];
   crowdedMin: number;
+  /** 점검에 걸린 용어(코드 없음·흔한 이름) */
+  terms: GlossaryItem[];
   reconfirm: ReconfirmView;
   /** 승인 뒤 제목·본문·covers가 직접 바뀐 문서. before가 null이면 승인 때 본문을 인덱스에서 잃었다 */
   edited: {
@@ -452,6 +456,7 @@ export interface Todo {
   links: LinkProposalView[];
   /** 실행기가 써서 사람이 아직 안 본 설명 */
   explanations: UnreviewedExplanation[];
+  codeless: DocSummary[];
 }
 
 /** 실행기가 쓴 설명 하나 (서버 UnreviewedExplanation). key는 "파일#심볼" */
@@ -522,6 +527,7 @@ export interface ApprovedContent {
   title: string;
   body: string;
   covers?: string[];
+  codeless?: string | null;
 }
 
 export interface LinkProposalView {
@@ -649,6 +655,10 @@ export interface GlossaryItem {
   /** 맞는 심볼 자리 전체 수 (locations는 앞 5곳만) */
   count: number;
   locations: { path: string; symbol: string; line: number }[];
+  /** 점검에 걸린 까닭: missing(코드 없음), ambiguous(흔한 이름) */
+  issue?: 'missing' | 'ambiguous';
+  /** 같은 뜻으로 묶을 때 확인한 곳 수 */
+  shared?: number;
 }
 
 export interface CallResult {

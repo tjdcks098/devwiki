@@ -195,6 +195,11 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE intent_docs ADD COLUMN aliases TEXT;
   DELETE FROM meta WHERE key = 'intent_cache';
   `,
+  // v11 (2026-12-21): 목표·비목표의 "코드와 무관함" 사람 확인일 (codeless_confirmed). 검토 탭과 승인 기준점이 읽는다.
+  `
+  ALTER TABLE intent_docs ADD COLUMN codeless TEXT;
+  DELETE FROM meta WHERE key = 'intent_cache';
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

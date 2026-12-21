@@ -11,8 +11,9 @@ import { DevWikiError } from './errors.ts';
 /**
  * 문서에서 인덱스를 만드는 규칙(문서 링크·본문 코드 링크 추출, 연결 종류 등)이 바뀌면 올린다.
  * 문서 지문에 섞여 있어, 파일이 그대로여도 새 규칙으로 다시 만든다 (코드 쪽 EXTRACTOR_VERSION과 같은 역할, DEC-011).
+ * 위키 파일에 옛 판이 모르는 칸이 생겨도 올린다: 옛 판이 그 파일을 쓰면서 칸을 지우지 않게 한다(10: 용어집 shared).
  */
-export const INTENT_RULES_VERSION = 9;
+export const INTENT_RULES_VERSION = 10;
 
 /** 이 프로세스의 판 묶음. 하나라도 위키에 적힌 값보다 낮으면 옛 판이다 */
 export const FORMAT = { intent_rules: INTENT_RULES_VERSION, extractor: EXTRACTOR_VERSION, schema: SCHEMA_VERSION } as const;

@@ -2,7 +2,7 @@ import { Document, parseDocument } from 'yaml';
 import { sha1 } from '../code/extract.ts';
 import type { MessageKey, MessageParams } from '../i18n/index.ts';
 import {
-  ALIAS_TYPES,
+  ALIAS_TYPES, CODELESS_TYPES,
   cleanAliases,
   DOC_STATUSES,
   DOC_TYPES,
@@ -149,6 +149,12 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
     }
   }
 
+  let codelessConfirmed: string | null = null;
+  if (fm['codeless_confirmed'] !== undefined) {
+    if (!CODELESS_TYPES.includes(docType)) warn('intent.warn.notForType', { field: 'codeless_confirmed', type: CODELESS_TYPES.join(', ') });
+    else codelessConfirmed = date('codeless_confirmed');
+  }
+
   let milestone: MilestoneInfo | null = null;
   if (docType === 'milestone') {
     const orderRaw = fm['order'];
@@ -183,6 +189,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
       implementation,
       milestone,
       applicability,
+      codelessConfirmed,
       path,
       fileHash: sha1(text),
     },

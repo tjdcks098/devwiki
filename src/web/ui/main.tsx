@@ -1531,6 +1531,13 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
         <p class="muted small">{t('gui.page.missingRefs', { targets: missingRefs.map(r => r.target).join(', ') })}</p>
       )}
       <Section id="sec-links" title={t('gui.doc.links')} count={data.links.length}>
+        {data.codeless && (
+          <div class={`notice${data.codeless.confirmed ? '' : ' warn'}`}>
+            {data.codeless.confirmed
+              ? t('gui.codeless.confirmed', { date: data.codeless.confirmed })
+              : <>{t('gui.codeless.pending')} <CodelessButton id={data.id} done={reload} /></>}
+          </div>
+        )}
         {data.links.length === 0 ? <p class="muted">{t('gui.doc.noLinks')}</p> : (
           <ul class="plain">
             {data.links.map(l => (
@@ -1609,7 +1616,7 @@ function LinkedCode({ path, symbol, docId }: { path: string; symbol: string | nu
             </li>
           ))}
           {!all && data.symbols.length > shown.length && (
-            <li><button class="link-button small" onClick={() => setAll(true)}>{t('gui.doc.moreSymbols', { count: data.symbols.length - shown.length })}</button></li>
+            <li><button type="button" class="ghost-link" onClick={() => setAll(true)}>{t('gui.doc.moreSymbols', { count: data.symbols.length - shown.length })}</button></li>
           )}
         </ul>
       )}
@@ -1771,7 +1778,7 @@ function WorkingDocs({ docs }: { docs: WorkingChanges['files'][number]['docs'] }
   return (
     <div class="working-docs">
       {shown.map(d => <span key={d.id} class="working-doc"><DocLink doc={d} />{d.state !== 'ok' && <> <Badge kind="link" value={d.state} /></>}</span>)}
-      {!all && sorted.length > shown.length && <button class="link-button small" onClick={() => setAll(true)}>+{sorted.length - shown.length}</button>}
+      {!all && sorted.length > shown.length && <button type="button" class="ghost-link" onClick={() => setAll(true)}>+{sorted.length - shown.length}</button>}
     </div>
   );
 }
@@ -1856,7 +1863,7 @@ function SymbolSummary({ data, path, current }: { data: SymbolChanges; path: str
                 {current && k !== 'removed' ? <a href={codeHref(path, s.name)}><code>{s.name}</code></a> : <code>{s.name}</code>}
               </span>
             ))}
-            {!all && data[k].length > list.length && <button class="link-button small" onClick={() => setAll(true)}>+{data[k].length - list.length}</button>}
+            {!all && data[k].length > list.length && <button type="button" class="ghost-link" onClick={() => setAll(true)}>+{data[k].length - list.length}</button>}
           </div>
         );
       })}
@@ -2183,11 +2190,11 @@ function AliasEditor({ label, aliases, save, suggest }: { label: string; aliases
     return (
       <span class="aliases small" onClick={stop}>
         {aliases.length ? <><span class="muted">{label}:</span> {aliases.join(', ')} </> : null}
-        <button class="link" title={t('gui.aliases.hint')} disabled={busy} onClick={edit}>{aliases.length ? t('gui.aliases.edit') : `+ ${label}`}</button>
+        <button type="button" class="ghost-link" title={t('gui.aliases.hint')} disabled={busy} onClick={edit}>{aliases.length ? t('gui.aliases.edit') : `+ ${label}`}</button>
         {suggest && llmOn && (
           <>
             {' '}
-            <button class="link" title={t('gui.aliases.suggestHint')} disabled={busy} onClick={ask}>{busy ? t('gui.aliases.suggesting') : t('gui.aliases.suggest')}</button>
+            <button type="button" class="ghost-link" title={t('gui.aliases.suggestHint')} disabled={busy} onClick={ask}>{busy ? t('gui.aliases.suggesting') : t('gui.aliases.suggest')}</button>
           </>
         )}
         {error && <span class="error"> {error}</span>}
@@ -2235,7 +2242,33 @@ function AliasEditor({ label, aliases, save, suggest }: { label: string; aliases
 }
 
 /** 구분자(::, .)가 없는 코드 이름: 이름이 같은 심볼 모두에 맞는다 (DEC-086) */
-const bareCodeName = (code: string) => !/::|\./.test(code);
+/** 용어 점검 태그: 용어집 표와 검토 탭 "용어 경고"가 같이 쓴다 */
+function TermIssueTag({ g }: { g: GlossaryItem }) {
+  if (g.issue === 'missing') return <Tag tone="danger" title={t('gui.glossary.missingHint')}>{t('gui.glossary.missing')}</Tag>;
+  if (g.issue === 'ambiguous') {
+    const hint = g.shared ? t('gui.glossary.sharedGrew', { from: g.shared, n: g.count }) : t('gui.glossary.ambiguousHint');
+    return <Tag tone="warn" title={hint}>{t('gui.glossary.ambiguous', { n: g.count })}</Tag>;
+  }
+  if (g.shared && g.count > 1) return <Tag tone="muted" title={t('gui.glossary.sharedHint')}>{t('gui.glossary.shared', { n: g.count })}</Tag>;
+  return null;
+}
+
+/** 검토 탭 "용어 경고"의 흔한 이름을 같은 뜻으로 묶는다 (wiki_term의 shared와 같은 쓰기) */
+function ShareTermButton({ g, done }: { g: GlossaryItem; done: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const share = () => {
+    setBusy(true);
+    setError(undefined);
+    post('glossary/shared', { code: g.code, shared: true }).then(done, (e: Error) => (setBusy(false), setError(e.message)));
+  };
+  return (
+    <>
+      <button type="button" class="small" title={t('gui.todo.termsShareHint', { n: g.count })} disabled={busy} onClick={share}>{t('gui.todo.termsShare')}</button>
+      {error && <span class="error small"> {error}</span>}
+    </>
+  );
+}
 
 /**
  * 용어집 표: 말·정의는 AI가 wiki_term으로만 고치고, 사람은 검색에 걸릴 다른 말만 여기서 고친다 (DEC-086, REQ-114).
@@ -2246,12 +2279,10 @@ function GlossaryTable() {
   const [query, setQuery] = useViewState('glossary.query', '');
   const [problem, setProblem] = useViewState('glossary.problem', 'all');
   if (!data) return <Loading error={error} retry={reload} />;
-  const missing = (g: GlossaryItem) => g.count === 0;
-  const ambiguous = (g: GlossaryItem) => g.count > 1 && bareCodeName(g.code);
   const shown = data.filter(
     g =>
       matches(query, g.term, g.code, g.def, ...(g.aliases ?? [])) &&
-      (problem === 'all' || (problem === 'missing' ? missing(g) : ambiguous(g))),
+      (problem === 'all' || g.issue === problem),
   );
   const columns: Column<GlossaryItem>[] = [
     {
@@ -2277,11 +2308,8 @@ function GlossaryTable() {
     {
       key: 'where',
       label: t('gui.glossary.where'),
-      cell: g =>
-        missing(g) ? <Tag tone="danger" title={t('gui.glossary.missingHint')}>{t('gui.glossary.missing')}</Tag>
-        : ambiguous(g) ? <Tag tone="warn" title={t('gui.glossary.ambiguousHint')}>{t('gui.glossary.ambiguous', { n: g.count })}</Tag>
-        : <code class="small">{g.locations[0]!.path}</code>,
-      sort: g => (missing(g) ? -1 : g.count),
+      cell: g => (g.issue || (g.shared && g.count > 1) ? <TermIssueTag g={g} /> : <code class="small">{g.locations[0]!.path}</code>),
+      sort: g => (g.issue === 'missing' ? -1 : g.count),
     },
   ];
   return (
@@ -3548,7 +3576,7 @@ function CodeActivityView({ id }: { id: string }) {
                       </span>
                     );
                   })}
-                  {files.length < c.files.length && <button class="link-button small" onClick={() => setWide(s => new Set([...s, c.hash]))}>+{c.files.length - files.length}</button>}
+                  {files.length < c.files.length && <button type="button" class="ghost-link" onClick={() => setWide(s => new Set([...s, c.hash]))}>+{c.files.length - files.length}</button>}
                 </div>
                 {open?.startsWith(`${c.hash}|`) && <PatchView path={open.slice(c.hash.length + 1)} commit={c.hash} at={open.slice(c.hash.length + 1)} />}
               </li>
@@ -3854,6 +3882,8 @@ function TodoPage({ focus }: { focus: string | null }) {
     open: data.open.length,
     warnings: data.warnings.length,
     crowded: data.crowded.length,
+    terms: data.terms.length,
+    codeless: data.codeless.length,
   };
   const nothing = Object.values(counts).every(n => n === 0);
   return (
@@ -3983,8 +4013,48 @@ function TodoPage({ focus }: { focus: string | null }) {
           </ul>
         </Section>
       )}
+      {counts.terms > 0 && (
+        <Section id="todo-terms" title={t('gui.todo.terms')} count={counts.terms}>
+          <p class="muted small">{t('gui.todo.termsHint')}</p>
+          <ul class="plain">
+            {data.terms.map(g => (
+              <li key={g.code}>
+                <code>{g.code}</code> <span class="muted small">{g.term}</span> <TermIssueTag g={g} />
+                {g.issue === 'ambiguous' && <> <ShareTermButton g={g} done={reload} /></>}
+                {g.locations.length > 0 && (
+                  <div class="small">
+                    {g.locations.map(l => (
+                      <span key={`${l.path}#${l.symbol}`}>
+                        <a class="code-link" href={codeHref(l.path, l.symbol)}><code>{l.path}#{l.symbol}</code></a>{' '}
+                      </span>
+                    ))}
+                    {g.count > g.locations.length && <span class="muted">{t('gui.todo.termsMore', { n: g.count - g.locations.length })}</span>}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {counts.codeless > 0 && (
+        <Section id="todo-codeless" title={t('gui.todo.codeless')} count={counts.codeless}>
+          <p class="muted small">{t('gui.todo.codelessHint')}</p>
+          <ul class="plain">
+            {data.codeless.map(d => (
+              <li key={d.id}>
+                <DocLink doc={d} /> <CodelessButton id={d.id} done={reload} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
     </>
   );
+}
+
+/** 코드를 걸지 않은 목표·비목표를 사람이 "코드와 무관함"으로 확인한다. 검토 탭과 문서 페이지에 같이 둔다 (DEC-105) */
+function CodelessButton({ id, done }: { id: string; done: () => void }) {
+  return <ActionButton label={t('gui.codeless.confirm')} run={() => post(`docs/${enc(id)}/codeless`, {})} done={done} />;
 }
 
 /** 승인 뒤 직접 바뀐 문서 (DEC-095): 승인 때와의 diff를 보고 받아들이거나 되돌린다 */
@@ -3994,9 +4064,12 @@ function ApprovalEdits({ items, done }: { items: Todo['edited']; done: () => voi
       {items.map(c => {
         // 제목·covers는 frontmatter에 있어 본문 diff에 안 보이므로, 바뀌었을 때만 첫 줄들로 보인다
         const coversChanged = !!c.before?.covers && c.before.covers.join('\n') !== (c.after.covers ?? []).join('\n');
+        // "코드와 무관함" 확인일도 사람만 적는 칸이라, 바뀌었으면 보인다 (칸을 넣기 전의 기준점은 확인일이 없었다)
+        const codelessChanged = !!c.before && (c.before.codeless ?? null) !== (c.after.codeless ?? null);
         const text = (x: ApprovedContent) =>
           (c.before && c.before.title !== c.after.title ? `title: ${x.title}\n\n` : '') +
           (coversChanged ? `covers:\n${(x.covers ?? []).map(k => `- ${k}`).join('\n')}\n\n` : '') +
+          (codelessChanged ? `codeless_confirmed: ${x.codeless ?? ''}\n\n` : '') +
           x.body;
         return (
           <li key={c.docId}>

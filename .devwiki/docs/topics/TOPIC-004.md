@@ -7,6 +7,12 @@ parent: TOPIC-001
 created_at: 2026-12-18
 covers:
   - test/core/wiki/feedback.test.ts
+aliases:
+  - 연결 상태
+  - 스테일
+  - stale 판정
+  - 코드 연결
+  - covers
 ---
 
 # 연결과 stale

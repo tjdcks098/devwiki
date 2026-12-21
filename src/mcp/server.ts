@@ -289,6 +289,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         term: z.string().optional().describe(t('mcp.arg.term')),
         def: z.string().optional().describe(t('mcp.arg.termDef')),
         aliases: z.array(z.string()).optional().describe(t('mcp.arg.termAliases')),
+        shared: z.boolean().optional().describe(t('mcp.arg.termShared')),
         remove: z.boolean().optional().describe(t('mcp.arg.termRemove')),
       }),
     },
@@ -299,12 +300,13 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           ...(input.term !== undefined && { term: input.term }),
           ...(input.def !== undefined && { def: input.def }),
           ...(input.aliases !== undefined && { aliases: input.aliases }),
+          ...(input.shared !== undefined && { shared: input.shared }),
           ...(input.remove !== undefined && { remove: input.remove }),
         });
         if (r.removed) return t('mcp.termRemoved', { code: r.code });
         const warn = !r.found
           ? [t('mcp.termNoCode', { code: r.code })]
-          : r.locations.length > 1
+          : r.ambiguous
             ? [t('mcp.termAmbiguous', { code: r.code, n: r.locations.length, items: r.locations.slice(0, 5).map(l => `- ${l.path}#${l.symbol}`).join('\n') })]
             : [];
         return [t('mcp.termSet', { code: r.code, term: r.term }), ...warn].join('\n');
@@ -316,6 +318,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     term: z.string().optional().describe(t('mcp.arg.term')),
     def: z.string().optional().describe(t('mcp.arg.termDef')),
     aliases: z.array(z.string()).optional().describe(t('mcp.arg.termAliases')),
+    shared: z.boolean().optional().describe(t('mcp.arg.termShared')),
     remove: z.boolean().optional().describe(t('mcp.arg.termRemove')),
   });
   server.registerTool(
@@ -332,11 +335,12 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           ...(i.term !== undefined && { term: i.term }),
           ...(i.def !== undefined && { def: i.def }),
           ...(i.aliases !== undefined && { aliases: i.aliases }),
+          ...(i.shared !== undefined && { shared: i.shared }),
           ...(i.remove !== undefined && { remove: i.remove }),
         })));
         const removed = r.saved.filter(x => x.removed).length;
         const noCode = r.saved.filter(x => !x.found).map(x => `\`${x.code}\``);
-        const ambiguous = r.saved.filter(x => x.locations.length > 1).map(x => `\`${x.code}\`(${x.locations.length})`);
+        const ambiguous = r.saved.filter(x => x.ambiguous).map(x => `\`${x.code}\`(${x.locations.length})`);
         return [
           t('mcp.termsSaved', { saved: r.saved.length - removed, removed }),
           ...(noCode.length ? [t('mcp.termsNoCode', { codes: noCode.join(', ') })] : []),

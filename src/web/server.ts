@@ -95,9 +95,11 @@ import {
   searchGlossaryTerms,
   searchIntentDocs,
   setDocAliases,
+  confirmCodeless,
   setTermAliases,
   suggestAliases,
   refreshWiki,
+  writeTerm,
   resolveStaleLinks,
   watchWiki,
   type RefreshResult,
@@ -363,7 +365,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui');
     if (resource === 'docs' && id && action === 'aliases') return setDocAliases(wiki, id, stringList(body['aliases']), new Date());
+    if (resource === 'docs' && id && action === 'codeless') return confirmCodeless(wiki, id, new Date());
     if (resource === 'glossary' && id === 'aliases' && !action) return setTermAliases(wiki, str(body['code']) ?? '', stringList(body['aliases']));
+    if (resource === 'glossary' && id === 'shared' && !action) return writeTerm(wiki, { code: str(body['code']) ?? '', shared: body['shared'] === true });
     if (resource === 'aliases' && id === 'suggest' && !action) return suggestAliases(wiki, str(body['target']) ?? '');
     if (resource === 'docs' && id && action === 'reject') {
       rejectIntentDoc(wiki, id, str(body['reason']) ?? '', new Date(), 'gui');

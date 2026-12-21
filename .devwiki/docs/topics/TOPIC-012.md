@@ -5,6 +5,12 @@ status: accepted
 title: 커밋 전 변경 검토
 parent: TOPIC-008
 created_at: 2026-12-18
+aliases:
+  - 커밋 전 변경
+  - 변경 검토
+  - 작업 중 변경 검토
+  - 미커밋 변경 검토
+  - 최근 변경 화면
 ---
 
 # 커밋 전 변경 검토

@@ -5,6 +5,12 @@ status: accepted
 title: 탐색과 목록
 parent: TOPIC-008
 created_at: 2026-12-18
+aliases:
+  - 탐색
+  - 목록 동작
+  - 뒤로 가기
+  - 단축키
+  - 검색창
 ---
 
 # 탐색과 목록

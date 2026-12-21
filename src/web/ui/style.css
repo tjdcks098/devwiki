@@ -89,7 +89,7 @@ nav .brand .brand-release { color: var(--accent); }
 .hub-item .hub-remove:hover:not(:disabled) { color: var(--danger); }
 .hub-note { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); }
 .hub-ok { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.hub-note .link { background: none; border: 0; padding: 0 4px; color: var(--muted); }
+.hub-note .hub-note-close { padding: 0 8px; color: var(--muted); }
 .hub .settings section { margin-top: 16px; }
 .modal-backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 45%); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .modal { max-width: 520px; width: calc(100% - 32px); max-height: calc(100vh - 64px); overflow: auto; }
@@ -148,9 +148,7 @@ code.code-ext { color: var(--muted); background: none; border: 1px dashed var(--
 .muted { color: var(--muted); }
 .small { font-size: 0.875rem; }
 .error { color: var(--danger); }
-/* 검색 별칭 (AliasEditor): 링크처럼 보이는 작은 고치기 버튼, 펼치면 한 줄 입력 */
-.aliases .link { background: none; border: 0; padding: 0 2px; color: var(--accent); font-size: inherit; }
-.aliases .link:hover { text-decoration: underline; }
+/* 검색 별칭 (AliasEditor): 작은 고치기 버튼, 펼치면 한 줄 입력 */
 .alias-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
 .alias-edit input { flex: 1 1 16rem; min-width: 0; }
 .alias-edit .muted, .alias-edit .error { flex-basis: 100%; }
@@ -724,7 +722,6 @@ ul.plain.dep-list > li { padding: 1px 0; border: none; overflow-wrap: anywhere; 
 .linked-code { margin: 8px 0 4px; padding: 10px 12px; border-left: 3px solid var(--border); background: var(--code-bg); border-radius: 0 6px 6px 0; }
 ul.plain.linked-symbols > li { padding: 2px 0; border: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .linked-code .source { max-height: 50vh; }
-.link-button { background: none; border: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
 .dir-deps { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .dir-deps h3 { font-size: 0.9rem; margin: 8px 0 4px; display: flex; gap: 6px; align-items: center; }
 

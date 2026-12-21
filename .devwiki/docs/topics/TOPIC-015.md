@@ -5,6 +5,12 @@ status: accepted
 title: 관계 그래프
 parent: TOPIC-008
 created_at: 2026-12-18
+aliases:
+  - 관계도
+  - 구조 탭
+  - 문서 관계 그래프
+  - 디렉터리 의존 그래프
+  - 그래프
 ---
 
 # 관계 그래프

@@ -5,6 +5,12 @@ status: accepted
 title: AI에게 밀어 넣기 (push)
 parent: TOPIC-001
 created_at: 2026-12-18
+aliases:
+  - 푸시
+  - AI push
+  - 밀어 넣기
+  - hook 주입
+  - 브리프 주입
 ---
 
 # AI에게 밀어 넣기 (push)

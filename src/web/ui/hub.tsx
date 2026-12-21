@@ -149,7 +149,7 @@ function ProjectsPage() {
       {note && (
         <p class={note.ok ? 'hub-note hub-ok' : 'hub-note hub-error'}>
           {note.text}{' '}
-          <button class="link" aria-label={t('hub.cancel')} onClick={() => setNote(null)}>
+          <button type="button" class="hub-note-close" aria-label={t('hub.cancel')} onClick={() => setNote(null)}>
             ×
           </button>
         </p>

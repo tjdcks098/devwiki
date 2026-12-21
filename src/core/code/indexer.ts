@@ -110,6 +110,22 @@ interface ChangedFile {
   imports: string[];
 }
 
+/** 파일 하나를 살펴본 결과. 파싱할 내용이 있는 파일만 content를 싣는다 */
+type Examined =
+  | { kind: 'gone' }
+  | { kind: 'same' }
+  | { kind: 'unreadable' }
+  | { kind: 'touched'; size: number; mtimeMs: number; text: boolean }
+  | { kind: 'changed'; file: ChangedFile }
+  | { kind: 'content'; stat: Stats; hash: string; text: boolean; content: Buffer };
+
+interface PendingWrites {
+  removed: readonly string[];
+  dropped: readonly string[];
+  touched: readonly { path: string; size: number; mtimeMs: number; text: boolean }[];
+  changed: readonly ChangedFile[];
+}
+
 /**
  * 1단계(쓰기 잠금 없음): 파일 읽기·해시·파싱. 2단계: 짧은 트랜잭션으로 한 번에 쓴다.
  * hook이 편집 직후 같은 인덱스를 갱신할 수 있어, 쓰기 잠금을 파싱 시간 동안 잡지 않기 위해서다.
@@ -135,7 +151,7 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
 
   const changed: ChangedFile[] = [];
   const unreadable: string[] = [];
-  const touched: { path: string; size: number; mtimeMs: number; text: boolean }[] = [];
+  const touched: PendingWrites['touched'][number][] = [];
   let parsers: Parsers | undefined;
   const realDirs = new Map<string, string>();
   const yieldMs = options.yieldMs ?? INDEX_YIELD_MS;
@@ -146,97 +162,25 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
       await new Promise(r => setImmediate(r));
       lastYield = performance.now();
     }
-    // 링크(중간 디렉터리의 junction 포함)를 따라 저장소 밖으로 나가는 파일, 목록을 만든 뒤 지워진 파일,
-    // 서브모듈처럼 목록에 섞여 온 디렉터리는 없는 파일처럼 다룬다
-    const statOf = (pre?: Stats) => {
-      try {
-        const s = statInside(root, path, realDirs, pre);
-        return s?.isFile() ? s : null;
-      } catch {
-        return null;
-      }
-    };
-    let stat = statOf(lstatted?.get(path));
-    if (!stat) {
-      if (existing.has(path)) removed.push(path);
-      continue;
-    }
     const prev = existing.get(path);
     const parseLang = parseLangOf(path);
-    // 언어 지원이 새로 생긴 파일(전에 파싱하지 않고 기록한 파일)도 내용이 같아도 파싱한다
-    const forced = parseLang !== undefined && (reparseAll || prev?.parse_status === 'unsupported');
-    // 크기와 수정 시각이 같으면 내용을 읽지 않는다. 글자 파일 여부를 아직 모르면(v7 이전 행) 한 번 읽어 채운다.
-    if (!forced && prev && prev.text !== null && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) continue;
-    // 미리 잰 stat은 git 목록을 기다리는 동안 낡았을 수 있다. 내용을 읽을 파일만 다시 재어, 그새 지워졌거나
-    // 저장소 밖을 가리키는 링크로 바뀐 파일을 읽지 않는다 (건너뛴 파일의 변경은 다음 확인이 잡는다)
-    if (lstatted?.has(path)) {
-      stat = statOf();
-      if (!stat) {
-        if (existing.has(path)) removed.push(path);
-        continue;
-      }
-    }
-    if (stat.size > INDEX_MAX_BYTES) {
-      const hash = `size:${stat.size}:${stat.mtimeMs}`;
-      // 파싱하지 않으므로 추출 규칙이 바뀌어도 다시 쓸 것이 없다
-      if (prev?.hash === hash) continue;
-      changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text: false, lang: langOf(path), parseStatus: 'unsupported', symbols: [], imports: [] });
-      continue;
-    }
-    let content: Buffer;
-    try {
-      content = readFileSync(join(root, path));
-    } catch (err) {
-      // stat과 읽기 사이에 지워진 파일은 지운 것으로 처리한다
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        if (existing.has(path)) removed.push(path);
-        continue;
-      }
-      // 잠긴 파일 하나 때문에 전체 갱신이 실패하지 않게 건너뛴다. 기존 기록은 지우지 않는다
+    const r = examineFile(root, path, prev, mustReparse(parseLang, prev, reparseAll), realDirs, lstatted);
+    if (r.kind === 'gone') {
+      if (prev) removed.push(path);
+    } else if (r.kind === 'unreadable') {
       unreadable.push(path);
-      continue;
+    } else if (r.kind === 'touched') {
+      touched.push({ path, size: r.size, mtimeMs: r.mtimeMs, text: r.text });
+    } else if (r.kind === 'changed') {
+      changed.push(r.file);
+    } else if (r.kind === 'content') {
+      if (parseLang) parsers ??= await loadParsers();
+      const parsed = parseLang && parsers ? parseFile(parsers, parseLang, r.content) : { symbols: [], imports: [], parseStatus: 'unsupported' as const };
+      changed.push({ path, hash: r.hash, size: r.stat.size, mtimeMs: r.stat.mtimeMs, text: r.text, lang: langOf(path), ...parsed });
     }
-    const hash = sha1(content);
-    const text = !isBinaryContent(content);
-    if (!forced && prev && prev.hash === hash) {
-      touched.push({ path, size: stat.size, mtimeMs: stat.mtimeMs, text });
-      continue;
-    }
-    let symbols: ExtractedSymbol[] = [];
-    let imports: string[] = [];
-    let parseStatus: ChangedFile['parseStatus'] = 'unsupported';
-    if (parseLang) {
-      parsers ??= await loadParsers();
-      const tree = parsers.parse(parseLang, content.toString('utf8').replace(/^﻿/, ''));
-      try {
-        symbols = extractSymbols(tree.rootNode, parseLang);
-        // 의존 그래프·쓰인 곳이 누를 때마다 저장소 전체를 파싱하지 않게, 이미 만든 트리에서 import 대상도 담는다 (DEC-098)
-        const deps = languageById(parseLang)?.parse?.deps;
-        if (deps) imports = [...new Set(deps.imports(tree.rootNode).map(r => r.spec))];
-        parseStatus = tree.rootNode.hasError ? 'partial' : 'ok';
-      } finally {
-        // WASM 메모리는 GC가 회수하지 않는다.
-        tree.delete();
-      }
-    }
-    changed.push({ path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text, lang: langOf(path), parseStatus, symbols, imports });
   }
 
-  db.transaction(() => {
-    for (const path of [...removed, ...dropped]) db.run('DELETE FROM files WHERE path = ?', path);
-    for (const t of touched) db.run('UPDATE files SET size = ?, mtime_ms = ?, text = ? WHERE path = ?', t.size, t.mtimeMs, t.text ? 1 : 0, t.path);
-    for (const f of changed) writeFile(db, f, now);
-    for (const f of changed) for (const dir of ancestors(f.path)) db.run('INSERT OR IGNORE INTO dirs (path, first_seen) VALUES (?, ?)', dir, now);
-    if (full) pruneDirs(db);
-    // 새 영역 판정의 기준: 첫 색인(도입·색인 재생성) 때 있던 디렉터리는 옛 영역이다 (DEC-084)
-    if (changed.length) db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('dirs_baseline', ?)", now);
-    db.run("INSERT INTO meta (key, value) VALUES ('last_update', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
-    db.run("INSERT INTO meta (key, value) VALUES ('index_exclude', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(ctx.exclude));
-    if (full) {
-      db.run("INSERT INTO meta (key, value) VALUES ('last_full_scan', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
-      db.run("INSERT INTO meta (key, value) VALUES ('extractor_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(EXTRACTOR_VERSION));
-    }
-  });
+  writeIndex(ctx, { removed, dropped, touched, changed }, full, now);
 
   // 패키지(워크스페이스 멤버)와 tsconfig 별칭: manifest가 바뀌었을 때만 다시 읽어 meta에 담는다. import 해석이 쓴다
   let manifestErrors: UpdateSummary['manifestErrors'] = [];
@@ -259,6 +203,98 @@ export async function updateIndex(ctx: IndexContext, options: UpdateOptions = {}
     symbols: db.get<{ n: number }>('SELECT count(*) AS n FROM symbols')?.n ?? 0,
     durationMs: Math.round(performance.now() - started),
   };
+}
+
+/** 파싱할 수 있는 파일이 내용이 같아도 다시 파싱해야 하는지: 추출 규칙이 바뀌었거나, 언어 지원이 새로 생긴 파일(전에 파싱하지 않고 기록한 파일) */
+function mustReparse(parseLang: string | undefined, prev: FileRow | undefined, reparseAll: boolean): boolean {
+  return parseLang !== undefined && (reparseAll || prev?.parse_status === 'unsupported');
+}
+
+/**
+ * 지금 디스크의 stat. 링크(중간 디렉터리의 junction 포함)를 따라 저장소 밖으로 나가는 파일, 목록을 만든 뒤 지워진 파일,
+ * 서브모듈처럼 목록에 섞여 온 디렉터리는 없는 파일처럼 null이다. realDirs는 이번 갱신 동안 기억하는 폴더의 실제 경로다
+ */
+function currentStat(root: string, path: string, realDirs: Map<string, string>, pre?: Stats): Stats | null {
+  try {
+    const s = statInside(root, path, realDirs, pre);
+    return s?.isFile() ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 파일 하나를 재고, 필요하면 읽어 해시한다. 파싱은 하지 않는다 */
+function examineFile(
+  root: string,
+  path: string,
+  prev: FileRow | undefined,
+  forced: boolean,
+  realDirs: Map<string, string>,
+  lstatted: Map<string, Stats> | undefined,
+): Examined {
+  let stat = currentStat(root, path, realDirs, lstatted?.get(path));
+  if (!stat) return { kind: 'gone' };
+  // 크기와 수정 시각이 같으면 내용을 읽지 않는다. 글자 파일 여부를 아직 모르면(v7 이전 행) 한 번 읽어 채운다.
+  if (!forced && prev && prev.text !== null && prev.size === stat.size && prev.mtime_ms === stat.mtimeMs) return { kind: 'same' };
+  // 미리 잰 stat은 git 목록을 기다리는 동안 낡았을 수 있다. 내용을 읽을 파일만 다시 재어, 그새 지워졌거나
+  // 저장소 밖을 가리키는 링크로 바뀐 파일을 읽지 않는다 (건너뛴 파일의 변경은 다음 확인이 잡는다)
+  if (lstatted?.has(path)) {
+    stat = currentStat(root, path, realDirs);
+    if (!stat) return { kind: 'gone' };
+  }
+  if (stat.size > INDEX_MAX_BYTES) {
+    const hash = `size:${stat.size}:${stat.mtimeMs}`;
+    // 파싱하지 않으므로 추출 규칙이 바뀌어도 다시 쓸 것이 없다
+    if (prev?.hash === hash) return { kind: 'same' };
+    return { kind: 'changed', file: { path, hash, size: stat.size, mtimeMs: stat.mtimeMs, text: false, lang: langOf(path), parseStatus: 'unsupported', symbols: [], imports: [] } };
+  }
+  let content: Buffer;
+  try {
+    content = readFileSync(join(root, path));
+  } catch (err) {
+    // stat과 읽기 사이에 지워진 파일은 지운 것으로 처리한다.
+    // 그 밖의 실패(잠긴 파일)는 그 파일 하나 때문에 전체 갱신이 실패하지 않게 건너뛰고, 기존 기록은 지우지 않는다
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'gone' } : { kind: 'unreadable' };
+  }
+  const hash = sha1(content);
+  const text = !isBinaryContent(content);
+  if (!forced && prev && prev.hash === hash) return { kind: 'touched', size: stat.size, mtimeMs: stat.mtimeMs, text };
+  return { kind: 'content', stat, hash, text, content };
+}
+
+/** 심볼과 import 대상을 뽑는다 */
+function parseFile(parsers: Parsers, lang: string, content: Buffer): Pick<ChangedFile, 'symbols' | 'imports' | 'parseStatus'> {
+  const tree = parsers.parse(lang, content.toString('utf8').replace(/^\uFEFF/, ''));
+  try {
+    const symbols = extractSymbols(tree.rootNode, lang);
+    // 의존 그래프·쓰인 곳이 누를 때마다 저장소 전체를 파싱하지 않게, 이미 만든 트리에서 import 대상도 담는다 (DEC-098)
+    const deps = languageById(lang)?.parse?.deps;
+    const imports = deps ? [...new Set(deps.imports(tree.rootNode).map(r => r.spec))] : [];
+    return { symbols, imports, parseStatus: tree.rootNode.hasError ? 'partial' : 'ok' };
+  } finally {
+    // WASM 메모리는 GC가 회수하지 않는다.
+    tree.delete();
+  }
+}
+
+/** 살펴본 결과를 트랜잭션 하나로 쓴다. 그동안의 요청은 바뀌기 전 색인을 온전히 보고, 끝나면 한꺼번에 새 색인이 된다 */
+function writeIndex(ctx: IndexContext, w: PendingWrites, full: boolean, now: string): void {
+  const { db } = ctx;
+  db.transaction(() => {
+    for (const path of [...w.removed, ...w.dropped]) db.run('DELETE FROM files WHERE path = ?', path);
+    for (const t of w.touched) db.run('UPDATE files SET size = ?, mtime_ms = ?, text = ? WHERE path = ?', t.size, t.mtimeMs, t.text ? 1 : 0, t.path);
+    for (const f of w.changed) writeFile(db, f, now);
+    for (const f of w.changed) for (const dir of ancestors(f.path)) db.run('INSERT OR IGNORE INTO dirs (path, first_seen) VALUES (?, ?)', dir, now);
+    if (full) pruneDirs(db);
+    // 새 영역 판정의 기준: 첫 색인(도입·색인 재생성) 때 있던 디렉터리는 옛 영역이다 (DEC-084)
+    if (w.changed.length) db.run("INSERT OR IGNORE INTO meta (key, value) VALUES ('dirs_baseline', ?)", now);
+    db.run("INSERT INTO meta (key, value) VALUES ('last_update', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
+    db.run("INSERT INTO meta (key, value) VALUES ('index_exclude', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", JSON.stringify(ctx.exclude));
+    if (full) {
+      db.run("INSERT INTO meta (key, value) VALUES ('last_full_scan', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", now);
+      db.run("INSERT INTO meta (key, value) VALUES ('extractor_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", String(EXTRACTOR_VERSION));
+    }
+  });
 }
 
 /**

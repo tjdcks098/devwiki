@@ -5,6 +5,12 @@ status: accepted
 title: MCP·CLI·설치
 parent: TOPIC-001
 created_at: 2026-12-18
+aliases:
+  - MCP 도구
+  - CLI 설치
+  - 설치 방법
+  - MCP
+  - wiki 도구
 ---
 
 # MCP·CLI·설치

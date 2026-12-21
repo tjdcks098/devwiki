@@ -5,6 +5,12 @@ status: accepted
 title: 요청 목록
 parent: TOPIC-005
 created_at: 2026-12-18
+aliases:
+  - 요청 큐
+  - 요청 기록
+  - requests.md
+  - 할 일 요청
+  - 열린 요청
 ---
 
 # 요청 목록

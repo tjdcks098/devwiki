@@ -4,6 +4,12 @@ type: topic
 status: accepted
 title: DevWiki 전체 구조
 created_at: 2026-12-18
+aliases:
+  - DevWiki 구조
+  - 전체 구조
+  - 아키텍처
+  - 개요
+  - 세 층
 ---
 
 # DevWiki 전체 구조

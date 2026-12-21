@@ -17,6 +17,11 @@ export interface TermEntry {
   def: string;
   /** 같은 뜻으로 쓰이던 다른 말. 말로 찾기(wiki_refs)에 쓴다 */
   aliases?: string[];
+  /**
+   * 같은 이름의 심볼 여러 곳이 모두 같은 뜻이라고 확인했을 때의 곳 수(2 이상). 지금 곳 수가 이 이하이면 흔한 이름으로 경고하지 않고,
+   * 늘면 새 자리가 다른 뜻일 수 있어 다시 경고한다
+   */
+  shared?: number;
 }
 
 /** 코드 이름 → 용어. 코드 이름은 본문 백틱 안에 쓰는 그대로다 (Depot, Store::rot, AuthService.login) */
@@ -45,7 +50,8 @@ function clean(entry: unknown): TermEntry | null {
   const e = entry as Record<string, unknown>;
   if (typeof e['term'] !== 'string' || !e['term'].trim() || typeof e['def'] !== 'string') return null;
   const aliases = Array.isArray(e['aliases']) ? e['aliases'].filter((a): a is string => typeof a === 'string' && !!a.trim()) : [];
-  return { term: e['term'].trim(), def: e['def'].trim(), ...(aliases.length && { aliases }) };
+  const shared = typeof e['shared'] === 'number' && Number.isInteger(e['shared']) && e['shared'] >= 2 ? e['shared'] : undefined;
+  return { term: e['term'].trim(), def: e['def'].trim(), ...(aliases.length && { aliases }), ...(shared !== undefined && { shared }) };
 }
 
 /**
@@ -63,7 +69,7 @@ export function loadGlossary(file: string, db?: Db): Glossary {
 // 내용 해시로 맞춰 보므로 사본이 낡았으면 YAML을 읽을 뿐 틀린 값을 쓰지 않는다.
 // 머리에 사본 형식 판을 붙인다: 정리 규칙(clean)이 바뀌면 판을 올려, 다른 판 DevWiki가 같은 index.db에 둔 사본을 쓰지 않게 한다
 const CACHE_KEY = 'glossary_cache';
-const CACHE_FORMAT = 1;
+const CACHE_FORMAT = 2;
 const contentHash = (text: string) => `${CACHE_FORMAT}:${createHash('sha1').update(text).digest('hex')}`;
 
 function cachedGlossary(db: Db, text: string): Glossary | undefined {
