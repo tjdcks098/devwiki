@@ -39,10 +39,11 @@ DEC-005:
     note: loadReviews가 readParsed로 파싱 결과를 기억할 뿐, reviews.yaml의 기록 형식·정렬 쓰기는 바뀌지 않았다.
 DEC-007:
   package.json:
-    hash: 385fb13467b4d9719118ff66499ca7a81a7af445
-    reviewed_at: 2026-12-20
+    hash: 6b1ea3769dd87be69d3e466d62602bb4b73bd2ff
+    reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: package.json·lock은 version만 0.1.0-alpha.10으로 바뀌었다. 의존성은 그대로다.
+    note: package.json은 version 값(0.1.0-alpha.10 → alpha.11)만 바뀌었다. 의존성 목록과 문법 WASM
+      복사 설정은 그대로다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -337,11 +338,11 @@ DEC-037:
     reviewed_by: ai
     note: schema.ts·model.ts 변경은 목표·비목표 확인일 칸뿐이다. 문서 간 링크 표와 본문 코드 링크 규칙은 그대로다.
   structure:src/core/wiki/**:
-    hash: 5dbf908bb48634d38a0da28fe9f0466cf4f2db86
-    reviewed_at: 2026-12-20
+    hash: d600803cef1788793af595919d5a3f446e43293c
+    reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: wiki/** 구조 변경은 timeline.ts가 intent/store.ts의 docsFingerprint를 import한
-      것뿐이다. 위키 기능은 그대로 src/core/wiki/에 있고 링크 저장 방식과 무관하다.
+    note: codeNames.ts가 모듈 판정을 code/files.ts의 isModuleFile에서 import하게 바뀐 것뿐이다. 위키
+      기능은 그대로 src/core/wiki/에 있고 링크 표·본문 코드 링크 규칙은 손대지 않았다.
 DEC-038:
   src/core/wiki/page.ts#recentPages:
     hash: f890a6a096ffcd3c002cfd3b81ed0db7f2076160
@@ -753,10 +754,11 @@ DEC-066:
     reviewed_at: 2026-12-18
 DEC-069:
   src/core/code/files.ts:
-    hash: 0800ba41b8f83eda479048b5d7b46895cab0ba60
-    reviewed_at: 2026-12-20
+    hash: f9ee57f557b6045b8947925854ca2474b3f347e6
+    reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: files.ts의 자식 프로세스 창 숨김(LS_OPTIONS의 windowsHide)은 그대로다. glob 지름길 조건만 바뀌었다.
+    note: files.ts에는 경로 글자만 보는 순수 함수 isModuleFile을 더했다. 자식 프로세스 호출은 없고 windowsHide
+      규칙과 무관하다.
   src/core/code/history.ts#gitBlobs:
     hash: 0e3c776199ac80d6cf639be48fe06847611f0c31
     reviewed_at: 2026-12-19
@@ -1350,11 +1352,11 @@ DEC-101:
     hash: 2f63f0299b61ce25bd39b07c50516d7070739df1
     reviewed_at: 2026-12-19
   src/core/glossary/glossary.ts:
-    hash: 4e1715b91f460a52c9aa57e46ad72c7dd4b548d2
+    hash: 803be3e8ae254392b30f3c3af1e55812a1704dc1
     reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: glossary.ts 변경은 TermEntry.shared 칸과 clean에서 그 값을 받는 것, 사본 형식
-      판(CACHE_FORMAT 2) 올림이다. 알림 길이·git status·문서 ID 규칙과는 무관하다.
+    note: glossary.ts는 용어 자리 찾기(locate)에 모듈로 좁힌 이름 해석(moduleMatch)을 더했을 뿐이다. 알림
+      상한·git status·토큰 규칙과 무관하다.
   src/core/ids.ts:
     hash: 265caaeb8c74e1be92621618e1527a5c54647969
     reviewed_at: 2026-12-19
@@ -1498,11 +1500,11 @@ DEC-104:
       wiki_term·wiki_terms로 모인다.
     confirmed_at: 2026-12-20
   src/core/glossary/glossary.ts:
-    hash: 4e1715b91f460a52c9aa57e46ad72c7dd4b548d2
+    hash: 803be3e8ae254392b30f3c3af1e55812a1704dc1
     reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: 용어집은 여전히 코드 이름 → 말·정의이고 wiki_term으로 고친다. shared(같은 뜻으로 묶은 곳 수) 칸이 하나 늘었고,
-      말로 바꿔 보이는 동작은 그대로다. 정리 규칙이 바뀌어 사본 형식 판을 2로 올렸다(DEC-174).
+    note: '"구분자 있는 키는 qualified_name이 같은 심볼" 규칙은 그대로 먼저 적용되고, 없을 때만 앞 조각을 모듈 경로로 풀어
+      그 모듈 파일의 심볼을 찾는다(DEC-180 제안). 흔한 이름 경고·저장 방식·GUI 표시는 그대로다. 시험으로 확인.'
   src/web/ui/josa.ts:
     hash: ceb1380a69660b47b020073777a00cdad58fe814
     reviewed_at: 2026-12-19
@@ -1895,11 +1897,12 @@ DEC-119:
     hash: 1a34cc40dba51c66daf888dbb7df505aa5e8f1af
     reviewed_at: 2026-12-20
   src/core/wiki/codeNames.ts:
-    hash: 28c990afa8231d3bef82a50efa353373ad7d70bd
-    reviewed_at: 2026-12-20
+    hash: e71302fd1624e0ae2a54afdd459416fc82ec2ea6
+    reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: 본문 백틱 이름을 구조로 찾아 없으면 경고하는 동작은 그대로다. 코드 파일을 못 읽은 때는 그 글자를 기억하지 않아, 다시 읽히면
-      다음 물음에서 바로 찾는다(시험 추가).
+    note: "moduleFiles가 같은 판정을 공통 함수 isModuleFile로 부르게 바꿨다(mod·index·__init__·lib
+      그대로, 루트 바로 아래 index 파일은 빈 모듈 경로로 보게 됨). 확인 순서와 old:·ext: 표시 규칙은 그대로이고 전체
+      시험이 통과했다."
   src/web/ui/markdown.tsx#inline:
     hash: 0466db78a6dc4a7252bbf48a76840aff7fec3f22
     reviewed_at: 2026-12-20
@@ -2714,11 +2717,10 @@ DEC-171:
     note: explainOutputSchema는 그대로 zod를 처음 부를 때만 불러온다. 바뀐 것은 스키마를 만드는 내부 함수
       이름(ExplainOutput)뿐이다.
   src/core/wiki/codeNames.ts:
-    hash: 28c990afa8231d3bef82a50efa353373ad7d70bd
-    reviewed_at: 2026-12-20
+    hash: e71302fd1624e0ae2a54afdd459416fc82ec2ea6
+    reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: 코드 글자 기억은 그대로 색인 코드 파일 경로·해시와 추출 규칙 판이 열쇠다. 읽기 실패가 있던 결과는 기억하지 않게만
-      바꿨다(DEC-174 제안).
+    note: codeNames.ts의 코드 글자·이름 표 기억은 건드리지 않았다. moduleFiles의 판정만 공통 함수로 옮겼다.
   src/core/wiki/codeNames.ts#CODE_CACHE_MAX_BYTES:
     hash: a098e5bbb03a2e3f527704d2cf252a789c1674f4
     reviewed_at: 2026-12-20
@@ -2976,10 +2978,10 @@ NOTE-001:
     note: 편집 전 1회 차단의 범위는 바뀌지 않았다. push.ts 변경은 세션 시작 시각과 요청 목록 상한뿐이다.
 NOTE-002:
   package.json:
-    hash: 385fb13467b4d9719118ff66499ca7a81a7af445
-    reviewed_at: 2026-12-20
+    hash: 6b1ea3769dd87be69d3e466d62602bb4b73bd2ff
+    reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: version만 바뀌었고 prepare 스크립트와 files 목록은 그대로다.
+    note: package.json은 version 값만 바뀌었다. scripts(prepare 포함)는 그대로다.
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -3012,10 +3014,10 @@ TOPIC-001:
     hash: 7b2b00630d272fc2e73205ee40f6125071c6f324
     reviewed_at: 2026-12-19
   src/core/glossary/glossary.ts:
-    hash: 4e1715b91f460a52c9aa57e46ad72c7dd4b548d2
+    hash: 803be3e8ae254392b30f3c3af1e55812a1704dc1
     reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: 용어집 칸 하나, MCP 인자 하나, GUI 쓰기 요청 하나, 문구 몇 개가 늘었을 뿐 전체 구조 서술은 그대로 맞다.
+    note: 용어집 자리 찾기에 모듈로 좁힌 이름 해석을 더했을 뿐, 전체 구조 서술은 그대로 맞다.
   src/core/i18n/en.ts:
     hash: 8cf414eb9b95653d9a95b10c4d3426de06ac6a13
     reviewed_at: 2026-12-21
@@ -3130,11 +3132,10 @@ TOPIC-002:
     note: 언어 지원 절(Go·Kotlin 정식, C 기본, 보충 쿼리), 패키지 단위 import 항목, Go 패키지 훅, 테스트 절을 이번에
       고쳐 docs.ts·index.ts·query.ts·package.json 변경과 맞췄다.
   src/core/code/files.ts:
-    hash: 0800ba41b8f83eda479048b5d7b46895cab0ba60
-    reviewed_at: 2026-12-20
+    hash: f9ee57f557b6045b8947925854ca2474b3f347e6
+    reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: 색인 페이지의 서술(전체 확인·지운 파일·읽기 실패·glob 제외)은 그대로 맞다. 읽기 직전 stat 다시 재기와 ENOENT를
-      지운 파일로 보는 세부는 DEC-174 제안에 적었다.
+    note: files.ts에 모듈 경로 판정 함수(isModuleFile)를 더했다. 색인·파일 나열 서술은 그대로 맞다.
   src/core/code/indexer.ts#INDEX_MAX_BYTES:
     hash: f35c6cda00cd75c12297cccf05bc3e119a023881
     reviewed_at: 2026-12-19
@@ -3553,11 +3554,10 @@ TOPIC-009:
     note: CLI 명령 목록과 동작은 그대로다. commands.ts가 mcp·serve·hub 명령에서만 MCP·웹 서버 모듈을 불러오게(동적
       import) 바꿨을 뿐이고 cli·mcp·web 시험 80개가 통과했다.
   src/core/glossary/glossary.ts:
-    hash: 4e1715b91f460a52c9aa57e46ad72c7dd4b548d2
+    hash: 803be3e8ae254392b30f3c3af1e55812a1704dc1
     reviewed_at: 2026-12-21
     reviewed_by: ai
-    note: wiki_term·wiki_terms에 shared 인자가 늘었다. 도구 목록·입구 서술은 그대로 맞고, 용어 칸 설명은 용어집 쪽에
-      있다.
+    note: wiki_term 행에 모듈로 좁힌 이름(`모듈::name`)도 그 모듈 파일에서 찾는다고 서술을 고쳤다(DEC-180 제안).
   src/core/intent/linkProposals.ts:
     hash: 608056ef2e2e03f7fce4fca408f39d211ba12c58
     reviewed_at: 2026-12-19

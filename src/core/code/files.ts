@@ -116,6 +116,21 @@ function globUnescape(pattern: string): string {
   return pattern.replace(/\[([*?[\]{}()])\]/g, '$1');
 }
 
+/** 모듈을 이루는 파일 이름: 이 이름의 파일은 폴더가 모듈이다 (a/b/mod.rs, a/b/index.ts, a/b/__init__.py) */
+const MODULE_FILES = new Set(['mod', 'index', '__init__', 'lib']);
+
+/**
+ * 경로가 모듈 경로(조각들)의 파일인가: a/b.rs, a/b/mod.rs, a/b/index.ts, a/b/__init__.py 등.
+ * 경로 끝이 맞으면 된다(`cert_expiry`는 app/alarms/cert_expiry.py). 본문 이름 검사와 용어집이 같은 판정을 쓴다
+ */
+export function isModuleFile(path: string, segs: readonly string[]): boolean {
+  const want = segs.join('/');
+  const stem = path.replace(/\.[^./]+$/, '');
+  const slash = stem.lastIndexOf('/');
+  const body = MODULE_FILES.has(stem.slice(slash + 1)) ? stem.slice(0, Math.max(slash, 0)) : stem;
+  return body === want || body.endsWith(`/${want}`);
+}
+
 /** 제외 glob 중 하나라도 맞으면 true. */
 export function isExcluded(relPath: string, exclude: readonly string[]): boolean {
   return exclude.some(pattern => matchesPattern(relPath, pattern));

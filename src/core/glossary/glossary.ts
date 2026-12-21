@@ -8,7 +8,7 @@ import { readParsed, writeFileAtomic } from '../fsx.ts';
 import { parse, stringify } from 'yaml';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
-import { isExcluded } from '../code/files.ts';
+import { isExcluded, isModuleFile } from '../code/files.ts';
 
 export interface TermEntry {
   /** 사람이 읽는 말 (GUI가 코드 이름 대신 보인다) */
@@ -163,6 +163,7 @@ export function removeTerm(glossary: Glossary, code: string): Glossary {
 
 /** 구분자(::, .)가 있는 코드 이름은 완전한 이름으로 찾는다 */
 const QUALIFIED = /::|\./;
+const QUALIFIED_SPLIT = /::|\./g;
 
 /** 심볼 이름표: 완전한 이름과 마지막 이름으로 자리를 찾는다 */
 interface SymbolIndex {
@@ -190,7 +191,11 @@ function symbolIndex(db: Db, filter: { files: readonly string[] } | { codes: Ite
   } else {
     const plain: string[] = [];
     const qualified: string[] = [];
-    for (const code of filter.codes) (QUALIFIED.test(code) ? qualified : plain).push(code);
+    // 모듈로 좁힌 이름(cert_expiry::sync)은 완전한 이름이 다르니 마지막 이름으로도 읽어 둔다 (locate의 moduleMatch)
+    for (const code of filter.codes) {
+      if (!QUALIFIED.test(code)) plain.push(code);
+      else qualified.push(code), plain.push(code.split(QUALIFIED_SPLIT).at(-1)!);
+    }
     rows = db.all<SymRow>(
       'SELECT file, name, qualified_name, start_line FROM symbols WHERE name IN (SELECT value FROM json_each(?)) OR qualified_name IN (SELECT value FROM json_each(?)) ORDER BY id',
       JSON.stringify(plain),
@@ -208,10 +213,28 @@ function symbolIndex(db: Db, filter: { files: readonly string[] } | { codes: Ite
 
 /**
  * 코드 이름이 가리키는 심볼 자리. 구분자(::, .)가 있으면 완전한 이름이 같은 것, 없으면 마지막 이름이 같은 것 모두다.
- * 본문의 `login`은 어느 타입의 login이든 가리킬 수 있어(화면도 그렇게 붙인다) 흔한 이름이면 여러 곳이 된다
+ * 본문의 `login`은 어느 타입의 login이든 가리킬 수 있어(화면도 그렇게 붙인다) 흔한 이름이면 여러 곳이 된다.
+ * 완전한 이름이 없으면 앞 조각을 모듈 경로로 본다(`moduleMatch`)
  */
 function locate(index: SymbolIndex, code: string): TermLocation[] {
-  return (QUALIFIED.test(code) ? index.byQualified.get(code) : index.byName.get(code)) ?? [];
+  if (!QUALIFIED.test(code)) return index.byName.get(code) ?? [];
+  return index.byQualified.get(code) ?? moduleMatch(index, code.split(QUALIFIED_SPLIT));
+}
+
+/**
+ * 모듈로 좁힌 이름(`cert_expiry::sync`, `site_http::Client.get`): 앞 조각이 모듈 경로인 파일에서 나머지가 완전한 이름인 심볼.
+ * 파이썬·TS처럼 파일이 모듈인 언어는 완전한 이름에 모듈이 없어서다. 본문 이름 검사(codeNames)와 같은 모듈 판정을 쓰되,
+ * 용어는 자리를 짚어야 하므로 글자가 아니라 심볼로 찾는다. 가장 긴 모듈 경로부터 본다
+ */
+function moduleMatch(index: SymbolIndex, segs: readonly string[]): TermLocation[] {
+  const last = index.byName.get(segs.at(-1)!) ?? [];
+  for (let k = segs.length - 1; k >= 1; k--) {
+    const mod = segs.slice(0, k);
+    const rest = segs.slice(k).join('\0');
+    const hits = last.filter(l => l.symbol.split(QUALIFIED_SPLIT).join('\0') === rest && isModuleFile(l.path, mod));
+    if (hits.length) return hits;
+  }
+  return [];
 }
 
 /**

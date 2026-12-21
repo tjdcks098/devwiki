@@ -43,6 +43,27 @@ test('이름이 여러 심볼에 맞으면 자리를 모두 돌려주고, 좁힌
   assert.deepEqual((await getTodo(wiki)).terms.map(g => `${g.code}:${g.issue}`), ['Gone:missing', 'login:ambiguous']);
 });
 
+test('모듈로 좁힌 이름(파일이 모듈인 언어)은 그 모듈 파일의 심볼 하나에 맞고, 본문 검사와 같은 판정을 쓴다', async () => {
+  const { root, wiki } = setup();
+  mkdirSync(join(root, 'app', 'alarms'), { recursive: true });
+  mkdirSync(join(root, 'app', 'site_http'), { recursive: true });
+  writeFileSync(join(root, 'app', 'alarms', 'cert_expiry.py'), 'def sync():\n    pass\n');
+  writeFileSync(join(root, 'app', 'schedule.py'), 'def sync():\n    pass\n\nclass Client:\n    def get(self):\n        pass\n');
+  writeFileSync(join(root, 'app', 'site_http', '__init__.py'), 'def each():\n    pass\n');
+  await updateCodeIndex(wiki);
+  const where = (code: string) => writeTerm(wiki, { code, term: code, def: '시험.' }).locations.map(l => `${l.path}#${l.symbol}`);
+  assert.deepEqual(where('cert_expiry::sync'), ['app/alarms/cert_expiry.py#sync'], '같은 이름이 다른 모듈에 있어도 그 모듈 것만');
+  assert.deepEqual(where('alarms.cert_expiry.sync'), ['app/alarms/cert_expiry.py#sync'], '점으로 이은 모듈 경로');
+  assert.deepEqual(where('schedule::Client.get'), ['app/schedule.py#Client.get'], '모듈 안 타입의 멤버');
+  assert.deepEqual(where('site_http::each'), ['app/site_http/__init__.py#each'], '__init__.py는 폴더가 모듈');
+  assert.deepEqual(where('cert_expiry::nope'), [], '모듈은 있어도 이름이 없으면 코드 없음');
+  assert.deepEqual(where('other::sync'), [], '없는 모듈');
+  const issues = Object.fromEntries((await getGlossary(wiki)).map(i => [i.code, i.issue ?? null]));
+  assert.equal(issues['cert_expiry::sync'], null);
+  assert.equal(issues['other::sync'], 'missing');
+  assert.deepEqual((await getTodo(wiki)).terms.map(g => g.code).sort(), ['cert_expiry::nope', 'other::sync']);
+});
+
 test('같은 뜻으로 묶은 흔한 이름은 경고하지 않고, 곳 수가 늘면 다시 경고한다', async () => {
   const { root, wiki } = setup();
   writeFileSync(join(root, 'src', 'login.ts'), 'export function login(): void {}\n');

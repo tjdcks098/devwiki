@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
+import { isModuleFile } from '../code/files.ts';
 import { readCodeText } from '../code/source.ts';
 import { ENDED_STATUSES, type IntentDoc } from '../intent/model.ts';
 import type { DocWarning } from '../intent/parse.ts';
@@ -20,7 +21,6 @@ const FILE_EXT = /\.(?:rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|java|kt|kts|cs|c|h
 /** 이름 조각이 타입이면 나머지(필드·enum 값·멤버)를 그 정의 범위 안에서 찾는다 */
 const TYPE_KINDS = new Set(['struct', 'enum', 'class', 'interface', 'type', 'trait', 'module']);
 /** 모듈 경로가 디렉터리면 그 안의 이 이름 파일이 모듈 본체다 */
-const MODULE_FILES = new Set(['mod', 'index', '__init__', 'lib']);
 const CHAIN = /[A-Za-z_][A-Za-z0-9_]*(?:(?:::|\.)[A-Za-z_][A-Za-z0-9_]*)*/g;
 const SIMILAR_NAMES = 3;
 
@@ -159,12 +159,7 @@ function rangeText(l: Loaded, s: Sym): string {
 
 /** 모듈 경로(조각들)에 해당하는 파일: a/b.rs, a/b/mod.rs, a/b/index.ts, a/b/__init__.py 등 */
 function moduleFiles(l: Loaded, segs: readonly string[]): string[] {
-  const want = segs.join('/');
-  return l.codeFiles.filter(path => {
-    const stem = path.replace(/\.[^./]+$/, '');
-    const body = MODULE_FILES.has(stem.slice(stem.lastIndexOf('/') + 1)) ? stem.slice(0, stem.lastIndexOf('/')) : stem;
-    return body === want || body.endsWith(`/${want}`);
-  });
+  return l.codeFiles.filter(path => isModuleFile(path, segs));
 }
 
 /** 타입 정의 범위 안에 나머지 조각이 모두 있거나, 타입의 멤버로 색인되어 있으면 있다 */

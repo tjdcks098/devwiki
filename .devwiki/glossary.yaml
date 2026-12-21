@@ -1139,6 +1139,10 @@ isManifest:
     - 매니페스트 파일 확인
     - 패키지 목록 파일 판정
     - is manifest
+isModuleFile:
+  term: 모듈 파일 판정
+  def: "경로가 모듈 경로(조각들)의 파일인지 본다: a/b.py, a/b/__init__.py, a/b/index.ts, a/b/mod.rs
+    등. 본문 이름 검사와 용어집이 같이 쓴다."
 isNonCodeFile:
   term: 비코드 파일 판정
   def: 문서·데이터·설정 파일인지 본다. 심볼 추출기가 없는 언어(markdown·json 등)나 흔한 비코드 확장자면 그렇고, 모르는
@@ -1360,6 +1364,9 @@ loadTreeSitter:
     - tree-sitter 로드
     - 파서 엔진 로드
     - web-tree-sitter 불러오기
+locate:
+  term: 용어 자리 찾기
+  def: "용어 코드 이름이 가리키는 심볼 자리: 구분자 없으면 마지막 이름, 있으면 완전한 이름, 없으면 모듈로 좁힌 이름으로 찾는다."
 lstatInsideAll:
   term: 미리 stat하기
   def: 색인 전체 확인이 git 파일 목록을 기다리는 동안 지난번 색인한 파일들의 lstat을 뒤에서 함께 구한다. 실패한 파일은 빠지고
@@ -1449,6 +1456,13 @@ MilestoneConfirm:
     - 마일스톤 확정 버튼
     - 완료 확인 버튼
     - 마일스톤 되돌리기 버튼
+moduleFiles:
+  term: 모듈 경로의 파일들
+  def: 본문 이름 검사에서 모듈 경로(조각들)에 해당하는 코드 파일을 고른다. 판정은 isModuleFile을 쓴다.
+moduleMatch:
+  term: 모듈로 좁힌 이름 찾기
+  def: 용어의 앞 조각을 모듈 경로로 보고, 그 모듈 파일에서 나머지가 완전한 이름인 심볼을 찾는다(cert_expiry::sync). 가장
+    긴 모듈 경로부터 본다.
 mustReparse:
   term: 다시 파싱 판단
   def: "파싱할 수 있는 파일이 내용이 같아도 다시 파싱해야 하는지 본다: 추출 규칙이 바뀌었거나 언어 지원이 새로 생긴 파일."
