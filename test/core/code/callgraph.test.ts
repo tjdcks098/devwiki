@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { acceptIntentDoc, getCallNeighbors, updateCodeIndex, writeIntentDoc, writeTerm } from '../../../src/core/api.ts';
+import { CALL_GRAPH_SIDE_LIMIT } from '../../../src/core/code/callGraph.ts';
 import { setupFixtureWiki as setup } from '../../helpers.ts';
 
 const ids = (links: { node: { path: string; symbol: string }; confirmed: boolean }[]) => links.map(l => [`${l.node.path}#${l.node.symbol}`, l.confirmed]);
@@ -21,6 +22,17 @@ test('호출 그래프 부르는 쪽: 쓰인 줄을 품은 심볼로 묶고, imp
   assert.equal(r.topLevel, 1, 'service.ts의 import 줄');
   assert.deepEqual(r.callersMore, { callable: 0, other: 0 });
   assert.equal(r.truncated, false);
+});
+
+test('호출 그래프는 시험 코드를 뒤에 둔다: 시험이 한도를 채워도 제품 코드의 부르는 쪽은 남는다', async () => {
+  const { root, wiki } = setup();
+  const uses = Array.from({ length: CALL_GRAPH_SIDE_LIMIT + 5 }, (_, i) => `export function t${i}() {\n  return hashPassword('x') + hashPassword(\n    hashPassword('y'));\n}\n`).join('');
+  writeFileSync(join(root, 'src/helpers.test.ts'), `import { hashPassword } from './util/helpers.ts';\n${uses}`);
+  await updateCodeIndex(wiki);
+  const r = await getCallNeighbors(wiki, 'src/util/helpers.ts', 'hashPassword');
+  assert.equal(r.callers[0]!.node.symbol, 'AuthService.login', '쓰인 줄이 더 많은 시험보다 앞');
+  assert.equal(r.callers.length, CALL_GRAPH_SIDE_LIMIT);
+  assert.equal(r.callersMore.callable, 6);
 });
 
 test('호출 그래프 불리는 쪽: 후보가 하나면 확인되고 여럿이면 이름만 같음이며, 재귀·자기 멤버는 빼고, 타입 선언은 함수가 아닌 노드로 표시한다', async () => {
@@ -54,4 +66,64 @@ test('호출 그래프 노드는 용어집 말과 걸린 결정을 함께 준다
   assert.equal(hash.node.term, '비밀번호 해시');
   assert.equal(hash.node.docs.length, 1);
   assert.equal(r.center.term, null);
+});
+
+test('호출 그래프의 실선은 부르는 꼴이 있는 연결만이다: 넘기기만 한 함수와 같은 이름의 필드·변수는 이름만 같음이다 (DEC-188)', async () => {
+  const { root, wiki } = setup();
+  writeFileSync(join(root, 'src/util/kit.tsx'), `export function plain() { return 1; }
+export function typed<T>(x: T) { return x; }
+export function optional() { return 1; }
+export function Button() { return null; }
+export function mark(c: unknown) { return c; }
+export function passed() { return 1; }
+export function size() { return 1; }
+export class Holder {}
+`);
+  writeFileSync(join(root, 'src/util/useKit.tsx'), `import { Button, Holder, mark, optional, passed, plain, size, typed } from './kit.tsx';
+export function user(box: { size: number }, h: Map<string, Holder>) {
+  plain();
+  typed<{ a: string; f: () => void }>({ a: '', f: () => undefined });
+  optional?.();
+  [1].map(passed);
+  if (box.size < 3 && box.size > (1)) return h;
+  return <Button />;
+}
+export @mark class Marked {}
+`);
+  writeFileSync(join(root, 'src/calls.kt'), `package app
+
+fun block(f: () -> Unit) { f() }
+class Box
+fun start(): Box {
+  block { }
+  return Box()
+}
+fun empty(): Box? {
+  return null
+}
+`);
+  writeFileSync(join(root, 'src/calls.rs'), `macro_rules! shout { () => {}; }
+fn turbo<T>() {}
+fn count() {}
+struct Bag { count: usize }
+fn run(bag: Bag) -> bool {
+  shout!();
+  turbo::<Vec<u8>>();
+  bag.count != 0
+}
+`);
+  await updateCodeIndex(wiki);
+  const callees = async (path: string, symbol: string) => Object.fromEntries((await getCallNeighbors(wiki, path, symbol)).callees.map(l => [l.node.symbol, l.confirmed]));
+  assert.deepEqual(await callees('src/util/useKit.tsx', 'user'), { plain: true, typed: true, optional: true, Button: true, passed: false, size: false, Holder: false });
+  assert.deepEqual(await callees('src/calls.kt', 'start'), { block: true, Box: true });
+  assert.deepEqual(await callees('src/calls.kt', 'empty'), { Box: false }, '돌려주는 타입 뒤의 중괄호는 함수 본문이다');
+  const run = await callees('src/calls.rs', 'run');
+  assert.deepEqual([run['turbo'], run['count']], [true, false]);
+  if ('shout' in run) assert.equal(run['shout'], true);
+
+  // 부르는 쪽도 같은 기준이다
+  const callers = async (symbol: string) => ids((await getCallNeighbors(wiki, 'src/util/kit.tsx', symbol)).callers).filter(([id]) => id === 'src/util/useKit.tsx#user');
+  assert.deepEqual(await callers('plain'), [['src/util/useKit.tsx#user', true]]);
+  assert.deepEqual(await callers('passed'), [['src/util/useKit.tsx#user', false]]);
+  assert.deepEqual(await callers('size'), [['src/util/useKit.tsx#user', false]]);
 });

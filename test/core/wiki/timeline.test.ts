@@ -116,10 +116,10 @@ test('최근 바뀐 페이지: 커밋 시각(작성자 시간대)과 커밋 전 
   assert.ok(pages.every(p => p.changedAt.endsWith('Z')), 'UTC ISO로 맞춘다');
   // 홈·최근 탭·문서 표는 문서 폴더 git status를 먼저 띄워 넘긴다. 직접 읽은 것과 같아야 한다
   assert.deepEqual((await getOverview(wiki)).recent, pages);
-  assert.deepEqual(
-    (await getRecentFeed(wiki)).flatMap(e => (e.kind === 'page' ? [e.page] : [])),
-    pages,
-  );
+  const feedPages = (await getRecentFeed(wiki)).flatMap(e => (e.kind === 'page' ? [e.page] : []));
+  assert.deepEqual(feedPages.map(({ edits: _, ...p }) => p), pages);
+  assert.deepEqual(feedPages.map(p => p.edits), [{ isNew: false, added: 2, removed: 0, sections: [] }, undefined], '커밋 전 변경 요약은 최근 탭에만 붙는다');
+  assert.equal(pages[1]!.subject, 'docs', '커밋된 페이지는 마지막 커밋의 제목을 준다');
   assert.deepEqual(
     (await getDocTable(wiki)).filter(r => r.type === 'topic').map(r => [r.id, r.uncommitted]).sort(),
     [['TOPIC-001', false], ['TOPIC-002', true]],
@@ -141,4 +141,38 @@ test('최근 활동 기억: 문서 승인·검토 기록·손으로 고친 머�
   const file = join(root, wiki.db.get<{ path: string }>('SELECT path FROM intent_docs WHERE id = ?', dec)!.path);
   writeFileSync(file, readFileSync(file, 'utf8').replace(/^accepted_at: .*$/m, 'accepted_at: "2001-02-03"'));
   assert.ok(activityFeed(wiki.paths, wiki.db).some(e => e.kind === 'doc' && e.doc.id === dec && e.change === 'accepted' && e.day === '2001-02-03'));
+});
+
+test('최근 탭의 커밋 전 문서 변경: 바뀐 줄이 든 절 제목과 줄 수, 새 페이지, 머리만 바뀐 것', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  assert.equal(spawnSync('git', ['-C', root, 'init', '-q']).status, 0);
+  writeFileSync(join(root, '.gitignore'), '.devwiki/index.db*\n.devwiki/usage.log\n.devwiki/sessions/\n');
+  const dir = join(root, '.devwiki', 'docs', 'topics');
+  mkdirSync(dir, { recursive: true });
+  const write = (id: string, title: string, body: string) => writeFileSync(join(dir, `${id}.md`), `---\nid: ${id}\ntype: topic\ntitle: ${title}\n---\n\n${body}`);
+  const body = '소개.\n\n## 첫째\n\n가\n\n```\n## 코드 안\n```\n\n## 둘째 `run`\n\n나\n\n## 셋째\n\n다\n';
+  write('TOPIC-001', '하나', body);
+  write('TOPIC-002', '둘', body);
+  const titled = '# 넷\n\n첫 문단.\n\n## 절\n\n가\n';
+  write('TOPIC-004', '넷', titled);
+  write('TOPIC-005', '다섯', titled);
+  write('TOPIC-006 이름', '여섯', body);
+  await refreshWiki(wiki);
+  commitAll(root, 'docs', dayFromToday(-1, 9));
+  write('TOPIC-001', '하나', body.replace('## 코드 안', '## 코드 안쪽').replace('나\n', '나\n라\n').replace('다\n', '다\n\n## 넷째\n\n마\n'));
+  write('TOPIC-002', '둘이 된 것', body);
+  write('TOPIC-003', '셋', body);
+  write('TOPIC-004', '넷', titled.replace('첫 문단.', '바뀐 첫 문단.'));
+  write('TOPIC-005', '다섯', titled.replace('# 넷', '# 다섯'));
+  write('TOPIC-006 이름', '여섯', body.replace('다\n', '라\n'));
+  // 사용자의 git 설정이 diff의 경로 머리글을 바꿔도 파일을 알아본다
+  assert.equal(spawnSync('git', ['-C', root, 'config', 'diff.mnemonicPrefix', 'true']).status, 0);
+  await refreshWiki(wiki);
+  const edits = Object.fromEntries((await getRecentFeed(wiki)).flatMap(e => (e.kind === 'page' ? [[e.page.id, e.page.edits]] : [])));
+  assert.deepEqual(edits['TOPIC-001'], { isNew: false, added: 6, removed: 1, sections: ['첫째', '둘째 run', '넷째'] }, '코드 블록 안의 ##은 절이 아니고, 셋째 뒤에 덧붙인 절 앞의 빈 줄은 셋째의 변경이 아니다');
+  assert.deepEqual(edits['TOPIC-002'], { isNew: false, added: 1, removed: 1, sections: [] });
+  assert.equal(edits['TOPIC-003']?.isNew, true);
+  assert.deepEqual(edits['TOPIC-004']?.sections, ['넷'], '첫 절 앞의 본문은 문서 제목 아래로 친다');
+  assert.deepEqual(edits['TOPIC-005']?.sections, [], '제목 줄만 바뀐 것은 절이 아니다');
+  assert.deepEqual(edits['TOPIC-006 이름'], { isNew: false, added: 1, removed: 1, sections: ['셋째'] }, '이름에 빈칸이 든 파일');
 });

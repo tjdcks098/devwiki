@@ -2,6 +2,7 @@
 // 문자열·설정 키·오류 메시지 같은 것을 모르는 언어의 코드에서도 찾게 한다. 정규식은 받지 않는다.
 import type { Db } from '../db/adapter.ts';
 import { readCodeText } from './source.ts';
+import { enclosingSymbol } from './usages.ts';
 
 /** 보여 줄 줄 수 한도. 넘으면 멈추고 더 있다고 알린다 */
 const HIT_LIMIT = 300;
@@ -15,6 +16,8 @@ export interface TextHit {
   text: string;
   /** text 안에서 찾은 곳의 시작 (화면 강조용) */
   at: number;
+  /** 그 줄을 품은 심볼. 함수 밖이면 null */
+  inside: string | null;
 }
 
 export interface TextSearchOptions {
@@ -80,12 +83,13 @@ export function searchCodeText(db: Db, root: string, query: string, opts: TextSe
     scanned++;
     if (!fold(text).includes(q)) continue;
     const lines = text.split('\n');
+    const insideOf = enclosingSymbol(db, f.path);
     for (let i = 0; i < lines.length; i++) {
       const raw = lines[i]!.replace(/\r$/, '');
       const at = findIn(fold(raw), q, opts.word === true);
       if (at < 0) continue;
       if (hits.length >= HIT_LIMIT) return { hits, files: found.size, more: true, scanned };
-      hits.push({ path: f.path, line: i + 1, ...clipAround(raw, at, q.length) });
+      hits.push({ path: f.path, line: i + 1, ...clipAround(raw, at, q.length), inside: insideOf(i + 1) });
       found.add(f.path);
     }
   }

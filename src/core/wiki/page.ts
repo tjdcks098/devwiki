@@ -1,6 +1,6 @@
 // 사람이 보는 위키 화면의 자동 부분을 보여줄 때 합성한다 (PLAN.md §13.2: Markdown에는 서술만 두고 나머지는 인덱스에서 만든다).
 import { execFile, spawnSync } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { coverScope, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, type CoverTarget } from '../intent/model.ts';
@@ -8,7 +8,8 @@ import { coversPath, crowdedSymbols, type LinkState } from '../link/links.ts';
 import { sha1 } from '../code/extract.ts';
 import type { DiskEntry } from '../code/source.ts';
 import { excludeFilter, filterByPattern, gitStatusAt, gitStatusAtAsync, type GitRepoStatus } from '../code/files.ts';
-import { clipText, summaryOf } from '../render/text.ts';
+import { clipLines, clipText, summaryOf } from '../render/text.ts';
+import { extractMentions, stripFences } from './refs.ts';
 import { topicTree, type TreeNode } from './tree.ts';
 
 export interface DocBrief {
@@ -21,18 +22,20 @@ export interface DocBrief {
 /** 본문의 [[..]] 하나. 찾은 문서면 펼쳐 보여줄 내용을 함께 준다 */
 export interface RefInfo {
   target: string;
-  doc: (DocBrief & { strength: string | null; decidedAt: string | null; implementation: string | null; summary: string; supersededBy: DocBrief | null }) | null;
+  doc: (DocBrief & { strength: string | null; decidedAt: string | null; lastConfirmed: string | null; implementation: string | null; summary: string; supersededBy: DocBrief | null }) | null;
 }
 
 export interface PageExtras {
   parent: DocBrief | null;
   children: DocBrief[];
   refs: RefInfo[];
+  /** 본문에 그냥 적힌 번호 가운데 이 위키에 있는 다른 문서 */
+  mentions: { id: string; title: string }[];
   backlinks: DocBrief[];
-  /** 이 페이지와 같은 코드를 다루는 결정 (본문에서 링크하지 않은 것) */
-  related: DocBrief[];
+  /** 이 페이지와 같은 코드를 다루는 결정 (본문에서 링크하지 않은 것). 같은 심볼에 걸린 것부터, shared는 함께 건 그 심볼들 */
+  related: (DocBrief & { shared: string[] })[];
   /** 이 문서가 대체하는(대체하려는) 문서와 그 요약. 제안을 승인하기 전에 무엇이 바뀌는지 보이게 한다 */
-  supersedes: (DocBrief & { summary: string }) | null;
+  supersedes: (DocBrief & { summary: string; strength: string | null }) | null;
   /** 이 문서를 대체한(대체하려는) 문서. 승인된 것을 먼저 고른다 */
   supersededBy: DocBrief | null;
 }
@@ -84,11 +87,15 @@ function filesOf(db: Db, links: readonly Pick<LinkRowDb, 'target_kind' | 'target
 }
 
 export function pageExtras(db: Db, id: string): PageExtras {
-  const self = db.get<{ parent: string | null; supersedes: string | null }>('SELECT parent, supersedes FROM intent_docs WHERE id = ?', id);
+  const self = db.get<{ parent: string | null; supersedes: string | null; body: string }>('SELECT parent, supersedes, body FROM intent_docs WHERE id = ?', id);
+  const mentioned = extractMentions(self?.body ?? '').filter(m => m !== id);
+  const mentions = mentioned.length
+    ? db.all<{ id: string; title: string }>(`SELECT id, title FROM intent_docs WHERE id IN (${mentioned.map(() => '?').join(', ')}) ORDER BY id`, ...mentioned)
+    : [];
   const replaced = self?.supersedes
-    ? db.get<DocBrief & { body: string }>('SELECT id, title, type, status, body FROM intent_docs WHERE id = ?', self.supersedes)
+    ? db.get<DocBrief & { body: string; strength: string | null }>('SELECT id, title, type, status, body, strength FROM intent_docs WHERE id = ?', self.supersedes)
     : undefined;
-  const supersedes = replaced ? { id: replaced.id, title: replaced.title, type: replaced.type, status: replaced.status, summary: clipText(summaryOf(replaced.body), 400) } : null;
+  const supersedes = replaced ? { id: replaced.id, title: replaced.title, type: replaced.type, status: replaced.status, strength: replaced.strength, summary: clipLines(summaryOf(replaced.body), 400) } : null;
   const parent = self?.parent ? (brief(db, self.parent) ?? null) : null;
   const children = db.all<DocBrief>("SELECT id, title, type, status FROM intent_docs WHERE parent = ? AND type = 'topic' ORDER BY title, id", id);
 
@@ -96,8 +103,8 @@ export function pageExtras(db: Db, id: string): PageExtras {
     .all<{ target: string; resolved_id: string | null }>('SELECT target, resolved_id FROM doc_refs WHERE from_id = ? ORDER BY rowid', id)
     .map(r => {
       const row = r.resolved_id
-        ? db.get<DocBrief & { strength: string | null; decided_at: string | null; implementation: string | null; body: string }>(
-            'SELECT id, title, type, status, strength, decided_at, implementation, body FROM intent_docs WHERE id = ?',
+        ? db.get<DocBrief & { strength: string | null; decided_at: string | null; last_confirmed: string | null; implementation: string | null; body: string }>(
+            'SELECT id, title, type, status, strength, decided_at, last_confirmed, implementation, body FROM intent_docs WHERE id = ?',
             r.resolved_id,
           )
         : undefined;
@@ -106,7 +113,7 @@ export function pageExtras(db: Db, id: string): PageExtras {
         doc: row
           ? {
               id: row.id, title: row.title, type: row.type, status: row.status, strength: row.strength,
-              decidedAt: row.decided_at, implementation: row.implementation, summary: clipText(summaryOf(row.body), 400),
+              decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, implementation: row.implementation, summary: clipLines(summaryOf(row.body), 400),
               // 대체된 결정을 끌어온 페이지가 지금 유효한 결정으로 바로 가게 한다
               supersededBy: supersederOf(db, row.id),
             }
@@ -123,25 +130,35 @@ export function pageExtras(db: Db, id: string): PageExtras {
   // 같은 코드를 다루는 결정. 주제 페이지가 "이 동작에 걸린 규칙"을 링크하지 않았어도 보이게 한다.
   // 제안은 아직 연결(links)이 없으므로 문서가 적어 둔 covers로 찾는다. 승인하기 전에 겹치는 결정이 보여야 한다.
   const ownLinks = db.all<LinkRowDb>('SELECT target_kind, target FROM links WHERE doc_id = ?', id);
-  const mine = filesOf(db, ownLinks.length ? ownLinks : coversOf(db, id));
+  const own = ownLinks.length ? ownLinks : coversOf(db, id);
+  const mine = filesOf(db, own);
   const linked = new Set(refs.map(r => r.doc?.id).filter(Boolean));
-  const related: DocBrief[] = [];
+  const near = new Map<string, { doc: DocBrief; symbols: Set<string>; files: Set<string> }>();
   if (mine.size) {
+    const mySymbols = new Set(own.filter(l => l.target_kind === 'symbol').map(l => l.target));
+    const myFiles = new Set(own.map(l => coverScope(l.target_kind, l.target)).filter(s => !s.isGlob).map(s => s.path));
     const rules = db.all<LinkRowDb & DocBrief>(
       `SELECT l.doc_id, l.target_kind, l.target, d.id, d.title, d.type, d.status FROM links l JOIN intent_docs d ON d.id = l.doc_id
        WHERE d.type NOT IN (${NARRATIVE_TYPES_SQL}) AND l.doc_id != ? ORDER BY d.id`,
       id,
     );
-    const seen = new Set<string>();
     for (const r of rules) {
-      if (seen.has(r.id) || linked.has(r.id)) continue;
-      if ([...mine].some(f => coversPath(r.target_kind, r.target, f))) {
-        seen.add(r.id);
-        related.push({ id: r.id, title: r.title, type: r.type, status: r.status });
-      }
+      // 대체하려는 결정은 "대체합니다"로 따로 보이므로 겹치는 결정 목록에 다시 넣지 않는다
+      if (linked.has(r.id) || r.id === self?.supersedes) continue;
+      const scope = coverScope(r.target_kind, r.target);
+      const hit = scope.isGlob ? near.has(r.id) || [...mine].some(f => coversPath(r.target_kind, r.target, f)) : mine.has(scope.path);
+      if (!hit) continue;
+      const n = near.get(r.id) ?? { doc: { id: r.id, title: r.title, type: r.type, status: r.status }, symbols: new Set(), files: new Set() };
+      if (r.target_kind === 'symbol' && mySymbols.has(r.target)) n.symbols.add(r.target);
+      if (!scope.isGlob && myFiles.has(scope.path)) n.files.add(scope.path);
+      near.set(r.id, n);
     }
   }
-  return { parent, children, refs, backlinks, related, supersedes, supersededBy: supersederOf(db, id) };
+  // 큰 파일에는 결정이 수십 개 걸린다. 번호 순이면 정작 같은 함수를 다루는 결정이 접힌 뒤쪽에 묻힌다
+  const related = [...near.values()]
+    .sort((a, b) => b.symbols.size - a.symbols.size || b.files.size - a.files.size || (a.doc.id < b.doc.id ? -1 : 1))
+    .map(n => ({ ...n.doc, shared: [...n.symbols] }));
+  return { parent, children, refs, mentions, backlinks, related, supersedes, supersededBy: supersederOf(db, id) };
 }
 
 // ── 홈: 목차와 최근 바뀐 페이지 ─────────────────────────────
@@ -170,6 +187,18 @@ export interface RecentPage extends DocBrief {
   /** 마지막 커밋의 작성자. 커밋 전이거나 git이 없으면 null */
   author: string | null;
   uncommitted: boolean;
+  /** 마지막 커밋의 제목. 커밋 전이거나 git이 없으면 없다 */
+  subject?: string;
+  /** 커밋 전에 바뀐 것 (최근 탭에서만 채운다) */
+  edits?: DocEdits;
+}
+
+/** 문서 하나의 커밋 전 변경 요약. sections는 바뀐 줄이 든 절의 제목들이고, 머리(frontmatter)만 바뀌었으면 비어 있다 */
+export interface DocEdits {
+  isNew: boolean;
+  added: number;
+  removed: number;
+  sections: string[];
 }
 
 /**
@@ -242,25 +271,31 @@ interface FileChange {
   changedAt: string;
   author: string | null;
   uncommitted: boolean;
+  subject?: string;
 }
 
 const DOC_DIRS = ['.devwiki/docs', '.devwiki/proposals'];
 /** 루트 → 문서 폴더의 마지막 커밋 기록과 그때의 HEAD. HEAD가 그대로면 log 결과가 같아 다시 부르지 않는다 */
-const lastCommits = new Map<string, { head: string; lastCommit: Map<string, { author: string; at: string }> }>();
+interface LastCommit {
+  author: string;
+  at: string;
+  subject: string;
+}
+const lastCommits = new Map<string, { head: string; lastCommit: Map<string, LastCommit> }>();
 
 /** 문서 폴더의 파일마다 마지막 커밋 시각과 작성자. git 저장소가 아니면 undefined다 */
-function docLastCommits(root: string, head: string | undefined): Map<string, { author: string; at: string }> | undefined {
+function docLastCommits(root: string, head: string | undefined): Map<string, LastCommit> | undefined {
   const hit = lastCommits.get(root);
   if (head && hit?.head === head) return hit.lastCommit;
-  const log = git(root, ['log', '-n', '500', '--relative', '--format=%x00%an%x09%aI', '--name-only', '--', ...DOC_DIRS]);
+  const log = git(root, ['log', '-n', '500', '--relative', '--format=%x00%an%x09%aI%x09%s', '--name-only', '--', ...DOC_DIRS]);
   if (log === undefined) return undefined;
-  const lastCommit = new Map<string, { author: string; at: string }>();
+  const lastCommit = new Map<string, LastCommit>();
   for (const entry of log.split('\0').slice(1)) {
     const [line, ...files] = entry.split('\n');
-    const [author, at] = (line ?? '').split('\t');
+    const [author, at, ...subject] = (line ?? '').split('\t');
     // git은 작성자 시간대(+09:00)로, 파일 수정 시각은 UTC(Z)로 온다. 문자열로 정렬하므로 UTC ISO로 맞춘다.
     const iso = at ? new Date(at).toISOString() : '';
-    for (const f of files.map(x => x.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: iso });
+    for (const f of files.map(x => x.trim()).filter(Boolean)) if (!lastCommit.has(f)) lastCommit.set(f, { author: author ?? '', at: iso, subject: subject.join(' ') });
   }
   if (head) lastCommits.set(root, { head, lastCommit });
   return lastCommit;
@@ -295,7 +330,7 @@ function fileChanges(root: string, paths: readonly string[], docStatus?: DocStat
   const status = docStatus === undefined ? gitStatusAt(root, DOC_DIRS) : (docStatus ?? undefined);
   // 커밋이 하나도 없으면 log가 실패해 undefined다. 그때는 예전처럼 커밋 전 변경을 status로만 판단한다
   const log = status && docLastCommits(root, status.head);
-  const lastCommit = log ?? new Map<string, { author: string; at: string }>();
+  const lastCommit = log ?? new Map<string, LastCommit>();
   const dirty = new Set((status?.entries ?? []).map(e => e.path));
   const out = new Map<string, FileChange>();
   for (const path of paths) {
@@ -311,18 +346,66 @@ function fileChanges(root: string, paths: readonly string[], docStatus?: DocStat
         return '';
       }
     };
-    out.set(path, { changedAt: uncommitted || !commit ? mtime() : commit.at, author: uncommitted ? null : (commit?.author ?? null), uncommitted });
+    out.set(path, { changedAt: uncommitted || !commit ? mtime() : commit.at, author: uncommitted ? null : (commit?.author ?? null), uncommitted, ...(!uncommitted && commit ? { subject: commit.subject } : {}) });
   }
   return out;
 }
 
-export function recentPages(root: string, db: Db, limit = 10, docStatus?: DocStatus): RecentPage[] {
+/** 문서 폴더의 커밋 전 변경: 파일마다 줄 수와 바뀐 절. git이 추적하지 않는 새 파일은 여기 없다. git이 답하지 못하면 undefined다 */
+export async function docEdits(root: string): Promise<Map<string, DocEdits> | undefined> {
+  const out = new Map<string, DocEdits>();
+  const diff = await gitAsync(root, ['diff', '--no-color', '--no-ext-diff', '-U0', '--src-prefix=a/', '--dst-prefix=b/', '--relative', 'HEAD', '--', ...DOC_DIRS]);
+  if (diff === undefined) return undefined;
+  for (const part of diff.split(/^diff --git /m).slice(1)) {
+    // 이름에 빈칸이 있으면 git이 줄 끝에 탭을 붙인다
+    const path = /^\+\+\+ b\/(.+?)[\t\r]*$/m.exec(part)?.[1];
+    if (!path) continue;
+    const edits: DocEdits = { isNew: /^new file mode/m.test(part), added: 0, removed: 0, sections: [] };
+    const { headings, lines } = headingLines(root, path);
+    const touched = new Set<string>();
+    for (const m of part.matchAll(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
+      const [removed, start, added] = [Number(m[1] ?? 1), Number(m[2]), Number(m[3] ?? 1)];
+      edits.removed += removed;
+      edits.added += added;
+      // 문서 제목은 그 아래 본문이 바뀌었을 때만 절로 친다. 제목 줄만 바뀐 것은 머리 정보다 (added가 0이면 start 다음 줄을 지운 것이다)
+      const below = (h: { line: number; top: boolean }) => !h.top || added === 0 || start + added - 1 > h.line;
+      const above = headings.findLast(h => h.line <= start);
+      // 끝에 새 절을 덧붙이면 앞에 빈 줄이 함께 더해진다. 그 빈 줄만으로 윗절이 바뀌었다고 하지 않는다
+      const next = headings.find(h => h.line > start && h.line < start + added);
+      const onlyGap = removed === 0 && next !== undefined && above?.line !== start && lines.slice(start - 1, next.line - 1).every(l => !l.trim());
+      if (above && below(above) && !onlyGap) touched.add(above.text);
+      for (const h of headings) if (h.line > start && h.line < start + added && below(h)) touched.add(h.text);
+    }
+    edits.sections = [...touched];
+    out.set(path, edits);
+  }
+  return out;
+}
+
+/** 문서 파일의 줄과, 절 제목의 줄 번호. top은 문서 제목(#)으로, 첫 절 앞의 본문이 여기 든다. 머리 정보(frontmatter) 안의 '#' 주석은 뺀다 */
+function headingLines(root: string, path: string): { lines: string[]; headings: { line: number; text: string; top: boolean }[] } {
+  let text: string;
+  try {
+    text = readFileSync(join(root, path), 'utf8');
+  } catch {
+    return { lines: [], headings: [] };
+  }
+  const lines = stripFences(text).split('\n');
+  const head = lines[0]?.trim() === '---' ? lines.findIndex((l, i) => i > 0 && l.trim() === '---') : -1;
+  const headings = lines.flatMap((l, i) => {
+    const m = i > head ? /^(#{1,4})\s+(.+?)\s*$/.exec(l) : null;
+    return m ? [{ line: i + 1, text: m[2]!.replace(/[`*]/g, ''), top: m[1] === '#' }] : [];
+  });
+  return { lines, headings };
+}
+
+export function recentPages(root: string, db: Db, limit = 10, docStatus?: DocStatus, edits?: ReadonlyMap<string, DocEdits>): RecentPage[] {
   const docs = db.all<DocBrief & { path: string; body: string }>(
     `SELECT id, title, type, status, path, body FROM intent_docs WHERE type IN (${NARRATIVE_TYPES.map(t => `'${t}'`).join(', ')}) AND status = 'accepted'`,
   );
   if (!docs.length) return [];
   const changes = fileChanges(root, docs.map(d => d.path), docStatus);
-  const pages = docs.map(d => ({ id: d.id, title: d.title, type: d.type, status: d.status, bodyHash: bodyHash(d.body), ...changes.get(d.path)! }));
+  const pages = docs.map(d => ({ id: d.id, title: d.title, type: d.type, status: d.status, bodyHash: bodyHash(d.body), ...changes.get(d.path)!, ...(edits && changes.get(d.path)!.uncommitted ? { edits: edits.get(d.path) ?? { isNew: true, added: 0, removed: 0, sections: [] } } : {}) }));
   return pages.sort((a, b) => b.changedAt.localeCompare(a.changedAt)).slice(0, limit);
 }
 
@@ -350,11 +433,12 @@ export function docTable(root: string, db: Db, docStatus?: DocStatus): DocRow[] 
   const counts = linkCounts(db);
   return docs.map(d => {
     const p = d.parent ? byId.get(d.parent) : undefined;
+    const { subject: _, ...change } = changes.get(d.path)!;
     return {
       id: d.id, title: d.title, type: d.type, status: d.status,
       parent: p ? { id: p.id, title: p.title, type: p.type, status: p.status } : null,
       ...(counts.get(d.id) ?? { links: 0, stale: 0, broken: 0 }),
-      ...changes.get(d.path)!,
+      ...change,
     };
   });
 }
@@ -417,6 +501,8 @@ export interface CodeEntry {
   describable: number;
   /** 설명 대상 중 주제·자료 페이지가 설명하는 파일 수 (코드 탭의 막대: 사람이 읽을 설명이 있는 비율) */
   described: number;
+  /** 이 항목이 무엇인지 말해 주는 주제·자료 (설명된 파일의 절반 이상을 다루는 것, 많이 다루는 순으로 3개까지) */
+  about: { id: string; title: string }[];
   /** 얕게 읽은 디렉터리 항목: files만 있고 문서·설명 수는 아직 세지 않았다 (codeEntryStats로 따로 받는다) */
   pending?: boolean;
   /** 추적 해제한 폴더: 색인하지 않고, 설명은 폴더 하나를 한 대상으로 센다 (REQ-112) */
@@ -424,7 +510,7 @@ export interface CodeEntry {
 }
 
 /** 코드 화면 항목 하나의 수 (codeEntryStats). 디렉터리를 얕게 읽은 뒤 항목마다 따로 받는다 */
-export type CodeEntryStats = Pick<CodeEntry, 'path' | 'files' | 'docs' | 'stale' | 'describable' | 'described'>;
+export type CodeEntryStats = Pick<CodeEntry, 'path' | 'files' | 'docs' | 'stale' | 'describable' | 'described' | 'about'>;
 
 export interface CodeDirView {
   kind: 'dir';
@@ -605,10 +691,17 @@ function tally(
   const staleKeys = new Set<string>();
   let describable = 0;
   let described = 0;
+  // 주제마다 다루는 파일 수와, glob이 아니라 콕 집어 건 연결 수(같은 파일 수면 이것이 많은 주제가 더 그 파일의 설명이다)
+  const topics = new Map<string, { title: string; files: number; exact: number }>();
   const count = (links: readonly CodeLinkInfo[], counted: boolean) => {
     if (counted) {
       describable++;
       if (links.some(describes)) described++;
+      for (const id of new Set(links.filter(describes).map(l => l.id))) {
+        const own = links.filter(l => l.id === id);
+        const t = topics.get(id) ?? { title: own[0]!.title, files: 0, exact: 0 };
+        topics.set(id, { title: t.title, files: t.files + 1, exact: t.exact + own.filter(l => !/[*?]/.test(l.target)).length });
+      }
     }
     for (const l of links) {
       docIds.add(l.id);
@@ -618,7 +711,16 @@ function tally(
   for (const f of rows) count(byFile.get(f.path) ?? [], isDescribable(f, exclude));
   // 추적 해제 폴더는 안을 보지 않고 폴더 하나를 설명 대상 하나로 센다
   for (const f of folders) count(byFolder.get(f) ?? [], true);
-  return { files: rows.length, docs: docIds.size, stale: staleKeys.size, describable, described };
+  const about = [...topics].filter(([, x]) => x.files * 2 >= described).sort(([a, x], [b, y]) => y.files - x.files || y.exact - x.exact || (a < b ? -1 : 1));
+  return { files: rows.length, docs: docIds.size, stale: staleKeys.size, describable, described, about: about.slice(0, ABOUT_MAX).map(([id, x]) => ({ id, title: x.title })) };
+}
+
+const ABOUT_MAX = 3;
+
+/** 파일마다 그것을 설명하는 주제·자료의 제목들 (코드 탭 목록의 about과 같은 기준). 설명이 없는 파일은 빠진다 */
+export function topicsOfFiles(db: Db, paths: readonly string[]): Record<string, string[]> {
+  const byFile = linksByFile(db, paths);
+  return Object.fromEntries([...byFile.keys()].map(p => [p, tally([{ path: p, text: 1 }], [], byFile).about.map(a => a.title)] as const).filter(([, titles]) => titles.length));
 }
 
 /** 코드 화면 디렉터리 항목 하나(그 아래 파일 전부)의 수. 없는 경로면 undefined */
@@ -682,7 +784,7 @@ export function codeView(
   const byFolder = folderLinks(db, options.shallow ? direct : folders);
   const list: CodeEntry[] = [...groups.values()].map(g =>
     options.shallow && g.kind === 'dir'
-      ? { kind: g.kind, path: prefix + g.name, name: g.name, files: g.rows.length, docs: 0, stale: 0, describable: 0, described: 0, pending: true }
+      ? { kind: g.kind, path: prefix + g.name, name: g.name, files: g.rows.length, docs: 0, stale: 0, describable: 0, described: 0, about: [], pending: true }
       : { kind: g.kind, path: prefix + g.name, name: g.name, ...tally(g.rows, exclude, byFile, g.folders, byFolder) },
   );
   for (const f of direct) list.push({ kind: 'dir', path: f, name: f.slice(prefix.length), ...tally([], exclude, byFile, [f], byFolder), files: 0, untracked: true });

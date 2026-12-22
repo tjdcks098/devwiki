@@ -217,6 +217,7 @@ const initCommand: Command = {
     for (const file of result.fallback) ctx.out(ctx.t('fallback.written', { file }));
     tryRegister(ctx, ctx.root);
     ctx.out(ctx.t('init.done', { root: ctx.root }));
+    ctx.out(ctx.t('init.connect'));
     if (mode === 'light' || mode === 'full') {
       const q = await withWiki(ctx.root, wiki => queueInitTasks(wiki, mode));
       ctx.out(ctx.t('init.queued', { mode, bootstrap: q.bootstrap, explain: q.explain }));

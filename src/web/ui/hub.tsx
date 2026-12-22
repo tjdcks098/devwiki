@@ -2,7 +2,7 @@
 // 상단 막대는 프로젝트 화면과 같은 모양이고, ⚙ 설정(#settings)에 언어와 업데이트를 둔다. 프로젝트는 위의 두 버튼이 여는 추가 창으로 넣는다.
 import { render, type ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { errorKey, format, get, post, reloadIfServerRestarted, type ProjectItem } from './api.ts';
+import { errorKey, format, get, post, reloadIfServerRestarted, setUnreachableText, type ProjectItem, dateLocale } from './api.ts';
 import './style.css';
 import { UpdateBadge, UpdatePanel } from './update.tsx';
 
@@ -215,7 +215,9 @@ function ProjectsPage() {
                 <div class="hub-root muted">
                   <code>{p.root}</code>
                   {p.exists && p.port > 0 && <span> · {t('hub.port', { port: p.port })}</span>}
+                  {p.exists && p.usedAt && <span> · {t('hub.usedAt', { at: new Date(p.usedAt).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' }) })}</span>}
                 </div>
+                {!p.exists && <div class="hub-root">{t('hub.missingHint')}</div>}
               </div>
               <div class="hub-actions">
                 <button class="primary" disabled={!p.exists || busy !== null} onClick={() => open(p, false)}>
@@ -419,6 +421,7 @@ const root = document.getElementById('app')!;
 get<{ lang: string; messages: Record<string, string> }>('messages').then(
   r => {
     messages = r.messages;
+    setUnreachableText(t('gui.unreachable'));
     document.title = t('hub.title');
     document.documentElement.lang = r.lang;
     render(<Hub />, root);

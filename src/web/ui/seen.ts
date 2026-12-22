@@ -85,12 +85,15 @@ export function markSeen(id: string, hash: string, body: string): void {
 
 export type DiffLine = { op: ' ' | '+' | '-'; text: string };
 
+/** 줄바꿈 방식(CRLF/LF)만 다른 줄은 같은 줄이다. git이 꺼낸 파일과 도구가 쓴 파일을 견주면 모든 줄이 바뀐 것으로 나온다 */
+const linesOf = (text: string | readonly string[]): readonly string[] => (typeof text === 'string' ? text.split(/\r?\n/) : text);
+
 /** 줄 단위 차이 (LCS). 페이지 한 개 크기라 O(n·m)로 충분하다 */
 /** LCS 표 칸 수 한도. 넘으면 가운데를 통째로 지우고 더한 것으로 보인다 (화면이 멈추지 않게) */
 const LCS_CELLS = 4_000_000;
 
-export function lineDiff(before: string, after: string): DiffLine[] {
-  const all = { a: before.split('\n'), b: after.split('\n') };
+export function lineDiff(before: string | readonly string[], after: string | readonly string[]): DiffLine[] {
+  const all = { a: linesOf(before), b: linesOf(after) };
   // 코드 비교는 대개 앞뒤가 같다. 같은 앞뒤를 떼어 LCS는 바뀐 가운데만 한다
   let head = 0;
   while (head < all.a.length && head < all.b.length && all.a[head] === all.b[head]) head++;
@@ -125,6 +128,69 @@ function lcsDiff(a: string[], b: string[]): DiffLine[] {
   while (i < n) out.push({ op: '-', text: a[i++]! });
   while (j < m) out.push({ op: '+', text: b[j++]! });
   return out;
+}
+
+/** 한 줄 안의 조각. changed는 짝이 되는 줄과 다른 부분이다 */
+export type DiffPart = { text: string; changed: boolean };
+
+/** 낱말 비교 칸 수 한도와, 두 줄이 이만큼(같은 글자 비율)은 닮아야 낱말을 짚는 기준 */
+const WORD_CELLS = 1_000_000;
+const WORD_SIMILAR = 0.4;
+
+/** 한 줄을 고친 두 판에서 바뀐 낱말을 짚는다. 거의 다른 글이면 조각조각 칠해져 더 읽기 어려우므로 null */
+export function wordDiff(before: string, after: string): { before: DiffPart[]; after: DiffPart[] } | null {
+  // 숫자와 글자를 나눈다. "10이다"에서 숫자만 바뀌었을 때 뒤의 조사까지 칠하지 않게
+  const tokens = (text: string) => text.match(/\p{N}+|[\p{L}_]+|\s+|[^\p{L}\p{N}_\s]/gu) ?? [];
+  const a = tokens(before);
+  const b = tokens(after);
+  if (a.length * b.length > WORD_CELLS) return null;
+  const lines = lcsDiff(a, b);
+  const common = lines.reduce((n, l) => n + (l.op === ' ' ? l.text.trim().length : 0), 0);
+  if (common < WORD_SIMILAR * Math.max(before.replace(/\s/g, '').length, after.replace(/\s/g, '').length)) return null;
+  const side = (op: '-' | '+') => {
+    const parts: DiffPart[] = [];
+    for (const l of lines) {
+      if (l.op !== ' ' && l.op !== op) continue;
+      const changed = l.op === op;
+      const last = parts.at(-1);
+      if (last && last.changed === changed) last.text += l.text;
+      else parts.push({ text: l.text, changed });
+    }
+    // 바뀐 낱말 사이의 빈칸은 함께 칠해 띠가 끊기지 않게 한다
+    return parts.reduce<DiffPart[]>((out, p, k) => {
+      const joined = !p.changed && !p.text.trim() && out.at(-1)?.changed && parts[k + 1]?.changed;
+      const last = out.at(-1);
+      if (last && (joined || last.changed === p.changed)) last.text += p.text;
+      else out.push({ ...p });
+      return out;
+    }, []);
+  };
+  return { before: side('-'), after: side('+') };
+}
+
+/** 지운 줄 묶음 바로 뒤에 더한 줄 묶음이 오면 차례로 짝지어 낱말 차이를 구한다. 결과는 줄 번호 → 조각 */
+export function pairWords(lines: readonly (DiffLine | null)[]): Map<number, DiffPart[]> {
+  const out = new Map<number, DiffPart[]>();
+  for (let i = 0; i < lines.length; ) {
+    const del = i;
+    while (lines[i]?.op === '-') i++;
+    const add = i;
+    while (lines[i]?.op === '+') i++;
+    for (let k = 0; k < Math.min(add - del, i - add); k++) {
+      const words = wordDiff(lines[del + k]!.text, lines[add + k]!.text);
+      if (!words) continue;
+      out.set(del + k, words.before);
+      out.set(add + k, words.after);
+    }
+    if (i === del) i++;
+  }
+  return out;
+}
+
+/** 파일에서 이 줄 범위들(1부터, 양 끝 포함)만 자른다. 범위가 없으면(그쪽에 심볼이 없음) 빈 목록 */
+export function cutLines(text: string, ranges: readonly (readonly [number, number])[]): readonly string[] {
+  const lines = linesOf(text);
+  return ranges.flatMap(([from, to]) => lines.slice(from - 1, to));
 }
 
 /** 바뀐 줄 주변 context줄만 남기고, 나머지 같은 줄은 생략 표시(null)로 접는다 */

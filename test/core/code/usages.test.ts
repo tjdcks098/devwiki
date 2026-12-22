@@ -47,6 +47,20 @@ test('부르는 것은 같은 파일과 import한 파일의 심볼만 이름으�
   assert.ok(!cls.calls.some(c => c.name === 'login' || c.name === 'AuthService'), '자기 이름과 자기 멤버는 부르는 것이 아니다');
 });
 
+test('이름이 같은 정의가 여럿이면(오버로드) 부르는 것을 모두 합쳐 찾는다', async () => {
+  const { root, wiki } = setup();
+  mkdirSync(join(root, 'shop'), { recursive: true });
+  writeFileSync(join(root, 'shop/Cart.java'), 'class Cart {\n    void reserve(int n) {}\n    void log(int n) {}\n    void add(int id) {\n        log(id);\n    }\n    void add(int id, int n) {\n        reserve(n);\n        add(id);\n    }\n}\n');
+  await updateCodeIndex(wiki);
+  const add = await getSymbolCalls(wiki, 'shop/Cart.java', 'Cart.add');
+  assert.deepEqual(add.calls.map(c => [c.name, c.lines]), [['log', [5]], ['reserve', [8]]]);
+  // 부르는 대상이 오버로드여도 한 심볼이다. 정의 수만큼 후보로 세면 호출 그래프가 "이름만 같음"으로 숨긴다
+  writeFileSync(join(root, 'shop/Desk.java'), 'class Desk {\n    void sell(int n) {}\n    void sell(int n, int m) {}\n    void run() {\n        sell(1);\n    }\n}\n');
+  await updateCodeIndex(wiki);
+  const run = await getSymbolCalls(wiki, 'shop/Desk.java', 'Desk.run');
+  assert.deepEqual(run.calls.map(c => c.targets.map(x => [x.symbol, x.line])), [[['Desk.sell', 2]]]);
+});
+
 test('Rust: use로 가져온 파일의 메서드 쓰임은 확인되고, 가져오지 않은 파일은 이름만 같음이다. 부르는 것은 가져온 타입과 메서드를 맞춘다', async () => {
   const { root, wiki } = setup();
   mkdirSync(join(root, 'rs/src/sim'), { recursive: true });

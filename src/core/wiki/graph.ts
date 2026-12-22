@@ -17,6 +17,8 @@ export interface GraphEdge {
   from: string;
   to: string;
   kind: 'parent' | 'ref' | 'code';
+  /** 두 문서가 서로 링크한다. 선은 두 문서 사이에 하나만 두므로 방향을 이것으로 남긴다 */
+  both?: true;
 }
 
 export interface WikiGraph {
@@ -35,13 +37,18 @@ export function wikiGraph(db: Db): WikiGraph {
   );
   const ids = new Set(nodes.map(n => n.id));
   const edges: GraphEdge[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, GraphEdge>();
   const add = (from: string, to: string, kind: GraphEdge['kind']) => {
     if (from === to || !ids.has(from) || !ids.has(to)) return;
     const key = [from, to].sort().join('|');
-    if (seen.has(key)) return;
-    seen.add(key);
-    edges.push({ from, to, kind });
+    const known = seen.get(key);
+    if (known) {
+      if (kind === 'ref' && known.kind === 'ref' && known.from !== from) known.both = true;
+      return;
+    }
+    const edge: GraphEdge = { from, to, kind };
+    seen.set(key, edge);
+    edges.push(edge);
   };
   for (const n of nodes) if (n.parent) add(n.parent, n.id, 'parent');
   for (const r of db.all<{ from_id: string; resolved_id: string }>('SELECT from_id, resolved_id FROM doc_refs WHERE resolved_id IS NOT NULL')) {

@@ -53,7 +53,7 @@ export function importTargets(parsers: Parsers, lang: string, text: string, from
 /** 디렉터리 화면의 의존 요약: 이 디렉터리 밖으로 나가는 연결과 밖에서 들어오는 연결을 상대 디렉터리별로 센다 */
 export interface DirDepEdge {
   dir: string;
-  /** 그 디렉터리에서 연결에 걸린 파일 수 */
+  /** 쓰는 쪽 파일 수 (구조 탭의 의존 표와 같은 뜻) */
   files: number;
   /** 파일 쌍(쓰는 파일 → 쓰이는 파일) 수 */
   links: number;
@@ -115,7 +115,7 @@ export function dirDeps(db: Db, path: string): DirDeps {
     return [...by].map(([dir, e]) => ({ dir, files: e.files.size, links: e.links.size })).sort((a, b) => b.links - a.links || a.dir.localeCompare(b.dir));
   };
   return {
-    uses: tally(edges.filter(e => inside(e.from) && !inside(e.to)).map(e => ({ key: dirOf(e.to), file: e.to, pair: `${e.from}>${e.to}` }))),
+    uses: tally(edges.filter(e => inside(e.from) && !inside(e.to)).map(e => ({ key: dirOf(e.to), file: e.from, pair: `${e.from}>${e.to}` }))),
     usedBy: tally(edges.filter(e => !inside(e.from) && inside(e.to)).map(e => ({ key: dirOf(e.from), file: e.from, pair: `${e.from}>${e.to}` }))),
     scanned,
   };
@@ -168,8 +168,20 @@ export function dirAtDepth(path: string, depth: number): string {
   return dirOf(path).split('/').filter(Boolean).slice(0, depth).join('/');
 }
 
+const clampDepth = (depth: number) => Math.min(DIR_GRAPH_MAX_DEPTH, Math.max(1, Math.floor(depth) || 2));
+
+/** 의존 표의 칸 하나를 이루는 파일들: 쓰는 파일마다 상대 폴더에서 쓰는 파일. 많이 쓰는 파일부터 */
+export function dirGraphFiles(db: Db, depth: number, from: string, to: string): { from: string; to: string[] }[] {
+  const d = clampDepth(depth);
+  return [...indexedEdges(db)]
+    .filter(([file]) => dirAtDepth(file, d) === from)
+    .map(([file, targets]) => ({ from: file, to: [...targets].filter(t => dirAtDepth(t, d) === to).sort() }))
+    .filter(x => x.to.length > 0)
+    .sort((a, b) => b.to.length - a.to.length || (a.from < b.from ? -1 : 1));
+}
+
 export function dirGraph(db: Db, depth: number): DirGraph {
-  const d = Math.min(DIR_GRAPH_MAX_DEPTH, Math.max(1, Math.floor(depth) || 2));
+  const d = clampDepth(depth);
   const { edges, scanned } = allEdges(db);
   const sizes = new Map<string, number>();
   for (const f of db.all<{ path: string; lang: string | null }>('SELECT path, lang FROM files')) {
@@ -196,7 +208,7 @@ export function dirGraph(db: Db, depth: number): DirGraph {
   };
 }
 
-/** 패키지 사이 연결 하나: 상대 패키지와, 걸린 파일 수(쓰는 쪽은 그쪽 파일, 쓰이는 쪽도 그쪽 파일)·파일 쌍 수 */
+/** 패키지 사이 연결 하나: 상대 패키지와, 쓰는 쪽 파일 수·파일 쌍 수 */
 export interface PackageEdge {
   key: string;
   name: string;
@@ -243,7 +255,7 @@ function packageOfFile(index: ReturnType<typeof loadPackages>, path: string, lan
 function packageEdges(db: Db) {
   const index = loadPackages(db);
   const langs = new Map(db.all<{ path: string; lang: string | null }>('SELECT path, lang FROM files').map(f => [f.path, f.lang]));
-  const by = new Map<string, { from: string; to: string; links: number; fromFiles: Set<string>; toFiles: Set<string> }>();
+  const by = new Map<string, { from: string; to: string; links: number; fromFiles: Set<string> }>();
   for (const [from, targets] of indexedEdges(db)) {
     const pf = packageOfFile(index, from, langs.get(from) ?? null);
     if (!pf) continue;
@@ -251,10 +263,9 @@ function packageEdges(db: Db) {
       const pt = packageOfFile(index, to, langs.get(to) ?? null);
       if (!pt || packageKey(pt) === packageKey(pf)) continue;
       const k = `${packageKey(pf)}>${packageKey(pt)}`;
-      const e = by.get(k) ?? { from: packageKey(pf), to: packageKey(pt), links: 0, fromFiles: new Set<string>(), toFiles: new Set<string>() };
+      const e = by.get(k) ?? { from: packageKey(pf), to: packageKey(pt), links: 0, fromFiles: new Set<string>() };
       e.links++;
       e.fromFiles.add(from);
-      e.toFiles.add(to);
       by.set(k, e);
     }
   }
@@ -287,7 +298,7 @@ export function packageList(db: Db): PackageList {
       ...(p.description && { description: p.description }),
       entry: entryOf(p, has),
       files: files.get(key) ?? 0,
-      uses: edges.filter(e => e.from === key).map(e => edge(e.to, e.toFiles.size, e.links)).sort(order),
+      uses: edges.filter(e => e.from === key).map(e => edge(e.to, e.fromFiles.size, e.links)).sort(order),
       usedBy: edges.filter(e => e.to === key).map(e => edge(e.from, e.fromFiles.size, e.links)).sort(order),
     };
   });

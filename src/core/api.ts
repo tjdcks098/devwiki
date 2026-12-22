@@ -19,11 +19,11 @@ import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } f
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { cacheGlossary, loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type Glossary, type TermEntry, type TermLocation } from './glossary/glossary.ts';
 import { bodyCodeNames, codeNameChecker } from './wiki/codeNames.ts';
-import { dirDeps, dirGraph, fileDeps, packageGraph, packageList, type DirDeps, type DirGraph, type FileDeps, type PackageGraph, type PackageList, type PackageView } from './code/deps.ts';
+import { dirDeps, dirGraph, dirGraphFiles, fileDeps, packageGraph, packageList, type DirDeps, type DirGraph, type FileDeps, type PackageGraph, type PackageList, type PackageView } from './code/deps.ts';
 import { loadPackages } from './code/packages.ts';
 import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
-import { codeActivity, fileBlame, lastCodeChanges, recentInDir, symbolChangesOfTexts, symbolHistory, workingLineChanges, workingSymbolCounts, type LineChanges, type SymbolCommit, symbolChanges, type SymbolChanges, type CodeActivity, type FileBlame, type LastCodeChange } from './code/history.ts';
+import { codeActivity, fileBlame, lastCodeChanges, recentInDir, symbolChangesOfTexts, symbolHistory, symbolPatch, symbolRangesOfText, workingLineChanges, workingSymbolCounts, type LineChanges, type SymbolCommit, type WorkingSymbolCounts, symbolChanges, type SymbolChanges, type CodeActivity, type FileBlame, type LastCodeChange } from './code/history.ts';
 import { fileCommitPatch, fileHistory, workingChanges, workingPatch, type FileHistory, type FilePatch, type WorkingChanges } from './code/history.ts';
 import { errorLines, loadParsers, withTree } from './code/parser.ts';
 import { parseLangOf } from './code/lang.ts';
@@ -80,12 +80,12 @@ import { updateDocFile } from './intent/doclog.ts';
 import { ALIAS_TYPES, cleanAliases, CODELESS_TYPES, coverScope, ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus, type DocType } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
 import { renderFileContext, type FileContext } from './render/context.ts';
-import { searchCode, searchDocs, searchGlossary, similarTargets, type CodeHit, type DocHit, type TermHit } from './search.ts';
+import { searchCode, searchDocs, searchGlossary, searchRecords, similarTargets, type CodeHit, type DocHit, type RecordHit, type TermHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
-import { watchWiki as watchWikiFiles } from './watch.ts';
+import { watchWiki as watchWikiFiles, type WikiWatch } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
 import { activityFeed, decisionLog, docTimeline, frontmatterOf, rejectionOf, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
-import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, folderLinks, linksByFile, type CodeUntrackedView, docGitStatus, docTable, git, gitAsync, pageExtras, recentPagesStatus, recentPages, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, folderLinks, linksByFile, type CodeUntrackedView, docEdits, docGitStatus, docTable, git, gitAsync, pageExtras, recentPagesStatus, recentPages, topicsOfFiles, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
 import { loadDocs } from './intent/store.ts';
@@ -106,7 +106,7 @@ import {
   type LifecycleCtx,
   type QueueItem,
 } from './lifecycle/reconfirm.ts';
-import { approvalChanges, confirmApprovalChange, forgetApprovals, hasApprovalChange, rebaseApproval, revertApprovalChange, type ApprovalChange } from './intent/approvals.ts';
+import { approvalChanges, confirmApprovalChange, forgetApprovals, hasApprovalChange, rebaseApproval, revertApprovalChange, withoutLogs, type ApprovalChange } from './intent/approvals.ts';
 import { changeLinks, loadLinkProposals, needsLinkApproval, planAccept, takeLinkProposal, writeCovers, type LinkChangeInput, type LinkProposal } from './intent/linkProposals.ts';
 import { renderFallback, writeFallbackFile } from './render/fallback.ts';
 import { confirmMilestone, currentMilestoneId, milestoneRows, updateMilestone, type MilestoneRow, type MilestoneUpdate } from './intent/milestones.ts';
@@ -430,8 +430,22 @@ export function writeIntentDoc(
   };
 }
 
-/** 승인·거절은 사람의 사용 지표(M1-PLAN.md §3.1 "사람 사용")라 기록한다. source는 cli·gui 등이다. */
-export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date(), source = 'api'): WrittenDoc {
+const REVISION_COLUMNS = 'title, body, covers, strength, supersedes';
+type RevisionRow = { title: string | null; body: string; covers: string; strength: string | null; supersedes: string | null };
+/** 사람이 읽고 판정하는 내용의 지문. 승인할 때 읽은 글이 그대로인지 견준다 */
+const revisionOf = (r: RevisionRow): string => bodyHash(JSON.stringify([r.title, r.body, r.covers, r.strength, r.supersedes]));
+
+/**
+ * 승인·거절은 사람의 사용 지표(M1-PLAN.md §3.1 "사람 사용")라 기록한다. source는 cli·gui 등이다.
+ * revision: 사람이 읽은 글의 지문(DocDetail.revision). 주면 지금 글과 다를 때 거절한다
+ */
+export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date(), source = 'api', revision?: string): WrittenDoc {
+  if (revision !== undefined) {
+    // 화면을 읽는 동안 AI가 제안을 고쳤을 수 있다. 사람이 읽지 않은 글이 승인되지 않게, 읽은 글과 지금 글이 같을 때만 받는다
+    syncIntentDocs(wiki);
+    const row = wiki.db.get<RevisionRow>(`SELECT ${REVISION_COLUMNS} FROM intent_docs WHERE id = ?`, id);
+    if (row && revisionOf(row) !== revision) throw new DevWikiError('intent.changedSinceRead', { id });
+  }
   const written = acceptProposal(wiki.paths, id, now);
   // 승인으로 내용이 바뀐 문서(비전 개정)는 기준점을 새로 잡는다 (DEC-095)
   forgetApprovals(approvalCtx(wiki), [written.id]);
@@ -468,6 +482,8 @@ export interface DocDetail extends DocSummary {
    */
   /** symbolDoc: 심볼 연결이면 그 심볼의 문서 주석. 결정이 다루는 코드가 무엇을 하는지 문서 화면에서 바로 읽게 한다 */
   links: { kind: string; target: string; state: string; source: string; symbolDoc?: string }[];
+  /** 본문 백틱의 코드 이름 → 그 심볼 자리 (한 곳으로 정해진 것만). 파일 이름이면 symbol이 없다 */
+  codeNames: Record<string, { path: string; symbol?: string }>;
   implementation: string | null;
   /** 파일 내용의 해시. 화면이 "마지막으로 본 뒤 바뀜"을 판단하는 데 쓴다 */
   /** 본문 해시: "본 뒤 바뀜"의 기준 (frontmatter만 바뀐 승인 등은 제외) */
@@ -482,6 +498,12 @@ export interface DocDetail extends DocSummary {
   aliases?: string[];
   /** 코드를 걸지 않은(covers: []) 승인된 목표·비목표만: 사람이 "코드와 무관함"을 확인한 날(아직이면 null) */
   codeless?: { confirmed: string | null };
+  /** 승인 뒤 직접 바뀌어 사람의 확인을 기다리는 내용 (DEC-095). 본문이 승인받지 않은 글이라는 뜻이라 문서 페이지에서도 알리고 판정한다 (DEC-105) */
+  edited?: ApprovalChange;
+  /** 재확인·진행 기록 절이 있으면 그것을 뺀 본문. 대체 제안과 견줄 때 쓴다 (기록은 규칙이 아니라서 지워지는 것처럼 보이면 안 된다) */
+  bodyWithoutLogs?: string;
+  /** 제안만: 지금 글의 지문. 승인할 때 되돌려 보내 그사이 바뀌지 않았는지 본다 */
+  revision?: string;
 }
 
 function docSummaries(wiki: Wiki): DocSummary[] {
@@ -512,11 +534,30 @@ function symbolDocOf(db: Db, kind: string, key: string): { symbolDoc?: string } 
   return doc ? { symbolDoc: doc } : {};
 }
 
+/**
+ * 본문에 적힌 코드 이름의 심볼 자리. 화면에서 이름을 눌러 코드로 가게 한다. 잘못 잇느니 잇지 않는다:
+ * 문서가 다루는 파일 안의 것을 먼저 보고 한 곳으로 정해질 때만 주며, 소문자 한 낱말(open·parent)은 그 파일들 안에 있을 때만 준다
+ */
+function bodySymbols(wiki: Wiki, body: string, links: DocDetail['links']): DocDetail['codeNames'] {
+  const names = bodyCodeNames(body, true);
+  if (!names.length) return {};
+  const found = termLocations(wiki.db, Object.fromEntries(names.map(n => [n, { term: '', def: '' }])), wiki.config.describe.exclude);
+  const out: DocDetail['codeNames'] = {};
+  for (const [name, all] of found) {
+    const spots: { path: string; symbol?: string }[] = all.length || !name.includes('.') ? all.map(l => ({ path: l.path, symbol: l.symbol }))
+      : wiki.db.all<{ path: string }>("SELECT path FROM files WHERE path = ? OR path LIKE '%/' || ?", name, name).filter(f => f.path === name || f.path.endsWith(`/${name}`)).map(f => ({ path: f.path }));
+    const own = spots.filter(l => links.some(k => coversPath(k.kind as CoverTarget['kind'], k.target, l.path)));
+    const picked = own.length ? own : /^[a-z]+$/.test(name) ? [] : spots;
+    if (new Set(picked.map(l => `${l.path}#${l.symbol ?? ''}`)).size === 1) out[name] = picked[0]!;
+  }
+  return out;
+}
+
 /** 문서 상세: 본문, 적어 둔 covers와 그 상태(제안·대체 문서 포함), 위키 관계(부모·자식·링크·대체) */
 export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
   await refreshWiki(wiki);
-  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string; implementation: string | null; file_hash: string; aliases: string | null; codeless: string | null }>(
-    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers, implementation, file_hash, aliases, codeless FROM intent_docs WHERE id = ?',
+  const row = wiki.db.get<DocSummary & { body: string; strength: string | null; decided_at: string | null; last_confirmed: string | null; covers: string; implementation: string | null; file_hash: string; aliases: string | null; codeless: string | null; supersedes: string | null }>(
+    'SELECT id, type, status, title, path, body, strength, decided_at, last_confirmed, covers, implementation, file_hash, aliases, codeless, supersedes FROM intent_docs WHERE id = ?',
     id,
   );
   if (!row) throw new DevWikiError('intent.notFound', { id });
@@ -539,14 +580,20 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
   }
   const rejection = row.status === 'rejected' || row.status === 'retired' ? rejectionOf(wiki.paths.root, row.path, row.status) : null;
   const progress = row.type === 'milestone' ? milestoneRows(wiki.db).find(m => m.id === row.id)?.progress : undefined;
+  const edited = row.status === 'accepted' ? approvalChanges(approvalCtx(wiki)).find(c => c.docId === row.id) : undefined;
+  const plain = withoutLogs(row.body);
   return {
     id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
     strength: row.strength, decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, links,
+    codeNames: bodySymbols(wiki, row.body, links),
     implementation: row.implementation, bodyHash: bodyHash(row.body), wiki: pageExtras(wiki.db, row.id),
     ...(rejection ? { rejection } : {}),
     ...(progress ? { progress } : {}),
     ...(ALIAS_TYPES.includes(row.type as DocType) && { aliases: row.aliases ? (JSON.parse(row.aliases) as string[]) : [] }),
     ...(isCodeless(row) && { codeless: { confirmed: row.codeless } }),
+    ...(edited && { edited }),
+    ...(plain !== row.body.trim() && { bodyWithoutLogs: plain }),
+    ...(row.status === 'proposed' && { revision: revisionOf(row) }),
   };
 }
 
@@ -602,8 +649,9 @@ export interface Overview {
   nonGoals: DocSummary[];
   open: DocSummary[];
   proposals: DocSummary[];
-  stale: { docId: string; target: string }[];
-  broken: { docId: string; target: string }[];
+  /** 번호만으로는 무슨 결정인지 모르므로 제목을 함께 준다 */
+  stale: (IntentStatus['stale'][number] & { title: string })[];
+  broken: (IntentStatus['broken'][number] & { title: string })[];
   requests: RequestItem[];
   warnings: number;
   /** 주제 페이지 목차 (parent 트리) */
@@ -678,14 +726,16 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
   const docs = docSummaries(wiki);
   const pick = (type: string, status: string) => docs.filter(d => d.type === type && d.status === status);
   const status = getIntentStatus(wiki);
+  const titles = new Map(docs.map(d => [d.id, d.title]));
+  const titled = (l: IntentStatus['stale'][number]) => ({ ...l, title: titles.get(l.docId) ?? l.docId });
   return {
     vision: pick('vision', 'accepted')[0],
     goals: pick('goal', 'accepted'),
     nonGoals: pick('non-goal', 'accepted'),
     open: docs.filter(d => d.status === 'open'),
     proposals: docs.filter(d => d.status === 'proposed'),
-    stale: status.stale,
-    broken: status.broken,
+    stale: status.stale.map(titled),
+    broken: status.broken.map(titled),
     requests: listRequests(wiki).filter(r => r.status === 'open'),
     warnings: status.warnings.length,
     topics: topicTreeOf(wiki.db),
@@ -697,7 +747,8 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     reconfirm: (r => r.queue.length + r.ai.length)(getReconfirm(wiki)),
     health: healthOf(wiki),
     activity: activityFeed(wiki.paths, wiki.db, HOME_SHOWN),
-    reports: listReports(wiki.paths).slice(0, HOME_SHOWN),
+    // 안 읽은 것은 브라우저가 안다. 여기서 자르면 그 뒤의 안 읽은 보고서를 알릴 수 없다
+    reports: listReports(wiki.paths),
     recent: recentPages(wiki.root, wiki.db, undefined, await docStatus),
   };
 }
@@ -717,9 +768,10 @@ export type RecentEvent =
  */
 export async function getRecentFeed(wiki: Wiki, limit = 300): Promise<RecentEvent[]> {
   const docStatus = recentPagesStatus(wiki.root, wiki.db);
+  const edits = docStatus.then(s => (s?.entries.length ? docEdits(wiki.root) : undefined));
   await refreshWiki(wiki);
   const feed = activityFeed(wiki.paths, wiki.db, limit);
-  const pages: RecentEvent[] = recentPages(wiki.root, wiki.db, limit, await docStatus).map(p => ({ kind: 'page', day: p.changedAt ? localDate(new Date(p.changedAt)) : '', at: p.changedAt, page: p }));
+  const pages: RecentEvent[] = recentPages(wiki.root, wiki.db, limit, await docStatus, await edits).map(p => ({ kind: 'page', day: p.changedAt ? localDate(new Date(p.changedAt)) : '', at: p.changedAt, page: p }));
   const reports: RecentEvent[] = listReports(wiki.paths).map(r => ({ kind: 'report', day: localDate(new Date(r.createdAt)), at: r.createdAt, report: r }));
   const events: RecentEvent[] = [...reports, ...pages, ...feed];
   // 같은 날 안에서는 시각을 아는 것(보고서·페이지 수정)을 먼저, 그 안에서는 최신 순
@@ -994,6 +1046,11 @@ export async function getDirGraph(wiki: Wiki, depth: number): Promise<DirGraph> 
   return dirGraph(wiki.db, depth);
 }
 
+/** 디렉터리 의존 표의 칸 하나: 어느 파일이 어느 파일을 쓰는지 */
+export async function getDirGraphFiles(wiki: Wiki, depth: number, from: string, to: string): Promise<{ from: string; to: string[] }[]> {
+  return dirGraphFiles(wiki.db, depth, from, to);
+}
+
 /** 저장소의 패키지(워크스페이스 멤버, 단일 패키지 저장소의 루트)와 패키지 사이 연결 */
 export async function getPackages(wiki: Wiki): Promise<PackageList> {
   return packageList(wiki.db);
@@ -1030,9 +1087,10 @@ function packageContext(wiki: Wiki, paths: readonly string[]): string | null {
 }
 
 /** 코드 본문 검색: 낱말이 든 줄을 파일·줄 번호로 (대소문자 무시, 정규식 아님). path로 범위를 좁힌다 */
-export async function searchCodeLines(wiki: Wiki, query: string, opts: TextSearchOptions = {}): Promise<TextSearch> {
+export async function searchCodeLines(wiki: Wiki, query: string, opts: TextSearchOptions = {}): Promise<TextSearch & { about: Record<string, string[]> }> {
   await refreshWiki(wiki);
-  return searchCodeText(wiki.db, wiki.paths.root, query, opts);
+  const found = searchCodeText(wiki.db, wiki.paths.root, query, opts);
+  return { ...found, about: topicsOfFiles(wiki.db, [...new Set(found.hits.map(h => h.path))]) };
 }
 
 /** 한 심볼을 추가·수정·삭제한 커밋 */
@@ -1049,6 +1107,11 @@ export function getRecentInDir(wiki: Wiki, dir: string): { available: boolean; e
 /** 한 파일의 바뀐 심볼 (commit이 null이면 커밋 전 변경) */
 export async function getSymbolChanges(wiki: Wiki, path: string, commit: string | null, at?: string): Promise<SymbolChanges> {
   return symbolChanges(await loadParsers(), wiki.paths.root, path, commit, at, wiki.config.exclude);
+}
+
+/** 심볼 이력의 커밋 하나에서 그 심볼이 바뀌기 전과 뒤의 코드 */
+export async function getSymbolPatch(wiki: Wiki, path: string, symbol: string, commit: string | null, at?: string): Promise<{ before: string | null; after: string | null }> {
+  return symbolPatch(await loadParsers(), wiki.paths.root, path, symbol, commit, at, wiki.config.exclude);
 }
 
 /** 문서마다 다루는 코드가 마지막으로 바뀐 때 (결정 표의 '최근 코드 변경') */
@@ -1069,7 +1132,7 @@ export function getFileBlame(wiki: Wiki, path: string): FileBlame {
 }
 
 /** 커밋 전 변경 목록의 파일별 바뀐 심볼 수 */
-export async function getWorkingSymbolCounts(wiki: Wiki): Promise<Record<string, { added: number; modified: number; removed: number }>> {
+export async function getWorkingSymbolCounts(wiki: Wiki): Promise<Record<string, WorkingSymbolCounts>> {
   return workingSymbolCounts(await loadParsers(), wiki.paths.root, wiki.config.exclude);
 }
 
@@ -1080,7 +1143,7 @@ export function getWorkingLineChanges(wiki: Wiki, path: string): LineChanges {
 
 /** AI 해소의 근거: 해소 직전 검토한 판 → 해소한 판에서 바뀐 내용 */
 export async function getResolutionDiff(wiki: Wiki, docId: string, target: string): Promise<ReviewDiff> {
-  return withSymbols(resolutionDiff(wiki.db, wiki.paths.root, wiki.paths.reviews, docId, target));
+  return withSymbols(resolutionDiff(wiki.db, wiki.paths.root, wiki.paths.reviews, docId, target), target);
 }
 
 /** 커밋 전 변경 검토: 바뀐 파일, 줄 수, 그 파일에 걸린 문서 */
@@ -1107,11 +1170,11 @@ export function getFileCommitPatch(wiki: Wiki, path: string, commit: string | nu
 /** 문서의 연결 하나가 마지막 검토 뒤 어떻게 바뀌었나 (stale을 검토할 때 무엇을 봐야 하는지) */
 export async function getReviewDiff(wiki: Wiki, docId: string, target: string): Promise<ReviewDiff> {
   await refreshWiki(wiki);
-  return withSymbols(reviewDiff(wiki.db, wiki.paths.root, wiki.paths.reviews, docId, target));
+  return withSymbols(reviewDiff(wiki.db, wiki.paths.root, wiki.paths.reviews, docId, target), target);
 }
 
-/** 검토 diff의 파일마다 바뀐 심볼 요약을 붙인다. 내용을 못 읽은 쪽(이진·큰 파일)이 있으면 붙이지 않는다 */
-async function withSymbols(diff: ReviewDiff): Promise<ReviewDiff> {
+/** 검토 diff의 파일마다 바뀐 심볼 요약과, 심볼 연결이면 그 심볼의 자리를 붙인다. 내용을 못 읽은 쪽(이진·큰 파일)이 있으면 붙이지 않는다 */
+async function withSymbols(diff: ReviewDiff, target: string): Promise<ReviewDiff> {
   if (diff.files.length === 0) return diff;
   const parsers = await loadParsers();
   for (const f of diff.files) {
@@ -1119,12 +1182,16 @@ async function withSymbols(diff: ReviewDiff): Promise<ReviewDiff> {
     if (f.path.startsWith(STRUCTURE_PREFIX)) continue;
     if ((f.before === null && f.change !== 'added') || (f.after === null && f.change !== 'removed')) continue;
     f.symbols = symbolChangesOfTexts(parsers, f.path, f.before ?? '', f.after ?? '');
+    const symbol = target.startsWith(`${f.path}#`) ? target.slice(f.path.length + 1) : null;
+    if (symbol) f.focus = { symbol, before: symbolRangesOfText(parsers, f.path, f.before ?? '', symbol), after: symbolRangesOfText(parsers, f.path, f.after ?? '', symbol) };
   }
   return diff;
 }
 
-export async function getFileDeps(wiki: Wiki, path: string): Promise<FileDeps> {
-  return fileDeps(wiki.db, wiki.paths.root, await loadParsers(), path);
+/** 파일 의존과, 상대 파일마다 무엇을 하는 파일인지(설명하는 주제의 제목) */
+export async function getFileDeps(wiki: Wiki, path: string): Promise<FileDeps & { about: Record<string, string[]> }> {
+  const deps = fileDeps(wiki.db, wiki.paths.root, await loadParsers(), path);
+  return { ...deps, about: topicsOfFiles(wiki.db, [...new Set([...deps.uses, ...deps.usedBy].map(d => d.path))]) };
 }
 
 /** 코드 화면의 "이름이 같은 곳": 심볼 이름이 쓰인 줄과 그 줄을 품은 심볼 (이름으로만 맞춘다) */
@@ -1190,6 +1257,23 @@ export function searchGlossaryTerms(wiki: Wiki, query: string, limit?: number): 
 /** GUI 검색창의 코드 결과: 파일·심볼 이름으로 찾는다 */
 export function searchCodeNames(wiki: Wiki, query: string, limit?: number): CodeHit[] {
   return searchCode(wiki.db, query, limit);
+}
+
+/** 링크가 가리킨 파일·심볼(`경로`나 `경로#심볼`)이 지금 없을 때, 옮겨 갔을 만한 곳 */
+export function movedTargets(wiki: Wiki, target: string): string[] {
+  return similarTargets(wiki.db, target);
+}
+
+/** GUI 검색창의 요청·보고서 결과 */
+export function searchWorkRecords(wiki: Wiki, query: string, limit?: number): RecordHit[] {
+  return searchRecords(
+    [
+      ...listRequests(wiki).map(r => ({ kind: 'request' as const, id: r.id, title: r.text, status: r.status, at: r.at })),
+      ...listWikiReports(wiki).map(r => ({ kind: 'report' as const, id: r.id, title: r.title, at: r.createdAt })),
+    ],
+    query,
+    limit,
+  );
 }
 
 export function getIntentStatus(wiki: Wiki): IntentStatus {
@@ -1606,7 +1690,7 @@ export interface RunTasksResult {
 }
 
 /** 이 오류는 다음 작업도 똑같이 실패하니 거기서 멈춘다 */
-const FATAL_LLM_ERRORS = new Set(['llm.auth', 'llm.sdkMissing', 'llm.disabled']);
+const FATAL_LLM_ERRORS = new Set(['llm.auth', 'llm.noAuth', 'llm.sdkMissing', 'llm.disabled']);
 
 /**
  * 실행기 (MS-003): 설명·별칭 작업을 설정의 LLM 제공자로 처리한다. 사람이 CLI나 GUI에서 요청할 때만 돈다.
@@ -2133,8 +2217,10 @@ export function recordUsage(wiki: Wiki, event: UsageEvent): void {
 export type { Report };
 export { parsePeriodBound, THRESHOLDS };
 
-/** 화면에 보이는 위키 상태가 바뀌면 onChange를 부른다 (GUI 서버 푸시). 멈추는 함수를 돌려준다. */
-export function watchWiki(wiki: Wiki, onChange: () => void): () => void {
+export type { WikiWatch };
+
+/** 화면에 보이는 위키 상태가 바뀌면 onChange를 부른다 (GUI 서버 푸시) */
+export function watchWiki(wiki: Wiki, onChange: () => void): WikiWatch {
   return watchWikiFiles(wiki.paths, wiki.db, onChange);
 }
 

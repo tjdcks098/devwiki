@@ -221,6 +221,18 @@ test('AI가 해소할 때는 사유가 필수이고, 해소한 주체와 사유�
   assert.deepEqual(log.filter(e => e['type'] === 'resolve').map(e => [e['reviewer'], e['count']]), [['ai', 1]]);
 });
 
+test('본문에 적은 코드의 stale도 대상을 짚어 해소한다. covers에도 본문에도 없는 대상은 거절한다', async () => {
+  const { root, wiki } = await withAcceptedDecision();
+  const topic = writeIntentDoc(wiki, { type: 'topic', title: '타입', body: '타입은 `src/types.ts`에 있다.' }, NOW).id;
+  await refreshWiki(wiki, { now: NOW });
+  rewrite(join(root, 'src/types.ts'), 'export type Changed = 1;\n');
+  await refreshWiki(wiki, { now: NOW });
+  assert.ok(getIntentStatus(wiki).stale.some(s => s.docId === topic && s.target === 'src/types.ts'));
+  assert.throws(() => resolveStaleLinks(wiki, topic, { reviewer: 'human', coverKey: 'src/nope.ts' }), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.resolveNotCovered');
+  assert.equal(resolveStaleLinks(wiki, topic, { reviewer: 'human', coverKey: 'src/types.ts' }), 1);
+  assert.ok(!getIntentStatus(wiki).stale.some(s => s.docId === topic));
+});
+
 test('검토 기록 파일이 비었는데 인덱스에 기준점이 있으면 기준점을 다시 잡지 않고 멈춘다 (지우면 다시 잡는다)', async () => {
   const { root, wiki, id } = await withAcceptedDecision();
   await refreshWiki(wiki, { now: NOW });

@@ -37,7 +37,7 @@ function wrap(sdk: Sdk, e: unknown): never {
   if (e instanceof sdk.default.AuthenticationError || e instanceof sdk.default.PermissionDeniedError) throw new DevWikiError('llm.auth', { detail: e.message });
   if (e instanceof sdk.default.APIError) throw new DevWikiError('llm.apiError', { status: String(e.status ?? ''), detail: e.message });
   // 인증 정보가 하나도 없으면 SDK는 API 오류가 아닌 일반 오류를 낸다(요청 전에 멈춤)
-  if (e instanceof Error && /authentication method/i.test(e.message)) throw new DevWikiError('llm.auth', { detail: e.message });
+  if (e instanceof Error && /authentication method/i.test(e.message)) throw new DevWikiError('llm.noAuth');
   throw new DevWikiError('llm.apiError', { status: '', detail: e instanceof Error ? e.message : String(e) });
 }
 
@@ -80,6 +80,7 @@ export function claudeProvider(config: Config['llm']): LlmProvider {
         client = apiKey ? new sdk.default({ apiKey }) : new sdk.default();
       } catch (e) {
         // 인증 정보가 하나도 없으면 SDK가 만들 때 실패한다
+        if (e instanceof Error && /authentication method/i.test(e.message)) throw new DevWikiError('llm.noAuth');
         throw new DevWikiError('llm.auth', { detail: e instanceof Error ? e.message : String(e) });
       }
     }

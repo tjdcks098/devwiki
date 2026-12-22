@@ -97,11 +97,13 @@ test('GUI 서버: hello로 자기 프로젝트를 밝히고, 보는 화면이 �
   const events = request({ host: '127.0.0.1', port, path: '/api/events', headers: { host: `127.0.0.1:${port}` } });
   events.end();
   const res = await new Promise<import('node:http').IncomingMessage>(r => events.on('response', r));
+  // 컴퓨터가 바쁘면 위 요청들만으로 150ms가 지나 이미 한 번 불렸을 수 있다. 화면이 붙은 때부터 센다
+  const before = idled;
   await new Promise(r => setTimeout(r, 300));
-  assert.equal(idled, 0);
+  assert.equal(idled, before, '화면이 붙어 있으면 부르지 않는다');
   res.destroy();
   await new Promise(r => setTimeout(r, 400));
-  assert.equal(idled, 1);
+  assert.equal(idled, before + 1, '화면이 떠나면 한 번 부른다');
 });
 
 test('프로젝트 메뉴: 프로젝트 서버가 목록을 주고, 등록된 다른 프로젝트로 넘기며, 다른 서버는 앱을 띄운 CLI로 띄운다', async () => {
@@ -330,6 +332,8 @@ test('프로젝트 목록은 최근에 연 순이다: 연 때를 적고(1분 안
   markProjectUsed(a, new Date(t0.getTime() + 30_000));
   assert.deepEqual(await order(), [b, a, c], '1분 안에 다시 열면 적지 않는다');
   assert.equal(findProject(a)?.usedAt, t0.toISOString());
+  const listed = await describeProjects();
+  assert.deepEqual([listed.find(p => p.root === a)?.usedAt, listed.find(p => p.root === c)?.usedAt], [t0.toISOString(), undefined], '목록은 연 때를 함께 준다');
   // 화면을 열면(첫 페이지) 그 프로젝트를 연 것으로 적는다
   const { root, wiki } = setupFixtureWiki();
   registerProject(root);

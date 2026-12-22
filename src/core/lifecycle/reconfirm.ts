@@ -43,6 +43,8 @@ export interface QueueItem {
   area?: string;
   /** 사람이 수정을 요청함. 다음 brief로 AI에게 넘긴다 */
   revise?: { reason: string; at: string };
+  /** 수정을 요청한 뒤 AI가 올려 승인을 기다리는 대체 제안. 파일에 적지 않고 볼 때 찾는다 */
+  proposal?: { id: string; title: string };
 }
 
 export type AiAction = 'keep' | 'applies' | 'excepts';
@@ -269,6 +271,11 @@ export function reconfirmStatus(ctx: LifecycleCtx): ReconfirmStatus {
   for (const a of mustAreas(ctx.db)) {
     if (!queue.some(q => q.doc === a.doc && q.area === a.area)) queue.push({ doc: a.doc, trigger: 'new_area', reason: '', at: a.since, by: 'program', area: a.area });
   }
+  const proposalFor = (id: string) => ctx.db.get<{ id: string; title: string }>("SELECT id, title FROM intent_docs WHERE supersedes = ? AND status = 'proposed' ORDER BY id DESC LIMIT 1", id);
+  const asked = queue.map(q => {
+    const proposal = q.revise && proposalFor(q.doc);
+    return proposal ? { ...q, proposal: { id: proposal.id, title: proposal.title } } : q;
+  });
   const queued = new Set(queue.map(q => q.doc));
   const due = docs.filter(d => !queued.has(d.id) && baseDay(d) !== null && daysBetween(baseDay(d)!, today) >= ctx.days);
   const used = due.length ? usedDocIds(ctx) : new Set<string>();
@@ -283,7 +290,7 @@ export function reconfirmStatus(ctx: LifecycleCtx): ReconfirmStatus {
     candidates.push({ id: d.id, title: d.title, strength: d.strength ?? 'should', base: baseDay(d), summary: clipText(summaryOf(d.body), 150), dueSince });
   }
   candidates.sort((a, b) => a.dueSince.localeCompare(b.dueSince) || a.id.localeCompare(b.id, undefined, { numeric: true }));
-  return { queue, ai: state.ai.filter(a => live.has(a.doc)), candidates };
+  return { queue: asked, ai: state.ai.filter(a => live.has(a.doc)), candidates };
 }
 
 /** 선별을 오래 미뤘으면 응답 끝에서 막을 후보 수. 막을 때가 아니면 0. 막기로 하면 그 시각을 남긴다 */
@@ -447,7 +454,7 @@ export function decideArea(ctx: LifecycleCtx, id: string, area: string, applies:
   recordArea(ctx, lifeDoc(ctx.db, id), area, applies, text, 'human');
 }
 
-/** 사람이 수정을 요청한다. AI가 supersedes로 새 결정을 제안할 때까지 brief에 남는다 */
+/** 사람이 수정을 요청한다. 대체 결정을 승인하거나(옛 결정의 효력이 끝남) 사람이 유지로 답할 때까지 brief에 남는다 */
 export function requestRevise(ctx: LifecycleCtx, id: string, reason: string): void {
   const text = oneLine(reason);
   if (!text) throw new DevWikiError('reconfirm.reasonRequired', { id });
@@ -504,9 +511,9 @@ export function reviewAiRecord(ctx: LifecycleCtx, id: string, action: AiAction, 
   });
 }
 
-/** brief에 넣을 재확인 줄: 사람이 수정을 요청한 것 먼저, 그다음 재확인함 */
+/** brief에 넣을 재확인 줄: 사람이 수정을 요청한 것 먼저, 그다음 재확인함. 대체 제안이 이미 올라온 것은 사람 차례라 뺀다 (또 제안하게 만든다) */
 export function reconfirmBriefLines(status: ReconfirmStatus, t: Translate, top: number): string[] {
-  const items = [...status.queue].sort((a, b) => Number(!!b.revise) - Number(!!a.revise) || a.at.localeCompare(b.at));
+  const items = status.queue.filter(q => !q.proposal).sort((a, b) => Number(!!b.revise) - Number(!!a.revise) || a.at.localeCompare(b.at));
   const lines = items.slice(0, top).map(q =>
     q.revise
       ? `- ${q.doc} ${t('reconfirm.briefRevise', { reason: q.revise.reason })}`

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { getDirDeps, getDirGraph, getFileDeps, updateCodeIndex } from '../../../src/core/api.ts';
+import { getDirDeps, getDirGraph, getDirGraphFiles, getFileDeps, updateCodeIndex, writeIntentDoc } from '../../../src/core/api.ts';
 import { dirAtDepth } from '../../../src/core/code/deps.ts';
 import { expandUseTree, resolveRustPath } from '../../../src/core/code/languages/rust.ts';
 import { resolvePythonModule } from '../../../src/core/code/languages/python.ts';
@@ -18,6 +18,15 @@ test('TS: 상대 경로 import를 파일로 풀고, 패키지는 외부로, 이 
   const helpers = await getFileDeps(wiki, 'src/util/helpers.ts');
   assert.deepEqual(helpers.usedBy, [{ path: 'src/auth/service.ts', lines: [1] }, { path: 'src/use.js', lines: [1, 2] }], 'require와 .js로 적은 ESM 경로도 푼다');
   await assert.rejects(getFileDeps(wiki, 'src/nope.ts'), /notFound|nope/);
+});
+
+test('파일 의존은 상대 파일을 설명하는 주제의 제목을 함께 준다: 결정만 걸린 파일은 빠진다', async () => {
+  const { wiki } = setup();
+  writeIntentDoc(wiki, { type: 'topic', title: '비밀번호 도구', body: '본문.', covers: ['src/util/helpers.ts'] });
+  writeIntentDoc(wiki, { type: 'decision', title: '로그인 규칙', body: '## 결정\n\n본문.', covers: ['src/auth/service.ts'] });
+  await updateCodeIndex(wiki);
+  assert.deepEqual((await getFileDeps(wiki, 'src/auth/service.ts')).about, { 'src/util/helpers.ts': ['비밀번호 도구'] });
+  assert.deepEqual((await getFileDeps(wiki, 'src/util/helpers.ts')).about, {});
 });
 
 test('Rust: use 트리를 펴서 모듈 파일로 풀고, 인라인 mod tests의 super는 이 파일이다', async () => {
@@ -60,6 +69,11 @@ test('디렉터리 의존 요약: 밖으로 나가는·밖에서 오는 연결�
   const auth = await getDirDeps(wiki, 'src/auth');
   assert.deepEqual(auth.uses, [{ dir: 'src/util', files: 1, links: 1 }]);
   assert.ok(auth.scanned >= 5);
+  // 파일 수는 두 방향 모두 쓰는 쪽을 센다. 구조 탭의 의존 표와 같은 뜻이다
+  writeFileSync(join(root, 'src/auth/extra.ts'), "import { hashPassword } from '../util/helpers';\nexport const e = hashPassword('b');\n");
+  await updateCodeIndex(wiki);
+  assert.deepEqual((await getDirDeps(wiki, 'src/auth')).uses, [{ dir: 'src/util', files: 2, links: 2 }]);
+  assert.deepEqual((await getDirDeps(wiki, 'src/util')).usedBy, [{ dir: 'src/auth', files: 2, links: 2 }]);
   await assert.rejects(getDirDeps(wiki, 'nope'), /notFound|nope/);
 });
 
@@ -74,6 +88,11 @@ test('디렉터리 의존 그래프: 깊이로 묶고, 같은 묶음 안 연결�
   assert.ok(two.nodes.some(n => n.dir === 'src/auth' && n.files >= 1));
   const one = await getDirGraph(wiki, 1);
   assert.ok(!one.edges.some(e => e.from === 'src' && e.to === 'src'), '같은 묶음 안은 선이 없다');
+  const edge = two.edges.find(e => e.from === 'src/auth' && e.to === 'src/util')!;
+  const files = await getDirGraphFiles(wiki, 2, 'src/auth', 'src/util');
+  assert.deepEqual(files, [{ from: 'src/auth/service.ts', to: ['src/util/helpers.ts'] }], '칸을 이루는 파일');
+  assert.equal(files.reduce((n, x) => n + x.to.length, 0), edge.links, '칸의 숫자와 같다');
+  assert.deepEqual(await getDirGraphFiles(wiki, 2, 'src/util', 'nope'), []);
   assert.equal((await getDirGraph(wiki, 99)).depth, 4);
   assert.equal((await getDirGraph(wiki, 0)).depth, 2, '잘못된 값은 기본 2');
 });

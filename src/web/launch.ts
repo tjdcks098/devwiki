@@ -152,6 +152,8 @@ export interface ProjectEntry {
   remote?: string;
   /** 원격 프로젝트의 DevWiki 판 (마지막으로 찾은 것) */
   remoteVersion?: string;
+  /** 마지막으로 연 때. 열어 본 적이 없으면 없다 */
+  usedAt?: string;
 }
 
 /**
@@ -162,9 +164,10 @@ export async function describeProjects(remotePort: (root: string) => number | un
   return Promise.all(
     // 거꾸로 놓고 정렬한다: 시각이 같으면(빠른 PC에서 같은 밀리초에 넣음) 정렬이 순서를 지키므로 나중에 넣은 것이 위다
     [...listProjects()].reverse().sort(byRecentUse).map(async p => {
+      const used = p.usedAt ? { usedAt: p.usedAt } : {};
       if (p.remote) {
         const port = remotePort(p.root) ?? 0;
-        return { root: p.root, name: p.name, exists: true, port, running: port > 0, pinned: false, remote: p.remote.host, remoteVersion: p.remote.version };
+        return { root: p.root, name: p.name, exists: true, port, running: port > 0, pinned: false, remote: p.remote.host, remoteVersion: p.remote.version, ...used };
       }
       const exists = isWikiRoot(p.root);
       let port = 0;
@@ -178,7 +181,7 @@ export async function describeProjects(remotePort: (root: string) => number | un
           // 설정이 깨진 프로젝트도 목록에는 보인다. 열 때 오류를 알린다
         }
       }
-      return { root: p.root, name: p.name, exists, port, running, pinned: p.cli !== undefined };
+      return { root: p.root, name: p.name, exists, port, running, pinned: p.cli !== undefined, ...used };
     }),
   );
 }

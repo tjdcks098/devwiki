@@ -19,7 +19,7 @@ import {
   writeTerm,
 } from '../../../src/core/api.ts';
 import { DevWikiError } from '../../../src/core/errors.ts';
-import { queryWords } from '../../../src/core/search.ts';
+import { queryWords, searchCode, searchRecords, type RecordHit } from '../../../src/core/search.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 const NOW = new Date(2026, 11, 20, 10, 0, 0);
@@ -49,7 +49,12 @@ test('문서 검색은 붙여 쓴 말 안쪽과 두 글자 낱말도 찾고, 일
   assert.deepEqual(searchIntentDocs(wiki, '전처리 로그 없는낱말').map(h => h.id), [both, one], '낱말 셋 중 둘·하나만 맞아도 보인다');
   assert.match(searchIntentDocs(wiki, '전처리')[1]!.snippet, /\[전처리\]/);
   const linked = writeIntentDoc(wiki, { type: "note", title: "링크 메모", body: "[[DEC-001]] 뒤에 큐잉 설명." }, NOW).id;
-  assert.equal(searchIntentDocs(wiki, "큐잉").find(h => h.id === linked)!.snippet, "# 링크 메모 DEC-001 뒤에 [큐잉] 설명.", "본문 대괄호는 일치 표시와 섞이지 않는다");
+  assert.equal(searchIntentDocs(wiki, "큐잉").find(h => h.id === linked)!.snippet, "DEC-001 뒤에 [큐잉] 설명.", "본문 대괄호는 일치 표시와 섞이지 않고, 제목은 되풀이하지 않는다");
+  const far = writeIntentDoc(wiki, { type: "note", title: "먼 메모", body: `재시도 이야기.\n\n${"다른 말. ".repeat(40)}\n\n재시도 간격과 백오프를 함께 정한다. 재시도는 세 번.` }, NOW).id;
+  assert.match(searchIntentDocs(wiki, "재시도 백오프").find(h => h.id === far)!.snippet, /\[재시도\] 간격과 \[백오프\]를 함께 정한다\. \[재시도\]는 세 번\.$/, "낱말이 모인 자리를 고르고 모두 표시한다");
+  const dropped = writeIntentDoc(wiki, { type: "note", title: "버린 방안 메모", body: `## 결정\n\n캐시는 파일로 둔다.\n\n${"다른 말. ".repeat(20)}\n\n## 기각된 대안\n\n- 캐시를 메모리에 둔다: 레디스가 필요하다.` }, NOW).id;
+  assert.match(searchIntentDocs(wiki, "캐시 메모리").find(h => h.id === dropped)!.snippet, /\[캐시\]는 파일로 둔다/, "낱말이 더 모였어도 버린 방안보다 결정을 먼저 보인다");
+  assert.match(searchIntentDocs(wiki, "레디스").find(h => h.id === dropped)!.snippet, /\[레디스\]/, "버린 방안에만 있으면 그것을 보인다");
   assert.deepEqual(searchIntentDocs(wiki, '없는낱말'), []);
 });
 
@@ -127,6 +132,45 @@ test('영문은 낱말 경계로 맞은 것을 앞에 두고, 두 글자 이하 
   writeTerm(wiki, { code: 'CopyBatchResultUploader', term: '결과 올리기', def: '묶음 결과를 올린다' });
   writeTerm(wiki, { code: 'EsClient', term: '검색 엔진 연결', def: 'ES에 붙는다' });
   assert.deepEqual(searchGlossaryTerms(wiki, '대구 es').map(t => t.code), ['EsClient'], '짧은 낱말이 코드 이름 안쪽에 맞아 용어가 붙지 않는다');
+});
+
+test('문서 번호로 찾는다: 그 번호가 맨 앞이고, 앞부분만 치면 번호 순으로 늘어선다. 대체된 문서는 뒤로 가도 잘리지 않는다', async () => {
+  const { wiki } = await setup();
+  const ids: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    const { id } = writeIntentDoc(wiki, { type: 'decision', title: `규칙 ${'가나다라마바사아자차카타'[i]}`, body: '## 결정\n\n본문.', ...(i === 11 && { supersedes: ids[0]! }) }, NOW);
+    acceptIntentDoc(wiki, id, NOW);
+    ids.push(id);
+  }
+  const at = (n: number) => ids[n]!;
+  const find = (q: string, limit?: number) => searchIntentDocs(wiki, q, limit).map(h => h.id);
+  assert.deepEqual(find(at(4)), [at(4)]);
+  assert.deepEqual([find(at(4).toLowerCase()), find(at(4).replace('-', '')), find(String(Number(at(4).slice(4))))], [[at(4)], [at(4)], [at(4)]]);
+  const tens = ids.filter(id => id.startsWith('DEC-01'));
+  assert.deepEqual(find('DEC-01'), tens, '앞부분은 번호 순');
+  assert.deepEqual(find('dec'), [], '글자만 치면 번호로 보지 않는다');
+
+  const note = writeIntentDoc(wiki, { type: 'note', title: '옛 규칙', body: `${at(0)}을 바꿨다.` }, NOW).id;
+  const note2 = writeIntentDoc(wiki, { type: 'note', title: '옛 규칙 둘', body: `${at(0)} 이야기.` }, NOW).id;
+  assert.deepEqual(find(at(0)).slice(-1), [at(0)], '대체된 문서는 뒤로 (DEC-051)');
+  const two = find(at(0), 2);
+  assert.ok(two.length === 2 && two[1] === at(0) && [note, note2, at(11)].includes(two[0]!), '개수 제한에 잘리지 않는다');
+});
+
+test('요청·보고서는 번호나 제목으로 찾고, 번호가 맞은 것 → 열린 요청 → 최근 것 순이다', () => {
+  const rec = (id: string, title: string, at: string, status?: string): RecordHit => ({ kind: status ? 'request' : 'report', id, title, at, ...(status && { status }) });
+  const all = [rec('REQ-001', '로그인 고치기', '2026-12-01', 'done'), rec('REQ-002', '로그인 화면 바꾸기', '2026-11-01', 'open'), rec('REQ-010', '배포', '2026-12-02', 'open'), rec('RPT-001', '로그인 점검 보고', '2026-12-03')];
+  const find = (q: string) => searchRecords(all, q).map(r => r.id);
+  assert.deepEqual(find('로그인'), ['REQ-002', 'RPT-001', 'REQ-001']);
+  assert.deepEqual(find('로그인 화면'), ['REQ-002'], '낱말이 모두 들어야 한다');
+  assert.deepEqual([find('REQ-001'), find('rpt1'), find('req-00'), find('없음')], [['REQ-001'], ['RPT-001'], ['REQ-002', 'REQ-001'], []], '앞의 0은 빼고 쳐도 되고, 0으로 시작하면 번호를 치는 중으로 본다');
+});
+
+test('코드 이름 검색은 위키가 쓰는 경로#심볼 표기를 그대로 받는다', async () => {
+  const { wiki } = await setup();
+  await refreshWiki(wiki);
+  assert.deepEqual(searchCode(wiki.db, 'auth/service.ts#AuthService.login').map(h => [h.path, h.symbol]), [['src/auth/service.ts', 'AuthService.login']]);
+  assert.deepEqual(searchCode(wiki.db, 'src/nope.ts#AuthService'), []);
 });
 
 test('검색어 전체가 제목·별칭에 통째로 든 문서가 그 말을 본문에 더 많이 쓴 문서보다 앞이다 (REQ-116)', async () => {

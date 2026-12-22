@@ -1,6 +1,6 @@
 // 업데이트 칸과 상단 표시 (MS-006): 프로젝트 설정 화면과 허브 화면이 같이 쓴다. 서버의 GET/POST update API만 부른다.
 import { useEffect, useState } from 'preact/hooks';
-import { get, post } from './api.ts';
+import { get, post, dateLocale } from './api.ts';
 
 export interface ReleaseInfo {
   version: string;
@@ -143,7 +143,7 @@ export function UpdatePanel({ t, subscribe }: { t: Translate; subscribe: Subscri
         {status.checkError
           ? t('update.checkFailed', { error: status.checkError })
           : status.checkedAt
-            ? t('update.checkedAt', { time: new Date(status.checkedAt).toLocaleString() })
+            ? t('update.checkedAt', { time: new Date(status.checkedAt).toLocaleString(dateLocale()) })
             : t('update.never')}
       </p>
       <div class="settings-row">

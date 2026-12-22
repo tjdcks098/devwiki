@@ -70,7 +70,8 @@ const LOG_HEADINGS = new Set(LANGS.flatMap(lang => {
   return [t('reconfirm.logHeading'), t('milestone.logHeading')];
 }));
 
-function withoutLogs(body: string): string {
+/** 프로그램이 덧붙인 기록 절을 뺀 본문 */
+export function withoutLogs(body: string): string {
   const out: string[] = [];
   let skipping = false;
   for (const line of body.replace(/\r\n/g, '\n').split('\n')) {

@@ -1,7 +1,8 @@
 // 코드 화면의 호출 그래프: 가운데 심볼에서 왼쪽은 부르는 쪽, 오른쪽은 불리는 쪽. 노드를 펼치면 그 방향으로 한 단계씩 더한다.
 // 그래프는 (펼친 노드, 받아 둔 이웃, 스위치)에서 매번 다시 만든다. 그래서 접으면 그 노드로만 닿던 노드가 함께 빠진다.
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { get, type CallNeighbors, type CallNode } from './api.ts';
+import { keyPress, useViewState } from './table.tsx';
 
 export interface CallGraphLabels {
   expand: string;
@@ -67,7 +68,9 @@ function derive(center: string, cache: ReadonlyMap<string, CallNeighbors>, expan
       if (g.side !== 0 && g.side !== side) continue;
       const links = side < 0 ? data.callers : data.callees;
       const more = side < 0 ? data.callersMore : data.calleesMore;
-      g.more += more.callable + (f.other ? more.other : 0);
+      // 확인된 것이 먼저 오므로, 받은 목록에 점선이 하나라도 있으면 한도로 빠진 것도 모두 점선이다. 점선을 숨긴 동안은 세지 않는다
+      const left = (callable: boolean) => f.unconfirmed || !links.some(l => l.node.callable === callable && !l.confirmed);
+      g.more += (left(true) ? more.callable : 0) + (f.other && left(false) ? more.other : 0);
       for (const l of links) {
         if ((!l.confirmed && !f.unconfirmed) || (!l.node.callable && !f.other)) continue;
         const other = idOf(l.node);
@@ -110,7 +113,10 @@ function layout(nodes: readonly GNode[]) {
 export function CallGraphView({ initial, filters, labels }: { initial: CallNeighbors; filters: CallGraphFilters; labels: CallGraphLabels }) {
   const center = idOf(initial.center);
   const [cache, setCache] = useState<ReadonlyMap<string, CallNeighbors>>(() => new Map([[center, initial]]));
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // 펼친 노드는 방문 기록에 적어, 노드를 눌러 코드를 보고 뒤로 와도 그대로다 (DEC-052)
+  const [opened, setOpened] = useViewState<string[]>(`calls.expanded.${center}`, []);
+  const expanded = useMemo<ReadonlySet<string>>(() => new Set(opened), [opened]);
+  const setExpanded = (f: (s: ReadonlySet<string>) => ReadonlySet<string>) => setOpened(prev => [...f(new Set(prev))]);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [picked, setPicked] = useState<string | null>(null);
@@ -129,6 +135,11 @@ export function CallGraphView({ initial, filters, labels }: { initial: CallNeigh
     if (box.current && lastMinCol.current !== minCol) box.current.scrollLeft += (lastMinCol.current - minCol) * COL;
     lastMinCol.current = minCol;
   }, [minCol]);
+  // 코드가 바뀌어 가운데가 새로 왔거나 뒤로 와서 다시 만들어졌으면, 펼쳐 둔 노드의 이웃도 다시 받는다
+  useEffect(() => {
+    setCache(c => new Map([...[...c].filter(([id]) => expanded.has(id)), [center, initial]]));
+    for (const id of expanded) if (id !== center) fetchNode(id);
+  }, [initial]);
   const byId = new Map(nodes.map(n => [idOf(n.node), n]));
 
   const toggle = (n: CallNode) => {
@@ -139,9 +150,13 @@ export function CallGraphView({ initial, filters, labels }: { initial: CallNeigh
     }
     setExpanded(s => new Set([...s, id]));
     if (cache.has(id) || pending.has(id)) return;
+    fetchNode(id);
+  };
+  const fetchNode = (id: string) => {
+    const at = id.indexOf('#');
     setPending(s => new Set([...s, id]));
     setFailed(s => new Set([...s].filter(x => x !== id)));
-    get<CallNeighbors>(`call-graph?path=${enc(n.path)}&symbol=${enc(n.symbol)}`)
+    get<CallNeighbors>(`call-graph?path=${enc(id.slice(0, at))}&symbol=${enc(id.slice(at + 1))}`)
       .then(data => setCache(c => new Map([...c, [id, data]])))
       .catch(() => {
         setFailed(s => new Set([...s, id]));
@@ -161,7 +176,7 @@ export function CallGraphView({ initial, filters, labels }: { initial: CallNeigh
   };
   return (
     <div class="call-graph" ref={box}>
-      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: `${width}px`, height: `${height}px` }} role="img">
+      <svg viewBox={`0 0 ${width} ${height}`} style={{ width: `${width}px`, height: `${height}px` }} role="group">
         <defs>
           <marker id="cg-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" class="dg-arrowhead" />
@@ -193,20 +208,23 @@ export function CallGraphView({ initial, filters, labels }: { initial: CallNeigh
           const open = expanded.has(id);
           const busy = pending.has(id);
           // 펼치기 단추는 그 노드가 뻗는 쪽(부르는 쪽은 왼쪽, 불리는 쪽은 오른쪽)에 둔다. 가운데는 늘 펼쳐져 있다
+          // 아래에 결정 줄이 없는 상자는 글자를 가운데로 내린다
+          const drop = n.docs.length > 0 || g.more > 0 ? 0 : 6;
           const knobX = g.side < 0 ? -BOX_W / 2 : BOX_W / 2;
           return (
             <g key={id} class={`cg-node${g.side === 0 ? ' center' : ''}${n.callable ? '' : ' other'}${picked === id ? ' on' : ''}${near(id) ? '' : ' faded'}`} transform={`translate(${p.x},${p.y})`}>
               <title>{`${n.path}#${n.symbol} (${n.kind})${n.docs.length ? `\n${n.docs.join(', ')}` : ''}`}</title>
               <rect x={-BOX_W / 2} y={-BOX_H / 2} width={BOX_W} height={BOX_H} rx="6" onClick={() => setPicked(v => (v === id ? null : id))} />
               <a href={codeHref(n)}>
-                <text y={sub(n) ? -9 : -2} text-anchor="middle" class={n.term ? 'cg-term' : 'cg-code'}>{shorten(name(n), n.term ? 20 : 28)}</text>
+                <text y={(sub(n) ? -9 : -2) + drop} text-anchor="middle" class={n.term ? 'cg-term' : 'cg-code'}>{shorten(name(n), n.term ? 20 : 28)}</text>
               </a>
-              {sub(n) && <text y="7" text-anchor="middle" class="cg-sub">{shorten(sub(n), 34)}</text>}
+              {sub(n) && <text y={7 + drop} text-anchor="middle" class="cg-sub">{shorten(sub(n), 34)}</text>}
               {n.docs.length > 0 && <text y="21" text-anchor="middle" class="cg-docs">{labels.docs(n.docs.length)}{g.more ? ` · ${labels.more(g.more)}` : ''}</text>}
               {!n.docs.length && g.more > 0 && <text y="21" text-anchor="middle" class="cg-docs">{labels.more(g.more)}</text>}
               {g.side !== 0 && (
-                <g class={`cg-knob${failed.has(id) ? ' failed' : ''}`} transform={`translate(${knobX},0)`} onClick={() => toggle(n)} role="button" aria-expanded={open}>
+                <g class={`cg-knob${failed.has(id) ? ' failed' : ''}`} transform={`translate(${knobX},0)`} onClick={() => toggle(n)} {...keyPress(() => toggle(n))} role="button" aria-expanded={open}>
                   <title>{busy ? labels.loading : failed.has(id) ? labels.failed : open ? labels.collapse : labels.expand}</title>
+                  <circle r="13" class="cg-hit" />
                   <circle r="9" />
                   <text y="4" text-anchor="middle">{busy ? '…' : open ? '−' : '+'}</text>
                 </g>

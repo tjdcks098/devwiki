@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { acceptIntentDoc, getCodeActivity, getRecentInDir, getSymbolChanges, getSymbolHistory, getWorkingLineChanges, getWorkingSymbolCounts, getFileBlame, getLastCodeChanges, getFileCommitPatch, getFileHistory, getWorkingChanges, getWorkingPatch, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
+import { acceptIntentDoc, getCodeActivity, getRecentInDir, getSymbolChanges, getSymbolHistory, getSymbolPatch, getWorkingLineChanges, getWorkingSymbolCounts, getFileBlame, getLastCodeChanges, getFileCommitPatch, getFileHistory, getWorkingChanges, getWorkingPatch, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 const hasGit = spawnSync('git', ['--version']).status === 0;
@@ -48,6 +48,8 @@ test('커밋 전 변경: 바뀐 파일·줄 수·걸린 문서, 파일별 diff (
   await refreshWiki(wiki);
   const doc = writeIntentDoc(wiki, { type: 'decision', title: '타입 결정', body: '본문', covers: ['src/types.ts'] });
   acceptIntentDoc(wiki, doc.id);
+  const pinned = writeIntentDoc(wiki, { type: 'decision', title: '사용자 결정', body: '본문', covers: ['src/types.ts#User', 'src/types.ts'] });
+  acceptIntentDoc(wiki, pinned.id);
   g('init', '-q');
   g('add', '-A');
   g('commit', '-qm', 'base');
@@ -62,8 +64,9 @@ test('커밋 전 변경: 바뀐 파일·줄 수·걸린 문서, 파일별 diff (
   assert.deepEqual(c.files.map(f => [f.path, f.status]), [['src/new.ts', '?'], ['src/types.ts', 'M']]);
   const types = c.files.find(f => f.path === 'src/types.ts')!;
   assert.deepEqual([types.added, types.removed], [1, 0]);
-  assert.deepEqual(types.docs.map(d => d.id), [doc.id]);
+  assert.deepEqual(types.docs.map(d => d.id), [doc.id, pinned.id]);
   assert.equal(types.docs[0]!.state, 'stale');
+  assert.deepEqual(types.docs.map(d => d.symbols), [[], ['User']], '콕 집어 건 심볼만 알린다. 파일로만 걸렸으면 빈 목록');
   assert.ok(c.wikiFiles >= 1, '위키 문서 변경은 목록에 넣지 않고 센다');
 
   assert.match(getWorkingPatch(wiki, 'src/types.ts').patch, /^\+export type Draft = 3;$/m);
@@ -129,7 +132,7 @@ test('바뀐 심볼 요약(커밋 전·커밋)과 디렉터리 항목별 최근 
   assert.equal(work.supported, true);
   assert.deepEqual([names(work.added), names(work.modified), names(work.removed)], [['Added'], ['User'], ['UserId']]);
   await assert.rejects(getSymbolChanges(wiki, 'src/auth/service.ts', null), /service/, '바뀌지 않은 파일은 받지 않는다');
-  assert.deepEqual((await getWorkingSymbolCounts(wiki))['src/types.ts'], { added: 1, modified: 1, removed: 1 });
+  assert.deepEqual((await getWorkingSymbolCounts(wiki))['src/types.ts'], { added: 1, modified: 1, removed: 1, names: ['Added', 'User', 'UserId'] });
   const lines = getWorkingLineChanges(wiki, 'src/types.ts');
   const text = readFileSync(file, 'utf8').split('\n');
   const addedLines = lines.added.flatMap(([a, b]) => text.slice(a - 1, b));
@@ -149,6 +152,11 @@ test('바뀐 심볼 요약(커밋 전·커밋)과 디렉터리 항목별 최근 
   const hist = await getSymbolHistory(wiki, 'src/types.ts', 'User');
   assert.deepEqual(hist.commits.map(c => [c.subject, c.change]), [['change types', 'modified'], ['first', 'added']], '심볼이 생긴 커밋에서 멈춘다');
   assert.deepEqual((await getSymbolHistory(wiki, 'src/types.ts', 'Role')).commits.map(c => c.change), ['added'], '위치만 옮긴 커밋은 넣지 않는다');
+  const patch = await getSymbolPatch(wiki, 'src/types.ts', 'User', hist.commits[0]!.hash);
+  assert.ok(patch.before!.startsWith('export interface User') && !patch.before!.includes('email') && patch.after!.includes('email'), '그 커밋에서 그 심볼만');
+  assert.ok(!patch.after!.includes('Added'), '함께 바뀐 다른 심볼은 넣지 않는다');
+  assert.equal((await getSymbolPatch(wiki, 'src/types.ts', 'User', hist.commits[1]!.hash)).before, null, '생긴 커밋은 바뀌기 전이 없다');
+  await assert.rejects(getSymbolPatch(wiki, 'src/types.ts', 'User', 'HEAD; rm'), /types/, '커밋 해시만 받는다');
   writeFileSync(join(root, 'src/util/helpers.ts'), readFileSync(join(root, 'src/util/helpers.ts'), 'utf8') + '// draft\n');
   const top = getRecentInDir(wiki, '');
   assert.equal(top.entries['src']!.uncommitted, true);

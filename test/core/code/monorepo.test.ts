@@ -59,7 +59,7 @@ test('위키 루트가 저장소 하위 폴더여도 바뀐 파일·이력·diff
     assert.ok(entry, '커밋 전 변경에 루트 기준 경로로 나온다');
     assert.equal(entry.added, 2, 'diff 줄 수도 맞춘다');
     assert.ok(!changes.files.some(f => f.path.includes('other/')));
-    assert.deepEqual((await getWorkingSymbolCounts(wiki))[file], { added: 1, modified: 0, removed: 0 });
+    assert.deepEqual((await getWorkingSymbolCounts(wiki))[file], { added: 1, modified: 0, removed: 0, names: ['later'] });
 
     const history = getFileHistory(wiki, file);
     assert.deepEqual(history.commits.map(c => c.path), [file, file, file]);

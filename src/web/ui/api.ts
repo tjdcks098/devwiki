@@ -9,11 +9,27 @@ async function handle<T>(res: Response): Promise<T> {
   return data as T;
 }
 
+/** 날짜·시각을 적을 언어. 화면 언어를 따르되, 브라우저에 그 언어의 지역 설정이 있으면(en-GB 등) 그것을 쓴다 */
+export const dateLocale = (): string | undefined => {
+  const lang = document.documentElement.lang;
+  return lang ? (navigator.languages.find(l => l.split('-')[0] === lang) ?? lang) : undefined;
+};
+
 /** 서버가 DevWikiError로 답했으면 그 메시지 키 (같은 오류를 문구가 아니라 키로 가리기 위해) */
 export const errorKey = (e: unknown): string | undefined => (e as { key?: unknown } | null)?.key as string | undefined;
 
+let unreachable = '';
+/** 서버에 닿지 못했을 때 보일 문구. 문구 자체를 서버에서 받으므로 받은 뒤에 넣는다 */
+export const setUnreachableText = (text: string): void => void (unreachable = text);
+
+/** fetch는 서버에 닿지 못하면 브라우저마다 다른 영어 TypeError를 던진다. 거둔 요청(AbortError)은 그대로 둔다 */
+const reach = (request: Promise<Response>): Promise<Response> =>
+  request.catch((e: unknown) => {
+    throw e instanceof TypeError && unreachable ? new Error(unreachable) : e;
+  });
+
 export function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return fetch(`/api/${path}`, { signal }).then(r => handle<T>(r));
+  return reach(fetch(`/api/${path}`, { signal })).then(r => handle<T>(r));
 }
 
 /** 서버가 토큰이 틀렸을 때 내는 오류 (server.ts·hub.ts의 HttpError 문구와 같아야 한다) */
@@ -25,11 +41,11 @@ const TOKEN_ERROR = 'missing or wrong token';
  */
 export async function post<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
   const send = () =>
-    fetch(`/api/${path}`, {
+    reach(fetch(`/api/${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-devwiki-token': token },
       body: JSON.stringify(body),
-    });
+    }));
   let res = await send();
   if (res.status === 403) {
     const data = (await res.clone().json().catch(() => ({}))) as { error?: string };
@@ -54,6 +70,7 @@ export interface ProjectItem {
   pinned: boolean;
   /** 원격 프로젝트의 ssh 대상 */
   remote?: string;
+  usedAt?: string;
 }
 
 let serverPid: number | undefined;
@@ -109,12 +126,20 @@ async function renewToken(): Promise<boolean> {
   return true;
 }
 
-// 서버 푸시: 위키가 바뀌면 서버가 알려 준다. 화면 전체가 연결 하나를 같이 쓴다.
+// 서버 푸시: 위키가 바뀌면 서버가 알려 준다. 이 서버를 보는 탭 모두가 연결 하나를 같이 쓴다. 브라우저는 한 서버에 연결을 여섯까지만
+// 열어서, 탭마다 하나씩 붙들면 여섯째 탭부터 불러오기와 승인이 모두 멈춘다. 잠금을 얻은 탭만 연결하고 나머지에는 전해 준다.
 // 끊겼다가 다시 이어지면 그사이 놓친 변경이 있을 수 있어 그때도 알린다.
 const changeListeners = new Set<() => void>();
 const scanListeners = new Set<(running: boolean) => void>();
 const updateListeners = new Set<() => void>();
-let events: EventSource | undefined;
+const connectionListeners = new Set<(connected: boolean) => void>();
+type ServerEvent = { type: 'change' } | { type: 'update' } | { type: 'scan'; running: boolean } | { type: 'connection'; connected: boolean; again: boolean };
+let listening = false;
+
+/** 이 탭의 화면을 모두 다시 불러온다 */
+export function reloadViews(): void {
+  for (const l of changeListeners) l();
+}
 
 /** 위키가 바뀔 때마다 fn을 부른다. 구독을 끝내는 함수를 돌려준다. */
 export function onWikiChange(fn: () => void): () => void {
@@ -137,31 +162,63 @@ export function onUpdateEvent(fn: () => void): () => void {
   return () => updateListeners.delete(fn);
 }
 
-function openEvents(): void {
-  if (!events) {
-    events = new EventSource('/api/events');
-    let opened = false;
-    const notify = () => {
-      for (const l of changeListeners) l();
-    };
-    const scan = (running: boolean) => {
-      for (const l of scanListeners) l(running);
-    };
-    events.addEventListener('change', notify);
-    events.addEventListener('update', () => {
-      for (const l of updateListeners) l();
-    });
-    events.addEventListener('scan', e => scan((JSON.parse((e as MessageEvent<string>).data) as { running?: boolean }).running === true));
+/** 서버와의 연결이 끊기고 이어질 때마다 fn을 부른다. 구독을 끝내는 함수를 돌려준다 */
+export function onConnection(fn: (connected: boolean) => void): () => void {
+  connectionListeners.add(fn);
+  openEvents();
+  return () => connectionListeners.delete(fn);
+}
+
+/** 서버의 알림 하나를 이 탭에 전한다 */
+function deliver(ev: ServerEvent): void {
+  if (ev.type === 'change') reloadViews();
+  else if (ev.type === 'update') for (const l of updateListeners) l();
+  else if (ev.type === 'scan') for (const l of scanListeners) l(ev.running);
+  else {
     // 끊긴 동안 확인이 끝났을 수 있다. 다시 이어지면 서버가 진행 중일 때만 다시 알린다
-    events.addEventListener('error', () => scan(false));
-    events.addEventListener('open', () => {
-      const again = opened;
-      opened = true;
-      void reloadIfServerRestarted().then(reloaded => {
-        if (again && !reloaded) notify();
-      });
+    if (!ev.connected) for (const l of scanListeners) l(false);
+    for (const l of connectionListeners) l(ev.connected);
+    if (ev.connected) void reloadIfServerRestarted().then(reloaded => {
+      if (ev.again && !reloaded) reloadViews();
     });
   }
+}
+
+/** 서버에 연결해 알림을 send로 넘긴다. again: 앞서 다른 탭이 쥐던 연결을 이어받아 그사이 놓친 것이 있을 수 있다 */
+function connect(send: (ev: ServerEvent) => void, again: boolean): void {
+  const events = new EventSource('/api/events');
+  let opened = again;
+  events.addEventListener('change', () => send({ type: 'change' }));
+  events.addEventListener('update', () => send({ type: 'update' }));
+  events.addEventListener('scan', e => send({ type: 'scan', running: (JSON.parse((e as MessageEvent<string>).data) as { running?: boolean }).running === true }));
+  events.addEventListener('error', () => send({ type: 'connection', connected: false, again: false }));
+  events.addEventListener('open', () => {
+    send({ type: 'connection', connected: true, again: opened });
+    opened = true;
+  });
+}
+
+const EVENTS_CHANNEL = 'devwiki-events';
+
+function openEvents(): void {
+  if (listening) return;
+  listening = true;
+  if (!navigator.locks || !('BroadcastChannel' in window)) {
+    connect(deliver, false);
+    return;
+  }
+  const channel = new BroadcastChannel(EVENTS_CHANNEL);
+  channel.onmessage = e => deliver(e.data as ServerEvent);
+  // 끝나지 않는 약속이라 잠금은 탭이 닫힐 때 풀리고, 기다리던 다음 탭이 이어받는다
+  const lead = (again: boolean) => new Promise<never>(() => connect(ev => {
+    deliver(ev);
+    channel.postMessage(ev);
+  }, again));
+  void navigator.locks.request(EVENTS_CHANNEL, { ifAvailable: true }, lock => (lock ? lead(false) : undefined)).then(() => {
+    // 연결 소식을 직접 받지 못하는 탭도 지금 서버를 적어 둬야 나중에 서버가 다시 뜬 것을 알아챈다
+    void reloadIfServerRestarted();
+    return navigator.locks.request(EVENTS_CHANNEL, () => lead(true));
+  });
 }
 
 // 서버(core/api)가 돌려주는 모양. UI는 Node 코드를 불러올 수 없어 여기에 다시 적는다.
@@ -181,6 +238,7 @@ export interface DocDetail extends DocSummary {
   decidedAt: string | null;
   lastConfirmed: string | null;
   links: { kind: string; target: string; state: string; source: string; symbolDoc?: string }[];
+  codeNames: Record<string, { path: string; symbol?: string }>;
   implementation: string | null;
   bodyHash: string;
   wiki: PageExtras;
@@ -191,6 +249,10 @@ export interface DocDetail extends DocSummary {
   aliases?: string[];
   /** 코드를 걸지 않은 승인된 목표·비목표만: 사람이 "코드와 무관함"을 확인한 날 */
   codeless?: { confirmed: string | null };
+  /** 승인 뒤 직접 바뀌어 확인을 기다리는 내용 */
+  edited?: Todo['edited'][number];
+  bodyWithoutLogs?: string;
+  revision?: string;
 }
 
 export interface DocBrief {
@@ -202,16 +264,17 @@ export interface DocBrief {
 
 export interface RefInfo {
   target: string;
-  doc: (DocBrief & { strength: string | null; decidedAt: string | null; implementation: string | null; summary: string; supersededBy: DocBrief | null }) | null;
+  doc: (DocBrief & { strength: string | null; decidedAt: string | null; lastConfirmed: string | null; implementation: string | null; summary: string; supersededBy: DocBrief | null }) | null;
 }
 
 export interface PageExtras {
   parent: DocBrief | null;
   children: DocBrief[];
   refs: RefInfo[];
+  mentions: { id: string; title: string }[];
   backlinks: DocBrief[];
-  related: DocBrief[];
-  supersedes: (DocBrief & { summary: string }) | null;
+  related: (DocBrief & { shared: string[] })[];
+  supersedes: (DocBrief & { summary: string; strength: string | null }) | null;
   supersededBy: DocBrief | null;
 }
 
@@ -227,6 +290,8 @@ export interface RecentPage extends DocBrief {
   changedAt: string;
   author: string | null;
   uncommitted: boolean;
+  subject?: string;
+  edits?: { isNew: boolean; added: number; removed: number; sections: string[] };
 }
 
 export interface DecisionRow extends DocBrief {
@@ -294,6 +359,7 @@ export interface CodeEntry {
   /** 설명 대상 파일 수 (이진 파일·describe.exclude 제외) */
   describable: number;
   described: number;
+  about: { id: string; title: string }[];
   /** 얕게 읽어 문서·설명 수를 아직 세지 않은 디렉터리 (code-stats로 따로 받는다) */
   pending?: boolean;
   /** 추적 해제한 폴더: 색인하지 않고 폴더 하나를 설명 대상 하나로 센다 */
@@ -309,7 +375,7 @@ export interface DiskEntry {
   mtimeMs: number;
 }
 
-export type CodeEntryStats = Pick<CodeEntry, 'path' | 'files' | 'docs' | 'stale' | 'describable' | 'described'>;
+export type CodeEntryStats = Pick<CodeEntry, 'path' | 'files' | 'docs' | 'stale' | 'describable' | 'described' | 'about'>;
 
 export interface CodeLinkInfo extends DocBrief {
   target: string;
@@ -563,6 +629,7 @@ export interface ReconfirmView {
     by: 'ai' | 'program' | 'human';
     area?: string;
     revise?: { reason: string; at: string };
+    proposal?: { id: string; title: string };
   })[];
   ai: (LifeDocInfo & { doc: string; action: 'keep' | 'applies' | 'excepts'; note: string; at: string; prev?: string | null; area?: string })[];
   triage: { count: number; oldest: string | null };
@@ -578,7 +645,7 @@ export interface GraphNode {
 
 export interface WikiGraph {
   nodes: GraphNode[];
-  edges: { from: string; to: string; kind: 'parent' | 'ref' | 'code' }[];
+  edges: { from: string; to: string; kind: 'parent' | 'ref' | 'code'; both?: true }[];
 }
 
 export interface CodeHit {
@@ -587,6 +654,15 @@ export interface CodeHit {
   kind: string;
   line: number | null;
   doc: string | null;
+}
+
+/** 검색창의 요청·보고서 결과 (src/core/search.ts의 RecordHit) */
+export interface RecordHit {
+  kind: 'request' | 'report';
+  id: string;
+  title: string;
+  status?: string;
+  at: string;
 }
 
 export interface DocHit {
@@ -705,6 +781,8 @@ export interface FileDeps {
   uses: { path: string; lines: number[] }[];
   external: { spec: string; lines: number[] }[];
   usedBy: { path: string; lines: number[] }[];
+  /** 상대 파일을 설명하는 주제의 제목들 */
+  about: Record<string, string[]>;
 }
 
 export interface DirDeps {
@@ -715,10 +793,11 @@ export interface DirDeps {
 
 export interface ReviewDiff {
   base: 'snapshot' | 'git' | null;
+  reopened?: boolean;
   reviewedAt: string | null;
   reviewedBy: string | null;
   note: string | null;
-  files: { path: string; change: 'changed' | 'added' | 'removed'; before: string | null; after: string | null; symbols?: SymbolChanges }[];
+  files: { path: string; change: 'changed' | 'added' | 'removed'; before: string | null; after: string | null; symbols?: SymbolChanges; focus?: { symbol: string; before: [number, number][]; after: [number, number][] } }[];
   more: number;
 }
 
@@ -792,13 +871,22 @@ export interface WorkingChanges {
     removed: number | null;
     indexed: boolean;
     hash: string | null;
-    docs: { id: string; title: string; type: string; state: string }[];
+    docs: { id: string; title: string; type: string; state: string; symbols: string[] }[];
   }[];
   wikiFiles: number;
 }
 
+export interface WorkingSymbolCounts {
+  added: number;
+  modified: number;
+  removed: number;
+  names: string[];
+}
+
 export interface TextSearch {
-  hits: { path: string; line: number; text: string; at: number }[];
+  hits: { path: string; line: number; text: string; at: number; inside: string | null }[];
+  /** 파일을 설명하는 주제의 제목들 */
+  about: Record<string, string[]>;
   files: number;
   more: boolean;
   scanned: number;

@@ -129,8 +129,8 @@ export interface WorkingFile {
   indexed: boolean;
   /** 지금 작업 트리 내용의 해시 (지운 파일은 null). 화면의 "봤음"이 이 값으로 "본 뒤 바뀜"을 가린다 */
   hash: string | null;
-  /** 이 파일에 걸린 문서와 그 연결 상태 */
-  docs: { id: string; title: string; type: string; state: string }[];
+  /** 이 파일에 걸린 문서와 그 연결 상태. symbols는 문서가 콕 집어 건 이 파일의 심볼 (파일·glob으로만 걸렸으면 빈 목록) */
+  docs: { id: string; title: string; type: string; state: string; symbols: string[] }[];
 }
 
 export interface WorkingChanges {
@@ -215,9 +215,11 @@ export async function workingChanges(db: Db, root: string, exclude: readonly str
     const docs = new Map<string, WorkingFile['docs'][number]>();
     for (const l of links) {
       if (!coversPath(l.target_kind, l.target, f.path)) continue;
-      const prev = docs.get(l.doc_id);
+      const d = docs.get(l.doc_id) ?? { id: l.doc_id, title: l.title, type: l.type, state: l.state, symbols: [] };
       // 한 문서가 여러 대상으로 걸리면 가장 급한 상태(stale > broken > ok)를 보인다
-      if (!prev || STATE_RANK(l.state) > STATE_RANK(prev.state)) docs.set(l.doc_id, { id: l.doc_id, title: l.title, type: l.type, state: l.state });
+      if (STATE_RANK(l.state) > STATE_RANK(d.state)) d.state = l.state;
+      if (l.target_kind === 'symbol') d.symbols.push(l.target.slice(l.target.indexOf('#') + 1));
+      docs.set(l.doc_id, d);
     }
     let [added, removed] = numstat.get(f.path) ?? [null, null];
     if (f.status === '?' && indexed.has(f.path)) {
@@ -511,10 +513,10 @@ function keyed(symbols: readonly ExtractedSymbol[]): Map<string, ExtractedSymbol
 }
 
 /**
- * 한 파일의 바뀐 심볼: 바뀌기 전과 뒤의 내용을 각각 파싱해 이름과 선언 해시로 맞춘다. 위치만 옮긴 심볼은 바뀐 것으로 치지 않는다.
- * commit이 null이면 커밋 전 변경(HEAD → 작업 트리, 지금 바뀐 파일 목록에 있는 경로만), 아니면 그 커밋(부모 → 커밋)이다.
+ * 한 파일의 바뀌기 전과 뒤의 내용. commit이 null이면 커밋 전 변경(HEAD → 작업 트리, 지금 바뀐 파일 목록에 있는 경로만),
+ * 아니면 그 커밋(부모 → 커밋)이다. file은 뒤쪽 내용의 경로
  */
-export function symbolChanges(parsers: Parsers, root: string, path: string, commit: string | null, at: string = path, exclude: readonly string[] = []): SymbolChanges {
+function versionsOf(root: string, path: string, commit: string | null, at: string, exclude: readonly string[]): { before: string; after: string; file: string } {
   pastPath(null, path, exclude);
   pastPath(null, at, exclude);
   if (commit !== null && !/^[0-9a-f]{7,40}$/.test(commit)) throw new DevWikiError('code.notFound', { path: `${path}@${commit}` });
@@ -536,6 +538,23 @@ export function symbolChanges(parsers: Parsers, root: string, path: string, comm
     before = gitText(root, `${commit}^`, renamed?.[1] ?? at);
     after = gitText(root, commit, at);
   }
+  return { before, after, file };
+}
+
+/** 심볼 하나가 그 커밋(또는 커밋 전 변경)에서 바뀌기 전과 뒤의 코드. 그쪽에 심볼이 없으면 null */
+export function symbolPatch(parsers: Parsers, root: string, path: string, symbol: string, commit: string | null, at: string = path, exclude: readonly string[] = []): { before: string | null; after: string | null } {
+  const { before, after, file } = versionsOf(root, path, commit, at, exclude);
+  const cut = (text: string) => {
+    const ranges = symbolRangesOfText(parsers, file, text, symbol);
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    return ranges.length ? ranges.flatMap(([from, to]) => lines.slice(from - 1, to)).join('\n') : null;
+  };
+  return { before: cut(before), after: cut(after) };
+}
+
+/** 한 파일의 바뀐 심볼: 바뀌기 전과 뒤의 내용을 각각 파싱해 이름과 선언 해시로 맞춘다. 위치만 옮긴 심볼은 바뀐 것으로 치지 않는다 */
+export function symbolChanges(parsers: Parsers, root: string, path: string, commit: string | null, at: string = path, exclude: readonly string[] = []): SymbolChanges {
+  const { before, after, file } = versionsOf(root, path, commit, at, exclude);
   const lang = parseLangOf(file);
   if (!lang) return NO_SYMBOL_CHANGES;
   return compareSymbols(keyed(symbolsIn(parsers, lang, before)), keyed(symbolsIn(parsers, lang, after)));
@@ -629,6 +648,13 @@ export function symbolHistory(db: Db, parsers: Parsers, root: string, path: stri
   return { available: true, commits, more: history.more };
 }
 
+/** 내용 안에서 이 이름의 심볼이 차지하는 줄 범위들(1부터, 양 끝 포함). 오버로드처럼 정의가 여럿이면 하나씩이라 사이에 낀 다른 함수는 들지 않는다. 없으면 빈 목록 */
+export function symbolRangesOfText(parsers: Parsers, path: string, text: string, name: string): [number, number][] {
+  const lang = parseLangOf(path);
+  const found = lang ? symbolsIn(parsers, lang, text).filter(s => s.qualifiedName === name) : [];
+  return found.map((s): [number, number] => [s.startLine, s.endLine]).sort((a, b) => a[0] - b[0]);
+}
+
 /** 이미 가진 두 판의 내용으로 바뀐 심볼을 비교한다 (검토 뒤 바뀐 내용·해소 근거) */
 export function symbolChangesOfTexts(parsers: Parsers, path: string, before: string, after: string): SymbolChanges {
   const lang = parseLangOf(path);
@@ -692,9 +718,17 @@ export function workingLineChanges(db: Db, root: string, path: string): LineChan
   return result;
 }
 
+export interface WorkingSymbolCounts {
+  added: number;
+  modified: number;
+  removed: number;
+  /** 바뀐 심볼의 이름들. 걸린 문서 가운데 바뀐 곳에 직접 걸린 것을 가리는 데 쓴다 */
+  names: string[];
+}
+
 /** 커밋 전 변경 목록의 파일별 바뀐 심볼 수. 심볼을 뽑는 언어의 파일만 담는다 (지운 파일 제외) */
-export function workingSymbolCounts(parsers: Parsers, root: string, exclude: readonly string[] = []): Record<string, { added: number; modified: number; removed: number }> {
-  const counts: Record<string, { added: number; modified: number; removed: number }> = {};
+export function workingSymbolCounts(parsers: Parsers, root: string, exclude: readonly string[] = []): Record<string, WorkingSymbolCounts> {
+  const counts: Record<string, WorkingSymbolCounts> = {};
   const files = (statusList(root) ?? []).filter(f => f.status !== 'D' && parseLangOf(f.path) && !isExcluded(f.path, exclude));
   const isNew = (f: { status: WorkingFile['status'] }) => f.status === '?' || f.status === 'A';
   // 파일마다 git show를 띄우지 않고 HEAD 내용을 한 번에 받는다
@@ -703,7 +737,7 @@ export function workingSymbolCounts(parsers: Parsers, root: string, exclude: rea
   for (const f of files) {
     const before = isNew(f) ? '' : (blobs.get(ids.get(f.from ?? f.path) ?? '') ?? '');
     const c = symbolChangesOfTexts(parsers, f.path, before, readCodeText(root, f.path) ?? '');
-    if (c.supported) counts[f.path] = { added: c.added.length, modified: c.modified.length, removed: c.removed.length };
+    if (c.supported) counts[f.path] = { added: c.added.length, modified: c.modified.length, removed: c.removed.length, names: [...c.added, ...c.modified, ...c.removed].map(s => s.name) };
   }
   return counts;
 }

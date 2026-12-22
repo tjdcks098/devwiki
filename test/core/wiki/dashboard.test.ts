@@ -89,6 +89,10 @@ test('홈은 하위 주제까지 세고, 활동·지표를 주며, 그래프는 
   assert.equal(ov.topicCount, 2, '하위 주제까지 센다');
   assert.deepEqual(ov.health.decisions, { total: 2, linked: 2 });
   assert.equal(ov.health.links.broken, 0);
+  writeFileSync(join(root, 'src/util/helpers.ts'), 'export const changed = 1;\n');
+  await refreshWiki(wiki);
+  const stale = (await getOverview(wiki)).stale;
+  assert.ok(stale.length > 0 && stale.every(l => l.title && l.title !== l.docId), '홈의 검토 목록은 번호와 함께 제목을 준다');
   assert.ok(ov.activity.some(e => e.kind === 'doc' && e.change === 'accepted' && e.doc.id === dec.id));
 
   const graph = await getWikiGraph(wiki);
@@ -99,6 +103,16 @@ test('홈은 하위 주제까지 세고, 활동·지표를 주며, 그래프는 
     `ref:${[other.id, 'TOPIC-002'].sort().join('-')}`,
   ]);
   assert.deepEqual(graph.nodes.map(n => n.id).sort(), [dec.id, other.id, 'TOPIC-001', 'TOPIC-002'].sort());
+});
+
+test('관계 그래프는 두 문서가 서로 링크하면 선 하나에 두 방향을 남긴다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  writeTopic(root, 'TOPIC-001', '인증', '[[TOPIC-002]]와 [[TOPIC-003]]을 본다.');
+  writeTopic(root, 'TOPIC-002', '토큰', '[[TOPIC-001]]을 본다. 다시 [[TOPIC-001]].');
+  writeTopic(root, 'TOPIC-003', '세션', '링크 없음.');
+  await refreshWiki(wiki);
+  const { edges } = await getWikiGraph(wiki);
+  assert.deepEqual(edges.map(e => [e.from, e.to, e.both ?? false].join(' ')).sort(), ['TOPIC-001 TOPIC-002 true', 'TOPIC-001 TOPIC-003 false']);
 });
 
 test('홈은 활동을 3개까지만 주고, 최근 탭은 페이지 수정과 문서 변화를 한 줄로 주며, 결정·문서 표는 상위 주제와 연결 수를 준다', async () => {
@@ -299,7 +313,7 @@ test('문서 상세: 대체 제안은 옛 결정의 요약을, 대체된 결정�
   const next = writeIntentDoc(wiki, { type: 'decision', title: 'New', supersedes: old, body: '## Decision\n\nCheck in middleware.' }).id;
 
   const proposal = await getIntentDoc(wiki, next);
-  assert.deepEqual(proposal.wiki.supersedes, { id: old, title: 'Old', type: 'decision', status: 'accepted', summary: 'Check in every handler.' });
+  assert.deepEqual(proposal.wiki.supersedes, { id: old, title: 'Old', type: 'decision', status: 'accepted', strength: 'should', summary: 'Check in every handler.' });
   assert.equal((await getIntentDoc(wiki, old)).wiki.supersededBy?.id, next);
 
   acceptIntentDoc(wiki, next);

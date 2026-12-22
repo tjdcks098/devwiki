@@ -5,7 +5,7 @@ import test from 'node:test';
 import { acceptIntentDoc, getBrief, getFileContext, refreshWiki, writeIntentDoc, type Wiki } from '../../../src/core/api.ts';
 import { createTranslator } from '../../../src/core/i18n/index.ts';
 import { renderBrief } from '../../../src/core/render/brief.ts';
-import { clipText, estimateTokens, section, summaryOf } from '../../../src/core/render/text.ts';
+import { clipLines, clipText, estimateTokens, section, summaryOf } from '../../../src/core/render/text.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 const NOW = new Date(2026, 11, 17, 10, 0, 0);
@@ -50,6 +50,15 @@ test('section은 한국어·영어 절 이름을 모두 찾고, summaryOf는 결
   assert.equal(summaryOf('# Title\n\nFirst paragraph.\n\nSecond.'), 'First paragraph.');
   assert.equal(clipText('a  b\nc', 10), 'a b c');
   assert.equal(clipText('abcdef', 4), 'abc…');
+});
+
+test('clipLines는 목록의 줄을 살려 자르고, 기호만 남은 마지막 줄은 뺀다', () => {
+  assert.equal(clipLines('- 가\n  - 나\n- 다', 100), '- 가\n  - 나\n- 다');
+  assert.equal(clipLines('- 가나\n- 다라마바', 9), '- 가나\n- 다…');
+  assert.equal(clipLines('- 가나\n- 다라마바', 8), '- 가나…');
+  assert.equal(clipLines('1. 가나\n2. 다라마바', 9), '1. 가나…');
+  assert.equal(clipLines('- **가:** 나\n- **다라:** 마바', 19), '- **가:** 나…', '굵은 이름표만 남은 항목도 뺀다');
+  assert.equal(clipLines('- **가:** 나\n- **다라:** 마바', 14), '- **가:** 나…', '이름표 가운데서 잘려도 같다');
 });
 
 test('brief는 비전·비목표·목표·결정을 담고 must 결정을 먼저 놓는다', async () => {

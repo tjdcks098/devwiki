@@ -31,15 +31,15 @@ export function markOf(token: string): { mark: CodeMark | null; name: string } {
 
 /**
  * 본문 백틱 중 검사할 코드 이름 (old:·ext: 표시, 값 인용 상수, 코드 블록 안은 뺀다).
- * 값 인용 상수(대문자 이름)는 값 인용 연결이 따로 검사한다(DEC-081)
+ * 값 인용 상수(대문자 이름)는 값 인용 연결이 따로 검사한다(DEC-081). constants면 그것도 넣는다
  */
-export function bodyCodeNames(body: string): string[] {
+export function bodyCodeNames(body: string, constants = false): string[] {
   const prose = body.replace(/^```[\s\S]*?^```/gm, '');
   const names = new Set<string>();
   for (const m of prose.matchAll(/`([^`\n]+)`/g)) {
     const name = m[1]!.trim();
     if (!CODE_NAME.test(name)) continue;
-    if (/^[A-Z][A-Z0-9_]+$/.test(name.split(/::|\./).at(-1)!)) continue;
+    if (!constants && /^[A-Z][A-Z0-9_]+$/.test(name.split(/::|\./).at(-1)!)) continue;
     names.add(name);
   }
   return [...names];

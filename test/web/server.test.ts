@@ -87,7 +87,17 @@ test('쓰기 API는 토큰이 있어야 하고, 승인·거절·stale 해소·�
   assert.equal(rejectNoReason.status, 400);
   assert.equal(rejectNoReason.json()['key'], 'intent.reasonRequired');
 
-  assert.equal((await write(`/api/docs/${proposal}/accept`)).status, 200);
+  // 읽는 동안 AI가 고친 제안: 화면이 보낸 지문이 지금 글과 다르면 승인하지 않는다
+  const revision = async () => ((await call(port, 'GET', `/api/docs/${proposal}`)).json() as { revision?: string }).revision;
+  const read = await revision();
+  assert.ok(read);
+  appendFileSync(join(root, `.devwiki/proposals/${proposal}.md`), '\nNot read yet.\n');
+  const stale = await write(`/api/docs/${proposal}/accept`, { revision: read });
+  assert.equal(stale.json()['key'], 'intent.changedSinceRead');
+  assert.ok(existsSync(join(root, `.devwiki/proposals/${proposal}.md`)), '제안은 그대로 남는다');
+
+  assert.equal((await write(`/api/docs/${proposal}/accept`, { revision: await revision() })).status, 200);
+  assert.equal(await revision(), undefined, '승인된 문서에는 지문이 없다');
   assert.ok(existsSync(join(root, `.devwiki/docs/goals/${proposal}.md`)));
   assert.match(readFileSync(join(wiki.paths.dir, 'usage.log'), 'utf8'), /"action":"accept","id":"GOAL-001","source":"gui"/);
 
@@ -124,6 +134,10 @@ test('할 일·그래프·검색을 읽고, AI 해소 확인과 되돌리기를 
   const code = (await call(port, 'GET', '/api/search/code?q=AuthService')).json() as unknown as { path: string; symbol: string | null }[];
   assert.deepEqual([code[0]?.path, code[0]?.symbol], ['src/auth/service.ts', 'AuthService'], '코드 이름 검색');
   assert.deepEqual(hits.map(h => h.id), [accepted]);
+  const moved = async (target: string) => (await call(port, 'GET', `/api/search/moved?target=${encodeURIComponent(target)}`)).json();
+  assert.deepEqual(await moved('src/old/service.ts'), ['src/auth/service.ts'], '옮겨진 파일: 이름이 같은 다른 경로');
+  assert.ok((await moved('src/old/service.ts#AuthService') as unknown as string[]).includes('src/auth/service.ts#AuthService'), '옮겨진 심볼');
+  assert.deepEqual(await moved(''), []);
   const table = (await call(port, 'GET', '/api/doc-table')).json() as unknown as { id: string; links: number }[];
   assert.ok(table.some(r => r.id === accepted && r.links === 1));
   const recent = (await call(port, 'GET', '/api/recent')).json() as unknown as { kind: string }[];
@@ -358,6 +372,8 @@ test('위키 화면 API: 결정 섹션과 코드 화면 (경로는 쿼리 문자
   assert.match(source.text, /export/);
   assert.equal((await call(port, 'GET', '/api/source?path=..%2Fpackage.json')).status, 404, '저장소 밖은 주지 않는다');
   const graph = (await call(port, 'GET', '/api/dir-graph?depth=2')).json() as { edges: { from: string; to: string }[] };
+  const pairs = (await call(port, 'GET', '/api/dir-graph-files?depth=2&from=src%2Fauth&to=src%2Futil')).json();
+  assert.deepEqual(pairs, [{ from: 'src/auth/service.ts', to: ['src/util/helpers.ts'] }], '의존 표의 칸 하나를 이루는 파일');
   assert.ok(graph.edges.some(e => e.from === 'src/auth' && e.to === 'src/util'));
   const history = (await call(port, 'GET', '/api/history?path=src%2Ftypes.ts')).json() as { available: boolean };
   assert.equal(typeof history.available, 'boolean');
@@ -375,6 +391,8 @@ test('위키 화면 API: 결정 섹션과 코드 화면 (경로는 쿼리 문자
   assert.equal((await call(port, 'GET', '/api/line-changes?path=..%2Fpackage.json')).status, 404, '인덱스 밖 경로는 주지 않는다');
   assert.equal((await call(port, 'GET', '/api/symbol-changes?path=..%2Fpackage.json')).status, 404, '바뀐 심볼도 바뀐 파일 목록 밖은 주지 않는다');
   assert.equal((await call(port, 'GET', '/api/symbol-changes?path=src%2Ftypes.ts&commit=..%2Fx')).status, 404, '커밋은 16진수만');
+  assert.equal((await call(port, 'GET', '/api/symbol-patch?path=..%2Fpackage.json&symbol=a')).status, 404, '심볼 비교도 같은 검사를 거친다');
+  assert.equal((await call(port, 'GET', '/api/symbol-patch?path=src%2Ftypes.ts&symbol=User&commit=..%2Fx')).status, 404);
   for (const at of ['src%2Ftypes.ts%00', '..%2Fx', '--all', 'C%3A%2Fx']) {
     assert.equal((await call(port, 'GET', `/api/symbol-changes?path=src%2Ftypes.ts&commit=abcdef1&at=${at}`)).status, 404, `옛 경로 at=${at}`);
     assert.equal((await call(port, 'GET', `/api/history-patch?path=src%2Ftypes.ts&commit=abcdef1&at=${at}`)).status, 404, `옛 경로 at=${at}`);

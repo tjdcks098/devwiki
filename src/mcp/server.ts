@@ -186,7 +186,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         if (w.coverIssues.length) parts.push('', t('mcp.coverIssues', { path: w.path }), ...w.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`));
         // 넓은 연결은 작은 수정마다 stale이 되어 내용 없는 해소를 낳는다. 저장은 하되 좁히게 알린다
         if (w.broadCovers.length) parts.push('', ...w.broadCovers.map(b => `- ${describeBroadCover(t, b)}`));
-        if (w.warnings.length) parts.push('', t('push.docWarnings', { items: w.warnings.map(x => `- ${t(x.key, x.params)}`).join('\n') }));
+        if (w.warnings.length) parts.push('', t('push.docWarnings', { file: w.path, items: w.warnings.map(x => `- ${t(x.key, x.params)}`).join('\n') }));
         // 본문에 쓴 코드 이름 중 용어가 없는 것: 등록해야 GUI가 사람이 읽는 말로 보인다
         const untermed = input.body ? untermedCodeNames(wiki, input.body) : [];
         if (untermed.length) parts.push('', t('mcp.untermed', { names: untermed.slice(0, 10).map(n => `\`${n}\``).join(', ') }));

@@ -61,11 +61,13 @@ import {
   getSymbolChanges,
   getRecentInDir,
   getSymbolHistory,
+  getSymbolPatch,
   getWorkingLineChanges,
   getWorkingSymbolCounts,
   searchCodeLines,
   getWorkingPatch,
   getDirGraph,
+  getDirGraphFiles,
   getPackageGraph,
   getPackages,
   getFileCommitPatch,
@@ -94,6 +96,8 @@ import {
   searchCodeNames,
   searchGlossaryTerms,
   searchIntentDocs,
+  searchWorkRecords,
+  movedTargets,
   setDocAliases,
   confirmCodeless,
   setTermAliases,
@@ -102,6 +106,7 @@ import {
   writeTerm,
   resolveStaleLinks,
   watchWiki,
+  type WikiWatch,
   type RefreshResult,
   type Wiki,
   acceptLinkProposal,
@@ -390,7 +395,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       if (!project) throw new HttpError(404, 'not registered');
       return openProject(project, hubCli() ?? options.selfCli, body['newWindow'] === true, options.openWindow);
     }
-    if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui');
+    if (resource === 'docs' && id && action === 'accept') return acceptIntentDoc(wiki, id, new Date(), 'gui', str(body['revision']));
     if (resource === 'docs' && id && action === 'aliases') return setDocAliases(wiki, id, stringList(body['aliases']), new Date());
     if (resource === 'docs' && id && action === 'codeless') return confirmCodeless(wiki, id, new Date());
     if (resource === 'glossary' && id === 'aliases' && !action) return setTermAliases(wiki, str(body['code']) ?? '', stringList(body['aliases']));
@@ -460,7 +465,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       const doc = str(body['doc']);
       if (doc || code) {
         const r = await refreshScope(wiki, doc ? { doc } : { code: code! });
-        if (r.code.changed + r.code.removed > 0) broadcast('event: change\ndata: {}\n\n');
+        watching?.check();
         return { changed: r.code.changed, removed: r.code.removed, scanned: r.code.scanned, durationMs: r.code.durationMs };
       }
       await scanning?.catch(() => undefined);
@@ -618,6 +623,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'search' && id === 'text' && !sub) return searchCodeLines(wiki, params.get('q') ?? '', { path: params.get('path') ?? '', word: params.get('word') === '1', caseSensitive: params.get('case') === '1' });
     if (resource === 'search' && id === 'code' && !sub) return searchCodeNames(wiki, params.get('q') ?? '', 8);
+    if (resource === 'search' && id === 'moved' && !sub) return movedTargets(wiki, params.get('target') ?? '');
+    if (resource === 'search' && id === 'records' && !sub) return searchWorkRecords(wiki, params.get('q') ?? '', 5);
     if (resource === 'search' && id === 'terms' && !sub) return searchGlossaryTerms(wiki, params.get('q') ?? '', 5);
     if (resource === 'search' && !id) {
       const q = params.get('q') ?? '';
@@ -661,6 +668,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     if (resource === 'symbol-history') {
       return getSymbolHistory(wiki, params.get('path') ?? '', params.get('symbol') ?? '');
     }
+    if (resource === 'symbol-patch') {
+      return getSymbolPatch(wiki, params.get('path') ?? '', params.get('symbol') ?? '', params.get('commit') || null, params.get('at') || undefined);
+    }
     if (resource === 'code-recent') {
       return getRecentInDir(wiki, params.get('path') ?? '');
     }
@@ -687,6 +697,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     if (resource === 'dir-graph') {
       return getDirGraph(wiki, Number(params.get('depth') ?? 2));
+    }
+    if (resource === 'dir-graph-files') {
+      return getDirGraphFiles(wiki, Number(params.get('depth') ?? 2), params.get('from') ?? '', params.get('to') ?? '');
     }
     if (resource === 'packages') return getPackages(wiki);
     if (resource === 'package-graph') return getPackageGraph(wiki);
@@ -744,13 +757,14 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
 
   // 서버 푸시(SSE): 위키가 바뀌면 열린 화면에 알려 다시 불러오게 한다. 보는 화면이 있을 때만 파일을 지켜본다.
   const listeners = new Set<ServerResponse>();
-  let stopWatching: (() => void) | undefined;
+  let watching: WikiWatch | undefined;
   let ping: NodeJS.Timeout | undefined;
   const broadcast = (chunk: string) => {
     for (const res of listeners) res.write(chunk);
   };
+  const notifyChange = () => broadcast('event: change\ndata: {}\n\n');
   const updates = createUpdateApi({ version: PACKAGE_VERSION, t: wiki.t, broadcast, remote: options.hubUrl !== undefined, ...(options.restart && { restart: options.restart }) });
-  // 코드 전체 확인: 한 번에 하나만 돈다. 바뀐 파일이 있으면 열린 화면에 알린다(색인 파일만 바뀌면 위키 지문은 그대로라 감시가 못 잡는다)
+  // 코드 전체 확인: 한 번에 하나만 돈다. 끝나면 위키 지문을 견줘 달라졌을 때 열린 화면에 알린다
   let scanning: Promise<RefreshResult> | undefined;
   let lastScan = 0;
   // 확인하는 동안 화면 상단에 알린다(끝나면 내용이 바뀔 수 있어서). 새로 붙은 화면에도 지금 상태를 보낸다
@@ -760,7 +774,8 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     scanning ??= refreshWiki(wiki, { scanCode: true })
       .then(r => {
         lastScan = Date.now();
-        if (r.code.changed + r.code.removed > 0) broadcast('event: change\ndata: {}\n\n');
+        // 이 확인이 찾은 것뿐 아니라, 그사이 다른 프로세스가 색인해 여기서는 "안 바뀜"인 것도 알린다
+        watching?.check();
         return r;
       })
       .finally(() => {
@@ -781,9 +796,9 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     idle = setTimeout(options.onIdle, options.idleExitMs);
   };
   const stopEvents = () => {
-    stopWatching?.();
+    watching?.stop();
     clearInterval(ping);
-    stopWatching = undefined;
+    watching = undefined;
     ping = undefined;
   };
   const openEvents = (req: IncomingMessage, res: ServerResponse) => {
@@ -798,12 +813,12 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     clearTimeout(idle);
     // 화면이 없던 동안 확인을 쉬었으면, 붙자마자 한 번 확인한다
     if (Date.now() - lastScan > CODE_SCAN_INTERVAL_MS) setImmediate(() => scanCode().catch(() => undefined));
-    if (!stopWatching) {
+    if (!watching) {
       try {
-        stopWatching = watchWiki(wiki, () => broadcast('event: change\ndata: {}\n\n'));
+        watching = watchWiki(wiki, notifyChange);
       } catch {
         // 감시를 못 걸면(리눅스 inotify 한도 등) 바뀜 알림 없이 계속한다. 서버가 죽으면 원격 터널까지 끊긴다
-        stopWatching = () => undefined;
+        watching = { check: () => undefined, stop: () => undefined };
       }
       // 연결이 오래 조용하면 중간에서 끊길 수 있어 주석 줄을 흘려 보낸다.
       ping = setInterval(() => broadcast(': ping\n\n'), 25_000);
@@ -835,7 +850,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
       // 쓰기 요청용 토큰을 페이지에 심는다. 다른 출처의 페이지는 이 값을 읽을 수 없다.
       // 폴더 이름은 HTML 특수 문자를 가질 수 있어 escape한다 (DEC-020)
       const html = readFileSync(file, 'utf8')
-        .replace('<title>DevWiki</title>', () => `<title>${escapeHtml(project)} · DevWiki</title>`)
+        .replace('<title>DevWiki</title>', () => `<title>${project === 'DevWiki' ? project : `${escapeHtml(project)} · DevWiki`}</title>`)
         .replace('</head>', () => `<meta name="devwiki-token" content="${token}" />\n<meta name="devwiki-project" content="${escapeHtml(project)}" data-root="${escapeHtml(wiki.paths.root)}" />\n</head>`);
       send(res, 200, html, TYPES['.html']);
       // 북마크·바로가기로 바로 연 것도 최근에 쓴 것으로 센다 (허브·메뉴는 여는 쪽에서도 적는다: 고정본 서버는 이것을 모른다).

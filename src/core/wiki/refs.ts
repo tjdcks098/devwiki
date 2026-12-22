@@ -53,6 +53,17 @@ export function extractDocRefs(body: string): string[] {
   return [...seen];
 }
 
+/** 글에 적힌 문서 번호. 앞글자를 줄여 이어 적은 번호(DEC-173~175, REQ-130·131)도 받는다 (ui/markdown.tsx의 MENTION과 같게 둔다) */
+const MENTION = /(?<![\w/-])([A-Z]{2,6}-)(\d{3,})((?:[·~]\d{3,})*)(?![\w-])/g;
+
+/** 본문에 [[ ]] 없이 그냥 적힌 문서 번호들 (DEC-020). 화면에서 눌러 가게 하는 데만 쓰고, 문서 사이 링크로 세지는 않는다 */
+export function extractMentions(body: string): string[] {
+  const text = stripFences(body).replace(INLINE_CODE, '').replace(WIKI_LINK, '');
+  // 자릿수가 다르면 이어 적은 번호가 아니다 (DEC-020·2026년)
+  const ids = [...text.matchAll(MENTION)].flatMap(([, prefix, first, rest]) => [first!, ...rest!.split(/[·~]/).filter(n => n.length === first!.length)].map(n => prefix! + n));
+  return [...new Set(ids)];
+}
+
 const normalizeTitle = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**

@@ -27,7 +27,8 @@ export function DocChip({ id, href, label, showId = true, title, missing = false
     <>
       <span class={`dot dot-${missing ? 'danger' : docTone(id)}`} />
       {showId && <span class="doc-id">{id}</span>}
-      {label !== undefined && <span class="doc-chip-text">{label}</span>}
+      {/* 제목의 백틱은 칩 안에서 기호로만 남으므로 걷어낸다 */}
+      {label !== undefined && <span class="doc-chip-text">{typeof label === 'string' ? label.replace(/`/g, '') : label}</span>}
     </>
   );
   return href && !missing

@@ -1,6 +1,7 @@
 import type { Db } from './db/adapter.ts';
 import type { Glossary } from './glossary/glossary.ts';
 import { ENDED_STATUSES, type DocStatus } from './intent/model.ts';
+import { section } from './render/text.ts';
 
 /**
  * 검색어를 낱말로 나눈다. 소문자로 맞추고 겹친 낱말은 하나로 둔다.
@@ -113,16 +114,53 @@ function termsForWord(glossary: Glossary, word: string): { code: string; term: s
   return out;
 }
 
+const SNIPPET_BEFORE = 24;
+const SNIPPET_AFTER = 56;
+
+/** needle이 text에 맞는 자리들 (matchText와 같은 규칙) */
+function spotsOf(text: string, needle: string): { at: number; len: number }[] {
+  const out: { at: number; len: number }[] = [];
+  const lower = text.toLowerCase();
+  for (let i = lower.indexOf(needle); needle && i >= 0; i = lower.indexOf(needle, i + needle.length)) {
+    // 앞뒤 한 글자씩 붙여 봐야 낱말 경계를 안다
+    const from = Math.max(0, i - 1);
+    if (matchText(text.slice(from, i + needle.length + 2), needle).at === i - from) out.push({ at: i, len: needle.length });
+  }
+  return out;
+}
+
 /**
- * 본문의 맞은 자리 앞뒤를 한 줄로 잘라 [일치]를 표시한다. 맞은 자리가 없으면(제목·별칭만 맞음) 본문 앞부분.
- * 본문의 대괄호([[링크]] 등)는 빼서 화면이 일치 표시로 읽지 않게 한다
+ * 찾은 낱말이 가장 여럿 모인 자리를 한 줄로 잘라 [일치]를 표시한다. 본문에 맞은 자리가 없으면(제목·별칭만 맞음) 본문 앞부분.
+ * 기각된 대안 절은 다른 곳에 맞은 자리가 없을 때만 쓴다: 버린 방안이 그 문서의 규칙처럼 읽힌다.
+ * 본문 첫머리의 제목 줄은 결과에 제목이 따로 나오므로 뺀다. 본문의 대괄호([[링크]] 등)는 빼서 화면이 일치 표시로 읽지 않게 한다
  */
-function snippetOf(body: string, hit: { at: number; len: number } | null): string {
+function snippetOf(source: string, needles: readonly string[]): string {
   const flat = (s: string) => s.replace(/[[\]]/g, '').replace(/\s+/g, ' ');
-  if (!hit) return flat(body.slice(0, 80)) + (body.length > 80 ? '…' : '');
-  const start = Math.max(0, hit.at - 24);
-  const end = Math.min(body.length, hit.at + hit.len + 56);
-  return `${start > 0 ? '…' : ''}${flat(body.slice(start, hit.at))}[${flat(body.slice(hit.at, hit.at + hit.len))}]${flat(body.slice(hit.at + hit.len, end))}${end < body.length ? '…' : ''}`;
+  const body = source.replace(/^\s*# .*(\r?\n)+/, '');
+  const all = needles.flatMap((n, word) => spotsOf(body, n).map(s => ({ ...s, word }))).sort((a, b) => a.at - b.at || b.len - a.len);
+  const rejected = section(body, 'rejected');
+  const from = rejected ? body.indexOf(rejected) : -1;
+  const kept = from < 0 ? all : all.filter(s => s.at < from || s.at >= from + rejected!.length);
+  const spots = kept.length ? kept : all;
+  if (!spots.length) return flat(body.slice(0, SNIPPET_BEFORE + SNIPPET_AFTER)) + (body.length > SNIPPET_BEFORE + SNIPPET_AFTER ? '…' : '');
+  const within = (first: { at: number; len: number }) => spots.filter(s => s.at >= first.at && s.at + s.len <= first.at + first.len + SNIPPET_AFTER);
+  let best = spots[0]!;
+  let most = 0;
+  for (const s of spots) {
+    const words = new Set(within(s).map(x => x.word)).size;
+    if (words > most) [best, most] = [s, words];
+    if (most === needles.length) break;
+  }
+  const start = Math.max(0, best.at - SNIPPET_BEFORE);
+  const end = Math.min(body.length, best.at + best.len + SNIPPET_AFTER);
+  let out = start > 0 ? '…' : '';
+  let pos = start;
+  for (const s of within(best)) {
+    if (s.at < pos) continue;
+    out += `${flat(body.slice(pos, s.at))}[${flat(body.slice(s.at, s.at + s.len))}]`;
+    pos = s.at + s.len;
+  }
+  return `${out}${flat(body.slice(pos, end))}${end < body.length ? '…' : ''}`;
 }
 
 interface DocRow {
@@ -142,10 +180,25 @@ const wordScore = (title: MatchStrength, body: MatchStrength) => Math.max(title 
 const VIA_SCORE = 2;
 
 /**
+ * 검색어 전체가 문서 번호 모양이면 그 번호에 맞는 정도: 그 문서면 2, 앞부분이면 1(`DEC-18` → DEC-180…), 아니면 0.
+ * 대소문자·줄표·띄어쓰기와 앞의 0은 보지 않는다(`DEC-44` → DEC-044). 숫자만 치면 번호가 꼭 같은 문서만 맞는다(`44` → DEC-044, TOPIC-044)
+ */
+function idMatch(phrase: string, id: string): 0 | 1 | 2 {
+  const asked = /^([a-z]+)?(\d+)$/.exec(phrase.replace(/[\s-]/g, ''));
+  if (!asked) return 0;
+  const compact = id.toLowerCase().replace(/-/g, '');
+  if (!asked[1]) return Number(/\d+$/.exec(compact)?.[0] ?? NaN) === Number(asked[2]) ? 2 : 0;
+  // 0으로 시작해 친 것(`DEC-01`)은 번호를 치는 중이라 앞부분으로만 본다
+  const same = compact === asked[0] || (!asked[2]!.startsWith('0') && compact.replace(/\d+$/, '') === asked[1] && Number(/\d+$/.exec(compact)?.[0] ?? NaN) === Number(asked[2]));
+  return same ? 2 : compact.startsWith(asked[0]) ? 1 : 0;
+}
+
+/**
  * 문서 검색. 낱말이 제목·검색 별칭·본문 어디에 들어 있으면(한글은 붙여 쓴 합성어 안쪽도) 맞고, 일부 낱말만 맞아도 보인다.
  * 영문은 낱말 경계로 맞은 것을 앞에 두고, 두 글자 이하 영문은 낱말 통째로만 맞는다(matchText).
  * 낱말이 용어집의 말·다른 말이면 그 코드 이름을 쓴 문서도 맞는다.
- * 순서: 대체·거절된 문서는 뒤로(DEC-051), 그 안에서 검색어 전체가 제목·별칭에 통째로 든 문서 → 맞은 낱말 수
+ * 검색어 전체가 문서 번호면 그 번호의 문서도 맞는다(idMatch).
+ * 순서: 대체·거절된 문서는 뒤로(DEC-051), 그 안에서 검색어 전체가 제목·별칭에 통째로 든 문서 → 번호가 맞은 문서(번호 순) → 맞은 낱말 수
  * → 낱말 점수 합(wordScore) → 본문에 나온 횟수.
  * 뜻으로 찾지는 않는다(NOGO-001). 문서는 많아야 수백 개라 색인 없이 표를 읽어 비교한다.
  */
@@ -161,7 +214,7 @@ export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary
     const heads = [row.title, ...aliases];
     const headStrength = (needle: string) => Math.max(0, ...heads.map(h => matchText(h, needle).strength)) as MatchStrength;
     let matched = 0, score = 0, times = 0;
-    let first: { at: number; len: number } | null = null;
+    const needles: string[] = [];
     const via = new Set<string>();
     const byAlias = new Set<string>();
     for (const w of words) {
@@ -175,35 +228,40 @@ export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary
         matched++;
         score += wordScore(head, body.strength);
         times += body.count;
-        if (body.at >= 0) first ??= { at: body.at, len: w.length };
+        if (body.at >= 0) needles.push(w);
         continue;
       }
       for (const { code, term } of expansions.get(w)!) {
         const at = identAt(row.body, code);
         if (at < 0 && identAt(row.title, code) < 0) continue;
         via.add(term);
-        if (at >= 0) first ??= { at, len: code.length };
+        if (at >= 0) needles.push(code.toLowerCase());
       }
       if (via.size) {
         matched++;
         score += VIA_SCORE;
       }
     }
-    if (!matched) continue;
+    const byId = idMatch(phrase, row.id);
+    if (!matched && !byId) continue;
     const ended = ENDED_STATUSES.includes(row.status as DocStatus) ? 1 : 0;
     const whole = headStrength(phrase) === 3 ? 1 : 0;
-    scored.push({ row, key: [ended, -whole, -matched, -score, -times], first, via, byAlias });
+    scored.push({ row, key: [ended, -whole, -byId, byId ? Number(/\d+$/.exec(row.id)?.[0] ?? 0) : 0, -matched, -score, -times], byId, needles, via, byAlias });
   }
   scored.sort((a, b) => {
     for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i]! - b.key[i]!;
     return a.row.title.length - b.row.title.length || a.row.id.localeCompare(b.row.id);
   });
-  return scored.slice(0, limit).map(({ row, first, via, byAlias }) => ({
+  const shown = scored.slice(0, limit);
+  // 번호로 콕 집어 찾은 문서는 대체돼서 뒤로 갔어도 개수 제한에 잘리지 않는다
+  const cut = scored.slice(limit).filter(x => x.byId === 2);
+  if (cut.length) shown.splice(Math.max(0, limit - cut.length), cut.length, ...cut.slice(0, limit));
+  return shown.map(({ row, needles, via, byAlias }) => ({
     id: row.id,
     type: row.type,
     status: row.status,
     title: row.title,
-    snippet: snippetOf(row.body, first),
+    snippet: snippetOf(row.body, needles),
     ...(via.size && { via: [...via] }),
     ...(byAlias.size && { alias: [...byAlias] }),
   }));
@@ -273,6 +331,16 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, c => `\\${c}`);
  * 한 글자 낱말은 거의 모든 이름과 맞아 잡음이라 버린다. 심볼이 많이 맞아도 파일이 밀려나지 않게 파일 자리를 남긴다.
  */
 export function searchCode(db: Db, query: string, limit = 8): CodeHit[] {
+  // 위키가 쓰는 `경로#심볼` 표기를 그대로 붙여 넣은 경우: 그 파일 안의 그 심볼만 찾는다
+  const target = /^\s*([^\s#]+)#([^\s#]+)\s*$/.exec(query);
+  if (target) {
+    return db.all<CodeHit>(
+      `SELECT file AS path, qualified_name AS symbol, kind, start_line AS line, doc FROM symbols
+       WHERE file LIKE ? ESCAPE '\\' AND qualified_name LIKE ? ESCAPE '\\'
+       ORDER BY qualified_name = ? DESC, length(qualified_name), file, start_line LIMIT ?`,
+      `%${likeEscape(target[1]!)}`, `%${likeEscape(target[2]!)}%`, target[2]!, limit,
+    );
+  }
   const terms = query.split(/\s+/).filter(t => t.length >= 2);
   if (!terms.length) return [];
   const likes = terms.map(t => `%${likeEscape(t)}%`);
@@ -289,6 +357,29 @@ export function searchCode(db: Db, query: string, limit = 8): CodeHit[] {
   );
   const fileRoom = Math.min(files.length, Math.ceil(limit / 3));
   return [...symbols.slice(0, limit - fileRoom), ...files].slice(0, limit);
+}
+
+/** 요청·보고서 하나. 문서가 아니라 제목(요청은 받은 글)과 번호로만 찾는다 */
+export interface RecordHit {
+  kind: 'request' | 'report';
+  id: string;
+  title: string;
+  /** 요청만: 열림·완료·보류 */
+  status?: string;
+  /** 받은·쓴 시각 (ISO) */
+  at: string;
+}
+
+/** 요청·보고서 검색: 번호가 맞거나 낱말이 모두 제목에 든 것. 번호가 맞은 것 → 열린 요청 → 최근 것 순이다 */
+export function searchRecords(records: readonly RecordHit[], query: string, limit = 5): RecordHit[] {
+  const words = queryWords(query);
+  if (!words.length) return [];
+  return records
+    .map(r => ({ r, byId: idMatch(query.trim().toLowerCase(), r.id), all: words.every(w => matchText(r.title, w).strength > 0) }))
+    .filter(x => x.byId || x.all)
+    .sort((a, b) => b.byId - a.byId || Number(b.r.status === 'open') - Number(a.r.status === 'open') || b.r.at.localeCompare(a.r.at))
+    .slice(0, limit)
+    .map(x => x.r);
 }
 
 /**

@@ -42,12 +42,12 @@ const BASE_CSS = `
 @media (prefers-color-scheme: dark) { :root { --bg: #1e2126; --text: #e6e8eb; --muted: #9aa0a8; --border: #2f343b; --accent: #60a5fa; --code-bg: #262a30; --ok: #4ade80; --warn: #fbbf24; --danger: #f87171; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
-body { font-family: system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif; line-height: 1.65; padding: 20px 24px; overflow-wrap: anywhere; }
+body { font-family: system-ui, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif; line-height: 1.65; padding: 20px 24px; word-break: keep-all; overflow-wrap: anywhere; }
 h1, h2, h3, h4 { line-height: 1.35; margin: 1.4em 0 0.5em; }
 h1 { font-size: 1.5rem; } h2 { font-size: 1.2rem; border-bottom: 1px solid var(--border); padding-bottom: 4px; } h3 { font-size: 1.05rem; }
 body > :first-child { margin-top: 0; }
 a { color: var(--accent); text-decoration: none; }
-code, pre { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.88em; background: var(--code-bg); border-radius: 4px; }
+code, pre { font-family: ui-monospace, 'Cascadia Code', Consolas, 'Malgun Gothic', monospace; font-size: 0.88em; background: var(--code-bg); border-radius: 4px; }
 code { padding: 1px 5px; }
 pre { padding: 12px 14px; overflow-x: auto; }
 pre code { padding: 0; background: none; }

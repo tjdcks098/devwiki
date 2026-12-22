@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { acceptIntentDoc, getResolutionDiff, getReviewDiff, reopenAiResolutions, refreshWiki, resolveStaleLinks, writeIntentDoc } from '../../../src/core/api.ts';
+import { acceptIntentDoc, confirmAiResolutions, getResolutionDiff, getReviewDiff, reopenAiResolutions, refreshWiki, resolveStaleLinks, writeIntentDoc } from '../../../src/core/api.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 const NOW = new Date(2026, 11, 18, 10, 0, 0);
@@ -19,6 +19,33 @@ async function seeded(covers: string[]) {
 }
 
 const append = (root: string, path: string, text: string) => writeFileSync(join(root, path), readFileSync(join(root, path), 'utf8') + text);
+
+test('심볼 연결의 비교는 그 심볼의 줄 범위를 두 판에서 따로 알린다', async () => {
+  const { root, wiki, id } = await seeded(['src/types.ts#User']);
+  const file = join(root, 'src/types.ts');
+  writeFileSync(file, `export type First = 1;\n${readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace('  name: string;\n', '  name: string;\n  email: string;\n')}`);
+  await refreshWiki(wiki, { now: NOW });
+  const f = (await getReviewDiff(wiki, id, 'src/types.ts#User')).files[0]!;
+  const cut = (text: string | null, ranges: [number, number][]) => ranges.map(r => text!.replace(/\r\n/g, '\n').split('\n').slice(r[0] - 1, r[1]).join('\n')).join('\n');
+  assert.equal(f.focus?.symbol, 'User');
+  assert.match(cut(f.before, f.focus!.before), /^export interface User \{[^]*\}$/);
+  assert.match(cut(f.after, f.focus!.after), /^export interface User \{[^]*email: string;[^]*\}$/, '앞에 줄이 늘어도 바뀐 뒤의 자리를 맞춘다');
+});
+
+test('이름이 같은 정의가 떨어져 있으면 정의마다의 범위만 준다 (사이에 낀 다른 함수는 들지 않는다)', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  const file = join(root, 'src/size.ts');
+  writeFileSync(file, 'function size(a: string): number;\nfunction size(a: number): number;\nfunction size(a: unknown) {\n  return 1;\n}\nconst between = 1;\n');
+  await refreshWiki(wiki, { now: NOW });
+  const doc = writeIntentDoc(wiki, { type: 'decision', title: '크기', body: '본문', covers: ['src/size.ts#size'] }, NOW);
+  acceptIntentDoc(wiki, doc.id, NOW);
+  await refreshWiki(wiki, { now: NOW });
+  writeFileSync(file, 'function size(a: string): number;\nconst between = 2;\nfunction size(a: number): number;\nfunction size(a: unknown) {\n  return 2;\n}\n');
+  await refreshWiki(wiki, { now: NOW });
+  const f = (await getReviewDiff(wiki, doc.id, 'src/size.ts#size')).files[0]!;
+  assert.ok(f.focus!.after.every(([from, to]) => from > 2 || to < 2), '둘째 줄(between)은 범위에 없다');
+  assert.ok(f.focus!.after.some(([from, to]) => from <= 5 && to >= 5));
+});
 
 test('검토 뒤 바뀐 내용: ok일 때 담아 둔 내용과 지금 파일을 비교하고, 다시 검토하면 새 기준이 된다', async () => {
   const { root, wiki, id } = await seeded(['src/types.ts', 'src/util/**']);
@@ -93,6 +120,32 @@ test('해소 근거: AI가 해소한 판과 해소 직전 검토한 판을 비�
   reopenAiResolutions(wiki, [{ docId: id, target: 'src/types.ts' }], NOW);
   await refreshWiki(wiki, { now: NOW });
   assert.equal((await getResolutionDiff(wiki, id, 'src/types.ts')).base, null);
+  assert.equal((await getReviewDiff(wiki, id, 'src/types.ts')).reopened, true, '비교할 판이 없는 까닭을 화면이 바로 적을 수 있다');
+});
+
+test('AI가 확인받지 않은 자기 해소를 다시 해소하면 근거는 사람이 마지막으로 본 판부터다. 사람이 확인하면 그 판부터 새로 잡는다 (DEC-187)', async () => {
+  const { root, wiki, id } = await seeded(['src/types.ts']);
+  const change = async (line: string, reviewer: 'ai' | 'human' = 'ai') => {
+    append(root, 'src/types.ts', line);
+    await refreshWiki(wiki, { now: NOW });
+    resolveStaleLinks(wiki, id, { reviewer, note: '확인함' }, NOW);
+    // 스냅샷 정리가 앞쪽 판을 지우지 않는지도 함께 본다
+    await refreshWiki(wiki, { now: NOW });
+    return (await getResolutionDiff(wiki, id, 'src/types.ts')).files[0]!;
+  };
+  await change('export type First = 1;\n');
+  await change('export type Second = 1;\n');
+  const third = await change('export type Third = 1;\n');
+  assert.ok(!third.before!.includes('First'), '첫 해소의 변경도 근거에 남는다');
+  assert.ok(['First', 'Second', 'Third'].every(n => third.after!.includes(n)));
+
+  confirmAiResolutions(wiki, [{ docId: id, target: 'src/types.ts' }], NOW);
+  const fourth = await change('export type Fourth = 1;\n');
+  assert.ok(fourth.before!.includes('Third') && !fourth.before!.includes('Fourth'), '확인한 판이 새 앞쪽 판');
+
+  await change('export type ByHuman = 1;\n', 'human');
+  const after = await change('export type Last = 1;\n');
+  assert.ok(after.before!.includes('ByHuman') && !after.before!.includes('Last'), '사람이 해소한 판도 새 앞쪽 판');
 });
 
 test('autocrlf로 작업 트리가 CRLF여도 git 기록에서 검토 당시 판을 찾는다', { skip: !hasGit && 'git이 없음' }, async () => {

@@ -8,7 +8,7 @@ import { resolveContext } from './packages.ts';
 import { languageById } from './languages/index.ts';
 import { withTree, type Parsers } from './parser.ts';
 import { readCodeText } from './source.ts';
-import { lastSegment } from './usages.ts';
+import { calledAt, lastSegment } from './usages.ts';
 
 export interface CallTarget {
   path: string;
@@ -23,6 +23,8 @@ export interface Call {
   lines: number[];
   /** 이름이 맞는 심볼. 둘 이상이면 어느 것인지 이름만으로는 모른다 */
   targets: CallTarget[];
+  /** 부르는 꼴이 한 번이라도 있는가 (calledAt). 없으면 같은 이름의 필드나 변수일 수 있다 */
+  called: boolean;
 }
 
 export interface CallResult {
@@ -40,27 +42,30 @@ interface SymRow {
 
 export function findCalls(db: Db, root: string, parsers: Parsers, path: string, symbol: string): CallResult {
   const file = db.get<{ lang: string | null }>('SELECT lang FROM files WHERE path = ?', path);
-  const def = db.get<{ start_line: number; end_line: number }>(
-    'SELECT start_line, end_line FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line LIMIT 1',
+  // 오버로드처럼 이름이 같은 정의는 모두 합쳐 본다. 화면과 AI가 심볼을 이름으로 가리키므로 하나만 보면 나머지가 부르는 것이 빠진다
+  const defs = db.all<{ start_line: number; end_line: number }>(
+    'SELECT start_line, end_line FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line',
     path,
     symbol,
   );
-  if (!file || !def) throw new DevWikiError('code.notFound', { path: `${path}#${symbol}` });
+  if (!file || !defs.length) throw new DevWikiError('code.notFound', { path: `${path}#${symbol}` });
   const parse = file.lang ? languageById(file.lang)?.parse : undefined;
-  const text = readCodeText(root, path);
+  const text = readCodeText(root, path)?.replace(/^\uFEFF/, '') ?? null;
   if (!parse || text === null) return { supported: false, calls: [] };
 
   const types = parse.usage.identifierTypes;
   const own = lastSegment(symbol);
   const used = new Map<string, Set<number>>();
+  const called = new Set<string>();
   withTree(parsers, file.lang!, text, r => {
     for (const n of r.descendantsOfType([...types])) {
       if (!n) continue;
       const line = n.startPosition.row + 1;
-      if (line < def.start_line || line > def.end_line) continue;
+      if (!defs.some(d => line >= d.start_line && line <= d.end_line)) continue;
       // 정의 줄의 자기 이름은 부르는 것이 아니다
-      if (line === def.start_line && n.text === own) continue;
+      if (n.text === own && defs.some(d => line === d.start_line)) continue;
       used.set(n.text, (used.get(n.text) ?? new Set()).add(line));
+      if (!called.has(n.text) && calledAt(text, n)) called.add(n.text);
     }
   });
   if (!used.size) return { supported: true, calls: [] };
@@ -71,13 +76,15 @@ export function findCalls(db: Db, root: string, parsers: Parsers, path: string, 
   const candidates = db
     .all<SymRow>(`SELECT file, qualified_name, start_line, end_line FROM symbols WHERE file IN (${marks}) ORDER BY file, start_line`, ...files)
     // 자기 자신과 그 안의 멤버는 이 심볼의 일부다
-    .filter(s => !(s.file === path && s.start_line >= def.start_line && s.end_line <= def.end_line));
+    .filter(s => !(s.file === path && defs.some(d => s.start_line >= d.start_line && s.end_line <= d.end_line)));
   const byName = new Map<string, CallTarget[]>();
   for (const s of candidates) {
     const name = lastSegment(s.qualified_name);
     if (!used.has(name)) continue;
+    // 오버로드는 화면과 그래프에서 한 심볼이다. 정의 수만큼 넣으면 후보가 여럿인 것(이름만 같음)으로 보인다
+    if (byName.get(name)?.some(t => t.path === s.file && t.symbol === s.qualified_name)) continue;
     byName.set(name, [...(byName.get(name) ?? []), { path: s.file, symbol: s.qualified_name, line: s.start_line }]);
   }
-  const calls = [...byName].map(([name, targets]) => ({ name, lines: [...used.get(name)!].sort((a, b) => a - b), targets }));
+  const calls = [...byName].map(([name, targets]) => ({ name, lines: [...used.get(name)!].sort((a, b) => a - b), targets, called: called.has(name) }));
   return { supported: true, calls: calls.sort((a, b) => a.lines[0]! - b.lines[0]! || a.name.localeCompare(b.name)) };
 }

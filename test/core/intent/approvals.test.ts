@@ -42,9 +42,11 @@ test('승인한 문서의 본문을 직접 고치면 검토 탭에 승인 때와
   assert.equal(edited?.docId, id);
   assert.match(edited!.before!.body, /토큰을 검증한다\./);
   assert.match(edited!.after.body, /토큰은 선택이다\./);
+  assert.deepEqual((await getIntentDoc(wiki, id)).edited, edited, '문서 페이지에서도 같은 것을 보고 판정한다');
 
   confirmApprovalEdit(wiki, id, NOW);
   assert.deepEqual((await getTodo(wiki)).edited, [], '받아들이면 새 기준점이 된다');
+  assert.equal((await getIntentDoc(wiki, id)).edited, undefined);
   assert.throws(() => confirmApprovalEdit(wiki, id, NOW), (e: unknown) => e instanceof DevWikiError && e.key === 'approvals.notChanged');
 });
 

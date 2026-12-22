@@ -28,7 +28,7 @@ GUI를 보려고 서버를 손으로 켜지 않게 하는 편의 기능이다. �
   - 프로젝트인지는 `.devwiki/config.yaml`이 있는지로 가린다(`isWikiRoot`).
   - `init`·`serve`·프로젝트 안의 `app`이 자동으로 넣고, `devwiki projects add|remove`로 바꾼다. hook·MCP는 넣지 않는다(자주 불리는 경로). 쓰지 못해도 경고만 하고 본 동작은 계속한다.
 - **포트**: 프로젝트 GUI는 설정 `gui.port`, auto면 경로로 정한 7811~7899 중 하나를 늘 쓴다(`projectGuiPort`). 바로가기·북마크 주소가 바뀌지 않게 하려는 것이다. 허브는 7810 고정.
-- **허브**(`devwiki hub`, `src/web/hub.ts`, 화면 `src/web/ui/hub.tsx`): 목록과 실행 상태를 보이고, 고르면 그 프로젝트 GUI 서버를 띄운다. 항목마다 "열기"(현재 창에서 넘어감)와 "새 창"(허브 서버가 따로 앱 창을 열고 허브 창은 남음, `POST /api/open`의 `newWindow`) 버튼이 있다.
+- **허브**(`devwiki hub`, `src/web/hub.ts`, 화면 `src/web/ui/hub.tsx`): 목록과 실행 상태를 보이고, 고르면 그 프로젝트 GUI 서버를 띄운다. 항목마다 "열기"(현재 창에서 넘어감)와 "새 창"(허브 서버가 따로 앱 창을 열고 허브 창은 남음, `POST /api/open`의 `newWindow`) 버튼이 있다. 줄마다 마지막으로 연 때를 적고, 폴더가 없으면 무엇을 하면 되는지 알린다.
 - **런처**(`devwiki app`, `src/web/launch.ts`): 허브를 (없으면 띄워) Chrome·Edge의 `--app` 창으로 연다. 그런 브라우저가 없으면 기본 브라우저 탭으로 연다. 화면이 없는 Linux(`DISPLAY`·`WAYLAND_DISPLAY`가 없음, SSH로 붙은 서버)이거나 `xdg-open`이 없으면 창을 열지 않고 허브 주소와 SSH 포트 포워딩 방법을 출력한다(`hasDisplay`). 창을 여는 명령은 `launchDetached`로 띄워, 실행하지 못해도 허브·GUI 서버가 끝나지 않는다. `--install`은 바탕화면·시작 메뉴에 DevWiki 바로가기를 만든다(Windows).
 - **서버 확인**: 포트의 서버가 어느 프로젝트인지 `GET /api/hello`로 묻는다. hello가 없는 옛 판(고정본)은 첫 페이지의 `data-root`로 알아본다. 다른 프로젝트가 차지한 auto 포트는 다음 칸으로 넘긴다.
 - **보안**: 허브도 127.0.0.1·Host·Origin·토큰 규칙을 그대로 지킨다. 요청은 `devwiki hub`를 실행한 터미널에 찍고 같은 줄을 `~/.devwiki-hub/access.log`에도 쓴다(`hubAccessLogFile`, [[DEC-138]] 제안). 프로세스를 띄우는 요청은 목록에 있는 경로만 받는다. 목록에 넣는 길은 CLI와 허브의 추가 창(토큰·같은 출처 검사를 받는 쓰기 요청)이다.
@@ -40,7 +40,7 @@ GUI를 보려고 서버를 손으로 켜지 않게 하는 편의 기능이다. �
 
 ## 프로젝트 메뉴
 
-- **프로젝트 메뉴**(`src/web/ui/main.tsx#ProjectMenu`): 프로젝트 GUI 상단의 프로젝트 이름이 드롭다운 메뉴다.
+- **프로젝트 메뉴**(`src/web/ui/main.tsx#ProjectMenu`): 프로젝트 GUI 상단의 프로젝트 이름이 드롭다운 메뉴다. 위아래 화살표로 항목을 옮겨 가고, Esc로 닫으면 이름 단추로 돌아온다. 휴대폰 폭에서는 막대 폭에 맞춰 펼친다.
   - 등록된 프로젝트를 실행 상태와 함께 보이고, 누르면 현재 창에서, 옆의 "새 창"은 새 앱 창으로 그 프로젝트를 연다.
   - 맨 아래 "프로젝트 허브로 이동"이 허브로 간다(꺼졌으면 띄운다). 예전의 "← DevWiki" 링크는 뒤로 가기와 헷갈려 없앴다.
   - 목록과 이동은 그 프로젝트 서버가 맡는다(`GET /api/projects`, `POST /api/switch`). 허브와 같은 `describeProjects`·`openProject`(`src/web/launch.ts`)를 쓴다. 허브 API는 주소가 달라 브라우저가 막고 허브 토큰이 필요해 쓰지 않는다.

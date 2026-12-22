@@ -6,6 +6,8 @@ import {
   enc,
   get,
   onCodeScan,
+  onConnection,
+  setUnreachableText,
   onUpdateEvent,
   onWikiChange,
   post,
@@ -24,6 +26,7 @@ import {
   type Overview,
   type RecentEvent,
   type RecentPage,
+  type RecordHit,
   type ReportSummary,
   type ReportView,
   type RequestItem,
@@ -51,6 +54,7 @@ import {
   type PackageGraph,
   type PackageList,
   type WorkingChanges,
+  type WorkingSymbolCounts,
   type TextSearch,
   type CodeActivity,
   type LastCodeChanges,
@@ -64,17 +68,20 @@ import {
   type WikiGraph,
   format,
   type ProjectItem,
+  errorKey,
+  dateLocale,
+  reloadViews,
 } from './api.ts';
 import { UpdateBadge, UpdatePanel } from './update.tsx';
-import { GraphView } from './graph.tsx';
+import { graphHref, RelationFocus, RelationMap } from './graph.tsx';
 import { DataTable, useMedia, usePreference, useViewState, writeHistoryState, type Column, type PagerText } from './table.tsx';
 import { DocChip } from './chip.tsx';
-import { docHref, GlossaryContext, Markdown, slug, TermText, type GlossaryView } from './markdown.tsx';
+import { codeText, docHref, mentionLinks, noteText, GlossaryContext, Markdown, slug, TermText, type GlossaryView } from './markdown.tsx';
 import { PageOutline, scrollToPageTop } from './outline.tsx';
 import { SourceView, type SourceFocus, type SourceMark } from './source.tsx';
-import { DirGraphView } from './dirgraph.tsx';
+import { DirGraphView, DirMatrix } from './dirgraph.tsx';
 import { CallGraphView, type CallGraphLabels } from './callgraph.tsx';
-import { foldDiff, getSeen, lineDiff, markSeen, seenSince, loadChangesSeen, saveChangesSeen } from './seen.ts';
+import { cutLines, foldDiff, getSeen, lineDiff, pairWords, type DiffLine, markSeen, seenSince, loadChangesSeen, saveChangesSeen } from './seen.ts';
 import './style.css';
 
 // ── 메시지 (서버가 현재 언어의 gui.* 문구를 내려준다) ────────────────
@@ -115,7 +122,16 @@ function ProjectMenu() {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        box.current?.querySelector<HTMLElement>('button.project')?.focus();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+        if (!items.length) return;
+        e.preventDefault();
+        const at = items.indexOf(document.activeElement as HTMLElement);
+        items[at < 0 ? (e.key === 'ArrowDown' ? 0 : items.length - 1) : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]!.focus();
+      }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -190,8 +206,8 @@ function t(key: string, params: Record<string, string | number> = {}): string {
 // ── 공통 ─────────────────────────────────────────────────────
 
 /** 비동기 데이터를 불러오고, 처리 후 다시 불러올 수 있게 한다. */
-function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?: string; reload: () => void } {
-  const [state, setState] = useState<{ data?: T; error?: string }>({});
+function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?: string; missing?: boolean; reload: () => void } {
+  const [state, setState] = useState<{ data?: T; error?: string; missing?: boolean }>({});
   const [tick, setTick] = useState(0);
   // 위키 변경 알림은 화면과 상관없는 변경에도 온다. 받은 내용이 지난번과 같으면 상태를 바꾸지 않아 다시 그리지 않는다
   const last = useRef<string | undefined>(undefined);
@@ -204,7 +220,10 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?
         if (!alive) return;
         loadedFor.current = deps;
         const key = JSON.stringify(data);
-        if (key === last.current) return;
+        if (key === last.current) {
+          setState(s => (s.missing ? { data } : s));
+          return;
+        }
         last.current = key;
         setState({ data });
       },
@@ -212,9 +231,13 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?
         if (!alive) return;
         // 일시적인 실패(AI가 문서를 쓰는 중 등)로 화면을 내리면 펼침 같은 화면 상태가 모두 사라진다. 다음 변경 알림에 다시 불러온다
         const same = loadedFor.current?.length === deps.length && deps.every((d, i) => Object.is(d, loadedFor.current![i]));
-        if (same) return;
+        if (same) {
+          // 없어진 것이면 보던 내용은 두고 알린다. 승인처럼 파일이 자리를 옮기는 잠깐일 수 있어 한 번 더 물어 확인한다
+          if (errorKey(e)?.endsWith('.notFound')) setTimeout(() => alive && load().catch((again: Error) => alive && errorKey(again)?.endsWith('.notFound') && setState(s => ({ ...s, missing: true }))), 700);
+          return;
+        }
         last.current = undefined;
-        setState({ error: e.message });
+        setState({ error: e.message, missing: errorKey(e)?.endsWith('.notFound') });
       },
     );
     return () => {
@@ -226,21 +249,52 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data?: T; error?
   return { ...state, reload: useCallback(() => setTick(n => n + 1), []) };
 }
 
-function Loading({ error, retry }: { error?: string; retry?: () => void }) {
+/**
+ * back: 없는 문서·파일을 열었을 때 막다른 길이 되지 않게 오류 위에 보일 목록 링크.
+ * missing: 실패가 아니라 그런 것이 없는 것이다. 다시 시도해도 같으므로 버튼 대신 갈 곳(children)을 보인다
+ */
+function Loading({ error, missing, retry, back, children }: { error?: string; missing?: boolean; retry?: () => void; back?: { href: string; label: string }; children?: ComponentChildren }) {
   if (!error) return <p class="muted">{t('gui.loading')}</p>;
   return (
-    <p class="error">
-      {t('gui.error', { detail: error })} {retry && <button onClick={retry}>{t('gui.retry')}</button>}
+    <>
+      {back && <p class="crumbs"><BackButton /> <a class="ghost-link" href={back.href}>{back.label}</a></p>}
+      {missing ? <p>{error}</p> : (
+        <p class="error">
+          {t('gui.error', { detail: error })} {retry && <button onClick={retry}>{t('gui.retry')}</button>}
+        </p>
+      )}
+      {missing && children}
+    </>
+  );
+}
+
+/** 보고 있던 문서나 파일이 없어졌다. 화면은 마지막으로 본 내용 그대로다 */
+function GoneNotice({ children }: { children?: ComponentChildren }) {
+  return <div class="notice warn"><strong>{t('gui.gone')}</strong>{children}</div>;
+}
+
+/** 링크가 가리킨 파일·심볼이 없을 때 옮겨 갔을 만한 곳. 이름이 바뀐 코드의 옛 링크가 막다른 길이 되지 않게 한다 */
+function MovedTo({ target }: { target: string }) {
+  const { data } = useLoad(() => get<string[]>(`search/moved?target=${enc(target)}`), [target]);
+  if (!data) return null;
+  return (
+    <p class="small">
+      {t('gui.code.maybeMoved')} {data.length > 0 && t('gui.code.movedTo')}{' '}
+      {data.map(x => <Fragment key={x}><a href={codeHref(...(x.split('#') as [string, string?]))}><code>{x}</code></a> </Fragment>)}
     </p>
   );
 }
+
+/** 문서 페이지에서 돌아갈 목록 (DEC-052): 결정은 결정 탭, 그 밖은 문서 탭 */
+const isDecisionId = (id: string) => id.startsWith('DEC-');
+const docListLink = (decision: boolean) => (decision ? { href: '#/decisions', label: t('gui.toList.decisions') } : { href: '#/docs', label: t('gui.toList.docs') });
 
 function Badge({ kind, value }: { kind: 'type' | 'status' | 'link' | 'impl' | 'source' | 'seen' | 'progress'; value: string }) {
   return <span class={`badge ${kind}-${value}`}>{t(`gui.${kind}.${value}`)}</span>;
 }
 
 /** ID만 보이는 문서 칩 (stale·끊긴 연결처럼 옆에 대상 코드를 함께 적는 줄) */
-const IdChip = ({ id }: { id: string }) => <DocChip id={id} href={`#/docs/${enc(id)}`} />;
+const IdChip = ({ id, title }: { id: string; title?: string }) => <DocChip id={id} href={`#/docs/${enc(id)}`} title={title && `${id} ${title}`} />;
 
 function DocLink({ doc }: { doc: { id: string; title: string } }) {
   return <DocChip id={doc.id} href={`#/docs/${enc(doc.id)}`} label={doc.title} title={`${doc.id} ${doc.title}`} />;
@@ -248,6 +302,8 @@ function DocLink({ doc }: { doc: { id: string; title: string } }) {
 
 /** symbol을 주면 코드 파일 화면에서 그 심볼 행으로 간다 (문서의 '#절'과 같은 방식) */
 const callsHref = (path: string, symbol: string) => `#/calls/${path.split('/').map(enc).join('/')}#${enc(symbol)}`;
+/** 줄 범위 글자. 한 줄이면 "28행"처럼 하나만 쓴다 */
+const linesText = (start: number, end: number) => (start === end ? t('gui.code.line', { n: start }) : t('gui.code.lines', { start, end }));
 const codeHref = (path: string, symbol?: string | null) => `#/code/${path.split('/').map(enc).join('/')}${symbol ? `#${enc(symbol)}` : ''}`;
 
 function Section({ title, count, id, children }: { title: string; count?: number; id?: string; children: ComponentChildren }) {
@@ -268,15 +324,22 @@ const DOC_LIST_SHOWN = 6;
  * 문서 목록. 모두 같은 종류면 종류 태그는 칩 색과 섹션 제목이 이미 말해 주므로 생략한다.
  * 길면 앞 몇 개만 보이고 나머지는 펼쳐 본다 (문서 페이지 아래 목록이 본문보다 길어지지 않게).
  */
-function DocList({ docs, viewKey }: { docs: DocBrief[]; /** 펼침을 방문 기록에 적을 이름 (한 화면 안에서 겹치지 않게) */ viewKey: string }) {
+/** 같은 코드를 다루는 결정이 이 문서와 함께 건 심볼. 파일만 같으면 비어 있어 아무것도 그리지 않는다 */
+function SharedCode({ shared }: { shared: string[] | undefined }) {
+  if (!shared?.length) return null;
+  const names = shared.map(s => s.slice(s.indexOf('#') + 1));
+  return <span class="muted small" title={shared.join('\n')}> {t('gui.page.shared', { names: names.slice(0, SHARED_SHOWN).join(', ') + (names.length > SHARED_SHOWN ? ` +${names.length - SHARED_SHOWN}` : '') })}</span>;
+}
+const SHARED_SHOWN = 3;
+
+function DocList({ docs, viewKey }: { docs: (DocBrief & { shared?: string[] })[]; /** 펼침을 방문 기록에 적을 이름 (한 화면 안에서 겹치지 않게) */ viewKey: string }) {
   const [all, setAll] = useViewState(`${viewKey}.all`, false);
-  const mixed = new Set(docs.map(d => d.type)).size > 1;
   const hidden = all ? 0 : Math.max(0, docs.length - DOC_LIST_SHOWN);
   return docs.length ? (
     <ul class="plain">
       {(hidden ? docs.slice(0, DOC_LIST_SHOWN) : docs).map(d => (
         <li key={d.id}>
-          {mixed && <><Badge kind="type" value={d.type} /> </>}<DocLink doc={d} /> {d.status !== 'accepted' && <Badge kind="status" value={d.status} />}
+          <DocLink doc={d} /> {d.status !== 'accepted' && <Badge kind="status" value={d.status} />}<SharedCode shared={d.shared} />
         </li>
       ))}
       {hidden > 0 && (
@@ -291,7 +354,40 @@ function DocList({ docs, viewKey }: { docs: DocBrief[]; /** 펼침을 방문 기
 }
 
 /** 버튼 하나가 서버 쓰기를 부르고, 끝나면 화면을 다시 불러온다. 실패하면 오류를 옆에 보여준다. */
-function ActionButton({ label, run, done, kind = '' }: { label: string; run: () => Promise<unknown>; done: () => void; kind?: string }) {
+/** 판정이 끝났다는 알림에 쓸 문서와 말 */
+type Said = { id: string; text: string };
+let showSaid: (said: Said) => void = () => {};
+
+/**
+ * 승인·거절처럼 누르면 항목이 목록에서 사라지는 동작의 결과를 화면 아래에 잠깐 보인다.
+ * 항목이 있던 자리에 다음 것이 올라와, 알림이 없으면 무엇이 됐는지 알 수 없다
+ */
+const SAID_MS = 6000;
+function ActionNotice() {
+  const [said, setSaid] = useState<Said | null>(null);
+  useEffect(() => {
+    let timer = 0;
+    showSaid = s => {
+      setSaid(s);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setSaid(null), SAID_MS);
+    };
+    return () => { showSaid = () => {}; clearTimeout(timer); };
+  }, []);
+  const href = said && `#/docs/${enc(said.id)}`;
+  return (
+    <div class="action-notice" role="status">
+      {said && href && (
+        <span>
+          <span class="doc-id">{said.id}</span> {said.text}
+          {!location.hash.startsWith(href) && <a class="ghost-link" href={href}>{t('gui.graph.open')}</a>}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ActionButton({ label, run, done, kind = '', said }: { label: string; run: () => Promise<unknown>; done: () => void; kind?: string; said?: Said }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   return (
@@ -304,6 +400,7 @@ function ActionButton({ label, run, done, kind = '' }: { label: string; run: () 
           setError(undefined);
           try {
             await run();
+            if (said) showSaid(said);
             done();
           } catch (e) {
             setError((e as Error).message);
@@ -319,26 +416,31 @@ function ActionButton({ label, run, done, kind = '' }: { label: string; run: () 
   );
 }
 
-/** 글을 받아야 하는 동작(거절 이유, 메모). 버튼을 누르면 입력란이 열린다. */
-function TextAction({ label, prompt, required, run, done, kind = '' }: {
+/** 나타날 때 한 번만 초점을 준다. ref에 바로 쓴 함수는 다시 그릴 때마다 불려 다른 칸의 초점을 빼앗는다 */
+const focusOnMount = (el: HTMLElement | null): void => el?.focus();
+
+/** 글을 받아야 하는 동작(거절 이유, 메모). 버튼을 누르면 입력란이 열린다. 보내는 버튼도 같은 이름을 써서 무엇을 하는지 남긴다 */
+function TextAction({ label, prompt, required, run, done, kind = '', said }: {
   label: string;
   prompt: string;
   required: boolean;
   run: (text: string) => Promise<unknown>;
   done: () => void;
   kind?: string;
+  said?: Said;
 }) {
-  const [open, setOpen] = useState(false);
+  // null은 아직 연 적 없음. 닫은 뒤에는 연 버튼으로 초점을 돌려준다
+  const [open, setOpen] = useState<boolean | null>(null);
   const [text, setText] = useState('');
-  if (!open) return <button class={kind} onClick={() => setOpen(true)}>{label}</button>;
+  if (!open) return <button class={kind} ref={open === false ? focusOnMount : undefined} onClick={() => setOpen(true)}>{label}</button>;
   return (
     <div class="text-action">
       <label>
         {prompt}
-        <textarea value={text} onInput={e => setText((e.target as HTMLTextAreaElement).value)} rows={2} />
+        <textarea ref={focusOnMount} value={text} onInput={e => setText((e.target as HTMLTextAreaElement).value)} onKeyDown={e => e.key === 'Escape' && setOpen(false)} rows={2} />
       </label>
       <div class="buttons">
-        <ActionButton label={t('gui.action.confirm')} kind={kind} run={() => (required && !text.trim() ? Promise.reject(new Error(t('gui.prompt.required'))) : run(text.trim()))} done={done} />
+        <ActionButton label={label} kind={kind} run={() => (required && !text.trim() ? Promise.reject(new Error(t('gui.prompt.required'))) : run(text.trim()))} done={done} said={said} />
         <button onClick={() => setOpen(false)}>{t('gui.action.cancel')}</button>
       </div>
     </div>
@@ -359,20 +461,59 @@ function Supersession({ doc }: { doc: DocDetail }) {
           <div class="rejected-reason">{doc.rejection.reason}</div>
         </div>
       )}
-      {old && (
-        <div class={`notice supersede ${doc.status === 'proposed' ? 'warn' : ''}`}>
+      {/* 옛 결정의 내용은 승인 전에만 견주어 보인다. 이미 효력 있는 결정에서 본문보다 먼저 나오면 옛 규칙을 지금 규칙으로 읽는다 (DEC-051) */}
+      {old && (doc.status === 'proposed' ? (
+        <div class="notice supersede warn">
           <div>
-            <strong>{t(doc.status === 'proposed' ? 'gui.supersede.willReplace' : 'gui.supersede.replaces')}</strong>{' '}
+            <strong>{t('gui.supersede.willReplace')}</strong>{' '}
             <DocLink doc={old} /> {old.status !== 'accepted' && <Badge kind="status" value={old.status} />}
           </div>
+          {/* 강도는 본문에 없어, 규칙이 약해지는 것을 놓치기 쉽다 */}
+          {old.strength !== doc.strength && <div class="small"><strong>{t('gui.supersede.strength', { from: old.strength ?? '—', to: doc.strength ?? '—' })}</strong></div>}
           {old.summary && <div class="small muted"><Markdown source={old.summary} /></div>}
+          <SupersedeDiff doc={doc} old={old.id} />
         </div>
-      )}
+      ) : doc.status === 'rejected' ? null : (
+        // 비전 개정은 승인하면 내용이 VISION으로 옮겨 가고 제안은 대체됨으로 남는다 (DEC-094)
+        <p class="muted small">{t(doc.type === 'vision' && doc.status === 'superseded' ? 'gui.supersede.visionApplied' : doc.status === 'open' ? 'gui.supersede.reopens' : 'gui.supersede.replaces')} <DocLink doc={old} /></p>
+      ))}
       {next && next.id !== doc.id && (doc.status === 'superseded' || next.status === 'proposed') && (
         <div class="notice supersede">
           <strong>{t(next.status === 'proposed' ? 'gui.supersede.proposedBy' : 'gui.supersede.replacedBy')}</strong> <DocLink doc={next} />
         </div>
       )}
+    </>
+  );
+}
+
+/** 결정의 강도·연결·본문을 한 글로. 강도와 연결은 견주는 쪽과 다를 때만 첫 줄들로 넣는다 */
+function comparable(d: DocDetail, other: DocDetail): string {
+  const covers = (x: DocDetail) => x.links.filter(l => l.source === 'covers').map(l => `- ${l.target}`).join('\n');
+  return (d.strength !== other.strength ? `strength: ${d.strength ?? ''}\n\n` : '') + (covers(d) !== covers(other) ? `covers:\n${covers(d)}\n\n` : '') + (d.bodyWithoutLogs ?? d.body).trim();
+}
+
+/** 제안을 읽는 동안 AI가 고치면 알리고 바뀐 곳을 보인다. 화면이 스스로 새 글로 바뀌어, 알리지 않으면 읽은 글과 다른 것을 승인하게 된다 */
+function ChangedWhileReading({ doc }: { doc: DocDetail }) {
+  const first = useRef(doc);
+  if (first.current.id !== doc.id) first.current = doc;
+  const was = first.current;
+  if (was.revision === doc.revision) return null;
+  return (
+    <div class="notice warn">
+      <strong>{t('gui.proposal.changed')}</strong>
+      <DiffView before={comparable(was, doc)} after={comparable(doc, was)} />
+    </div>
+  );
+}
+
+/** 대체 제안과 옛 결정의 비교. 요약만으로는 무엇이 그대로이고 무엇이 바뀌는지 알 수 없다. 강도와 연결은 본문에 없으므로 다를 때만 첫 줄들로 보인다. 옛 문서는 펼칠 때 읽는다 */
+function SupersedeDiff({ doc, old }: { doc: DocDetail; old: string }) {
+  const [open, setOpen] = useState(false);
+  const { data, error, reload } = useLoad(async () => (open ? await get<DocDetail>(`docs/${enc(old)}`) : null), [open, old]);
+  return (
+    <>
+      <button class={`usage-toggle inline${open ? ' on' : ''}`} aria-expanded={open} onClick={() => setOpen(o => !o)}>{t('gui.supersede.compare', { id: old })}</button>
+      {open && (data == null ? <Loading error={error} retry={reload} /> : <DiffView before={comparable(data, doc)} after={comparable(doc, data)} />)}
     </>
   );
 }
@@ -383,18 +524,19 @@ function Supersession({ doc }: { doc: DocDetail }) {
 function MilestoneConfirm({ id, done }: { id: string; done: () => void }) {
   return (
     <div class="buttons">
-      <ActionButton label={t('gui.action.confirmDone')} kind="primary" run={() => post(`milestones/${enc(id)}/confirm`, { accept: true })} done={done} />
+      <ActionButton label={t('gui.action.confirmDone')} kind="primary" run={() => post(`milestones/${enc(id)}/confirm`, { accept: true })} done={done} said={{ id, text: t('gui.said.milestoneDone') }} />
       <TextAction label={t('gui.action.notDone')} prompt={t('gui.prompt.notDoneReason')} required={false}
-        run={reason => post(`milestones/${enc(id)}/confirm`, { accept: false, ...(reason ? { reason } : {}) })} done={done} />
+        run={reason => post(`milestones/${enc(id)}/confirm`, { accept: false, ...(reason ? { reason } : {}) })} done={done} said={{ id, text: t('gui.said.milestoneBack') }} />
     </div>
   );
 }
 
-function ProposalActions({ id, done }: { id: string; done: () => void }) {
+/** revision: 화면에 보인 글의 지문. 본문을 보이지 않는 곳(보고서)에서는 없다 */
+function ProposalActions({ id, revision, done }: { id: string; revision?: string; done: () => void }) {
   return (
     <div class="buttons">
-      <ActionButton label={t('gui.action.accept')} kind="primary" run={() => post(`docs/${enc(id)}/accept`)} done={done} />
-      <TextAction label={t('gui.action.reject')} prompt={t('gui.prompt.rejectReason')} required run={reason => post(`docs/${enc(id)}/reject`, { reason })} done={done} />
+      <ActionButton label={t('gui.action.accept')} kind="primary" run={() => post(`docs/${enc(id)}/accept`, revision ? { revision } : {})} done={done} said={{ id, text: t('gui.said.accepted') }} />
+      <TextAction label={t('gui.action.reject')} prompt={t('gui.prompt.rejectReason')} required run={reason => post(`docs/${enc(id)}/reject`, { reason })} done={done} said={{ id, text: t('gui.said.rejected') }} />
     </div>
   );
 }
@@ -414,9 +556,9 @@ function StaleList({ items, done, inDoc = false }: { items: LinkIssue[]; done: (
     <ul class="plain stale-targets">
       {list.map(s => (
         <li key={s.target}>
-          <code>{s.target}</code>{' '}
+          <TargetName target={s.target} />{' '}
           <ReviewDiffToggle docId={s.docId} target={s.target} />{' '}
-          <TextAction label={t('gui.action.resolve')} prompt={t('gui.prompt.resolveNote')} required={false} run={resolve(s.docId, s.target)} done={done} />
+          <TextAction label={t('gui.action.resolve')} prompt={t('gui.prompt.resolveNote')} required={false} run={resolve(s.docId, s.target)} done={done} said={{ id: s.docId, text: t('gui.said.resolved') }} />
         </li>
       ))}
     </ul>
@@ -429,13 +571,29 @@ function StaleList({ items, done, inDoc = false }: { items: LinkIssue[]; done: (
           <div class="stale-doc">
             <DocLink doc={{ id: docId, title: list[0]!.title ?? docId }} />
             {list.length > 1 && (
-              <TextAction label={t('gui.action.resolveAll', { count: list.length })} prompt={t('gui.prompt.resolveNote')} required={false} run={resolveListed(list)} done={done} />
+              <TextAction label={t('gui.action.resolveAll', { count: list.length })} prompt={t('gui.prompt.resolveNote')} required={false} run={resolveListed(list)} done={done} said={{ id: docId, text: t('gui.said.resolved') }} />
             )}
           </div>
           {targets(list)}
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * 연결 대상의 이름. 구조 연결은 'structure:' 대신 꼬리표를 달고 경로만 적는다.
+ * link면 폴더 통째(`폴더/**`)와 구조 연결의 파일을 코드 탭으로 잇는다 (심볼·파일 연결은 부르는 쪽이 있는지 보고 잇는다)
+ */
+function TargetName({ target, link = false }: { target: string; link?: boolean }) {
+  const structure = target.startsWith('structure:');
+  const key = structure ? target.slice('structure:'.length) : target;
+  const at = /^([^*?{[]+)\/\*\*$/.exec(key)?.[1] ?? (structure && !/[*?{[]/.test(key) ? key : undefined);
+  return (
+    <>
+      {structure && <><span class="tag" title={t('gui.link.structureHint')}>{t('gui.link.structure')}</span>{' '}</>}
+      {link && at ? <a class="code-link" href={codeHref(at)}><code>{key}</code></a> : <code>{key}</code>}
+    </>
   );
 }
 
@@ -454,29 +612,50 @@ function ReviewDiffToggle({ docId, target, kind = 'review' }: { docId: string; t
   );
 }
 
+/** 심볼 연결의 비교는 그 심볼 안에서 바뀐 줄만 먼저 보인다. 큰 파일은 함께 바뀐 다른 코드가 많아 정작 볼 곳을 찾기 어렵다 */
+function FocusedDiff({ f, current }: { f: ReviewDiff['files'][number]; current: boolean }) {
+  const [whole, setWhole] = useState(false);
+  // 심볼만 잘라 견준다. 파일 전체를 견준 뒤 거르면, 많이 바뀐 큰 파일에서는 한도를 넘어 모든 줄이 바뀐 것으로 나온다 (lineDiff의 LCS_CELLS)
+  const part = useMemo(() => (f.focus ? lineDiff(cutLines(f.before ?? '', f.focus.before), cutLines(f.after ?? '', f.focus.after)) : []), [f]);
+  // 그 심볼 안에서 바뀐 줄을 못 찾으면(이름이 바뀌었거나 다른 언어) 파일 전체를 보인다
+  const focused = part.some(l => l.op !== ' ');
+  const lines = useMemo(() => (focused && !whole ? part : lineDiff(f.before ?? '', f.after ?? '')), [f, part, focused, whole]);
+  return (
+    <>
+      {focused && (
+        <p class="small muted">
+          {!whole && <>{t('gui.reviewDiff.onlySymbol', { name: f.focus!.symbol })} </>}
+          <button class="usage-toggle inline" aria-pressed={whole} onClick={() => setWhole(v => !v)}>{whole ? t('gui.reviewDiff.showSymbol', { name: f.focus!.symbol }) : t('gui.reviewDiff.showFile')}</button>
+        </p>
+      )}
+      {(whole || !focused) && f.symbols && <SymbolSummary data={f.symbols} path={f.path} current={current} />}
+      {lines.some(l => l.op !== ' ') ? <DiffLines lines={foldDiff(lines)} /> : <p class="small muted">{t(f.change === 'changed' ? 'gui.reviewDiff.eolOnly' : 'gui.reviewDiff.emptyFile')}</p>}
+    </>
+  );
+}
+
 function ReviewDiffView({ docId, target, kind }: { docId: string; target: string; kind: DiffKind }) {
   const { data, error, reload } = useLoad(() => get<ReviewDiff>(`${kind}-diff?doc=${enc(docId)}&target=${enc(target)}`), [docId, target, kind]);
   if (!data) return <Loading error={error} retry={reload} />;
   const by = t(`gui.reviewDiff.by.${data.reviewedBy ?? 'none'}`);
   return (
     <div class="review-diff">
-      {kind === 'review' && data.reviewedAt && <p class="small muted">{t('gui.reviewDiff.reviewed', { date: data.reviewedAt, by })}{data.note && <> — {data.note}</>}</p>}
-      {data.base === null && <p class="small">{t(kind === 'review' ? 'gui.reviewDiff.noBase' : 'gui.resolutionDiff.noBase')}</p>}
+      {kind === 'review' && data.reviewedAt && !data.reopened && <p class="small muted">{t('gui.reviewDiff.reviewed', { date: data.reviewedAt, by })}{data.note && <> — {noteText(data.note)}</>}</p>}
+      {data.base === null && <p class="small">{t(data.reopened ? 'gui.reviewDiff.reopened' : kind === 'review' ? 'gui.reviewDiff.noBase' : 'gui.resolutionDiff.noBase')}</p>}
       {data.base === 'git' && <p class="small muted">{t('gui.reviewDiff.fromGit')}</p>}
       {data.base !== null && data.files.length === 0 && <p class="small">{t('gui.reviewDiff.none')}</p>}
       {data.files.map(f => (
         <div key={f.path} class="review-diff-file">
           <div class="small">
-            <a href={codeHref(f.path)}><code>{f.path}</code></a>{' '}
+            {f.path.startsWith('structure:') ? <TargetName target={f.path} link /> : <a href={codeHref(f.path)}><code>{f.path}</code></a>}{' '}
             {f.change !== 'changed' && <Tag tone={f.change === 'added' ? 'ok' : 'danger'}>{t(`gui.reviewDiff.${f.change}`)}</Tag>}
           </div>
-          {(f.change === 'changed' && (f.before === null || f.after === null)) ? (
+          {(f.change !== 'added' && f.before === null) || (f.change !== 'removed' && f.after === null) ? (
             <p class="small muted">{t('gui.reviewDiff.binary')}</p>
           ) : (
             <>
               {/* 검토 뒤 바뀐 내용은 바뀐 뒤가 지금 파일이라 심볼로 잇고, 해소 근거는 해소한 판이라 잇지 않는다 */}
-              {f.symbols && <SymbolSummary data={f.symbols} path={f.path} current={kind === 'review'} />}
-              <DiffView before={f.before ?? ''} after={f.after ?? ''} />
+              <FocusedDiff f={f} current={kind === 'review'} />
             </>
           )}
         </div>
@@ -490,8 +669,19 @@ function ReviewDiffView({ docId, target, kind }: { docId: string; target: string
  * 요청을 처리하며 바꾼 파일. 누르면 그 파일의 요청 뒤 커밋과 지금 커밋 전 변경을 펴서 바뀐 줄을 본다.
  * 요청 기록에는 파일만 있고 커밋은 없어서, 같은 때 다른 요청이 바꾼 것도 섞일 수 있다
  */
-function RequestFiles({ files, since }: { files: string[]; since: string }) {
-  const [open, setOpen] = useState<string | null>(null);
+/** 접는 칸. 펼친 상태를 기록 항목에 남겨, 안의 링크로 갔다가 뒤로 오면 펼친 채로 보던 자리에 돌아온다 */
+function Fold({ viewKey, summary, class: cls, summaryClass, reveal = false, children }: { viewKey: string; summary: ComponentChildren; class?: string; summaryClass?: string; reveal?: boolean; children: ComponentChildren }) {
+  const [open, setOpen] = useViewState(`fold.${viewKey}`, reveal);
+  return (
+    <details class={cls} open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary class={summaryClass}>{summary}</summary>
+      {children}
+    </details>
+  );
+}
+
+function RequestFiles({ id, files, since }: { id: string; files: string[]; since: string }) {
+  const [open, setOpen] = useViewState<string | null>(`request.file.${id}`, null);
   return (
     <>
       <ul class="chips">
@@ -511,11 +701,11 @@ function RequestFiles({ files, since }: { files: string[]; since: string }) {
   );
 }
 
-function RequestRow({ r, done }: { r: RequestItem; done: () => void }) {
+function RequestRow({ r, done, focus }: { r: RequestItem; done: () => void; focus: string | null }) {
   return (
-    <li class={`request request-${r.status}`}>
+    <li id={`request-${r.id}`} class={`request request-${r.status}${r.id === focus ? ' focused' : ''}`}>
       <div>
-        <span class="doc-id">{r.id}</span> {r.text} {r.status !== 'open' && <Badge kind="status" value={r.status} />}
+        <span class="doc-id">{r.id}</span> {noteText(r.text)} {r.status !== 'open' && <Badge kind="status" value={r.status} />}
       </div>
       <div class="muted small">
         {t('gui.requests.received')} <Ago value={r.at} />
@@ -524,13 +714,12 @@ function RequestRow({ r, done }: { r: RequestItem; done: () => void }) {
       </div>
       {r.status !== 'open' && (r.note || r.status === 'done') && (
         <div class="muted small">
-          {r.note && <div>{r.note}</div>}
+          {r.note && <div>{noteText(r.note)}</div>}
           {r.status === 'done' &&
             (r.files?.length ? (
-              <details class="request-files">
-                <summary>{t('gui.requests.fileCount', { count: r.files.length })}</summary>
-                <RequestFiles files={r.files} since={r.at} />
-              </details>
+              <Fold viewKey={`request.${r.id}`} class="request-files" summary={t('gui.requests.fileCount', { count: r.files.length })}>
+                <RequestFiles id={r.id} files={r.files} since={r.at} />
+              </Fold>
             ) : (
               t('gui.requests.noFiles')
             ))}
@@ -554,8 +743,35 @@ function RequestRow({ r, done }: { r: RequestItem; done: () => void }) {
 
 // ── 작업: 마일스톤과 요청 (DEC-082) ─────────────────────────
 
-function MilestoneItem({ m, done }: { m: WorkMilestone; done: () => void }) {
+/** 마일스톤에 붙은 요청: 열린 것은 펼치고 닫힌 것은 접는다 (작업 탭과 마일스톤 문서 페이지) */
+function MilestoneRequests({ m, done, focus }: { m: WorkMilestone; done: () => void; focus: string | null }) {
   const open = m.requests.filter(r => r.status === 'open');
+  const closed = m.requests.filter(r => r.status !== 'open');
+  return (
+    <>
+      {open.length > 0 && <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={done} focus={focus} />)}</ul>}
+      {closed.length > 0 && (
+        <Fold viewKey={`milestone.${m.id}`} reveal={closed.some(r => r.id === focus)} summary={<>{t('gui.requests.closed')} ({closed.length})</>}>
+          <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={done} focus={focus} />)}</ul>
+        </Fold>
+      )}
+    </>
+  );
+}
+
+/** 마일스톤 문서 페이지의 요청 절. 계획만 읽어서는 어디까지 왔는지 알 수 없다 */
+function MilestoneWork({ id }: { id: string }) {
+  const { data, reload } = useLoad(() => get<WorkView>('work'), [id]);
+  const m = data?.milestones.find(x => x.id === id);
+  if (!m?.requests.length) return null;
+  return (
+    <Section id="sec-requests" title={t('gui.work.requestProgress', { closed: m.requests.filter(r => r.status !== 'open').length, total: m.requests.length })}>
+      <div class="milestone"><MilestoneRequests m={m} done={reload} focus={null} /></div>
+    </Section>
+  );
+}
+
+function MilestoneItem({ m, done, focus }: { m: WorkMilestone; done: () => void; focus: string | null }) {
   const closed = m.requests.filter(r => r.status !== 'open');
   return (
     <li class={`milestone milestone-${m.progress}`}>
@@ -567,15 +783,14 @@ function MilestoneItem({ m, done }: { m: WorkMilestone; done: () => void }) {
         {m.doneAt && <span class="muted small">{t('gui.work.doneAt', { date: m.doneAt })}</span>}
         {m.requests.length > 0 && <span class="muted small">{t('gui.work.requestProgress', { closed: closed.length, total: m.requests.length })}</span>}
       </div>
-      {m.summary && <div class="muted small">{m.summary}</div>}
-      {m.status === 'accepted' && m.progress === 'review' && <MilestoneConfirm id={m.id} done={done} />}
-      {open.length > 0 && <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={done} />)}</ul>}
-      {closed.length > 0 && (
-        <details>
-          <summary>{t('gui.requests.closed')} ({closed.length})</summary>
-          <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={done} />)}</ul>
-        </details>
+      {m.summary && <div class="muted small">{noteText(plainText(m.summary))}</div>}
+      {m.status === 'accepted' && m.progress === 'review' && (
+        <>
+          {closed.length < m.requests.length && <div class="small warn-text">{t('gui.work.leftOpen', { count: m.requests.length - closed.length })}</div>}
+          <MilestoneConfirm id={m.id} done={done} />
+        </>
       )}
+      <MilestoneRequests m={m} done={done} focus={focus} />
     </li>
   );
 }
@@ -583,32 +798,35 @@ function MilestoneItem({ m, done }: { m: WorkMilestone; done: () => void }) {
 /** 작업 탭: 장기 계획(마일스톤, 진행 순)과 그에 붙은 요청, 마일스톤 없는 요청 */
 function WorkPage({ focus }: { focus: string | null }) {
   const { data, error, reload } = useLoad(() => get<WorkView>('work'), []);
+  // 검색에서 요청을 고르면(#/work/REQ-001) 그 요청으로 내려간다. 닫힌 요청이면 접는 칸을 펼친 채로 시작한다
+  useScrollOnce(focus?.includes('-') ? focus : null, !!data, () => document.getElementById(`request-${focus}`), 'center');
   if (!data) return <Loading error={error} retry={reload} />;
+  const noRequest = !!focus?.includes('-') && ![...data.unlinked, ...data.milestones.flatMap(m => m.requests)].some(r => r.id === focus);
   const live = data.milestones.filter(m => m.progress !== 'done');
   const finished = data.milestones.filter(m => m.progress === 'done');
+  const leftOpen = finished.flatMap(m => m.requests).filter(r => r.status === 'open').length;
   const open = data.unlinked.filter(r => r.status === 'open');
   const closed = data.unlinked.filter(r => r.status !== 'open');
   return (
     <>
+      {noRequest && <p class="notice">{t('gui.work.noRequest', { id: focus! })}</p>}
       <Section id="work-milestones" title={t('gui.work.milestones')} count={live.length}>
         {data.milestones.length === 0 ? <p class="muted">{t('gui.work.noMilestones')}</p> : (
-          <ul class="plain milestones">{live.map(m => <MilestoneItem key={m.id} m={m} done={reload} />)}</ul>
+          <ul class="plain milestones">{live.map(m => <MilestoneItem key={m.id} m={m} done={reload} focus={focus} />)}</ul>
         )}
         {finished.length > 0 && (
-          <details>
-            <summary>{t('gui.work.finished')} ({finished.length})</summary>
-            <ul class="plain milestones">{finished.map(m => <MilestoneItem key={m.id} m={m} done={reload} />)}</ul>
-          </details>
+          <Fold viewKey="work.finished" reveal={leftOpen > 0 || finished.some(m => m.requests.some(r => r.id === focus))} summary={<>{t('gui.work.finished')} ({finished.length}){leftOpen > 0 && <> · <span class="warn-text">{t('gui.work.leftOpen', { count: leftOpen })}</span></>}</>}>
+            <ul class="plain milestones">{finished.map(m => <MilestoneItem key={m.id} m={m} done={reload} focus={focus} />)}</ul>
+          </Fold>
         )}
       </Section>
       <TaskQueue />
       <Section id="work-requests" title={t(data.milestones.length ? 'gui.work.unlinked' : 'gui.todo.requests')} count={open.length}>
-        {open.length ? <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
+        {open.length ? <ul class="plain">{open.map(r => <RequestRow key={r.id} r={r} done={reload} focus={focus} />)}</ul> : <p class="muted">{t('gui.none')}</p>}
         {closed.length > 0 && (
-          <details>
-            <summary>{t('gui.requests.closed')} ({closed.length})</summary>
-            <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={reload} />)}</ul>
-          </details>
+          <Fold viewKey="work.closed" reveal={closed.some(r => r.id === focus)} summary={<>{t('gui.requests.closed')} ({closed.length})</>}>
+            <ul class="plain">{closed.map(r => <RequestRow key={r.id} r={r} done={reload} focus={focus} />)}</ul>
+          </Fold>
         )}
       </Section>
       <WorkReports focus={focus === 'reports'} />
@@ -687,7 +905,7 @@ function AiWatchNote({ watch, outside }: { watch: string[]; outside: number }) {
     <p class="muted small">
       {t('gui.todo.aiWatch')}{' '}
       {watch.map((p, i) => <Fragment key={p}>{i > 0 && ', '}<a href={href(p)}><code>{p}</code></a></Fragment>)}
-      {outside > 0 && <> {t('gui.todo.aiOutside', { count: outside })}</>}
+      {outside > 0 && <> {t('gui.todo.aiOutside', { count: outside })} <a href="#/recent/review">{t('gui.todo.aiOutsideLink')}</a></>}
     </p>
   );
 }
@@ -696,7 +914,7 @@ function AiWatchNote({ watch, outside }: { watch: string[]; outside: number }) {
  * 실행기로 설명 작업 처리 (MS-003): 무엇을 얼마나 보내는지 보이고 확인을 받은 뒤 서버가 돌린다.
  * 몇 분 걸릴 수 있어 서버는 바로 돌려주고, 여기서 진행 상태를 물어 본다. 자동으로 돌지 않는다
  */
-function TaskRunner({ done }: { done: () => void }) {
+function TaskRunner({ done, children }: { done: () => void; children?: ComponentChildren }) {
   const [plan, setPlan] = useState<RunEstimate | null>(null);
   const [run, setRun] = useState<TaskRunState | null>(null);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
@@ -728,7 +946,12 @@ function TaskRunner({ done }: { done: () => void }) {
     );
   };
   if (run?.running) {
-    return <p class="small">{run.total ? t('gui.tasks.running', { n: (run.index ?? 0) + 1, total: run.total, path: run.current ?? '' }) : t('gui.tasks.starting')}</p>;
+    return (
+      <>
+        <p class="small">{run.total ? t('gui.tasks.running', { n: (run.index ?? 0) + 1, total: run.total, path: run.current ?? '' }) : t('gui.tasks.starting')}</p>
+        <div class="buttons">{children}</div>
+      </>
+    );
   }
   const r = run?.result;
   return (
@@ -754,10 +977,12 @@ function TaskRunner({ done }: { done: () => void }) {
             </div>
           ) : <p class="muted small">{t('gui.tasks.runNothing')}</p>
         ) : <p class="muted small">{t('gui.tasks.runDisabled')} <a href="#/settings">{t('gui.settings.open')}</a></p>
-      ) : (
-        <button disabled={state.busy} title={t('gui.tasks.runHint')} onClick={estimate}>{t('gui.tasks.run')}</button>
-      )}
-      {state.error && <span class="error small"> {state.error}</span>}
+      ) : null}
+      {state.error && <p class="error small">{state.error}</p>}
+      <div class="buttons">
+        {!plan && <button disabled={state.busy} title={t('gui.tasks.runHint')} onClick={estimate}>{t('gui.tasks.run')}</button>}
+        {children}
+      </div>
     </div>
   );
 }
@@ -775,7 +1000,7 @@ function ExplanationReview({ explainKey, text, done }: { explainKey: string; tex
   if (editing !== null) {
     return (
       <div class="explain-edit">
-        <textarea rows={3} value={editing} onInput={e => setEditing((e.target as HTMLTextAreaElement).value)} />
+        <textarea ref={focusOnMount} rows={3} value={editing} aria-label={t('gui.explain.edit')} onInput={e => setEditing((e.target as HTMLTextAreaElement).value)} onKeyDown={e => e.key === 'Escape' && setEditing(null)} />
         <div class="buttons">
           <ActionButton label={t('gui.action.save')} kind="primary" run={() => review({ action: 'edit', text: editing })} done={() => (setEditing(null), done())} />
           <button onClick={() => setEditing(null)}>{t('gui.action.cancel')}</button>
@@ -795,23 +1020,13 @@ function ExplanationReview({ explainKey, text, done }: { explainKey: string; tex
 /** 작업 탭의 AI 작업 큐 현황: 무엇이 기다리는지와 비우기, 실행기. 처리 방법을 함께 알린다 */
 function TaskQueue() {
   const { data, error, reload } = useLoad(() => get<TaskView[]>('tasks'), []);
-  const [busy, setBusy] = useState(false);
   if (!data) return <Loading error={error} retry={reload} />;
-  const clear = () => {
-    setBusy(true);
-    post('tasks/clear').then(() => (setBusy(false), reload()), () => setBusy(false));
-  };
   const label = (x: TaskView) => (x.kind === 'bootstrap' ? t(`gui.tasks.bootstrap.${x.part ?? 'intent'}`) : t(x.kind === 'alias' ? 'gui.tasks.alias' : 'gui.tasks.explain'));
-  const addAliases = () => {
-    setBusy(true);
-    post('tasks', { kind: 'alias', path: '' }).then(() => (setBusy(false), reload()), () => setBusy(false));
-  };
   return (
     <Section id="work-tasks" title={t('gui.tasks.title')} count={data.length}>
-      <TaskRunner done={reload} />
-      <div class="actions">
-        <button disabled={busy} title={t('gui.tasks.addAliasesHint')} onClick={addAliases}>{t('gui.tasks.addAliases')}</button>
-      </div>
+      <TaskRunner done={reload}>
+        <span title={t('gui.tasks.addAliasesHint')}><ActionButton label={t('gui.tasks.addAliases')} run={() => post('tasks', { kind: 'alias', path: '' })} done={reload} /></span>
+      </TaskRunner>
       {data.length === 0 ? (
         <p class="muted">{t('gui.tasks.empty')}</p>
       ) : (
@@ -828,8 +1043,8 @@ function TaskQueue() {
             ))}
           </ul>
           {data.length > TASKS_SHOWN && <p class="muted small">{t('gui.tasks.more', { n: data.length - TASKS_SHOWN })}</p>}
-          <div class="actions">
-            <button disabled={busy} onClick={clear}>{t('gui.tasks.clear')}</button>
+          <div class="buttons">
+            <ConfirmAction label={t('gui.tasks.clear')} message={t('gui.tasks.clearAsk', { n: data.length })} run={() => post('tasks/clear')} done={reload} />
           </div>
         </>
       )}
@@ -845,7 +1060,11 @@ const TASKS_SHOWN = 30;
 type Chips = Map<string, { decisions: number; stale: number }>;
 
 /** 한 줄 요약용: 인라인 Markdown 기호(`코드`, **굵게**, [[링크]])를 걷어 글자만 남긴다 */
-const plainText = (md: string) => md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => label ?? id).replace(/\*\*|`/g, '');
+const plainText = (md: string) => {
+  const text = md.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, id, label) => label ?? id).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/`(?:old|ext):/g, '').replace(/\*\*|`/g, '');
+  // 요약은 줄을 이어 붙인 글이라, 목록으로 시작하면 항목 기호가 글 중간에 남는다
+  return /^[-*] /.test(text) ? text.slice(2).replace(/ [-*] /g, ' · ') : text;
+};
 
 /** 이 깊이보다 얕은 주제만 처음부터 펼친다: 맨 위 주제와 그 바로 아래까지 보인다 (깊은 트리가 화면을 다 차지하지 않게) */
 const TREE_OPEN_DEPTH = 1;
@@ -864,8 +1083,8 @@ function TopicTree({ nodes, chips }: { nodes: TreeNode[]; chips?: Chips }) {
   return (
     <div class={summaries ? 'topic-tree' : 'topic-tree no-summary'}>
       <p class="toggle tree-view">
-        <button class={summaries ? '' : 'primary'} onClick={() => setSummaries(false)}>{t('gui.structure.titlesOnly')}</button>{' '}
-        <button class={summaries ? 'primary' : ''} onClick={() => setSummaries(true)}>{t('gui.structure.withSummary')}</button>
+        <button class={summaries ? '' : 'primary'} aria-pressed={!summaries} onClick={() => setSummaries(false)}>{t('gui.structure.titlesOnly')}</button>{' '}
+        <button class={summaries ? 'primary' : ''} aria-pressed={summaries} onClick={() => setSummaries(true)}>{t('gui.structure.withSummary')}</button>
       </p>
       {root && (
         <div class="tree-root">
@@ -977,12 +1196,12 @@ function ago(value: string): string {
   if (days <= 0) return t('gui.time.today');
   if (days === 1) return t('gui.time.yesterday');
   if (days < 30) return t('gui.time.days', { n: days });
-  return then.toLocaleDateString();
+  return then.toLocaleDateString(dateLocale());
 }
 
 function Ago({ value }: { value: string }) {
   if (!value) return null;
-  const full = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Date(value).toLocaleString();
+  const full = /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Date(value).toLocaleString(dateLocale());
   return <time title={full}>{ago(value)}</time>;
 }
 
@@ -1031,17 +1250,24 @@ const CHANGE_TONE: Record<string, Tone> = { accepted: 'ok', created: 'ok', propo
 
 /** 홈의 최근 활동 한 줄: 문서 상태 변화와 검토 */
 /** 활동 카드 한 장: 머리(종류·시각), 문서 ID·제목, 대상 코드, 메모. 카드 전체가 그 문서로 가는 링크다 */
-function FeedCard({ tone, kind, tag, time, doc, href, children }: { tone: Tone; kind: string; tag?: ComponentChildren; time?: ComponentChildren; doc: { id: string; title: string }; href?: string; children?: ComponentChildren }) {
+/** kind가 없으면(한 종류만 모은 목록) 종류 줄 없이 제목 줄에 점과 때를 둔다 */
+function FeedCard({ tone, kind, tag, time, doc, href, children }: { tone: Tone; kind?: string; tag?: ComponentChildren; time?: ComponentChildren; doc: { id: string; title: string }; href?: string; children?: ComponentChildren }) {
   return (
     <li>
       <a class="card" href={href ?? `#/docs/${enc(doc.id)}`} title={`${doc.id} ${doc.title}`}>
-        <div class="card-head">
-          <Dot tone={tone} />
-          <span>{kind}</span>
-          {tag}
-          {time && <span class="card-time">{time}</span>}
+        {kind && (
+          <div class="card-head">
+            <Dot tone={tone} />
+            <span>{kind}</span>
+            {tag}
+            {time && <span class="card-time">{time}</span>}
+          </div>
+        )}
+        <div class={kind ? '' : 'card-line'}>
+          {!kind && <Dot tone={tone} />}
+          <div class="card-title"><span class="doc-id">{doc.id}</span> {codeText(doc.title)}</div>
+          {!kind && time && <span class="card-time muted small">{time}</span>}
         </div>
-        <div class="card-title"><span class="doc-id">{doc.id}</span> {doc.title}</div>
         {children}
       </a>
     </li>
@@ -1056,7 +1282,7 @@ function ActivityItem({ e, hideTime = false }: { e: TimelineEvent; hideTime?: bo
   if (e.kind === 'review') {
     return (
       <FeedCard tone={e.by === 'ai' ? 'info' : 'ok'} kind={t('gui.timeline.review', { by: t(`gui.timeline.by.${e.by ?? 'ai'}`) })} time={time} doc={e.doc}>
-        <div class="card-codes">{(e.targets ?? [e.target]).map(x => <code key={x} class="card-code">{x}</code>)}</div>
+        <div class="card-codes">{(e.targets ?? [e.target]).map(x => <span key={x} class="card-code"><TargetName target={x} /></span>)}</div>
         {e.note && <div class="card-note clamp">{e.note}</div>}
       </FeedCard>
     );
@@ -1074,12 +1300,15 @@ interface QueueItem {
 
 /** 홈의 검토 큐: 급한 것(끊김·승인 대기)부터 몇 개만 보여주고 나머지는 검토 탭으로. 요청은 작업 탭의 일이라 넣지 않는다 */
 function queueOf(data: Overview): QueueItem[] {
-  const link = (l: LinkIssue) => <><IdChip id={l.docId} /> → <code>{l.target}</code></>;
+  const link = (l: LinkIssue) => <><DocLink doc={{ id: l.docId, title: l.title ?? l.docId }} /><div class="small"><TargetName target={l.target} /></div></>;
   return [
     ...data.broken.map(l => ({ key: `b:${l.docId}|${l.target}`, tone: 'danger' as Tone, kind: 'broken', href: '#/review/broken', content: link(l) })),
     ...data.proposals.map(d => ({ key: `p:${d.id}`, tone: 'warn' as Tone, kind: 'proposals', href: '#/review/proposals', content: <DocLink doc={d} /> })),
     ...(data.aiUnconfirmed > 0
       ? [{ key: 'ai', tone: 'info' as Tone, kind: 'ai', href: '#/review/ai', content: <a class="queue-link" href="#/review/ai">{t('gui.home.aiQueue', { count: data.aiUnconfirmed })}</a> }]
+      : []),
+    ...(data.edited > 0
+      ? [{ key: 'ed', tone: 'warn' as Tone, kind: 'edited', href: '#/review/edited', content: <a class="queue-link" href="#/review/edited">{t('gui.home.editedQueue', { count: data.edited })}</a> }]
       : []),
     ...(data.linkProposals > 0
       ? [{ key: 'lp', tone: 'warn' as Tone, kind: 'links', href: '#/review/links', content: <a class="queue-link" href="#/review/links">{t('gui.home.linkQueue', { count: data.linkProposals })}</a> }]
@@ -1095,13 +1324,21 @@ function queueOf(data: Overview): QueueItem[] {
   ];
 }
 
+/** 홈의 검토 큐가 비었을 때: 큐에 넣지 않는 갈래(경고, 용어, 목표, 실행기 설명 등)가 남았으면 다 끝났다고 하지 않는다 */
+function RestOfTodo() {
+  const { data } = useLoad(() => get<Todo>('todo'), []);
+  if (!data) return null;
+  const count = data.warnings.length + data.terms.length + data.codeless.length + data.explanations.length + data.crowded.length;
+  return count ? <p><a href="#/review">{t('gui.home.restTodo', { count })}</a></p> : <p class="all-clear">{t('gui.home.allClear')}</p>;
+}
+
 /** 보고서 카드 한 장 (홈 배너·최근 탭) */
-function ReportCard({ r, time }: { r: ReportSummary; time?: ComponentChildren }) {
+function ReportCard({ r, time, inFeed = false }: { r: ReportSummary; time?: ComponentChildren; inFeed?: boolean }) {
   const { ran, notRun } = r.verification;
   const failed = ran.filter(v => !v.ok).length;
   const tone: Tone = failed ? 'danger' : ran.length + notRun.length === 0 || notRun.length ? 'warn' : 'ok';
   return (
-    <FeedCard tone={tone} kind={t('gui.recent.report')} time={time} doc={r} href={`#/reports/${enc(r.id)}`}>
+    <FeedCard tone={tone} {...(inFeed && { kind: t('gui.recent.report') })} time={time} doc={r} href={`#/reports/${enc(r.id)}`}>
       <div class="card-note small">{verificationLine(r)}</div>
     </FeedCard>
   );
@@ -1126,13 +1363,36 @@ function NewReports({ reports }: { reports: ReportSummary[] }) {
   if (!fresh.length) return null;
   return (
     <Section title={t('gui.home.newReport')} count={fresh.length}>
-      <ul class="cards">{fresh.map(r => <ReportCard key={r.id} r={r} time={<Ago value={r.createdAt} />} />)}</ul>
+      <ul class="cards">{fresh.slice(0, HOME_SHOWN).map(r => <ReportCard key={r.id} r={r} time={<Ago value={r.createdAt} />} />)}</ul>
+      {fresh.length > HOME_SHOWN && <p class="more"><a href="#/work/reports">{t('gui.home.all', { count: fresh.length })}</a></p>}
     </Section>
   );
 }
 
 /** 홈은 할 일·최근 바뀐 페이지·최근 활동을 이만큼씩만 보여주고 나머지는 할 일·최근 탭으로 보낸다 */
 const HOME_SHOWN = 3;
+
+/** 승인된 것이 없을 때의 글. 그 종류의 제안이 기다리면 또 제안하게 하지 않고 승인할 곳으로 보낸다 */
+function NoneYet({ types, proposals, text }: { types: string[]; proposals: DocSummary[]; text: string }) {
+  return proposals.some(p => types.includes(p.type)) ? <a href="#/review/proposals">{t('gui.home.pending')}</a> : <span class="muted">{text}</span>;
+}
+
+/** 비전도 결정도 없는 새 위키의 첫 안내. 숫자가 모두 0이라 할 일이 없는 것처럼 보이지만, 실은 AI에게 초기 적재를 부탁할 때다 */
+function FirstSteps() {
+  const { data } = useLoad(() => get<TaskView[]>('tasks'), []);
+  if (!data) return null;
+  // 설명 작업만 담긴 큐를 처리해도 비전과 결정은 생기지 않는다
+  const boot = data.some(x => x.kind === 'bootstrap');
+  return (
+    <div class="notice first-steps">
+      <strong>{t('gui.first.title')}</strong>
+      <p>{boot ? t('gui.first.queued', { n: data.length }) : t('gui.first.empty')}</p>
+      {boot && <p><a href="#/work/tasks">{t('gui.first.showQueue')}</a></p>}
+      <p class="muted small">{t('gui.first.after')}</p>
+      <p class="muted small">{codeText(t('gui.first.connect'))}</p>
+    </div>
+  );
+}
 
 function Home() {
   const { data, error, reload } = useLoad(() => get<Overview>('overview'), []);
@@ -1154,16 +1414,21 @@ function Home() {
     { key: 'warnings', value: data.warnings, tone: 'muted' },
   ];
   const queue = queueOf(data);
+  // AI 해소처럼 여러 건을 한 줄로 묶은 것도 건수대로 센다. 줄 수를 세면 "1"인데 바로 아래에 "2건"이라고 나온다
+  const queueCount = queue.length + [data.aiUnconfirmed, data.edited, data.linkProposals, data.milestonesReview, data.reconfirm].reduce((n, c) => n + Math.max(0, c - 1), 0);
   const { links, decisions, lastScan } = data.health;
+  // 제안이 이미 와 있으면 첫 안내 대신 승인 대기 카드가 할 일을 알린다
+  const fresh = !data.vision && decisions.total === 0 && !cards.some(c => c.key === 'proposals' && c.value > 0);
   const total = links.ok + links.stale + links.broken;
   const share = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   return (
     <>
       <NewReports reports={data.reports} />
-      <p class="vision-line">
-        {data.vision ? <><span class="muted small">{t('gui.home.vision')}</span> <DocLink doc={data.vision} /></> : <span class="muted">{t('gui.home.noVision')}</span>}
-      </p>
-      <div class="stats">
+      {fresh && <FirstSteps />}
+      {!fresh && <p class="vision-line chip-wrap">
+        {data.vision ? <><span class="muted small">{t('gui.home.vision')}</span> <DocLink doc={data.vision} /></> : <NoneYet types={['vision']} proposals={data.proposals} text={t('gui.home.noVision')} />}
+      </p>}
+      <div class="stats" style={{ '--half': Math.ceil((cards.length + (changes?.available ? 2 : 1)) / 2) }}>
         {cards.map(c => <StatCard key={c.key} label={t(`gui.todo.${c.key}`)} value={c.value} tone={c.tone} href={c.key === 'requests' ? '#/work' : `#/review/${c.key}`} />)}
         <StatCard label={t('gui.home.unseen')} value={unseen.length} tone="info" href="#/recent/page" />
         {changes?.available && <StatCard label={t('gui.home.unreviewedChanges', { total: changes.files.length })} value={unreviewed} tone="info" href="#/recent/changes" />}
@@ -1190,8 +1455,8 @@ function Home() {
       {/* 최근 활동이 보통 길어서, 할 일과 최근 바뀐 페이지를 한 열에 쌓고 활동을 옆 열에 둔다 */}
       <div class="home-grid">
         <div>
-          <Section title={t('gui.home.queue')} count={queue.length}>
-            {queue.length === 0 ? <p class="all-clear">{t('gui.home.allClear')}</p> : (
+          <Section title={t('gui.home.queue')} count={queueCount}>
+            {queue.length === 0 ? <RestOfTodo /> : (
               <ul class="plain queue">
                 {queue.slice(0, HOME_SHOWN).map(q => (
                   <li key={q.key}>
@@ -1200,7 +1465,7 @@ function Home() {
                 ))}
               </ul>
             )}
-            {queue.length > 0 && <p class="more"><a href="#/review">{t('gui.home.all', { count: queue.length })}</a></p>}
+            {queue.length > 0 && <p class="more"><a href="#/review">{t('gui.home.all', { count: queueCount })}</a></p>}
           </Section>
           <Section title={t('gui.home.recent')}>
             {data.recent.length ? <RecentList pages={data.recent.slice(0, HOME_SHOWN)} /> : <p class="muted">{t('gui.none')}</p>}
@@ -1230,8 +1495,20 @@ function chipsOf(graph: WikiGraph): Chips {
   return chips;
 }
 
-/** 디렉터리 의존 그래프와 묶는 깊이 선택. 저장소 전체 선언을 읽어 1초 안팎 걸린다 */
+/** 디렉터리 의존 표와 묶는 깊이 선택. 저장소 전체 선언을 읽어 1초 안팎 걸린다 */
 const DIR_DEPTHS = [1, 2, 3, 4];
+/** 의존 표에서 고른 칸: 어느 파일이 어느 파일을 쓰는지. 거꾸로 거는 의존을 끊으려면 이 파일들을 본다 */
+function DirPairs({ depth, from, to }: { depth: number; from: string; to: string }) {
+  const { data, error, reload } = useLoad(() => get<{ from: string; to: string[] }[]>(`dir-graph-files?depth=${depth}&from=${enc(from)}&to=${enc(to)}`), [depth, from, to]);
+  if (!data) return <Loading error={error} retry={reload} />;
+  const file = (path: string, dir: string) => <a class="code-link" href={codeHref(path)} title={path}><code>{dir ? path.slice(dir.length + 1) : path}</code></a>;
+  return (
+    <ul class="plain dep-pairs">
+      {data.map(x => <li key={x.from}>{file(x.from, from)} <span class="muted">→</span> {x.to.map(p => <span key={p}>{file(p, to)} </span>)}</li>)}
+    </ul>
+  );
+}
+
 function DirGraphPanel() {
   const [depth, setDepth] = useViewState('structure.depth', 2);
   const { data, error, reload } = useLoad(() => get<DirGraph>(`dir-graph?depth=${depth}`), [depth]);
@@ -1251,8 +1528,9 @@ function DirGraphPanel() {
       ) : data.edges.length === 0 ? (
         <p class="muted">{t('gui.dirGraph.empty')}</p>
       ) : (
-        <DirGraphView
-          graph={{ ...data, nodes: data.nodes.filter(n => data.edges.some(e => e.from === n.dir || e.to === n.dir)) }}
+        <DirMatrix
+          graph={data}
+          pairs={(from, to) => <DirPairs key={`${depth}|${from}|${to}`} depth={depth} from={from} to={to} />}
           hrefOf={dir => codeHref(dir)}
           labels={{
             files: n => t('gui.dirGraph.files', { n }),
@@ -1260,7 +1538,14 @@ function DirGraphPanel() {
             uses: t('gui.code.dirDepsUses'),
             usedBy: t('gui.code.dirDepsUsedBy'),
             open: t('gui.doc.openInCode'),
-            cycleHint: t('gui.dirGraph.cycle'),
+            mutual: t('gui.dirGraph.mutual'),
+            legend: t('gui.dirGraph.legend'),
+            legendMutual: t('gui.dirGraph.legendMutual'),
+            tests: n => t('gui.dirGraph.tests', { n }),
+            empty: t('gui.dirGraph.empty'),
+            corner: t('gui.dirGraph.corner'),
+            direct: dir => t('gui.dirGraph.direct', { dir }),
+            reverse: t('gui.dirGraph.reverse'),
             root: t('gui.dirGraph.root'),
           }}
         />
@@ -1309,28 +1594,72 @@ function PackageGraphPanel() {
   );
 }
 
-function Structure() {
+/** 관계 그래프의 중심 보기 (#/structure/graph/문서ID). 주소가 있어 이웃을 따라가다 뒤로 오면 보던 문서로 돌아간다 */
+function RelationPage({ id }: { id: string }) {
+  const { data, error, reload } = useLoad(() => get<WikiGraph>('graph'), []);
+  const node = data?.nodes.find(n => n.id === id);
+  usePageTitle(data && (node ? `${id} ${node.title.replace(/`/g, '')}` : id));
+  // 이 폭부터는 좌우 칸이 위아래로 쌓인다 (style.css의 .ego)
+  const stacked = useMedia('(max-width: 820px)');
+  if (!data) return <Loading error={error} retry={reload} />;
+  return (
+    <>
+      <p class="crumbs"><BackButton /><a class="ghost-link" href="#/structure/graph">{t('gui.graph.toMap')}</a></p>
+      {!node ? <p class="muted">{t('gui.graph.notFound', { id })}</p> : (
+        <RelationFocus
+          graph={data}
+          id={id}
+          labels={{
+            hint: t(stacked ? 'gui.graph.focusHintNarrow' : 'gui.graph.focusHint'),
+            parent: t('gui.graph.parent'),
+            children: t('gui.graph.children'),
+            topicsIn: t('gui.graph.topicsIn'),
+            decisionsIn: t('gui.graph.decisionsIn'),
+            goalsIn: t('gui.graph.goalsIn'),
+            topicsOut: t('gui.graph.topicsOut'),
+            decisionsOut: t('gui.graph.decisionsOut'),
+            goalsOut: t('gui.graph.goalsOut'),
+            noneIn: t('gui.graph.noneIn'),
+            noneOut: t('gui.graph.noneOut'),
+            // 그래프는 주제와 결정 사이만 잇는다. 결정끼리 겹치는 것은 문서 페이지에 있다
+            sameCode: node.type === 'topic' ? t('gui.page.related') : t('gui.graph.codeTopics'),
+            sameCodeHint: t('gui.graph.codeHint'),
+            stale: n => t('gui.structure.stale', { n }),
+            open: t('gui.graph.open'),
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** 구조 탭의 보기. 목차(tree)는 '#/structure', 나머지는 뒤에 이름이 붙는다. 주소가 있어 새로 고치거나 주소를 건네도 그 보기가 열린다 */
+type StructureView = 'tree' | 'graph' | 'deps' | 'packages';
+
+function Structure({ view }: { view: StructureView }) {
   const { data, error, reload } = useLoad(() => Promise.all([get<Overview>('overview'), get<WikiGraph>('graph')]), []);
-  const [view, setView] = useViewState<'tree' | 'graph' | 'deps' | 'packages'>('structure.view', 'tree');
+  const setView = (v: StructureView) => replaceHash(v === 'tree' ? '#/structure' : `#/structure/${v}`, true);
+  // 주소로 바로 연 보기는 비전·목표 아래에 있어, 좁은 화면에서는 무엇이 열렸는지 보이지 않는다
+  useScrollOnce(view === 'tree' ? null : 'view', !!data, () => document.getElementById('structure-view'), 'start');
   if (!data) return <Loading error={error} retry={reload} />;
   const [ov, graph] = data;
-  const docList = (docs: DocSummary[]) =>
-    docs.length ? <ul class="plain">{docs.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul> : <p class="muted">{t('gui.none')}</p>;
+  const docList = (docs: DocSummary[], type: string) =>
+    docs.length ? <ul class="plain chip-wrap">{docs.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul> : <p><NoneYet types={[type]} proposals={ov.proposals} text={t('gui.home.noGoals')} /></p>;
   return (
     <>
       <section class="vision">
         <h2>{t('gui.home.vision')}</h2>
-        {ov.vision ? <p class="vision-title"><DocLink doc={ov.vision} /></p> : <p class="muted">{t('gui.home.noVision')}</p>}
+        {ov.vision ? <p class="vision-title chip-wrap"><DocLink doc={ov.vision} /></p> : <p><NoneYet types={['vision']} proposals={ov.proposals} text={t('gui.home.noVision')} /></p>}
       </section>
       <div class="columns">
-        <Section title={t('gui.home.goals')} count={ov.goals.length}>{docList(ov.goals)}</Section>
-        <Section title={t('gui.home.nonGoals')} count={ov.nonGoals.length}>{docList(ov.nonGoals)}</Section>
+        <Section title={t('gui.home.goals')} count={ov.goals.length}>{docList(ov.goals, 'goal')}</Section>
+        <Section title={t('gui.home.nonGoals')} count={ov.nonGoals.length}>{docList(ov.nonGoals, 'non-goal')}</Section>
       </div>
-      <p class="toggle">
-        <button class={view === 'tree' ? 'primary' : ''} onClick={() => setView('tree')}>{t('gui.structure.tree')}</button>{' '}
-        <button class={view === 'graph' ? 'primary' : ''} onClick={() => setView('graph')}>{t('gui.structure.graph')}</button>{' '}
-        <button class={view === 'deps' ? 'primary' : ''} onClick={() => setView('deps')}>{t('gui.structure.deps')}</button>{' '}
-        <button class={view === 'packages' ? 'primary' : ''} onClick={() => setView('packages')}>{t('gui.structure.packages')}</button>
+      <p class="toggle" id="structure-view">
+        <button class={view === 'tree' ? 'primary' : ''} aria-pressed={view === 'tree'} onClick={() => setView('tree')}>{t('gui.structure.tree')}</button>{' '}
+        <button class={view === 'graph' ? 'primary' : ''} aria-pressed={view === 'graph'} onClick={() => setView('graph')}>{t('gui.structure.graph')}</button>{' '}
+        <button class={view === 'deps' ? 'primary' : ''} aria-pressed={view === 'deps'} onClick={() => setView('deps')}>{t('gui.structure.deps')}</button>{' '}
+        <button class={view === 'packages' ? 'primary' : ''} aria-pressed={view === 'packages'} onClick={() => setView('packages')}>{t('gui.structure.packages')}</button>
       </p>
       {view === 'packages' ? (
         <PackageGraphPanel />
@@ -1341,14 +1670,24 @@ function Structure() {
           {ov.topics.length ? <TopicTree nodes={ov.topics} chips={chipsOf(graph)} /> : <p class="muted">{t('gui.home.noTopics')}</p>}
         </Section>
       ) : (
-        <GraphView
+        <RelationMap
           graph={graph}
           labels={{
-            types: Object.fromEntries(graph.nodes.map(n => [n.type, t(`gui.type.${n.type}`)])),
-            edges: { parent: t('gui.graph.parent'), ref: t('gui.graph.ref'), code: t('gui.graph.code') },
-            open: t('gui.graph.open'),
-            stale: n => t('gui.graph.stale', { n }),
+            empty: t('gui.graph.empty'),
             hint: t('gui.graph.hint'),
+            topic: t('gui.type.topic'),
+            own: t('gui.graph.own'),
+            shared: t('gui.graph.shared'),
+            loose: t('gui.graph.loose'),
+            looseHint: t('gui.graph.looseHint'),
+            near: title => t('gui.graph.near', { title }),
+            noNear: t('gui.graph.noNear'),
+            stale: n => t('gui.graph.stale', { n }),
+            staleShort: n => t('gui.structure.stale', { n }),
+            topics: n => t('gui.graph.topics', { n }),
+            open: t('gui.graph.open'),
+            focus: t('gui.graph.focus'),
+            close: t('gui.graph.close'),
           }}
         />
       )}
@@ -1358,11 +1697,24 @@ function Structure() {
 
 /** 마지막으로 본 내용과 지금 내용의 차이. 같은 줄은 앞뒤 두 줄만 남기고 접는다 */
 function DiffView({ before, after }: { before: string; after: string }) {
+  const lines = useMemo(() => lineDiff(before, after), [before, after]);
+  return lines.some(l => l.op !== ' ') ? <DiffLines lines={foldDiff(lines)} /> : <p class="small muted">{t('gui.reviewDiff.eolOnly')}</p>;
+}
+
+/** 비교 줄을 색으로 그리고, 고친 줄은 바뀐 낱말을 더 진하게 짚는다. null은 접은 자리, 글자(…·@@)는 그대로 흐리게 */
+function DiffLines({ lines }: { lines: (DiffLine | string | null)[] }) {
+  const words = useMemo(() => pairWords(lines.map(l => (typeof l === 'string' ? null : l))), [lines]);
   return (
     <pre class="diff">
-      {foldDiff(lineDiff(before, after)).map((l, k) =>
-        l === null ? <div key={k} class="diff-fold">…</div> : <div key={k} class={`diff-line diff-${l.op === '+' ? 'add' : l.op === '-' ? 'del' : 'same'}`}>{`${l.op} ${l.text}`}</div>,
-      )}
+      {lines.map((l, k) => {
+        if (l === null || typeof l === 'string') return <div key={k} class="diff-line diff-fold">{l ?? '…'}</div>;
+        const parts = words.get(k);
+        return (
+          <div key={k} class={`diff-line diff-${l.op === '+' ? 'add' : l.op === '-' ? 'del' : 'same'}`}>
+            {`${l.op} `}{parts ? parts.map(p => (p.changed ? <mark>{p.text}</mark> : p.text)) : l.text}
+          </div>
+        );
+      })}
     </pre>
   );
 }
@@ -1373,10 +1725,26 @@ const headingOf = (section: string): Element | undefined => {
   return [...document.querySelectorAll('.markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6')].find(h => slug(h.textContent ?? '') === want);
 };
 
+/** 관계 그래프에 나오는 문서 종류 (src/core/wiki/graph.ts의 GRAPH_TYPES) */
+const GRAPH_TYPES = new Set(['vision', 'goal', 'non-goal', 'topic', 'decision']);
+/** "정한 것"이 이보다 많으면 처음에는 제목만 보인다. 결정 제목은 정한 내용을 한 문장으로 적은 것이라 훑기에 충분하다 */
+const DECIDED_FULL = 5;
+
+/** 같은 파일에 걸린 연결을 모은다. 파일은 처음 나온 순서, 범위(glob)·구조 연결은 그대로 하나씩이다 */
+function targetsByFile(links: DocDetail['links']): [string, DocDetail['links']][] {
+  const out = new Map<string, DocDetail['links']>();
+  for (const l of links) {
+    const file = l.kind === 'symbol' ? l.target.slice(0, l.target.indexOf('#')) : l.target;
+    out.set(file, [...(out.get(file) ?? []), l]);
+  }
+  return [...out];
+}
+
 function DocPage({ id, section }: { id: string; section: string | null }) {
-  const { data, error, reload } = useLoad(() => get<DocDetail>(`docs/${enc(id)}`), [id]);
+  const { data, error, missing, reload } = useLoad(() => get<DocDetail>(`docs/${enc(id)}`), [id]);
   // 연결된 코드 중 펼쳐 본 것 하나 (대상 문자열)
   const [codeOpen, setCodeOpen] = useViewState<string | null>('doc.codeOpen', null);
+  const [summaries, setSummaries] = useViewState('doc.decidedSummary', false);
   const [activityOpen, setActivityOpen] = useViewState('doc.activity', false);
   const [showDiff, setShowDiff] = useState(false);
   const [, setSeenTick] = useState(0);
@@ -1389,7 +1757,8 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
     // 처음 보거나, 예전 기준(파일 해시)으로 기억했지만 본문이 같으면 지금 것으로 기억한다
     if (!prev || (prev.hash !== data.bodyHash && prev.body === data.body)) markSeen(data.id, data.bodyHash, data.body);
   }, [data]);
-  if (!data) return <Loading error={error} retry={reload} />;
+  usePageTitle(data && `${data.id} ${data.title}`);
+  if (!data) return <Loading error={error} missing={missing} retry={reload} back={docListLink(isDecisionId(id))} />;
   // 본문 첫 줄의 '# 제목'은 머리에 이미 보이므로 뺀다.
   const body = data.body.replace(/^#\s+.*(\r?\n)+/, '');
   const stale = data.links.filter(l => l.state === 'stale').map(l => ({ docId: data.id, target: l.target }));
@@ -1397,13 +1766,33 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
   const changed = seen !== undefined && seen.hash !== data.bodyHash && seen.body !== data.body;
   const { parent, children, refs, backlinks, related } = data.wiki;
   // 유효한 결정은 카드로, 대체·거절된 결정은 접어서 무엇으로 바뀌었는지만 보인다
-  const allDecided = refs.filter(r => r.doc?.type === 'decision');
+  // 같은 문서를 ID와 제목으로 각각 링크하면([[ID]], [[제목]]) 둘이 되므로, 목록에는 문서마다 처음 것만 둔다
+  const listed = refs.filter((r, i) => r.doc && refs.findIndex(x => x.doc?.id === r.doc!.id) === i);
+  const allDecided = listed.filter(r => r.doc!.type === 'decision');
   const decided = allDecided.filter(r => r.doc!.status === 'accepted' || r.doc!.status === 'open' || r.doc!.status === 'proposed');
   const retired = allDecided.filter(r => !decided.includes(r));
+  /** 연결 한 줄. inFile이면 파일 이름은 위에 있으므로 심볼 이름만 적는다 */
+  const linkRow = (l: DocDetail['links'][number], inFile = false) => {
+    const [file, symbol] = [l.target.split('#')[0]!, l.kind === 'symbol' ? l.target.slice(l.target.indexOf('#') + 1) : null];
+    return (
+      <li key={l.target}>
+        {l.state === 'ok' ? <Dot tone="ok" title={t('gui.link.ok')} /> : <Badge kind="link" value={l.state} />} {l.source !== 'covers' && <Badge kind="source" value={l.source} />}{' '}
+        {codeFiles.has(file) ? <a class="code-link" href={codeHref(file, symbol)}><code>{inFile ? symbol ?? t('gui.doc.wholeFile') : l.target}</code></a> : inFile ? <code>{symbol ?? t('gui.doc.wholeFile')}</code> : <TargetName target={l.target} link={l.state === 'ok' || l.state === 'stale'} />}
+        {codeFiles.has(file) && (
+          <button class={`usage-toggle inline${codeOpen === l.target ? ' on' : ''}`} aria-expanded={codeOpen === l.target} onClick={() => setCodeOpen(o => (o === l.target ? null : l.target))}>
+            {t('gui.doc.showCode')}
+          </button>
+        )}
+        {l.symbolDoc && <div class="sym-doc small muted" title={l.symbolDoc}>{codeText(l.symbolDoc)}</div>}
+        {codeOpen === l.target && (
+          <LinkedCode key={l.target} path={file} symbol={symbol} docId={data.id} />
+        )}
+      </li>
+    );
+  };
   // 대체·거절된 결정은 접어서 무엇이 대체했는지만 잇는다. 유효한 결정이 없으면 섹션 머리 없이 이것만 보인다
   const retiredFold = (
-    <details class="retired">
-      <summary class="muted small">{t('gui.page.retired', { count: retired.length })}</summary>
+    <Fold viewKey="doc.retired" class="retired" summaryClass="muted small" summary={t('gui.page.retired', { count: retired.length })}>
       <ul class="plain">
         {retired.map(r => (
           <li key={r.target} class="faded">
@@ -1412,10 +1801,10 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
           </li>
         ))}
       </ul>
-    </details>
+    </Fold>
   );
   const childIds = new Set(children.map(c => c.id));
-  const otherRefs = refs.filter(r => r.doc && r.doc.type !== 'decision' && !childIds.has(r.doc.id) && r.doc.id !== parent?.id);
+  const otherRefs = listed.filter(r => r.doc && r.doc.type !== 'decision' && !childIds.has(r.doc.id) && r.doc.id !== parent?.id);
   const missingRefs = refs.filter(r => !r.doc);
   const refMap = new Map(refs.map(r => [r.target, r.doc]));
   const codeFiles = new Set(
@@ -1433,7 +1822,9 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
     { id: 'sec-backlinks', label: t('gui.page.backlinks'), n: backlinks.length },
   ].filter(c => c.n > 0);
   // 넓은 화면은 옆 칸 맨 위에, 좁은 화면은 옆 칸이 본문 아래로 밀리므로 제목 바로 밑에 보인다
-  const summary = (data.links.length > 0 || counts.length > 0) && (
+  // 관계 그래프에는 이어진 문서가 있을 때만 볼 것이 있다
+  const inGraph = GRAPH_TYPES.has(data.type) && ['accepted', 'open', 'proposed'].includes(data.status) && (counts.length > 0 || !!parent);
+  const summary = (data.links.length > 0 || counts.length > 0 || inGraph) && (
     <div class="doc-summary">
       {data.links.length > 0 && (
         <button type="button" class="summary-item" onClick={() => jumpTo('sec-links')}>
@@ -1450,6 +1841,7 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
           <span class="summary-label">{c.label}</span> <span class="count">{c.n}</span>
         </button>
       ))}
+      {inGraph && <a class="ghost-link summary-graph" href={graphHref(data.id)}>{t('gui.graph.fromDoc')}</a>}
     </div>
   );
   return (
@@ -1457,17 +1849,18 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
     <article>
       <p class="crumbs">
         <BackButton />
-        <a class="ghost-link" href={data.type === 'decision' ? '#/decisions' : '#/docs'}>{t(data.type === 'decision' ? 'gui.toList.decisions' : 'gui.toList.docs')}</a>
+        <a class="ghost-link" href={docListLink(data.type === 'decision').href}>{docListLink(data.type === 'decision').label}</a>
         {parent && <> · {t('gui.page.parent')} <DocLink doc={parent} /></>}
       </p>
+      {missing && <GoneNotice />}
       <header class="doc-header">
         <div>
-          <Badge kind="type" value={data.type} /> <Badge kind="status" value={data.status} /> <ImplBadge value={data.implementation} />{' '}
+          <Badge kind="type" value={data.type} /> <Badge kind="status" value={data.status} /> {data.progress && <><Badge kind="progress" value={data.progress} />{' '}</>}<ImplBadge value={data.implementation} />{' '}
           <span class="doc-id">{data.id}</span>
         </div>
-        <h1>{data.title}</h1>
+        <h1>{codeText(data.title)}</h1>
         {(data.strength || data.decidedAt) && (
-          <p class="muted small">{t('gui.doc.meta', { strength: data.strength ?? '-', decided: data.decidedAt ?? '-', confirmed: data.lastConfirmed ?? '-' })}</p>
+          <p class="muted small">{docMeta(data)}</p>
         )}
         <p class="muted small">{t('gui.doc.file', { path: data.path })}</p>
         {data.aliases && (
@@ -1481,11 +1874,19 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
           </p>
         )}
         <Supersession doc={data} />
-        {data.status === 'proposed' && <ProposalActions id={data.id} done={reload} />}
+        {data.status === 'open' && <p class="notice">{t('gui.open.hint', { id: data.id })}</p>}
+        {data.status === 'proposed' && <><ChangedWhileReading doc={data} />{!missing && <ProposalActions id={data.id} revision={data.revision} done={reload} />}</>}
         {data.status === 'accepted' && data.progress === 'review' && (
           <div class="notice warn">
             <div>{t('gui.milestone.reviewHint')}</div>
             <MilestoneConfirm id={data.id} done={reload} />
+          </div>
+        )}
+        {/* 승인받지 않은 글이 승인된 글과 똑같이 보이지 않게, 검토 탭과 같은 비교와 버튼을 여기에도 둔다 (DEC-105) */}
+        {data.edited && (
+          <div class="notice warn">
+            <div>{t('gui.doc.edited')}</div>
+            <ApprovalEdits items={[data.edited]} done={reload} inDoc />
           </div>
         )}
       </header>
@@ -1507,16 +1908,26 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
           {showDiff && <DiffView before={seen.body} after={data.body} />}
         </div>
       )}
-      <Markdown source={body} links={{ refs: refMap, codeFiles, docPath: data.path }} />
+      <Markdown source={body} links={{ refs: refMap, mentions: new Map(data.wiki.mentions.map(m => [m.id, m.title])), codeNames: new Map(Object.entries(data.codeNames)), codeFiles, docPath: data.path }} />
       {decided.length > 0 && (
         <Section id="sec-decided" title={t('gui.page.decided')} count={decided.length}>
-          {decided.map(r => (
+          {decided.length > DECIDED_FULL && (
+            <p class="toggle">
+              <button class={summaries ? '' : 'primary'} aria-pressed={!summaries} onClick={() => setSummaries(false)}>{t('gui.structure.titlesOnly')}</button>{' '}
+              <button class={summaries ? 'primary' : ''} aria-pressed={summaries} onClick={() => setSummaries(true)}>{t('gui.structure.withSummary')}</button>
+            </p>
+          )}
+          {decided.length > DECIDED_FULL && !summaries ? (
+            <ul class="plain">
+              {decided.map(r => <li key={r.target}><DocLink doc={r.doc!} /> {r.doc!.status !== 'accepted' && <Badge kind="status" value={r.doc!.status} />} <ImplBadge value={r.doc!.implementation} /></li>)}
+            </ul>
+          ) : decided.map(r => (
             <div key={r.target} class="card decided">
-              <div>
+              <div class="chip-wrap">
                 <DocLink doc={r.doc!} /> {r.doc!.status !== 'accepted' && <Badge kind="status" value={r.doc!.status} />} <ImplBadge value={r.doc!.implementation} />
               </div>
               <div class="small"><Markdown source={r.doc!.summary} /></div>
-              <p class="muted small">{t('gui.doc.meta', { strength: r.doc!.strength ?? '-', decided: r.doc!.decidedAt ?? '-', confirmed: '-' })}</p>
+              <p class="muted small">{docMeta(r.doc!)}</p>
             </div>
           ))}
           {retired.length > 0 && retiredFold}
@@ -1530,7 +1941,9 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
       {missingRefs.length > 0 && (
         <p class="muted small">{t('gui.page.missingRefs', { targets: missingRefs.map(r => r.target).join(', ') })}</p>
       )}
-      <Section id="sec-links" title={t('gui.doc.links')} count={data.links.length}>
+      {data.type === 'milestone' && <MilestoneWork id={data.id} />}
+      {/* 계획 문서는 대개 코드에 걸지 않는다. "없음"만 보이는 절은 내지 않는다 */}
+      {(data.type !== 'milestone' || data.links.length > 0) && <Section id="sec-links" title={t('gui.doc.links')} count={data.links.length}>
         {data.codeless && (
           <div class={`notice${data.codeless.confirmed ? '' : ' warn'}`}>
             {data.codeless.confirmed
@@ -1538,28 +1951,24 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
               : <>{t('gui.codeless.pending')} <CodelessButton id={data.id} done={reload} /></>}
           </div>
         )}
+        {/* 이 문서를 연 까닭이 대개 이것이라 긴 연결 목록보다 먼저 둔다 */}
+        {stale.length > 0 && (
+          <div class="notice warn">
+            <strong>{t('gui.todo.stale')}</strong>
+            <StaleList items={stale} done={reload} inDoc />
+          </div>
+        )}
         {data.links.length === 0 ? <p class="muted">{t('gui.doc.noLinks')}</p> : (
           <ul class="plain">
-            {data.links.map(l => (
-              <li key={l.target}>
-                {l.state === 'ok' ? <Dot tone="ok" title={t('gui.link.ok')} /> : <Badge kind="link" value={l.state} />} {l.source !== 'covers' && <Badge kind="source" value={l.source} />}{' '}
-                {l.kind === 'structure' && <span class="tag" title={t('gui.link.structureHint')}>{t('gui.link.structure')}</span>}{' '}
-                {codeFiles.has(l.target.split('#')[0]!) ? <a class="code-link" href={codeHref(l.target.split('#')[0]!, l.kind === 'symbol' ? l.target.slice(l.target.indexOf('#') + 1) : null)}><code>{l.target}</code></a> : <code>{l.target}</code>}
-                {codeFiles.has(l.target.split('#')[0]!) && (
-                  <button class={`usage-toggle inline${codeOpen === l.target ? ' on' : ''}`} aria-expanded={codeOpen === l.target} onClick={() => setCodeOpen(o => (o === l.target ? null : l.target))}>
-                    {t('gui.doc.showCode')}
-                  </button>
-                )}
-                {l.symbolDoc && <div class="sym-doc small muted" title={l.symbolDoc}>{l.symbolDoc}</div>}
-                {codeOpen === l.target && (
-                  <LinkedCode key={l.target} path={l.target.split('#')[0]!} symbol={l.kind === 'symbol' ? l.target.slice(l.target.indexOf('#') + 1) : null} docId={data.id} />
-                )}
+            {targetsByFile(data.links).map(([file, list]) => (list.length === 1 ? linkRow(list[0]!) : (
+              <li key={file} class="link-file">
+                {codeFiles.has(file) ? <a class="code-link" href={codeHref(file)}><code>{file}</code></a> : <code>{file}</code>}
+                <ul class="plain">{list.map(l => linkRow(l, true))}</ul>
               </li>
-            ))}
+            )))}
           </ul>
         )}
-        {stale.length > 0 && <StaleList items={stale} done={reload} inDoc />}
-      </Section>
+      </Section>}
       {data.links.length > 0 && <DocWorkingFiles id={data.id} />}
       {(data.links.length > 0 || data.type === 'topic') && (
         <Section id="sec-activity" title={t('gui.activity.title')}>
@@ -1580,6 +1989,18 @@ function DocPage({ id, section }: { id: string; section: string | null }) {
  * 심볼 연결은 바로 소스를 펼쳐 그 범위를 강조하고, 파일 연결은 심볼 요약을 먼저 보이고 소스는 눌러서 편다
  */
 const LINKED_SYMBOLS_SHOWN = 12;
+
+/** 보는 동안 코드가 바뀌면 짚어 둔 심볼의 새 줄로 강조를 옮긴다. 화면은 끌지 않는다 (seq 0) */
+function useFollowSymbol(data: CodeView | undefined, focus: SourceFocus | null, setFocus: (f: SourceFocus) => void): void {
+  useEffect(() => {
+    if (data?.kind !== 'file' || !focus?.symbol) return;
+    const same = data.symbols.filter(x => x.qualifiedName === focus.symbol);
+    if (!same.length || same.some(x => x.startLine === focus.start && x.endLine === focus.end)) return;
+    const near = same.reduce((a, b) => (Math.abs(b.startLine - focus.start) < Math.abs(a.startLine - focus.start) ? b : a));
+    setFocus({ symbol: focus.symbol, start: near.startLine, end: near.endLine, seq: 0 });
+  }, [data]);
+}
+
 function LinkedCode({ path, symbol, docId }: { path: string; symbol: string | null; docId: string }) {
   const { data, error, reload } = useLoad(() => get<CodeView>(`code?path=${enc(path)}`), [path]);
   const [srcOpen, setSrcOpen] = useState(symbol !== null);
@@ -1592,17 +2013,18 @@ function LinkedCode({ path, symbol, docId }: { path: string; symbol: string | nu
     const s = data.symbols.find(x => x.qualifiedName === symbol);
     if (s) {
       entered.current = true;
-      setFocus({ start: s.startLine, end: s.endLine, seq: Date.now() });
+      setFocus({ symbol, start: s.startLine, end: s.endLine, seq: Date.now() });
     }
   }, [data]);
+  useFollowSymbol(data, focus, setFocus);
   if (!data) return <Loading error={error} retry={reload} />;
   if (data.kind !== 'file') return null;
   const target = symbol ? data.symbols.find(s => s.qualifiedName === symbol) : undefined;
   const marks: SourceMark[] = target ? [{ start: target.startLine, end: target.endLine, ids: [docId] }] : [];
   const shown = all ? data.symbols : data.symbols.slice(0, LINKED_SYMBOLS_SHOWN);
-  const show = (start: number, end: number) => {
+  const show = (s: { qualifiedName: string; startLine: number; endLine: number }) => {
     setSrcOpen(true);
-    setFocus({ start, end, seq: Date.now() });
+    setFocus({ symbol: s.qualifiedName, start: s.startLine, end: s.endLine, seq: Date.now() });
   };
   return (
     <div class="linked-code">
@@ -1611,7 +2033,7 @@ function LinkedCode({ path, symbol, docId }: { path: string; symbol: string | nu
           {shown.map(s => (
             <li key={`${s.qualifiedName}:${s.startLine}`}>
               <span class="muted small">{s.kind}</span> <code>{s.qualifiedName}</code>{' '}
-              <button class="line-jump" onClick={() => show(s.startLine, s.endLine)}>{t('gui.code.lines', { start: s.startLine, end: s.endLine })}</button>
+              <button class="line-jump" onClick={() => show(s)}>{linesText(s.startLine, s.endLine)}</button>
               {s.doc && <span class="muted small linked-doc" title={s.doc}> {s.doc}</span>}
             </li>
           ))}
@@ -1649,8 +2071,9 @@ function SymbolCountTags({ counts }: { counts: { added: number; modified: number
 
 function WorkingChangesView() {
   const { data, error, reload } = useLoad(() => get<WorkingChanges>('changes'), []);
-  // 바뀐 심볼 수는 파일마다 파싱해 1초쯤 걸려, 목록을 먼저 그리고 따로 채운다
-  const symbolCounts = useLoad(() => get<Record<string, { added: number; modified: number; removed: number }>>('changes-symbols'), []).data;
+  // 바뀐 심볼 수는 파일마다 파싱해 1초쯤 걸려, 목록을 먼저 그리고 따로 채운다.
+  // 함께 청하면 서버가 파싱하느라 목록까지 늦어지므로, 목록을 받은 뒤에 청한다
+  const symbolCounts = useLoad(() => (data ? get<Record<string, WorkingSymbolCounts>>('changes-symbols') : Promise.resolve(null)), [!!data]).data;
   const [open, setOpen] = useState<string | null>(null);
   const [onlyLinked, setOnlyLinked] = useViewState('changes.linked', false);
   const [onlyUnseen, setOnlyUnseen] = useViewState('changes.unseen', false);
@@ -1718,7 +2141,7 @@ function WorkingChangesView() {
         {t('gui.changes.summary', { files: data.files.length, added: sum('added'), removed: sum('removed'), docs: docIds.size, stale: stale.size })}{' '}
         {data.wikiFiles > 0 && <a class="muted" href="#/recent/page">{t('gui.changes.wiki', { count: data.wikiFiles })}</a>}
       </p>
-      <p>
+      <p class="working-tools">
         <button class={`gap-toggle${onlyLinked ? ' on' : ''}`} aria-pressed={onlyLinked} onClick={() => setOnlyLinked(v => !v)}>{t('gui.changes.onlyLinked')}</button>{' '}
         <button class={`gap-toggle${onlyUnseen ? ' on' : ''}`} aria-pressed={onlyUnseen} onClick={() => setOnlyUnseen(v => !v)}>{t('gui.changes.onlyUnseen', { seen: seenCount, total: data.files.length })}</button>{' '}
         <button class="small" onClick={reload}>{t('gui.changes.reload')}</button>{' '}
@@ -1732,10 +2155,10 @@ function WorkingChangesView() {
         </label>
       </p>
       {files.length > 0 && (
-        <p class="small working-bulk">
+        <p class="small working-tools">
           <button class="small" onClick={() => markShown(true)}>{t('gui.changes.markShown', { count: files.length })}</button>{' '}
           <button class="small" onClick={() => markShown(false)}>{t('gui.changes.unmarkShown')}</button>{' '}
-          <span class="muted">{t('gui.changes.keysHint')}</span>
+          <span class="muted key-hint">{t('gui.changes.keysHint')}</span>
         </p>
       )}
       {files.length === 0 ? <p class="all-clear">{t('gui.changes.none')}</p> : (
@@ -1754,7 +2177,7 @@ function WorkingChangesView() {
                 {seenState(f) === 'changed' && <> <span class="badge seen-changed">{t('gui.seen.changed')}</span></>}
               </button>
               </div>
-              {f.docs.length > 0 && <WorkingDocs docs={f.docs} />}
+              {f.docs.length > 0 && <WorkingDocs docs={f.docs} changed={symbolCounts?.[f.path]?.names ?? []} />}
               {open === f.path && (
                 <>
                   {f.indexed && <p class="small"><a href={codeHref(f.path)}>{t('gui.doc.openInCode')}</a></p>}
@@ -1769,15 +2192,20 @@ function WorkingChangesView() {
   );
 }
 
-/** 바뀐 파일에 걸린 문서. 검토가 필요한 것을 앞에 두고, 넓은 glob 때문에 많으면 앞 몇 개만 펼친다 */
+/**
+ * 바뀐 파일에 걸린 문서. 검토가 필요한 것, 바뀐 심볼에 직접 걸린 것 순으로 앞에 두고, 많으면 앞 몇 개만 펼친다.
+ * 큰 파일에는 결정이 수십 개 걸려, 번호 순으로 앞 몇 개만 보이면 이번 변경과 상관없는 결정만 보인다
+ */
 const WORKING_DOCS_SHOWN = 5;
-function WorkingDocs({ docs }: { docs: WorkingChanges['files'][number]['docs'] }) {
+function WorkingDocs({ docs, changed }: { docs: WorkingChanges['files'][number]['docs']; changed: string[] }) {
   const [all, setAll] = useState(false);
-  const sorted = [...docs].sort((a, b) => Number(a.state === 'ok') - Number(b.state === 'ok') || a.id.localeCompare(b.id));
+  // 'A'에 건 문서는 'A.m'·'A::m'이 바뀐 것에도 걸린다
+  const touched = (d: WorkingChanges['files'][number]['docs'][number]) => d.symbols.filter(s => changed.some(c => c === s || c.startsWith(`${s}.`) || c.startsWith(`${s}::`)));
+  const sorted = [...docs].sort((a, b) => Number(a.state === 'ok') - Number(b.state === 'ok') || Number(touched(b).length > 0) - Number(touched(a).length > 0) || a.id.localeCompare(b.id));
   const shown = all ? sorted : sorted.slice(0, WORKING_DOCS_SHOWN);
   return (
     <div class="working-docs">
-      {shown.map(d => <span key={d.id} class="working-doc"><DocLink doc={d} />{d.state !== 'ok' && <> <Badge kind="link" value={d.state} /></>}</span>)}
+      {shown.map(d => <span key={d.id} class="working-doc"><DocLink doc={d} />{d.state !== 'ok' && <> <Badge kind="link" value={d.state} /></>}{touched(d).length > 0 && <span class="muted small working-touched" title={touched(d).join(', ')}>{t('gui.changes.touched', { names: touched(d).join(', ') })}</span>}</span>)}
       {!all && sorted.length > shown.length && <button type="button" class="ghost-link" onClick={() => setAll(true)}>+{sorted.length - shown.length}</button>}
     </div>
   );
@@ -1873,7 +2301,7 @@ function SymbolSummary({ data, path, current }: { data: SymbolChanges; path: str
 
 // ── 타임라인 (PLAN.md §13.3) ───────────────────────────────
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+const clock = (iso: string) => new Date(iso).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
 
 function FileList({ files, unreviewed }: { files: string[]; unreviewed: string[] }) {
   if (!files.length) return null;
@@ -1889,22 +2317,23 @@ function FileList({ files, unreviewed }: { files: string[]; unreviewed: string[]
   );
 }
 
-function TimelineItem({ e }: { e: TimelineEvent }) {
+/** self: 이 타임라인의 문서. 그 문서의 일은 이름을 되풀이하지 않는다 */
+function TimelineItem({ e, self }: { e: TimelineEvent; self: string }) {
   switch (e.kind) {
     case 'doc':
       return (
         <li class={`tl-item tl-doc tl-${e.change}`}>
           <span class="tl-time" />
-          <span class={`badge tl-change-${e.change}`}>{t(`gui.timeline.change.${e.change}`, { by: e.by ?? '' })}</span> <DocLink doc={e.doc} />
-          {e.reason && <div class="muted small">{e.reason}</div>}
+          <span class={`badge tl-change-${e.change}`}>{t(`gui.timeline.change.${e.change}`, { by: e.by ?? '' })}</span> {e.doc.id !== self && <DocLink doc={e.doc} />}
+          {e.reason && <div class="muted small">{noteText(e.reason)}</div>}
         </li>
       );
     case 'review':
       return (
         <li class="tl-item tl-review">
           <span class="tl-time" />
-          <span class="badge">{t('gui.timeline.review', { by: t(`gui.timeline.by.${e.by ?? 'ai'}`) })}</span> <DocLink doc={e.doc} /> <code class="small">{e.target}</code>
-          {e.note && <div class="muted small">{e.note}</div>}
+          <span class="badge">{t('gui.timeline.review', { by: t(`gui.timeline.by.${e.by ?? 'ai'}`) })}</span> {e.doc.id !== self && <DocLink doc={e.doc} />} <span class="small"><TargetName target={e.target} /></span>
+          {e.note && <div class="muted small">{noteText(e.note)}</div>}
         </li>
       );
     case 'commit':
@@ -1914,7 +2343,7 @@ function TimelineItem({ e }: { e: TimelineEvent }) {
           <span class="tl-time">{clock(e.at)}</span>
           {e.kind === 'commit' ? (
             <>
-              <code class="small">{e.hash.slice(0, 7)}</code> {e.subject} <span class="muted small">— {e.author}</span>
+              <code class="small">{e.hash.slice(0, 7)}</code> {noteText(e.subject)} <span class="muted small">— {e.author}</span>
             </>
           ) : (
             <span class="badge seen-changed">{t('gui.timeline.uncommitted')}</span>
@@ -1932,7 +2361,7 @@ function TimelineItem({ e }: { e: TimelineEvent }) {
 
 const TIMELINE_PAGE = 40;
 
-function TimelineList({ events }: { events: TimelineEvent[] }) {
+function TimelineList({ events, self }: { events: TimelineEvent[]; self: string }) {
   const [shown, setShown] = useViewState('timeline.shown', TIMELINE_PAGE);
   if (!events.length) return <p class="muted">{t('gui.timeline.empty')}</p>;
   const visible = events.slice(0, shown);
@@ -1942,7 +2371,7 @@ function TimelineList({ events }: { events: TimelineEvent[] }) {
       {days.map(day => (
         <section key={day} class="tl-day">
           <h3>{day}</h3>
-          <ul class="plain">{visible.filter(e => e.day === day).map((e, i) => <TimelineItem key={i} e={e} />)}</ul>
+          <ul class="plain">{visible.filter(e => e.day === day).map((e, i) => <TimelineItem key={i} e={e} self={self} />)}</ul>
         </section>
       ))}
       {events.length > shown && (
@@ -1958,7 +2387,7 @@ function LoadedTimeline({ id }: { id: string }) {
   return (
     <>
       {!data.git && <p class="muted small">{t('gui.timeline.noGit')}</p>}
-      <TimelineList events={data.events} />
+      <TimelineList events={data.events} self={id} />
       {data.truncated && <p class="muted small">{t('gui.timeline.truncated')}</p>}
     </>
   );
@@ -1994,8 +2423,8 @@ function LinkCell({ links, stale, broken }: { links: number; stale: number; brok
   return (
     <span class="link-cell" title={t('gui.table.linkTitle', { links, stale, broken })}>
       {links}
-      {stale > 0 && <span class="link-flag"><Dot tone="warn" />{stale}</span>}
-      {broken > 0 && <span class="link-flag"><Dot tone="danger" />{broken}</span>}
+      {stale > 0 && <span class="link-flag"><Dot tone="warn" />{t('gui.link.stale')} {stale}</span>}
+      {broken > 0 && <span class="link-flag"><Dot tone="danger" />{t('gui.link.broken')} {broken}</span>}
     </span>
   );
 }
@@ -2048,6 +2477,19 @@ const CURRENT = 'current';
 const statusMatch = (filter: string, status: string) => filter === 'all' || (filter === CURRENT ? !RETIRED.has(status) : status === filter);
 const statusOptions = (statuses: string[]): [string, string][] => [[CURRENT, t('gui.table.current')], ...uniq(statuses).map((v): [string, string] => [v, t(`gui.status.${v}`)])];
 
+/** 결정의 강도와 날짜. 아직 없는 값(제안의 결정일 등)은 "-"로 채우지 않고 뺀다 */
+const docMeta = (d: { strength?: string | null; decidedAt?: string | null; lastConfirmed?: string | null }) =>
+  [
+    d.strength && t('gui.doc.metaStrength', { strength: d.strength }),
+    d.decidedAt && t('gui.doc.metaDecided', { date: d.decidedAt }),
+    d.lastConfirmed && t('gui.doc.metaConfirmed', { date: d.lastConfirmed }),
+  ].filter(Boolean).join(' · ');
+
+/** 표가 비었을 때: 검색어에 맞는 것이 필터 때문에 숨었으면 몇 개인지 알리고 바로 풀게 한다 (대체된 결정을 번호로 찾을 때 등) */
+function NoMatch({ text, behind, clear }: { text: string; behind: number; clear: () => void }) {
+  return <>{text}{behind > 0 && <> {t('gui.table.behindFilter', { n: behind })} <button class="small" onClick={clear}>{t('gui.table.clearFilters')}</button></>}</>;
+}
+
 function Decisions() {
   const { data, error, reload } = useLoad(() => get<DecisionRow[]>('decisions'), []);
   const [query, setQuery] = useViewState('decisions.query', '');
@@ -2076,9 +2518,9 @@ function Decisions() {
   );
   const columns: Column<DecisionRow>[] = [
     { key: 'id', label: 'ID', class: 'col-id', cell: d => <span class="doc-id">{d.id}</span>, sort: d => d.id },
-    { key: 'title', label: t('gui.table.title'), class: 'col-title', cell: d => <a href={docHrefOf(d.id)} title={d.summary || d.title}>{d.title}</a>, sort: d => d.title },
+    { key: 'title', label: t('gui.table.title'), class: 'col-title', cell: d => <a href={docHrefOf(d.id)} title={plainText(d.summary) || d.title}>{codeText(d.title)}</a>, sort: d => d.title },
     { key: 'status', label: t('gui.table.status'), cell: d => <StatusTag value={d.status} />, sort: d => d.status },
-    { key: 'strength', label: t('gui.decisions.filterStrength'), cell: d => (d.strength ? <Tag tone={d.strength === 'must' ? 'danger' : 'muted'}>{d.strength}</Tag> : null), sort: d => d.strength },
+    { key: 'strength', label: t('gui.decisions.filterStrength'), cell: d => (d.strength ? <span title={t(`gui.strength.${d.strength}`)}><Tag tone={d.strength === 'must' ? 'danger' : 'muted'}>{d.strength}</Tag></span> : null), sort: d => d.strength },
     { key: 'impl', label: t('gui.decisions.filterImpl'), cell: d => (d.implementation ? <Tag tone={IMPL_TONE[d.implementation] ?? 'muted'}>{t(`gui.impl.${d.implementation}`)}</Tag> : null), sort: d => d.implementation },
     {
       key: 'topics',
@@ -2104,12 +2546,12 @@ function Decisions() {
         viewKey="decisions"
         rows={shown}
         // 구현 상태를 적은 결정이 하나도 없으면 빈 열을 두지 않는다
-        columns={columns.filter(c => c.key !== 'impl' || data.some(d => d.implementation))}
+        columns={columns.filter(c => (c.key !== 'impl' || data.some(d => d.implementation)) && (c.key !== 'changed' || changes?.available !== false))}
         rowKey={d => d.id}
         rowHref={d => docHrefOf(d.id)}
         rowClass={d => inactive(d.status)}
         initialSort={{ key: 'decided', dir: 'desc' }}
-        empty={data.length ? t('gui.decisions.noMatch') : t('gui.none')}
+        empty={data.length ? <NoMatch text={t('gui.decisions.noMatch')} behind={data.filter(d => matches(query, d.id, d.title)).length} clear={() => [setStatus, setStrength, setImpl, setTopic, setChanged].forEach(set => set('all'))} /> : t('gui.decisions.empty')}
         resetKey={[query, status, strength, impl, topic, changed].join('\u0000')}
         pager={pagerText()}
       />
@@ -2139,7 +2581,7 @@ function CodeChangedCell({ change, count }: { change: { at: string | null; uncom
   return (
     <span class="muted">
       {change.uncommitted && <Tag tone="warn">{t('gui.decisions.changed.uncommitted')}{count ? ` ${count}` : ''}</Tag>}{' '}
-      {change.at && <span title={new Date(change.at).toLocaleString()}>{new Date(change.at).toLocaleDateString('sv-SE')}</span>}
+      {change.at && <span title={new Date(change.at).toLocaleString(dateLocale())}>{new Date(change.at).toLocaleDateString('sv-SE')}</span>}
     </span>
   );
 }
@@ -2150,6 +2592,7 @@ const pagerText = (): PagerText => ({
   next: t('gui.table.next'),
   range: (from, to, total) => t('gui.table.range', { from, to, total }),
   size: n => t('gui.table.pageSize', { count: n }),
+  sizeLabel: t('gui.table.pageSizeLabel'),
 });
 
 const TYPE_ORDER = ['vision', 'goal', 'non-goal', 'decision', 'topic', 'spec', 'glossary', 'note', 'reference'];
@@ -2174,6 +2617,9 @@ function AliasEditor({ label, aliases, save, suggest }: { label: string; aliases
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const stop = (e: Event) => e.stopPropagation();
+  // 칸을 닫으면 초점을 "고치기"로 돌려준다 (그러지 않으면 키보드로는 페이지 맨 앞으로 간다)
+  const back = useRef(false);
+  const close = () => { back.current = true; setText(null); };
   if (text === null) {
     const edit = () => {
       setText(aliases.join(', '));
@@ -2190,13 +2636,19 @@ function AliasEditor({ label, aliases, save, suggest }: { label: string; aliases
     return (
       <span class="aliases small" onClick={stop}>
         {aliases.length ? <><span class="muted">{label}:</span> {aliases.join(', ')} </> : null}
-        <button type="button" class="ghost-link" title={t('gui.aliases.hint')} disabled={busy} onClick={edit}>{aliases.length ? t('gui.aliases.edit') : `+ ${label}`}</button>
-        {suggest && llmOn && (
-          <>
-            {' '}
-            <button type="button" class="ghost-link" title={t('gui.aliases.suggestHint')} disabled={busy} onClick={ask}>{busy ? t('gui.aliases.suggesting') : t('gui.aliases.suggest')}</button>
-          </>
-        )}
+        <span class="alias-actions">
+          <button
+            type="button"
+            class="ghost-link"
+            title={t('gui.aliases.hint')}
+            disabled={busy}
+            onClick={edit}
+            ref={el => { if (el && !busy && back.current) { back.current = false; el.focus(); } }}
+          >
+            {aliases.length ? t('gui.aliases.edit') : `+ ${label}`}
+          </button>
+          {suggest && llmOn && <button type="button" class="ghost-link" title={t('gui.aliases.suggestHint')} disabled={busy} onClick={ask}>{busy ? t('gui.aliases.suggesting') : t('gui.aliases.suggest')}</button>}
+        </span>
         {error && <span class="error"> {error}</span>}
       </span>
     );
@@ -2206,7 +2658,7 @@ function AliasEditor({ label, aliases, save, suggest }: { label: string; aliases
     setError('');
     try {
       await save(text.split(/[,，]/).map(a => a.trim()).filter(Boolean));
-      setText(null);
+      close();
     } catch (e) {
       setError(t('gui.aliases.saveFailed', { message: (e as Error).message }));
     } finally {
@@ -2227,14 +2679,14 @@ function AliasEditor({ label, aliases, save, suggest }: { label: string; aliases
         aria-label={label}
         placeholder={t('gui.aliases.placeholder')}
         disabled={busy}
-        ref={el => el?.focus()}
+        ref={focusOnMount}
         onInput={e => setText((e.target as HTMLInputElement).value)}
         onKeyDown={e => {
-          if (e.key === 'Escape') setText(null);
+          if (e.key === 'Escape') close();
         }}
       />
       <button type="submit" class="primary" disabled={busy}>{t('gui.action.save')}</button>
-      <button type="button" disabled={busy} onClick={() => setText(null)}>{t('gui.action.cancel')}</button>
+      <button type="button" disabled={busy} onClick={close}>{t('gui.action.cancel')}</button>
       <div class="muted small">{t('gui.aliases.hint')}</div>
       {error && <div class="error small">{error}</div>}
     </form>
@@ -2278,19 +2730,25 @@ function GlossaryTable() {
   const { data, error, reload } = useLoad(() => get<GlossaryItem[]>('glossary'), []);
   const [query, setQuery] = useViewState('glossary.query', '');
   const [problem, setProblem] = useViewState('glossary.problem', 'all');
+  const narrow = useMedia('(max-width: 700px)');
   if (!data) return <Loading error={error} retry={reload} />;
   const shown = data.filter(
     g =>
       matches(query, g.term, g.code, g.def, ...(g.aliases ?? [])) &&
       (problem === 'all' || g.issue === problem),
   );
+  const codeCell = (g: GlossaryItem) => (g.locations[0] ? <a class="code-link" href={codeHref(g.locations[0].path, g.locations[0].symbol)}><code>{g.code}</code></a> : <code>{g.code}</code>);
+  const whereCell = (g: GlossaryItem) => (g.issue || (g.shared && g.count > 1) ? <TermIssueTag g={g} /> : <code class="small">{g.locations[0]!.path}</code>);
   const columns: Column<GlossaryItem>[] = [
     {
       key: 'term',
       label: t('gui.glossary.term'),
+      class: 'col-term',
       cell: g => (
         <>
           <strong>{g.term}</strong>
+          {/* 좁은 화면에서는 정의가 표 오른쪽 밖으로 나가 보이지 않는다. 한 칸에 말·코드 이름·정의를 쌓는다 */}
+          {narrow && <> {codeCell(g)}<div>{codeText(g.def)}</div>{g.issue && <div>{whereCell(g)}</div>}</>}
           <div>
             <AliasEditor
               label={t('gui.glossary.aliases')}
@@ -2303,14 +2761,11 @@ function GlossaryTable() {
       ),
       sort: g => g.term,
     },
-    { key: 'code', label: t('gui.glossary.code'), cell: g => <code>{g.code}</code>, sort: g => g.code },
-    { key: 'def', label: t('gui.glossary.def'), class: 'col-title', cell: g => g.def, sort: g => g.def },
-    {
-      key: 'where',
-      label: t('gui.glossary.where'),
-      cell: g => (g.issue || (g.shared && g.count > 1) ? <TermIssueTag g={g} /> : <code class="small">{g.locations[0]!.path}</code>),
-      sort: g => (g.issue === 'missing' ? -1 : g.count),
-    },
+    ...(narrow ? [] : [
+      { key: 'code', label: t('gui.glossary.code'), cell: codeCell, sort: (g: GlossaryItem) => g.code },
+      { key: 'def', label: t('gui.glossary.def'), class: 'col-title', cell: (g: GlossaryItem) => codeText(g.def), sort: (g: GlossaryItem) => g.def },
+      { key: 'where', label: t('gui.glossary.where'), cell: whereCell, sort: (g: GlossaryItem) => (g.issue === 'missing' ? -1 : g.count) },
+    ]),
   ];
   return (
     <>
@@ -2330,7 +2785,7 @@ function GlossaryTable() {
         rowKey={g => g.code}
         rowHref={g => (g.locations[0] ? codeHref(g.locations[0].path, g.locations[0].symbol) : '#/glossary')}
         initialSort={{ key: 'term', dir: 'asc' }}
-        empty={data.length ? t('gui.decisions.noMatch') : t('gui.glossary.empty')}
+        empty={data.length ? <NoMatch text={t('gui.glossary.noMatch')} behind={data.filter(g => matches(query, g.term, g.code, g.def, ...(g.aliases ?? []))).length} clear={() => setProblem('all')} /> : t('gui.glossary.empty')}
         resetKey={[query, problem].join('\u0000')}
         pager={pagerText()}
       />
@@ -2348,7 +2803,7 @@ function Docs() {
   const columns: Column<DocRow>[] = [
     { key: 'id', label: 'ID', class: 'col-id', cell: d => <span class="doc-id">{d.id}</span>, sort: d => d.id },
     { key: 'type', label: t('gui.table.type'), cell: d => <TypeTag value={d.type} />, sort: d => TYPE_ORDER.indexOf(d.type) },
-    { key: 'title', label: t('gui.table.title'), class: 'col-title', cell: d => <a href={docHrefOf(d.id)}>{d.title}</a>, sort: d => d.title },
+    { key: 'title', label: t('gui.table.title'), class: 'col-title', cell: d => <a href={docHrefOf(d.id)}>{codeText(d.title)}</a>, sort: d => d.title },
     { key: 'status', label: t('gui.table.status'), cell: d => <StatusTag value={d.status} />, sort: d => d.status },
     { key: 'parent', label: t('gui.table.parent'), class: 'col-topics', cell: d => (d.parent ? <DocChip id={d.parent.id} href={docHrefOf(d.parent.id)} label={d.parent.title} showId={false} title={d.parent.id} /> : null), sort: d => d.parent?.title ?? null },
     { key: 'links', label: t('gui.table.links'), class: 'col-num', cell: d => <LinkCell {...d} />, sort: d => d.stale * 1000 + d.broken * 1000 + d.links },
@@ -2380,7 +2835,7 @@ function Docs() {
         rowHref={d => docHrefOf(d.id)}
         rowClass={d => inactive(d.status)}
         initialSort={{ key: 'changed', dir: 'desc' }}
-        empty={data.length ? t('gui.decisions.noMatch') : t('gui.none')}
+        empty={data.length ? <NoMatch text={t('gui.table.noMatch')} behind={data.filter(d => matches(query, d.id, d.title)).length} clear={() => [setType, setStatus].forEach(set => set('all'))} /> : t('gui.docs.empty')}
         resetKey={[query, type, status].join('\u0000')}
         pager={pagerText()}
       />
@@ -2395,20 +2850,60 @@ const RECENT_KINDS = ['all', 'page', 'doc', 'review'] as const;
 const RECENT_PAGE = 50;
 
 function RecentItem({ e }: { e: RecentEvent }) {
-  if (e.kind === 'report') return <ReportCard r={e.report} time={clock(e.at)} />;
+  if (e.kind === 'report') return <ReportCard r={e.report} time={clock(e.at)} inFeed />;
   if (e.kind !== 'page') return <ActivityItem e={e} hideTime />;
   const p = e.page;
   const time = p.uncommitted ? t('gui.recent.uncommitted', { at: clock(p.changedAt) }) : p.author ? t('gui.recent.committed', { author: p.author, at: clock(p.changedAt) }) : clock(p.changedAt);
   return (
-    <FeedCard tone={p.uncommitted ? 'warn' : 'info'} kind={t('gui.recent.pageChanged')} tag={<SeenBadge id={p.id} hash={p.bodyHash} changedAt={p.changedAt} />} time={time} doc={p} />
+    <FeedCard tone={p.uncommitted ? 'warn' : 'info'} kind={t('gui.recent.pageChanged')} tag={<SeenBadge id={p.id} hash={p.bodyHash} changedAt={p.changedAt} />} time={time} doc={p}>
+      {p.edits ? <DocEditsLine edits={p.edits} /> : p.subject && <div class="card-note clamp">{p.subject}</div>}
+    </FeedCard>
   );
 }
 
+const EDIT_SECTIONS_SHOWN = 4;
+/** 커밋 전 문서 변경 한 줄: 어느 절이 바뀌었는지와 줄 수 */
+function DocEditsLine({ edits }: { edits: NonNullable<RecentPage['edits']> }) {
+  const more = edits.sections.length - EDIT_SECTIONS_SHOWN;
+  return (
+    <div class="card-note">
+      {edits.isNew ? t('gui.recent.newPage') : edits.sections.length === 0 ? t('gui.recent.headOnly') : t('gui.recent.sections', { list: edits.sections.slice(0, EDIT_SECTIONS_SHOWN).join(' · ') })}
+      {!edits.isNew && more > 0 && <> {t('gui.recent.moreSections', { n: more })}</>}
+      {!edits.isNew && <> <span class="diff-count add">+{edits.added}</span>{edits.removed > 0 && <> <span class="diff-count del">−{edits.removed}</span></>}</>}
+    </div>
+  );
+}
+
+/** '전체'에서 하루의 AI 검토가 이보다 많으면 한 줄로 묶는다. 한 번 고칠 때 십여 건씩 쌓여 다른 소식을 덮기 때문이다. '검토'에서는 하나씩 보인다 */
+const AI_REVIEWS_SHOWN = 3;
+type AiReviews = { kind: 'aiReviews'; day: string; items: Extract<RecentEvent, { kind: 'review' }>[] };
+function foldAiReviews(events: readonly RecentEvent[]): (RecentEvent | AiReviews)[] {
+  const days = new Map<string, AiReviews['items']>();
+  for (const e of events) if (e.kind === 'review' && e.by === 'ai') days.set(e.day, [...(days.get(e.day) ?? []), e]);
+  return events.flatMap((e): (RecentEvent | AiReviews)[] => {
+    const items = e.kind === 'review' && e.by === 'ai' ? days.get(e.day)! : [];
+    return items.length <= AI_REVIEWS_SHOWN ? [e] : items[0] === e ? [{ kind: 'aiReviews', day: e.day, items }] : [];
+  });
+}
+
+function AiReviewsItem({ day, items }: AiReviews) {
+  const ids = [...new Set(items.map(e => e.doc.id))];
+  return (
+    <li>
+      <Fold viewKey={`recent.ai.${day}`} class="card ai-reviews" summary={<><Dot tone="info" /> {t('gui.recent.aiReviews', { count: items.length })} <span class="muted small">{ids.join(', ')}</span></>}>
+        <ul class="cards">{items.map((e, i) => <ActivityItem key={i} e={e} hideTime />)}</ul>
+      </Fold>
+    </li>
+  );
+}
+
+/** 서버가 최근 탭에 주는 최대 개수 (core/api.ts#getRecentFeed의 limit과 같게 둔다). 꽉 차면 전체 수가 아니라 잘린 수라는 것을 알린다 */
+const RECENT_LIMIT = 300;
 function RecentTab({ kind }: { kind: string }) {
   const { data, error, reload } = useLoad(() => get<RecentEvent[]>('recent'), []);
   const [shown, setShown] = useViewState('recent.shown', RECENT_PAGE);
   if (!data) return <Loading error={error} retry={reload} />;
-  const list = data.filter(e => kind === 'all' || e.kind === kind);
+  const list = kind === 'all' ? foldAiReviews(data) : data.filter(e => e.kind === kind);
   const visible = list.slice(0, shown);
   const days = [...new Set(visible.map(e => e.day))];
   return (
@@ -2419,7 +2914,7 @@ function RecentTab({ kind }: { kind: string }) {
           // 0개인 종류도 어떤 종류가 있는지 알 수 있게 남기되 흐리게 둔다
           return (
             <a key={k} href={k === 'all' ? '#/recent' : `#/recent/${k}`} class={`tab ${kind === k ? 'selected' : ''} ${n === 0 && kind !== k ? 'empty' : ''}`}>
-              {t(`gui.recent.kind.${k}`)} <span class="count">{n}</span>
+              {t(`gui.recent.kind.${k}`)} <span class="count">{n}{k === 'all' && n >= RECENT_LIMIT && '+'}</span>
             </a>
           );
         })}
@@ -2430,12 +2925,13 @@ function RecentTab({ kind }: { kind: string }) {
           {days.map(day => (
             <section key={day} class="tl-day">
               <h3>{day} <span class="muted small">· {ago(day)}</span></h3>
-              <ul class="cards">{visible.filter(e => e.day === day).map((e, i) => <RecentItem key={i} e={e} />)}</ul>
+              <ul class="cards">{visible.filter(e => e.day === day).map((e, i) => (e.kind === 'aiReviews' ? <AiReviewsItem key={i} {...e} /> : <RecentItem key={i} e={e} />))}</ul>
             </section>
           ))}
         </div>
       )}
       {list.length > shown && <button onClick={() => setShown(n => n + RECENT_PAGE)}>{t('gui.timeline.more', { count: list.length - shown })}</button>}
+      {kind !== 'changes' && list.length <= shown && data.length >= RECENT_LIMIT && <p class="muted small">{t('gui.recent.capped', { count: RECENT_LIMIT })}</p>}
     </>
   );
 }
@@ -2515,11 +3011,12 @@ function VerificationBlock({ v }: { v: ReportSummary['verification'] }) {
 const REQUEST_TONE: Record<string, string> = { open: 'info', done: 'ok', deferred: 'warn' };
 
 function ReportPage({ id }: { id: string }) {
-  const { data, error, reload } = useLoad(() => get<ReportView>(`reports/${enc(id)}`), [id]);
+  const { data, error, missing, reload } = useLoad(() => get<ReportView>(`reports/${enc(id)}`), [id]);
   useEffect(() => {
     if (data) markSeen(reportSeenKey(data.id), data.createdAt, '');
   }, [data?.id]);
-  if (!data) return <Loading error={error} retry={reload} />;
+  usePageTitle(data && `${data.id} ${data.title}`);
+  if (!data) return <Loading error={error} missing={missing} retry={reload} back={{ href: '#/work/reports', label: t('gui.toList.reports') }} />;
   const f = data.facts;
   const toReview = f ? f.pending.length + f.open.length + f.ai.length + f.stale.length : 0;
   return (
@@ -2527,7 +3024,7 @@ function ReportPage({ id }: { id: string }) {
       <p class="crumbs"><BackButton /> <a class="ghost-link" href="#/work/reports">{t('gui.toList.reports')}</a></p>
       <h1>{data.title}</h1>
       <p class="muted small">
-        <span class="doc-id">{data.id}</span> · {f ? t('gui.report.window', { from: new Date(f.from).toLocaleString(), to: new Date(f.to).toLocaleString() }) : new Date(data.createdAt).toLocaleString()}
+        <span class="doc-id">{data.id}</span> · {f ? t('gui.report.window', { from: new Date(f.from).toLocaleString(dateLocale()), to: new Date(f.to).toLocaleString(dateLocale()) }) : new Date(data.createdAt).toLocaleString(dateLocale())}
       </p>
 
       <Section title={t('gui.report.verification')}>
@@ -2541,8 +3038,8 @@ function ReportPage({ id }: { id: string }) {
               <ul class="plain">
                 {f.requests.map(r => (
                   <li key={r.id}>
-                    <Tag tone={REQUEST_TONE[r.status] ?? 'muted'}>{t(r.status === 'open' ? 'gui.report.requestOpen' : `gui.status.${r.status}`)}</Tag> <span class="doc-id">{r.id}</span> {r.text}
-                    {r.note && <div class="muted small">{r.note}</div>}
+                    <Tag tone={REQUEST_TONE[r.status] ?? 'muted'}>{t(r.status === 'open' ? 'gui.report.requestOpen' : `gui.status.${r.status}`)}</Tag> <span class="doc-id">{r.id}</span> {noteText(r.text)}
+                    {r.note && <div class="muted small">{noteText(r.note)}</div>}
                   </li>
                 ))}
               </ul>
@@ -2576,7 +3073,7 @@ function ReportPage({ id }: { id: string }) {
             <>
               <h3>{t('gui.report.pending')}</h3>
               {f.pending.map(d => (
-                <div key={d.id} class="card decided">
+                <div key={d.id} class="card decided chip-wrap">
                   <DocLink doc={d} />
                   <ProposalActions id={d.id} done={reload} />
                 </div>
@@ -2771,7 +3268,7 @@ function DepsView({ path, showLine }: { path: string; showLine: (line: number) =
           showLine(line);
         }}
       >
-        {line}
+        :{line}
       </a>
     ));
   const fileList = (list: FileDeps['uses'], here: boolean) =>
@@ -2782,6 +3279,7 @@ function DepsView({ path, showLine }: { path: string; showLine: (line: number) =
         {list.map(d => (
           <li key={d.path}>
             <a href={codeHref(d.path)}><code>{d.path}</code></a> <span class="dep-lines">{lineLinks(here ? path : d.path, d.lines, here)}</span>
+            {data.about[d.path] && <div class="entry-about dep-about muted small" title={data.about[d.path]!.join('\n')}>{data.about[d.path]!.join(' · ')}</div>}
           </li>
         ))}
       </ul>
@@ -2857,18 +3355,23 @@ function formatSize(bytes: number): string {
  * 경로 아래에서 주제·자료 페이지가 설명하지 않는 파일 전부를 한 표로. 디렉터리를 하나씩 열지 않고 사각지대를 본다.
  * 기본 정렬은 심볼이 많은 순: 큰 사각지대가 먼저 보인다
  */
+/** 마지막으로 받은 패키지 목록. 코드 탭에 다시 올 때 카드가 늦게 끼어들며 표를 밀어 내리지 않게 먼저 그린다 */
+let lastPackages: PackageList | undefined;
+
 /**
  * 코드 탭 디렉터리 화면의 패키지: 패키지 디렉터리면 카드(이름·진입점·쓰는·쓰이는 패키지),
  * 루트에서 패키지가 둘 이상이면 목록. 단일 패키지 저장소는 루트에 카드 하나가 보인다
  */
 function PackagePanel({ path }: { path: string }) {
-  const { data } = useLoad(() => get<PackageList>('packages'), []);
+  const { data = lastPackages } = useLoad(() => get<PackageList>('packages').then(r => (lastPackages = r)), []);
   if (!data) return null;
   const list = path === '' && data.packages.length >= 2;
   const cards = list ? [] : data.packages.filter(p => p.dir === path);
   const errors = path === '' && data.errors.length > 0;
   if (!list && !cards.length && !errors) return null;
   const nameOf = (e: { name: string; dir: string }) => e.name || e.dir || t('gui.dirGraph.root');
+  /** 이어진 패키지가 하나도 없으면(단일 패키지 저장소) 빈 두 칸 대신 정보 줄에 0으로만 적는다 */
+  const linked = (p: { uses: PackageEdge[]; usedBy: PackageEdge[] }) => p.uses.length + p.usedBy.length > 0;
   const edges = (title: string, list: PackageEdge[]) => (
     <div>
       <h4>{title} <span class="count">{list.length}</span></h4>
@@ -2894,13 +3397,16 @@ function PackagePanel({ path }: { path: string }) {
           {p.description && <p>{p.description}</p>}
           <p class="small">
             {t('gui.packages.manifest')} <a href={codeHref(p.manifest)}><code>{p.manifest}</code></a>
-            {' · '}{t('gui.packages.entry')} {p.entry ? <a href={codeHref(p.entry)}><code>{p.entry}</code></a> : <span class="muted">-</span>}
+            {p.entry && <>{' · '}{t('gui.packages.entry')} <a href={codeHref(p.entry)}><code>{p.entry}</code></a></>}
             {' · '}{t('gui.code.files', { count: p.files })}
+            {!linked(p) && <>{' · '}{t('gui.packages.uses')} 0{' · '}{t('gui.packages.usedBy')} 0</>}
           </p>
-          <div class="columns">
-            {edges(t('gui.packages.uses'), p.uses)}
-            {edges(t('gui.packages.usedBy'), p.usedBy)}
-          </div>
+          {linked(p) && (
+            <div class="columns">
+              {edges(t('gui.packages.uses'), p.uses)}
+              {edges(t('gui.packages.usedBy'), p.usedBy)}
+            </div>
+          )}
         </section>
       ))}
       {list && (
@@ -2974,7 +3480,7 @@ function FolderDocs({ path, docs }: { path: string; docs: Extract<CodeView, { ki
             {links.map(l => (l.target === path && l.state === 'ok' ? null : (
               <div key={l.target} class="muted small link-target">
                 {l.state !== 'ok' && <><Badge kind="link" value={l.state} /> </>}
-                {l.target !== path && <>{t('gui.code.via')} <code>{l.target}</code></>}
+                {l.target !== path && <>{t('gui.code.via')} <TargetName target={l.target} /></>}
               </div>
             )))}
           </li>
@@ -3064,7 +3570,7 @@ function CodeGapList({ path }: { path: string }) {
   ];
   return (
     <>
-      <p class="muted small">{data.gaps.length ? t('gui.code.gapsSummary', { n: data.gaps.length, total: data.total }) : t('gui.code.gapsNone')}</p>
+      <p class="muted small">{data.gaps.length ? <>{t('gui.code.gapsSummary', { n: data.gaps.length, total: data.total })} {t('gui.code.gapsHint', { path: data.path || t('gui.code.root') })}</> : t('gui.code.gapsNone')}</p>
       {data.gaps.length > 0 && (
         <DataTable
           viewKey="code.gaps"
@@ -3117,8 +3623,14 @@ function useEntryStats(view: CodeView | undefined): Map<string, CodeEntryStats> 
   return stats.dir === dirPath ? stats.map : NO_STATS;
 }
 
+/** 심볼이 이보다 많은 파일에만 거르는 칸을 둔다. 적으면 훑는 것이 더 빠르다 */
+const SYM_FILTER_MIN = 15;
+/** 블록 보기에서 처음에 보이는 심볼 수. 함수 200개짜리 파일은 의존 관계·소스·이력이 화면 스무 장 아래로 밀린다. 조금 넘으면(SYM_BLOCKS_SLACK) 그냥 다 보인다 */
+const SYM_BLOCKS_SHOWN = 40;
+const SYM_BLOCKS_SLACK = 10;
+
 function CodePage({ path, symbol = null }: { path: string; symbol?: string | null }) {
-  const { data, error, reload } = useLoad(() => get<CodeView>(`code?path=${enc(path)}&shallow=1`), [path]);
+  const { data, error, missing, reload } = useLoad(() => get<CodeView>(`code?path=${enc(path)}&shallow=1`), [path]);
   const entryStats = useEntryStats(data);
   const [srcOpen, setSrcOpen] = useViewState('code.source', false);
   const [focus, setFocus] = useState<SourceFocus | null>(null);
@@ -3136,6 +3648,9 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
   const narrow = useMedia('(max-width: 700px)');
   const view = narrow ? 'blocks' : symView;
   const [picked, setPicked] = useViewState<string | null>('code.picked', null);
+  const [symQuery, setSymQuery] = useViewState('code.symQuery', '');
+  const [allRules, setAllRules] = useViewState('code.allRules', false);
+  const [allSyms, setAllSyms] = useViewState('code.allSyms', false);
   const [graphOf, setGraphOf] = useViewState<string | null>('code.graph', null);
   const [sigOpen, setSigOpen] = useState<ReadonlySet<string>>(new Set());
   const glossary = useContext(GlossaryContext);
@@ -3157,12 +3672,16 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
   // 디렉터리 행의 '커밋 전' 태그에 그 아래 바뀐 파일 수를 붙인다
   const dirWorking = useLoad(() => (data?.kind === 'dir' ? get<WorkingChanges>('changes') : Promise.resolve(null)), [data?.kind === 'dir' ? data.path : null]).data;
   const workingUnder = (dir: string) => dirWorking?.files.filter(f => f.path.startsWith(`${dir}/`)).length ?? 0;
-  const recent = useLoad(() => (data?.kind === 'dir' ? get<{ available: boolean; entries: LastCodeChanges['docs'] }>(`code-recent?path=${enc(data.path)}`) : Promise.resolve(null)), [data?.kind === 'dir' ? data.path : null]).data;
+  const recentLoad = useLoad(() => (data?.kind === 'dir' ? get<{ available: boolean; entries: LastCodeChanges['docs'] }>(`code-recent?path=${enc(data.path)}`) : Promise.resolve(null)), [data?.kind === 'dir' ? data.path : null]);
+  // 받지 못하면 git이 없는 것과 같이 다룬다 (기다리는 칸이 끝없이 남지 않게)
+  const recent = recentLoad.error ? { available: false, entries: {} as LastCodeChanges['docs'] } : recentLoad.data;
   // 심볼 주소(경로#심볼)로 들어오면 소스를 펼쳐 그 범위를 강조하고 그 줄로 간다.
   // 뒤로·앞으로 돌아온 항목은 보던 자리(dwScroll)로 가므로 강조만 하고 끌어가지 않는다 (seq 0)
   const entered = useRef<string | null>(null);
   useEffect(() => {
     const key = symbol && `${path}#${symbol}`;
+    // 심볼 없는 주소로 돌아왔으면 잊는다. 그러지 않으면 같은 링크를 다시 눌러도 그 자리로 가지 않는다
+    if (!key) entered.current = null;
     if (!key || data?.kind !== 'file' || entered.current === key) return;
     entered.current = key;
     // '@줄'은 "쓰인 곳"에서 다른 파일의 그 줄로 온 것이다 (심볼 이름에는 @가 없다)
@@ -3174,16 +3693,21 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
     }
     const s = data.symbols.find(x => x.qualifiedName === symbol);
     if (!s) return;
+    // 목록과 상세 보기의 상세 칸도 따라간다. 뒤로 온 항목은 그때 고른 것을 그대로 쓴다
+    if (!scrollSaved) setPicked(`${s.qualifiedName}:${s.startLine}`);
     setSrcOpen(true);
-    setFocus({ start: s.startLine, end: s.endLine, seq: scrollSaved ? 0 : Date.now() });
+    setFocus({ symbol: s.qualifiedName, start: s.startLine, end: s.endLine, seq: scrollSaved ? 0 : Date.now() });
   }, [data, path, symbol]);
-  const showLines = (start: number, end: number) => {
+  const showLines = (start: number, end: number, name?: string) => {
     setSrcOpen(true);
-    setFocus({ start, end, seq: Date.now() });
+    setFocus({ ...(name && { symbol: name }), start, end, seq: Date.now() });
   };
-  if (!data) return <Loading error={error} retry={reload} />;
+  useFollowSymbol(data, focus, setFocus);
+  if (!data) return <Loading error={error} missing={missing} retry={reload} back={{ href: '#/code', label: t('gui.code.root') }}><MovedTo target={path} /></Loading>;
   const parts = data.path ? data.path.split('/') : [];
   const crumbs = (
+    <>
+    {missing && <GoneNotice><MovedTo target={path} /></GoneNotice>}
     <p class="crumbs">
       <BackButton />{' '}
       <a href="#/code">{t('gui.code.root')}</a>
@@ -3191,6 +3715,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
         <span key={k}> / {k === parts.length - 1 ? <strong>{name}</strong> : <a href={codeHref(parts.slice(0, k + 1).join('/'))}>{name}</a>}</span>
       ))}
     </p>
+    </>
   );
   if (data.kind === 'untracked') {
     return (
@@ -3251,13 +3776,16 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
         <div class="db-wrap">
         <table class="db-table code-table">
           <thead>
-            <tr><th>{t('gui.code.name')}</th><th>{t('gui.code.fileCount')}</th><th>{t('gui.code.coverage')}</th><th>{t('gui.code.linkedDocs')}</th><th>{t('gui.code.review')}</th>{recent?.available && <th>{t('gui.code.recent')}</th>}</tr>
+            <tr><th>{t('gui.code.name')}</th><th>{t('gui.code.fileCount')}</th><th>{t('gui.code.coverage')}</th><th>{t('gui.code.linkedDocs')}</th><th>{t('gui.code.review')}</th>{recent?.available !== false && <th>{t('gui.code.recent')}</th>}</tr>
           </thead>
           <tbody>
             {(byRecent && recent ? [...shownEntries].sort((a, b) => recentKey(recent.entries[b.path]).localeCompare(recentKey(recent.entries[a.path]))) : shownEntries).map(e => (
               // 결정·문서 표처럼 행 어디를 눌러도 그 디렉터리·파일로 간다
               <tr key={e.path} onClick={ev => { if (!(ev.target as HTMLElement).closest('a, button')) location.hash = codeHref(e.path); }}>
-                <td class={`entry entry-${e.kind}`}><a href={codeHref(e.path)}>{e.kind === 'dir' ? <>{e.name}<span class="muted">/</span></> : e.name}</a></td>
+                <td class={`entry entry-${e.kind}`}><a href={codeHref(e.path)}>{e.kind === 'dir' ? <>{e.name}<span class="muted">/</span></> : e.name}</a>
+                  {/* 모르는 코드는 파일 이름만으로 무엇인지 알 수 없다. 이것을 설명하는 주제의 제목을 붙인다 */}
+                  {e.about.length > 0 && <span class="entry-about muted small" title={e.about.map(a => `${a.id} ${a.title}`).join('\n')}>{e.about.map(a => a.title).join(' · ')}</span>}
+                </td>
                 <td class="muted small">{e.untracked ? <span title={t('gui.code.untrackedTitle')}><Tag tone="info">{t('gui.code.untrackedTag')}</Tag></span> : e.kind === 'dir' ? t('gui.code.files', { count: e.files }) : ''}</td>
                 <td class="coverage-cell" title={e.pending ? t('gui.code.statsLoading') : e.describable > 0 ? t('gui.code.described', { n: e.described, total: e.describable }) : t('gui.code.notDescribable')}>
                   {/* 파일 한 개는 설명됨·안 됨뿐이라 막대 대신 점으로 보인다. 설명 대상(글자 파일, describe.exclude 밖)이 없으면 - */}
@@ -3270,8 +3798,10 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                     </>
                   ) : e.described > 0 ? <Dot tone="ok" /> : <span class="muted">-</span>}
                 </td>
-                <td class="small">{e.pending ? <span class="muted" title={t('gui.code.statsLoading')}>…</span> : e.docs > 0 ? t('gui.code.docs', { count: e.docs }) : <span class="muted">-</span>}</td>
+                <td class="small col-docs">{e.pending ? <span class="muted" title={t('gui.code.statsLoading')}>…</span> : e.docs > 0 ? t('gui.code.docs', { count: e.docs }) : <span class="muted">-</span>}</td>
                 <td class="small">{e.stale > 0 && <span class="badge link-stale">{t('gui.code.stale', { count: e.stale })}</span>}</td>
+                {/* 최근 변경은 표보다 늦게 온다. 칸을 먼저 두어 다른 칸이 밀리지 않게 하고, git이 없다고 오면 뺀다 */}
+                {!recent && <td class="small col-date"><span class="muted">…</span></td>}
                 {recent?.available && <td class="small col-date"><CodeChangedCell change={recent.entries[e.path]} count={e.kind === 'dir' ? workingUnder(e.path) : undefined} /></td>}
               </tr>
             ))}
@@ -3293,8 +3823,20 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
   const rules = data.docs.filter(d => d.type !== 'topic' && d.type !== 'reference');
   // 심볼 표의 두 보기(블록, 목록과 상세)가 같이 쓰는 조각
   type Sym = (typeof data.symbols)[number];
-  const tree = symbolTree(data.symbols);
-  const pickedSym = data.symbols.find(s => s.qualifiedName === picked) ?? data.symbols.find(s => s.qualifiedName === symbol) ?? tree[0]?.s ?? null;
+  const symWords = symQuery.trim().toLowerCase();
+  // 주소로 짚어 온 심볼은 거른 말에 안 맞아도 남긴다. 링크를 눌렀는데 그 자리가 없으면 안 된다
+  const shownSymbols = !symWords ? data.symbols : data.symbols.filter(s => {
+    const term = glossary.terms.get(s.qualifiedName) ?? glossary.terms.get(s.name);
+    return s.qualifiedName === symbol || [s.qualifiedName, term?.term ?? '', ...(term?.aliases ?? [])].some(x => x.toLowerCase().includes(symWords));
+  });
+  const tree = symbolTree(shownSymbols);
+  // 주소로 짚어 온 심볼은 접힌 뒤쪽에 있어도 그 자리까지 보인다
+  const blocksShown = allSyms || tree.length <= SYM_BLOCKS_SHOWN + SYM_BLOCKS_SLACK ? tree.length : Math.max(SYM_BLOCKS_SHOWN, tree.findIndex(x => x.s.qualifiedName === symbol) + 1);
+  // 이름이 같은 심볼(오버로드, cfg로 갈린 정의)이 섞이지 않게 시작 줄까지 붙여 기억한다. 코드가 바뀌어 줄이 밀렸으면 이름으로 찾는다
+  const symKey = (s: Sym) => `${s.qualifiedName}:${s.startLine}`;
+  const symAt = (key: string | null) => (key === null ? undefined : data.symbols.find(s => symKey(s) === key) ?? data.symbols.find(s => s.qualifiedName === key.replace(/:\d+$/, '')));
+  const opened = { usages: symAt(usagesOf), calls: symAt(callsOf), graph: symAt(graphOf), history: symAt(symHistoryOf) };
+  const pickedSym = symAt(picked) ?? data.symbols.find(s => s.qualifiedName === symbol) ?? tree[0]?.s ?? null;
   const symHead = (s: Sym, label: string) => (
     <div class="sym-head">
       <span class="sym-kind">{s.kind}</span>
@@ -3302,7 +3844,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
       <code title={s.qualifiedName}>{label}</code>
       {s.exported && <span class="muted small">export</span>}
       {workingTag(s.qualifiedName)}{crowdedTag(s.qualifiedName)}
-      {docsOfSymbol.get(s.qualifiedName)?.map(d => <IdChip key={d.id} id={d.id} />)}
+      {docsOfSymbol.get(s.qualifiedName)?.map(d => <IdChip key={d.id} id={d.id} title={d.title} />)}
     </div>
   );
   const symBody = (s: Sym, clamp: boolean) => (
@@ -3319,7 +3861,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
           )}
         </div>
       )}
-      {s.doc && <div class={`sym-doc small muted${clamp ? '' : ' full'}`} title={clamp ? s.doc : undefined}>{s.doc}</div>}
+      {s.doc && <div class={`sym-doc small muted${clamp ? '' : ' full'}`} title={clamp ? s.doc : undefined}>{codeText(s.doc)}</div>}
     </>
   );
   // 블록 보기의 시그니처는 한 줄로 줄이고 누르면 펼친다. 상세 칸은 늘 전문
@@ -3327,11 +3869,11 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
     const sig = usefulSignature(s);
     if (!sig) return null;
     if (full) return <code class="sym-sig open">{sig}</code>;
-    const open = sigOpen.has(s.qualifiedName);
+    const open = sigOpen.has(symKey(s));
     const toggle = () => setSigOpen(prev => {
       const next = new Set(prev);
-      if (open) next.delete(s.qualifiedName);
-      else next.add(s.qualifiedName);
+      if (open) next.delete(symKey(s));
+      else next.add(symKey(s));
       return next;
     });
     return (
@@ -3341,37 +3883,37 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
     );
   };
   const symLines = (s: Sym) => (
-    <button class="line-jump small muted" title={t('gui.code.gotoSource')} onClick={() => showLines(s.startLine, s.endLine)}>
-      {t('gui.code.lines', { start: s.startLine, end: s.endLine })}
+    <button class="line-jump small muted" title={t('gui.code.gotoSource')} onClick={() => showLines(s.startLine, s.endLine, s.qualifiedName)}>
+      {linesText(s.startLine, s.endLine)}
     </button>
   );
   const symToggle = (s: Sym, on: boolean, set: (f: (u: string | null) => string | null) => void, label: string) => (
-    <button class={`usage-toggle${on ? ' on' : ''}`} aria-expanded={on} onClick={() => set(u => (u === s.qualifiedName ? null : s.qualifiedName))}>{label}</button>
+    <button class={`usage-toggle${on ? ' on' : ''}`} aria-expanded={on} onClick={() => set(() => (on ? null : symKey(s)))}>{label}</button>
   );
   const symMainActions = (s: Sym) => (
     <>
-      {symToggle(s, usagesOf === s.qualifiedName, setUsagesOf, t('gui.code.usages'))}
-      {symToggle(s, callsOf === s.qualifiedName, setCallsOf, t('gui.code.calls'))}
-      {symToggle(s, graphOf === s.qualifiedName, setGraphOf, t('gui.calls.open'))}
+      {symToggle(s, opened.usages === s, setUsagesOf, t('gui.code.usages'))}
+      {symToggle(s, opened.calls === s, setCallsOf, t('gui.code.calls'))}
+      {symToggle(s, opened.graph === s, setGraphOf, t('gui.calls.open'))}
     </>
   );
   const symMoreActions = (s: Sym) => (
     <>
-      {symToggle(s, symHistoryOf === s.qualifiedName, setSymHistoryOf, t('gui.code.symHistory'))}
+      {symToggle(s, opened.history === s, setSymHistoryOf, t('gui.code.symHistory'))}
       <ExplainRequest path={`${data.path}#${s.qualifiedName}`} compact />
     </>
   );
   const symPanels = (s: Sym) => (
     <>
-      {symHistoryOf === s.qualifiedName && <div class="sym-panel"><SymbolHistoryView path={data.path} symbol={s.qualifiedName} /></div>}
-      {usagesOf === s.qualifiedName && <div class="sym-panel"><UsageList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} /></div>}
-      {callsOf === s.qualifiedName && <div class="sym-panel"><CallList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} /></div>}
-      {graphOf === s.qualifiedName && <div class="sym-panel"><CallGraphInline path={data.path} symbol={s.qualifiedName} /></div>}
+      {opened.history === s && <div class="sym-panel"><SymbolHistoryView path={data.path} symbol={s.qualifiedName} /></div>}
+      {opened.usages === s && <div class="sym-panel"><UsageList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} /></div>}
+      {opened.calls === s && <div class="sym-panel"><CallList path={data.path} symbol={s.qualifiedName} showLine={line => showLines(line, line)} /></div>}
+      {opened.graph === s && <div class="sym-panel"><CallGraphInline path={data.path} symbol={s.qualifiedName} /></div>}
     </>
   );
   const sourceMarks: SourceMark[] = data.symbols.flatMap(s => {
     const docs = docsOfSymbol.get(s.qualifiedName);
-    return docs ? [{ start: s.startLine, end: s.endLine, ids: docs.map(d => d.id) }] : [];
+    return docs ? [{ start: s.startLine, end: s.endLine, ids: docs.map(d => `${d.id} ${d.title}`) }] : [];
   });
   // 한 문서가 이 파일의 여러 곳(파일·심볼)에 이어져 있어도 한 장으로 묶는다.
   // 정상 연결은 태그를 달지 않고(대부분이라 잡음), 문제 있는 연결만 그 줄에 단다. 파일 전체를 가리키는 연결은 대상 경로를 다시 적지 않는다.
@@ -3381,7 +3923,9 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
     return [...groups.values()];
   };
   const topicGroups = byDoc(topics);
-  const ruleGroups = byDoc(rules);
+  // 결정이 수십 개 걸린 파일에서는 심볼까지 한참 내려가야 하므로 앞의 몇 개만 펼친다. 검토가 필요한 것은 접히지 않게 앞에 둔다
+  const ruleGroups = byDoc(rules).sort((a, b) => Number(a.every(l => l.state === 'ok')) - Number(b.every(l => l.state === 'ok')));
+  const hiddenRules = allRules ? 0 : Math.max(0, ruleGroups.length - DOC_LIST_SHOWN);
   const linkList = (groups: (typeof data.docs)[], showType: boolean) =>
     groups.length ? (
       <ul class="plain link-list">
@@ -3395,12 +3939,18 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                 {showType && d.type !== 'decision' && <><Badge kind="type" value={d.type} /> </>}
                 <DocLink doc={d} />
               </div>
-              {links.filter(l => l.target !== data.path).map(l => (
-                <div key={l.target} class="muted small link-target">
-                  {l.state !== 'ok' && <><Badge kind="link" value={l.state} /> </>}
-                  {t('gui.code.via')} <code>{l.target}</code>
+              {links.some(l => l.target !== data.path) && (
+                <div class="muted small link-target">
+                  {t('gui.code.via')}{' '}
+                  {/* 이 파일의 심볼은 이름만 적는다. 경로는 지금 보는 파일이라 되풀이할 뿐이다 */}
+                  {links.filter(l => l.target !== data.path).map(l => (
+                    <span key={l.target} class="link-part">
+                      {l.state !== 'ok' && <><Badge kind="link" value={l.state} /> </>}
+                      {l.target.startsWith(`${data.path}#`) ? <a class="code-name" href={codeHref(data.path, l.target.slice(data.path.length + 1))}><code>{l.target.slice(data.path.length + 1)}</code></a> : <TargetName target={l.target} />}
+                    </span>
+                  ))}
                 </div>
-              ))}
+              )}
             </li>
           );
         })}
@@ -3424,10 +3974,19 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
         {data.symbols.length > 0 && <> <ExplainRequest path={data.path} /></>}{' '}
         <WatchToggle key={data.path} path={data.path} watched={data.watched} />
       </p>
+      {symbol && !symbol.startsWith('@') && !data.symbols.some(s => s.qualifiedName === symbol) && (
+        <div class="notice">
+          <p>{t('gui.code.noSuchSymbol', { name: symbol })}</p>
+          <MovedTo target={`${data.path}#${symbol}`} />
+        </div>
+      )}
       <WorkingFileNote path={data.path} />
       <div class="columns">
         <Section title={t('gui.code.topicsHere')} count={topicGroups.length}>{linkList(topicGroups, false)}</Section>
-        <Section title={t('gui.code.rulesHere')} count={ruleGroups.length}>{linkList(ruleGroups, rules.some(d => d.type !== 'decision'))}</Section>
+        <Section title={t('gui.code.rulesHere')} count={ruleGroups.length}>
+          {linkList(hiddenRules ? ruleGroups.slice(0, DOC_LIST_SHOWN) : ruleGroups, rules.some(d => d.type !== 'decision'))}
+          {hiddenRules > 0 && <button onClick={() => setAllRules(true)}>{t('gui.timeline.more', { count: hiddenRules })}</button>}
+        </Section>
       </div>
       <Section title={t('gui.code.symbols')} count={data.symbols.length}>
         {data.symbols.length === 0 ? (
@@ -3443,9 +4002,13 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
           {workingSyms && workingSyms.removed.length > 0 && (
             <p class="small sym-removed">{t('gui.code.symWorkingRemoved')} {workingSyms.removed.map(r => <Fragment key={r.name}><Tag tone="danger">{r.name}</Tag> </Fragment>)}</p>
           )}
-          {view === 'blocks' ? (
+          {data.symbols.length > SYM_FILTER_MIN && (
+            <TableToolbar query={symQuery} setQuery={setSymQuery} shown={shownSymbols.length} total={data.symbols.length} placeholder={t('gui.code.symFilter')}>{null}</TableToolbar>
+          )}
+          {tree.length === 0 ? <p class="muted">{t('gui.code.symFilterNone')}</p> : view === 'blocks' ? (
+            <>
             <div class="sym-blocks">
-              {tree.map(({ s, depth, label }) => (
+              {tree.slice(0, blocksShown).map(({ s, depth, label }) => (
                 <div key={`${s.qualifiedName}:${s.startLine}`} data-sym={s.qualifiedName} class={`sym-block${depth ? ' nested' : ''}${s.qualifiedName === symbol ? ' focused' : ''}`} style={depth ? { '--depth': depth } : undefined}>
                   <div class="sym-main">
                     {symHead(s, label)}
@@ -3466,6 +4029,8 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                 </div>
               ))}
             </div>
+            {tree.length > blocksShown && <p><button onClick={() => setAllSyms(true)}>{t('gui.timeline.more', { count: tree.length - blocksShown })}</button></p>}
+            </>
           ) : (
             <div class="sym-split">
               <ul class="sym-list">
@@ -3480,7 +4045,7 @@ function CodePage({ path, symbol = null }: { path: string; symbol?: string | nul
                         aria-current={s === pickedSym ? 'true' : undefined}
                         title={s.qualifiedName}
                         data-sym={s.qualifiedName}
-                        onClick={() => setPicked(s.qualifiedName)}
+                        onClick={() => setPicked(symKey(s))}
                       >
                         <span class="sym-kind">{s.kind}</span>
                         {term ? <span class="sym-item-term">{term.term}</span> : <code>{label}</code>}
@@ -3566,7 +4131,7 @@ function CodeActivityView({ id }: { id: string }) {
             const files = wide.has(c.hash) ? c.files : c.files.slice(0, ACTIVITY_FILES_SHOWN);
             return (
               <li key={c.hash}>
-                <div><code class="muted">{c.hash.slice(0, 7)}</code> <span class="history-subject">{c.subject}</span> <span class="muted small">{c.author} · <Ago value={c.date} /></span></div>
+                <div><code class="muted">{c.hash.slice(0, 7)}</code> <span class="history-subject">{noteText(c.subject)}</span> <span class="muted small">{c.author} · <Ago value={c.date} /></span></div>
                 <div class="activity-files">
                   {files.map(f => {
                     const key = `${c.hash}|${f.path}`;
@@ -3589,7 +4154,34 @@ function CodeActivityView({ id }: { id: string }) {
   );
 }
 
-/** 한 심볼을 추가·수정·삭제한 커밋. 누르면 그 커밋의 diff(바뀐 심볼 요약 포함)를 편다 */
+/** 심볼 이력의 커밋 하나: 그 심볼 안에서 바뀐 줄만 먼저 보이고, 누르면 그 커밋이 파일에서 바꾼 것 전부를 보인다 */
+function SymbolPatchView({ path, symbol, commit, at, subject }: { path: string; symbol: string; commit: string | null; at: string; subject: string | null }) {
+  const [whole, setWhole] = useState(false);
+  const { data, error, reload } = useLoad(
+    () => get<{ before: string | null; after: string | null }>(`symbol-patch?path=${enc(path)}&symbol=${enc(symbol)}&at=${enc(at)}${commit ? `&commit=${commit}` : ''}`),
+    [path, symbol, commit, at],
+  );
+  if (!data) return <Loading error={error} retry={reload} />;
+  const found = data.before !== data.after;
+  const named = commit && subject ? mentionLinks(subject) : null;
+  if (!found) return <PatchView path={path} commit={commit} at={at} subject={subject} />;
+  return (
+    <>
+      <p class="small muted">
+        {!whole && <>{t('gui.reviewDiff.onlySymbol', { name: symbol })} </>}
+        <button class="usage-toggle inline" aria-pressed={whole} onClick={() => setWhole(v => !v)}>{whole ? t('gui.reviewDiff.showSymbol', { name: symbol }) : t('gui.reviewDiff.showFile')}</button>
+      </p>
+      {whole ? <PatchView path={path} commit={commit} at={at} subject={subject} /> : (
+        <>
+          {named && <p class="small">{t('gui.code.historyMentions')} {named}</p>}
+          <DiffView before={data.before ?? ''} after={data.after ?? ''} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** 한 심볼을 추가·수정·삭제한 커밋. 누르면 그 커밋이 이 심볼에서 바꾼 줄을 편다 */
 function SymbolHistoryView({ path, symbol }: { path: string; symbol: string }) {
   const { data, error, reload } = useLoad(() => get<{ available: boolean; commits: (FileHistory['commits'][number] & { change: string })[]; more: boolean }>(`symbol-history?path=${enc(path)}&symbol=${enc(symbol)}`), [path, symbol]);
   const [open, setOpen] = useState<string | null>(null);
@@ -3606,7 +4198,7 @@ function SymbolHistoryView({ path, symbol }: { path: string; symbol: string }) {
               <Tag tone={c.change === 'added' ? 'ok' : c.change === 'removed' ? 'danger' : 'info'}>{t(`gui.symChanges.${c.change}`, { count: '' }).trim()}</Tag>{' '}
               {c.hash ? <><code class="muted">{c.hash.slice(0, 7)}</code> <span class="history-subject">{c.subject}</span> <span class="muted small">{c.author} · {c.date && <Ago value={c.date} />}</span></> : <Tag tone="warn">{t('gui.code.historyWorking')}</Tag>}
             </button>
-            {open === key && <PatchView path={path} commit={c.hash} at={c.path} />}
+            {open === key && <SymbolPatchView path={path} symbol={symbol} commit={c.hash} at={c.path} subject={c.subject} />}
           </li>
         );
       })}
@@ -3641,7 +4233,7 @@ function HistoryView({ path, since }: { path: string; since?: string }) {
                 <Tag tone="warn">{t('gui.code.historyWorking')}</Tag>
               )}
             </button>
-            {open === key && <PatchView path={path} commit={c.hash} at={c.path} />}
+            {open === key && <PatchView path={path} commit={c.hash} at={c.path} subject={c.subject} />}
           </li>
         );
       })}
@@ -3650,14 +4242,16 @@ function HistoryView({ path, since }: { path: string; since?: string }) {
   );
 }
 
-function PatchView({ path, commit, at }: { path: string; commit: string | null; at: string }) {
+function PatchView({ path, commit, at, subject }: { path: string; commit: string | null; at: string; subject?: string | null }) {
   const { data, error, reload } = useLoad(
     () => get<FilePatch>(`history-patch?path=${enc(path)}&at=${enc(at)}${commit ? `&commit=${commit}` : ''}`),
     [path, commit, at],
   );
   if (!data) return <Loading error={error} retry={reload} />;
+  const named = commit && subject ? mentionLinks(subject) : null;
   return (
     <>
+      {named && <p class="small">{t('gui.code.historyMentions')} {named}</p>}
       <SymbolChangesView query={`path=${enc(path)}&at=${enc(at)}${commit ? `&commit=${commit}` : ''}`} path={path} current={commit === null} />
       <PatchText data={data} />
     </>
@@ -3666,29 +4260,30 @@ function PatchView({ path, commit, at }: { path: string; commit: string | null; 
 
 /** 통합 diff 본문을 줄 색으로 그린다 (변경 이력·커밋 전 변경이 같이 쓴다) */
 function PatchText({ data }: { data: FilePatch }) {
+  const lines = useMemo(
+    () => (data.patch ?? '').split('\n').map(l => (l[0] === '+' || l[0] === '-' || l[0] === ' ' ? { op: l[0], text: l.slice(1) } as DiffLine : l)),
+    [data.patch],
+  );
   if (!data.patch) return <p class="muted small">{t('gui.code.historyNoChange')}</p>;
   return (
     <>
-      <pre class="diff">
-        {data.patch.split('\n').map((l, k) => (
-          <div key={k} class={`diff-line ${l.startsWith('@@') ? 'diff-fold' : l[0] === '+' ? 'diff-add' : l[0] === '-' ? 'diff-del' : 'diff-same'}`}>{l}</div>
-        ))}
-      </pre>
+      <DiffLines lines={lines} />
       {data.truncated && <p class="muted small">{t('gui.code.historyTruncated')}</p>}
     </>
   );
 }
 
 /** 누르면 무엇을 할지 한 줄로 보여 주고, 확인을 한 번 더 받는다 (여러 개를 한 번에 바꾸는 동작용) */
-function ConfirmAction({ label, message, run, done, kind = '' }: { label: string; message: string; run: () => Promise<unknown>; done: () => void; kind?: string }) {
-  const [open, setOpen] = useState(false);
-  if (!open) return <button class={kind} onClick={() => setOpen(true)}>{label}</button>;
+function ConfirmAction({ label, message, run, done, kind = '', said }: { label: string; message: string; run: () => Promise<unknown>; done: () => void; kind?: string; said?: Said }) {
+  // null은 아직 연 적 없음 (TextAction과 같다)
+  const [open, setOpen] = useState<boolean | null>(null);
+  if (!open) return <button class={kind} ref={open === false ? focusOnMount : undefined} onClick={() => setOpen(true)}>{label}</button>;
   return (
     <div class="text-action">
       <p class="small">{message}</p>
       <div class="buttons">
-        <ActionButton label={t('gui.action.confirm')} kind={kind} run={run} done={done} />
-        <button onClick={() => setOpen(false)}>{t('gui.action.cancel')}</button>
+        <ActionButton label={label} kind={kind} run={run} done={done} said={said} />
+        <button ref={focusOnMount} onClick={() => setOpen(false)}>{t('gui.action.cancel')}</button>
       </div>
     </div>
   );
@@ -3711,7 +4306,7 @@ async function eachProposal(ids: string[], act: (id: string) => Promise<unknown>
 }
 
 /** 제안함 위 묶음 처리 줄. 고르지 않으면 버튼을 숨긴다 */
-function BatchBar({ ids, selected, setSelected, done }: { ids: string[]; selected: Set<string>; setSelected: (s: Set<string>) => void; done: () => void }) {
+function BatchBar({ ids, revisions, selected, setSelected, done }: { ids: string[]; revisions: ReadonlyMap<string, string | undefined>; selected: Set<string>; setSelected: (s: Set<string>) => void; done: () => void }) {
   const chosen = ids.filter(id => selected.has(id));
   const finish = () => {
     setSelected(new Set());
@@ -3725,7 +4320,7 @@ function BatchBar({ ids, selected, setSelected, done }: { ids: string[]; selecte
       </label>
       {chosen.length > 0 && (
         <div class="buttons">
-          <ConfirmAction label={t('gui.batch.accept', { n: chosen.length })} kind="primary" message={t('gui.batch.acceptAsk', { ids: chosen.join(', ') })} run={() => eachProposal(chosen, id => post(`docs/${enc(id)}/accept`))} done={finish} />
+          <ConfirmAction label={t('gui.batch.accept', { n: chosen.length })} kind="primary" message={t('gui.batch.acceptAsk', { ids: chosen.join(', ') })} run={() => eachProposal(chosen, id => post(`docs/${enc(id)}/accept`, revisions.get(id) ? { revision: revisions.get(id) } : {}))} done={finish} />
           <TextAction label={t('gui.batch.reject', { n: chosen.length })} prompt={t('gui.batch.rejectReason', { ids: chosen.join(', ') })} required run={reason => eachProposal(chosen, id => post(`docs/${enc(id)}/reject`, { reason }))} done={finish} />
         </div>
       )}
@@ -3755,7 +4350,7 @@ function Proposals({ loaded }: { loaded?: () => void }) {
   };
   return (
     <>
-      {data.length > 1 && <BatchBar ids={data.map(d => d.id)} selected={selected} setSelected={setSelected} done={reload} />}
+      {data.length > 1 && <BatchBar ids={data.map(d => d.id)} revisions={new Map(data.map(d => [d.id, d.revision]))} selected={selected} setSelected={setSelected} done={reload} />}
       {data.map(d => (
         <article key={d.id} class={`card${selected.has(d.id) ? ' picked' : ''}`}>
           <div>
@@ -3764,30 +4359,32 @@ function Proposals({ loaded }: { loaded?: () => void }) {
             {d.origin === 'bootstrap' && <> <Tag tone="info" title={t('gui.proposal.bootstrapHint')}>{t('gui.proposal.bootstrap')}</Tag></>}
           </div>
           <h2>{d.title}</h2>
+          {docMeta(d) && <p class="muted small">{docMeta(d)}</p>}
+          <ChangedWhileReading doc={d} />
           <Supersession doc={d} />
-          <Markdown source={d.body.replace(/^#\s+.*(\r?\n)+/, '')} links={{ refs: new Map(d.wiki.refs.map(r => [r.target, r.doc])), docPath: d.path }} />
+          <Markdown source={d.body.replace(/^#\s+.*(\r?\n)+/, '')} links={{ refs: new Map(d.wiki.refs.map(r => [r.target, r.doc])), mentions: new Map(d.wiki.mentions.map(m => [m.id, m.title])), codeNames: new Map(Object.entries(d.codeNames)), docPath: d.path }} />
           {/* 연결을 상태와 함께 보여준다. 대상이 없는 경로는 승인 전에 눈에 띄어야 한다. */}
           <p class="small">
             <strong>{t('gui.doc.links')}</strong>{' '}
             {d.links.length === 0
               ? <span class="muted">{t('gui.doc.noLinks')}</span>
-              : d.links.map(l => <span key={l.target} class="link-item" title={l.symbolDoc}><Badge kind="link" value={l.state} /> <code>{l.target}</code></span>)}
+              : d.links.map(l => <span key={l.target} class="link-item" title={l.symbolDoc}><Badge kind="link" value={l.state} /> <TargetName target={l.target} /></span>)}
           </p>
           {/* 같은 코드에 이미 걸린 결정: 승인하기 전에 겹치거나 어긋나는지 본다 */}
           {d.wiki.related.length > 0 && (
             <div class="small related-rules">
               <strong>{t('gui.proposal.related')}</strong>
-              <ul class="plain chips">{d.wiki.related.slice(0, RELATED_SHOWN).map(r => <li key={r.id}><DocLink doc={r} /></li>)}</ul>
+              <ul class="plain chips">{d.wiki.related.slice(0, RELATED_SHOWN).map(r => <li key={r.id}><DocLink doc={r} /><SharedCode shared={r.shared} /></li>)}</ul>
               {/* src/** 같은 넓은 연결은 거의 모든 결정과 겹친다. 앞의 몇 개만 펼쳐 두고 나머지는 접는다 */}
               {d.wiki.related.length > RELATED_SHOWN && (
                 <details class="related-more">
                   <summary>{t('gui.proposal.relatedMore', { count: d.wiki.related.length - RELATED_SHOWN })}</summary>
-                  <ul class="plain chips">{d.wiki.related.slice(RELATED_SHOWN).map(r => <li key={r.id}><DocLink doc={r} /></li>)}</ul>
+                  <ul class="plain chips">{d.wiki.related.slice(RELATED_SHOWN).map(r => <li key={r.id}><DocLink doc={r} /><SharedCode shared={r.shared} /></li>)}</ul>
                 </details>
               )}
             </div>
           )}
-          <ProposalActions id={d.id} done={reload} />
+          <ProposalActions id={d.id} revision={d.revision} done={reload} />
         </article>
       ))}
     </>
@@ -3815,20 +4412,21 @@ function AiList({ items, done }: { items: AiResolution[]; done: () => void }) {
         const latest = list.map(x => x.reviewedAt).sort().at(-1)!;
         return (
           <li key={`${r.docId}|${r.target}`}>
-            <div class="ai-head">
+            <div class="ai-head chip-wrap">
               {/* 문서 칩에 이미 상태 점이 있어 앞에 점을 또 두지 않는다. 해소 뒤 코드가 또 바뀐 것만 표시한다 */}
               <DocLink doc={{ id: r.docId, title: r.title }} />
               {list.some(x => x.state === 'stale') && <Badge kind="link" value="stale" />}
               <span class="muted small"><Ago value={latest} /></span>
             </div>
-            <div class="card-codes">{list.map(x => <span key={x.target}><code>{x.target}</code> <ReviewDiffToggle docId={x.docId} target={x.target} kind="resolution" /></span>)}</div>
-            {r.note ? <blockquote class="ai-note small">{r.note}</blockquote> : <p class="muted small">{t('gui.todo.noNote')}</p>}
+            <div class="card-codes">{list.map(x => <span key={x.target}><TargetName target={x.target} /> <ReviewDiffToggle docId={x.docId} target={x.target} kind="resolution" /></span>)}</div>
+            {r.note ? <blockquote class="ai-note small">{noteText(r.note)}</blockquote> : <p class="muted small">{t('gui.todo.noNote')}</p>}
             <div class="buttons">
-              <ActionButton label={t('gui.action.confirmAi')} kind="primary" run={() => post('reviews/confirm', { items: keysOf(list) })} done={done} />
+              <ActionButton label={t('gui.action.confirmAi')} kind="primary" run={() => post('reviews/confirm', { items: keysOf(list) })} done={done} said={{ id: r.docId, text: t('gui.said.aiConfirmed') }} />
               <ActionButton
                 label={t('gui.action.reopenAi')}
                 run={() => post('reviews/reopen', { items: keysOf(list) })}
                 done={done}
+                said={{ id: r.docId, text: t('gui.said.aiReopened') }}
               />
             </div>
           </li>
@@ -3867,18 +4465,22 @@ function TodoPage({ focus }: { focus: string | null }) {
   // 제안 카드는 따로 불러와 나중에 높이가 생기므로, 그 뒤에 다시 맞춘다
   const [proposalsLoaded, setProposalsLoaded] = useState(false);
   // 홈의 숫자 카드에서 들어오면 그 목록으로 내려간다. 제안 카드가 다 그려지면 한 번 더 맞춘다
-  useScrollOnce(focus && `${focus}|${proposalsLoaded || !data?.proposals.length}`, !!data, () => document.getElementById(`todo-${focus}`), 'start');
+  // 한 번 자리를 잡았으면 끝이다. 제안이 없던 화면에 첫 제안이 와도 다시 맞추지 않는다 (쓰던 글이 화면 밖으로 밀린다)
+  const settled = useRef(false);
+  if (proposalsLoaded || (data && !data.proposals.length)) settled.current = true;
+  useScrollOnce(focus && `${focus}|${settled.current}`, !!data, () => document.getElementById(`todo-${focus}`), 'start');
   if (!data) return <Loading error={error} retry={reload} />;
+  // 바로가기는 이 순서대로 늘어선다. 아래 절의 순서와 같게 둔다
   const counts = {
     proposals: data.proposals.length,
     edited: data.edited.length,
     links: data.links.length,
     ai: data.ai.length,
     explanations: data.explanations.length,
-    milestones: data.milestones.length,
-    reconfirm: data.reconfirm.queue.length + data.reconfirm.ai.length,
     stale: data.stale.length,
     broken: data.broken.length,
+    milestones: data.milestones.length,
+    reconfirm: data.reconfirm.queue.length + data.reconfirm.ai.length,
     open: data.open.length,
     warnings: data.warnings.length,
     crowded: data.crowded.length,
@@ -3886,15 +4488,33 @@ function TodoPage({ focus }: { focus: string | null }) {
     codeless: data.codeless.length,
   };
   const nothing = Object.values(counts).every(n => n === 0);
+  const hintOf = (key: string) =>
+    key === 'open' ? t('gui.open.listHint') : key === 'reconfirm' ? t('gui.reconfirm.hint', { days: data.reconfirm.days }) : t(`gui.todo.${key}Hint`, { min: data.crowdedMin });
+  // 확인할 것이 없어도 확인 없이 남은 기록 수는 알린다. 그때는 할 일을 밀어내지 않게 맨 아래에 둔다
+  const ai = (
+    <Section id="todo-ai" title={t('gui.todo.ai')} count={counts.ai}>
+      <p class="muted small">{t('gui.todo.aiHint')}</p>
+      <AiWatchNote watch={data.aiWatch} outside={data.aiOutside} />
+      {counts.ai > 1 && <div class="buttons"><ConfirmAll items={data.ai} done={reload} /></div>}
+      <AiList items={data.ai} done={reload} />
+    </Section>
+  );
   return (
     <>
       <div class="todo-jump">
         {Object.entries(counts).map(([key, n]) => (
-          <a key={key} href={`#/review/${key}`} class={n > 0 ? '' : 'faded'}>{t(`gui.todo.${key}`)} <span class="count">{n}</span></a>
+          <a key={key} href={`#/review/${key}`} class={n > 0 ? '' : 'faded'} title={hintOf(key)}>{t(`gui.todo.${key}`)} <span class="count">{n}</span></a>
         ))}
       </div>
-      {nothing && <p class="all-clear">{t('gui.home.allClear')}</p>}
-      {counts.proposals > 0 && <Section id="todo-proposals" title={t('gui.todo.proposals')} count={counts.proposals}><Proposals loaded={() => setProposalsLoaded(true)} /></Section>}
+      {/* 0인 갈래를 고르면 갈 절이 없으니, 그 갈래가 무엇인지라도 알린다 */}
+      {focus && counts[focus as keyof typeof counts] === 0 && <p class="notice"><strong>{t(`gui.todo.${focus}`)}</strong> {t('gui.todo.emptyKind')} <span class="muted">{hintOf(focus)}</span></p>}
+      {nothing && <><p class="all-clear">{t('gui.home.allClear')}</p><p class="muted small">{t('gui.todo.nothingHint')}</p></>}
+      {counts.proposals > 0 && (
+        <Section id="todo-proposals" title={t('gui.todo.proposals')} count={counts.proposals}>
+          <p class="muted small">{t('gui.todo.proposalsHint')}</p>
+          <Proposals loaded={() => setProposalsLoaded(true)} />
+        </Section>
+      )}
       {counts.edited > 0 && (
         <Section id="todo-edited" title={t('gui.todo.edited')} count={counts.edited}>
           <p class="muted small">{t('gui.todo.editedHint')}</p>
@@ -3907,14 +4527,7 @@ function TodoPage({ focus }: { focus: string | null }) {
           <LinkProposals items={data.links} done={reload} />
         </Section>
       )}
-      {(counts.ai > 0 || data.aiOutside > 0) && (
-        <Section id="todo-ai" title={t('gui.todo.ai')} count={counts.ai}>
-          <p class="muted small">{t('gui.todo.aiHint')}</p>
-          <AiWatchNote watch={data.aiWatch} outside={data.aiOutside} />
-          {counts.ai > 1 && <div class="buttons"><ConfirmAll items={data.ai} done={reload} /></div>}
-          <AiList items={data.ai} done={reload} />
-        </Section>
-      )}
+      {counts.ai > 0 && ai}
       {counts.explanations > 0 && (
         <Section id="todo-explanations" title={t('gui.todo.explanations')} count={counts.explanations}>
           <p class="muted small">{t('gui.todo.explanationsHint')}</p>
@@ -3932,6 +4545,7 @@ function TodoPage({ focus }: { focus: string | null }) {
       )}
       {counts.stale > 0 && (
         <Section id="todo-stale" title={t('gui.home.stale')} count={counts.stale}>
+          <p class="muted small">{t('gui.todo.staleHint')}</p>
           <StaleList items={data.stale} done={reload} />
         </Section>
       )}
@@ -3941,7 +4555,7 @@ function TodoPage({ focus }: { focus: string | null }) {
           <ul class="plain">
             {data.broken.map(b => (
               <li key={`${b.docId}|${b.target}`}>
-                <DocLink doc={{ id: b.docId, title: b.title ?? b.docId }} /> → <code>{b.target}</code>
+                <DocLink doc={{ id: b.docId, title: b.title ?? b.docId }} /> → <TargetName target={b.target} />
                 <span class="muted small"> — {t(`link.reason.${b.reason}`, { lang: b.lang ?? '' })}</span>
                 {b.candidates.length > 0 && (
                   <div class="muted small candidates">
@@ -3964,7 +4578,7 @@ function TodoPage({ focus }: { focus: string | null }) {
             {data.milestones.map(m => (
               <li key={m.id} class="milestone-confirm">
                 <DocLink doc={m} />
-                {m.summary && <div class="muted small">{m.summary}</div>}
+                {m.summary && <div class="muted small">{plainText(m.summary)}</div>}
                 <MilestoneConfirm id={m.id} done={reload} />
               </li>
             ))}
@@ -3978,6 +4592,7 @@ function TodoPage({ focus }: { focus: string | null }) {
       )}
       {counts.open > 0 && (
         <Section id="todo-open" title={t('gui.home.open')} count={counts.open}>
+          <p class="muted small">{t('gui.open.listHint')}</p>
           <ul class="plain">{data.open.map(d => <li key={d.id}><DocLink doc={d} /></li>)}</ul>
         </Section>
       )}
@@ -3985,15 +4600,18 @@ function TodoPage({ focus }: { focus: string | null }) {
         <Section id="todo-warnings" title={t('gui.todo.warnings')} count={counts.warnings}>
           <p class="muted small">{t('gui.todo.warningsHint')}</p>
           <ul class="plain">
-            {data.warnings.map((w, k) => (
-              <li key={k}>
-                {/* 메시지는 CLI용으로 경로를 앞에 붙여 오므로, 경로를 따로 보이는 여기서는 뗀다.
-                    문서 링크는 서버가 색인 경로로 찾은 것만 단다: 파일 이름은 frontmatter id와 다르거나(중복 id) 색인되지 않았을 수 있다 */}
-                {w.doc && <><DocLink doc={w.doc} />{' '}</>}
-                <code class="small">{w.path}</code>
-                <div class="small">{w.message.startsWith(`${w.path}: `) ? w.message.slice(w.path.length + 2) : w.message}</div>
-              </li>
-            ))}
+            {[...new Set(data.warnings.map(w => w.path))].map(path => {
+              const list = data.warnings.filter(w => w.path === path);
+              const doc = list.find(w => w.doc)?.doc;
+              return (
+                <li key={path}>
+                  {/* 메시지는 CLI용으로 경로를 앞에 붙여 오므로, 경로를 따로 보이는 여기서는 뗀다.
+                      문서 링크는 서버가 색인 경로로 찾은 것만 단다: 파일 이름은 frontmatter id와 다르거나(중복 id) 색인되지 않았을 수 있다 */}
+                  {doc ? <DocLink doc={doc} /> : <code class="small">{path}</code>}
+                  {list.map((w, k) => <div key={k} class="small doc-warning">{codeText(w.message.startsWith(`${path}: `) ? w.message.slice(path.length + 2) : w.message)}</div>)}
+                </li>
+              );
+            })}
           </ul>
         </Section>
       )}
@@ -4042,13 +4660,14 @@ function TodoPage({ focus }: { focus: string | null }) {
           <p class="muted small">{t('gui.todo.codelessHint')}</p>
           <ul class="plain">
             {data.codeless.map(d => (
-              <li key={d.id}>
+              <li key={d.id} class="split-row">
                 <DocLink doc={d} /> <CodelessButton id={d.id} done={reload} />
               </li>
             ))}
           </ul>
         </Section>
       )}
+      {counts.ai === 0 && data.aiOutside > 0 && ai}
     </>
   );
 }
@@ -4059,7 +4678,7 @@ function CodelessButton({ id, done }: { id: string; done: () => void }) {
 }
 
 /** 승인 뒤 직접 바뀐 문서 (DEC-095): 승인 때와의 diff를 보고 받아들이거나 되돌린다 */
-function ApprovalEdits({ items, done }: { items: Todo['edited']; done: () => void }) {
+function ApprovalEdits({ items, done, inDoc = false }: { items: Todo['edited']; done: () => void; /** 그 문서 페이지 안이라 문서 이름을 되풀이하지 않는다 */ inDoc?: boolean }) {
   return (
     <ul class="plain">
       {items.map(c => {
@@ -4074,11 +4693,12 @@ function ApprovalEdits({ items, done }: { items: Todo['edited']; done: () => voi
           x.body;
         return (
           <li key={c.docId}>
-            <DocLink doc={{ id: c.docId, title: c.title }} /> <span class="muted small">{t('gui.todo.editedSince', { date: c.approvedAt })}</span>
+            {!inDoc && <DocLink doc={{ id: c.docId, title: c.title }} />} <span class="muted small">{t('gui.todo.editedSince', { date: c.approvedAt })}</span>
             {c.before ? <DiffView before={text(c.before)} after={text(c.after)} /> : <p class="muted small">{t('gui.todo.editedNoBefore')}</p>}
             <div class="buttons">
-              <ActionButton label={t('gui.action.acceptEdit')} kind="primary" run={() => post(`approvals/${enc(c.docId)}/confirm`, {})} done={done} />
-              {c.before && <ActionButton label={t('gui.action.revertEdit')} run={() => post(`approvals/${enc(c.docId)}/revert`, {})} done={done} />}
+              <ActionButton label={t('gui.action.acceptEdit')} kind="primary" run={() => post(`approvals/${enc(c.docId)}/confirm`, {})} done={done} said={{ id: c.docId, text: t('gui.said.editAccepted') }} />
+              {/* 고친 글을 파일에서 지우는 동작이라 한 번 더 묻는다 */}
+              {c.before && <ConfirmAction label={t('gui.action.revertEdit')} message={t('gui.todo.revertAsk')} run={() => post(`approvals/${enc(c.docId)}/revert`, {})} done={done} said={{ id: c.docId, text: t('gui.said.editReverted') }} />}
             </div>
           </li>
         );
@@ -4091,10 +4711,10 @@ function ApprovalEdits({ items, done }: { items: Todo['edited']; done: () => voi
 function LinkProposals({ items, done }: { items: LinkProposalView[]; done: () => void }) {
   const target = (k: string, sign: '+' | '−', missing: boolean) => {
     const at = k.indexOf('#');
-    const href = k.includes('*') ? undefined : at < 0 ? codeHref(k) : codeHref(k.slice(0, at), k.slice(at + 1));
+    const href = k.includes('*') || k.startsWith('structure:') ? undefined : at < 0 ? codeHref(k) : codeHref(k.slice(0, at), k.slice(at + 1));
     return (
       <li key={sign + k} class={sign === '+' ? 'link-add' : 'link-remove'}>
-        {sign} {href ? <a class="code-link" href={href}><code>{k}</code></a> : <code>{k}</code>}
+        {sign} {href ? <a class="code-link" href={href}><code>{k}</code></a> : <TargetName target={k} link={!missing} />}
         {missing && <span class="muted small"> — {t('gui.todo.linksMissing')}</span>}
       </li>
     );
@@ -4111,9 +4731,9 @@ function LinkProposals({ items, done }: { items: LinkProposalView[]; done: () =>
           <div class="small">{p.reason}</div>
           {p.stale && <p class="muted small">{t('gui.todo.linksStale')}</p>}
           <div class="buttons">
-            {!p.stale && <ActionButton label={t('gui.action.acceptLinks')} kind="primary" run={() => post(`links/${enc(p.id)}/accept`, {})} done={done} />}
+            {!p.stale && <ActionButton label={t('gui.action.acceptLinks')} kind="primary" run={() => post(`links/${enc(p.id)}/accept`, {})} done={done} said={{ id: p.doc, text: t('gui.said.linksAccepted') }} />}
             <TextAction label={t('gui.action.reject')} prompt={t('gui.prompt.rejectLinksReason')} required={false}
-              run={reason => post(`links/${enc(p.id)}/reject`, reason ? { reason } : {})} done={done} />
+              run={reason => post(`links/${enc(p.id)}/reject`, reason ? { reason } : {})} done={done} said={{ id: p.doc, text: t('gui.said.linksRejected') }} />
           </div>
         </li>
       ))}
@@ -4144,7 +4764,13 @@ function Reconfirm({ view, done }: { view: ReconfirmView; done: () => void }) {
                 {q.reason && <span class="muted"> — {q.reason}</span>}
               </div>
               {q.revise ? (
-                <div class="small warn-text">{t('gui.reconfirm.revising', { reason: q.revise.reason, date: q.revise.at })}</div>
+                <>
+                  <div class="small warn-text">{t(q.proposal ? 'gui.reconfirm.proposed' : 'gui.reconfirm.revising', { reason: q.revise.reason, date: q.revise.at })}{q.proposal && <> <DocLink doc={q.proposal} /></>}</div>
+                  {/* 잘못 눌렀거나 대체 제안을 거절하고 지금 결정을 두기로 했을 때 끝낼 길 */}
+                  <div class="buttons">
+                    <TextAction label={t('gui.reconfirm.keep')} prompt={t('gui.prompt.reconfirmKeep')} required={false} run={note => act(q.doc, 'keep', note ? { note } : {})} done={done} />
+                  </div>
+                </>
               ) : q.trigger === 'new_area' ? (
                 <div class="buttons">
                   <TextAction label={t('gui.reconfirm.applies')} kind="primary" prompt={t('gui.prompt.reconfirmArea')} required run={reason => act(q.doc, 'applies', { area: q.area!, reason })} done={done} />
@@ -4258,9 +4884,11 @@ let startAtTop = false;
 /**
  * 새 항목을 만들지 않고 주소를 바꾼다 (예전 주소를 옮길 때, 목차로 같은 문서 안을 옮길 때). 깊이를 그대로 두어 뒤로 버튼이
  * 앱 밖을 가리키지 않게 한다. 펼침·필터(dwView)는 남기고, 스크롤은 지금 옮겨 가는 곳이 정하므로 지운다.
+ * stay: 같은 화면에서 보기만 바꾸는 것이라 보던 자리에 그대로 둔다
  */
-function replaceHash(hash: string) {
-  const { dwScroll: _drop, ...rest } = (history.state ?? {}) as Record<string, unknown>;
+function replaceHash(hash: string, stay = false) {
+  const { dwScroll: _drop, ...kept } = (history.state ?? {}) as Record<string, unknown>;
+  const rest = stay ? { ...kept, dwScroll: scrollY } : kept;
   cancelRestore();
   scrollSaved = false;
   // 실패하면(횟수 제한) 브라우저에 맡긴다. 새 항목이 되지만 주소는 옮겨진다
@@ -4272,6 +4900,15 @@ function replaceHash(hash: string) {
 function BackButton() {
   if (navDepth <= 0) return null;
   return <button type="button" class="ghost-link" onClick={() => history.back()}>← {t('gui.back')}</button>;
+}
+
+const BASE_TITLE = document.title;
+
+/** 브라우저 탭 제목. 여러 화면을 탭으로 띄우거나 방문 기록에서 고를 때 구별되게 화면 이름을 앞에 둔다. 빈 값이면 프로젝트 이름만 보인다 */
+function usePageTitle(title: string | undefined): void {
+  useEffect(() => {
+    if (title !== undefined) document.title = title ? `${title} · ${BASE_TITLE}` : BASE_TITLE;
+  }, [title]);
 }
 
 function useHash(): string {
@@ -4350,6 +4987,25 @@ function ScanBanner() {
   ) : null;
 }
 
+/** 서버가 다시 뜨는 잠깐은 알리지 않는다 */
+const OFFLINE_BANNER_DELAY_MS = 4000;
+
+/** 서버와 끊긴 동안 알린다. 화면은 끊기기 전 내용이라 그대로 믿으면 안 되고, 다시 이어지면 저절로 새로 불러온다 */
+function OfflineBanner() {
+  const [connected, setConnected] = useState(true);
+  const [shown, setShown] = useState(false);
+  useEffect(() => onConnection(setConnected), []);
+  useEffect(() => {
+    if (connected) {
+      setShown(false);
+      return;
+    }
+    const timer = setTimeout(() => setShown(true), OFFLINE_BANNER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [connected]);
+  return shown ? <div class="scan-banner" role="status">{t('gui.offline')}</div> : null;
+}
+
 /** ↻가 다시 확인할 범위: 코드 화면은 그 경로, 문서 화면은 그 문서가 연결한 코드. 없으면 전체 */
 type RefreshScope = { code: string } | { doc: string } | null;
 
@@ -4364,7 +5020,11 @@ function RefreshButton({ scope }: { scope: RefreshScope }) {
   const run = () => {
     setBusy(true);
     post<{ changed: number; removed: number }>('refresh', scope ?? {})
-      .then(r => setNote(t('gui.refresh.done', { count: r.changed + r.removed })), (e: Error) => setNote(e.message))
+      .then(r => {
+        setNote(t('gui.refresh.done', { count: r.changed + r.removed }));
+        // 커밋처럼 파일이 그대로인 변화는 서버가 알리지 않는다. 눌렀으면 이 화면은 늘 다시 불러온다
+        reloadViews();
+      }, (e: Error) => setNote(e.message))
       .finally(() => setBusy(false));
   };
   return (
@@ -4418,7 +5078,6 @@ function Shortcuts() {
     [['/'], t('gui.keys.search')],
     [['↑', '↓', 'Enter', 'Esc'], t('gui.keys.searchNav')],
     ...NAV.map(n => [['g', n.go], t('gui.keys.go', { tab: t(n.key) })] as [string[], string]),
-    [['Enter', 'Space'], t('gui.keys.graph')],
     [['j', 'k'], t('gui.keys.changesMove')],
     [['x'], t('gui.keys.changesSeen')],
     [['?'], t('gui.keys.help')],
@@ -4466,8 +5125,12 @@ function SearchBox() {
   const [hits, setHits] = useState<DocHit[]>([]);
   const [codeHits, setCodeHits] = useState<CodeHit[]>([]);
   const [termHits, setTermHits] = useState<TermHit[]>([]);
+  const [recordHits, setRecordHits] = useState<RecordHit[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  // 지금 목록이 어느 검색어의 답인가. 답이 오기 전에 Enter를 누르면 옛 검색어의 결과로 가지 않고 답을 기다린다
+  const [answered, setAnswered] = useState('');
+  const entered = useRef('');
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -4485,6 +5148,8 @@ function SearchBox() {
       setHits([]);
       setCodeHits([]);
       setTermHits([]);
+      setRecordHits([]);
+      setAnswered('');
       return;
     }
     let alive = true;
@@ -4493,12 +5158,15 @@ function SearchBox() {
         get<DocHit[]>(`search?q=${enc(q)}`).catch(() => []),
         get<TermHit[]>(`search/terms?q=${enc(q)}`).catch(() => []),
         get<CodeHit[]>(`search/code?q=${enc(q)}`).catch(() => []),
-      ]).then(([h, terms, c]) => {
+        get<RecordHit[]>(`search/records?q=${enc(q)}`).catch(() => []),
+      ]).then(([h, terms, c, records]) => {
         if (!alive) return;
         setHits(h);
         setTermHits(terms);
         setCodeHits(c);
+        setRecordHits(records);
         setActive(0);
+        setAnswered(q);
       });
     }, 150);
     return () => {
@@ -4506,24 +5174,109 @@ function SearchBox() {
       clearTimeout(timer);
     };
   }, [q]);
+  // 화살표로 고른 결과가 목록 아래로 넘어가면 보이게 민다
+  const results = useRef<HTMLUListElement>(null);
+  useEffect(() => results.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }), [active, hits, open]);
   // 용어는 그 코드의 자리로 간다 (용어집 표의 행과 같다). 코드를 못 찾는 용어는 용어집으로
   const termHref = (x: TermHit) => (x.location ? codeHref(x.location.path, x.location.symbol) : '#/glossary');
-  const hrefs = [...hits.map(h => `#/docs/${enc(h.id)}`), ...termHits.map(termHref), ...codeHits.map(c => codeHref(c.path, c.symbol))];
+  const groups: { id: string; title: string; items: { key: string; href: string; body: ComponentChildren }[] }[] = [
+    {
+      id: 'docs',
+      title: t('gui.search.docs'),
+      items: hits.map(h => ({
+        key: h.id,
+        href: `#/docs/${enc(h.id)}`,
+        body: (
+          <>
+            <div class={RETIRED.has(h.status) ? 'faded' : ''}>
+              <Badge kind="type" value={h.type} /> <span class="doc-id">{h.id}</span> {codeText(h.title)}
+              {!['accepted', 'open'].includes(h.status) && <> <Badge kind="status" value={h.status} /></>}
+            </div>
+            <div class="muted small"><Snippet text={h.snippet} /></div>
+            {h.via && <div class="muted small">{t('gui.search.via', { terms: h.via.join(', ') })}</div>}
+            {h.alias && <div class="muted small">{t('gui.search.alias', { aliases: h.alias.join(', ') })}</div>}
+          </>
+        ),
+      })),
+    },
+    {
+      id: 'terms',
+      title: t('gui.search.terms'),
+      items: termHits.map(x => ({
+        key: `term:${x.code}`,
+        href: termHref(x),
+        body: (
+          <>
+            <div>
+              <strong>{x.term}</strong> <code>{x.code}</code>
+              {x.aliases?.length ? <span class="muted small"> · {x.aliases.join(', ')}</span> : null}
+            </div>
+            <div class="muted small sym-doc">{codeText(x.def)}</div>
+          </>
+        ),
+      })),
+    },
+    {
+      id: 'code',
+      title: t('gui.search.code'),
+      items: codeHits.map(c => ({
+        key: `${c.path}#${c.symbol ?? ''}:${c.line ?? ''}`,
+        href: codeHref(c.path, c.symbol),
+        body: (
+          <>
+            <div>
+              <span class="muted small">{c.kind}</span> <code>{c.symbol ?? c.path}</code>
+              {c.symbol && <span class="muted small"> · {c.path}{c.line ? `:${c.line}` : ''}</span>}
+            </div>
+            {c.doc && <div class="muted small sym-doc">{codeText(c.doc)}</div>}
+          </>
+        ),
+      })),
+    },
+    {
+      id: 'records',
+      title: t('gui.search.records'),
+      items: recordHits.map(r => ({
+        key: r.id,
+        href: r.kind === 'report' ? `#/reports/${enc(r.id)}` : `#/work/${enc(r.id)}`,
+        body: (
+          <div class="sym-doc">
+            <span class="doc-id">{r.id}</span> {r.title} {r.status && r.status !== 'open' && <Badge kind="status" value={r.status} />}
+          </div>
+        ),
+      })),
+    },
+  ];
+  // 파일·심볼 이름이나 요청·보고서 번호를 그대로 쳤으면 그것을 맨 앞에 둔다. 언급한 문서 수십 개 뒤에 묻히지 않게
+  const asked = q.trim();
+  const named = (c: CodeHit) => [c.symbol, c.symbol ? `${c.path}#${c.symbol}` : c.path].some(x => x === asked || x?.endsWith(`/${asked}`));
+  const lead = recordHits.some(r => r.id.toLowerCase() === asked.toLowerCase()) ? 'records' : codeHits.some(named) ? 'code' : 'docs';
+  const shown = groups.filter(g => g.items.length).sort((x, y) => Number(y.id === lead) - Number(x.id === lead));
+  const grep = asked.length >= 2 ? `#/grep/${enc(asked)}` : null;
+  const found = shown.flatMap(g => g.items.map(x => x.href));
+  const hrefs = answered === q ? [...found, ...(grep ? [grep] : [])] : [];
   const go = (href: string) => {
+    entered.current = '';
     location.hash = href;
     setOpen(false);
     setQ('');
     input.current?.blur();
   };
+  useEffect(() => {
+    if (entered.current && entered.current === answered && hrefs[0]) go(hrefs[0]);
+  }, [answered]);
   return (
     <div class="search">
       <input
         ref={input}
         type="search"
+        aria-controls="search-results"
+        aria-activedescendant={open && hrefs.length > 0 ? `search-${active}` : undefined}
         aria-label={t('gui.search.label')}
         placeholder={t('gui.search.placeholder')}
         value={q}
         onInput={e => {
+          entered.current = '';
           setQ((e.target as HTMLInputElement).value);
           setOpen(true);
         }}
@@ -4532,12 +5285,13 @@ function SearchBox() {
         onKeyDown={e => {
           if (e.key === 'ArrowDown') {
             e.preventDefault();
-            setActive(i => Math.min(i + 1, hrefs.length - 1));
+            setActive(i => Math.min(i + 1, Math.max(0, hrefs.length - 1)));
           } else if (e.key === 'ArrowUp') {
             e.preventDefault();
             setActive(i => Math.max(i - 1, 0));
-          } else if (e.key === 'Enter' && hrefs[active]) {
-            go(hrefs[active]!);
+          } else if (e.key === 'Enter') {
+            if (hrefs[active]) go(hrefs[active]!);
+            else if (answered !== q) entered.current = q;
           } else if (e.key === 'Escape') {
             setOpen(false);
             input.current?.blur();
@@ -4545,77 +5299,44 @@ function SearchBox() {
         }}
       />
       {open && q.trim() && (
-        <ul class="search-results" role="listbox">
-          {hrefs.length === 0 && <li class="muted small">{t('gui.search.none')}</li>}
-          {q.trim().length >= 2 && (
-            <li class="search-grep small" role="presentation" onMouseDown={e => { e.preventDefault(); go(`#/grep/${enc(q.trim())}`); }}>
-              {t('gui.grep.fromBox', { q: q.trim() })}
+        <ul class="search-results" id="search-results" role="listbox" ref={results}>
+          {found.length === 0 && <li class="muted small" role="presentation">{t(answered === q ? 'gui.search.none' : 'gui.loading')}</li>}
+          {shown.map((g, gi) => {
+            const from = shown.slice(0, gi).reduce((n, x) => n + x.items.length, 0);
+            return [
+              // 문서만 있거나 문서가 맨 앞이면 머리글이 없어도 알아본다
+              !(g.id === 'docs' && gi === 0) && <li key={`group:${g.id}`} class="search-group muted small" role="presentation">{g.title}</li>,
+              ...g.items.map((x, k) => {
+                const i = from + k;
+                return (
+                  <li
+                    key={x.key}
+                    role="option"
+                    id={`search-${i}`}
+                    aria-selected={i === active}
+                    class={i === active ? 'active' : ''}
+                    onMouseDown={e => {
+                      e.preventDefault();
+                      go(x.href);
+                    }}
+                  >
+                    {x.body}
+                  </li>
+                );
+              }),
+            ];
+          })}
+          {grep && (
+            <li
+              class={`search-grep small${active === found.length && hrefs.length > 0 ? ' active' : ''}`}
+              role="option"
+              id={`search-${found.length}`}
+              aria-selected={active === found.length && hrefs.length > 0}
+              onMouseDown={e => { e.preventDefault(); go(grep); }}
+            >
+              {t('gui.grep.fromBox', { q: asked })}
             </li>
           )}
-          {hits.map((h, i) => (
-            <li
-              key={h.id}
-              role="option"
-              aria-selected={i === active}
-              class={i === active ? 'active' : ''}
-              onMouseDown={e => {
-                e.preventDefault();
-                go(hrefs[i]!);
-              }}
-            >
-              <div class={RETIRED.has(h.status) ? 'faded' : ''}>
-                <Badge kind="type" value={h.type} /> <span class="doc-id">{h.id}</span> {h.title}
-                {!['accepted', 'open'].includes(h.status) && <> <Badge kind="status" value={h.status} /></>}
-              </div>
-              <div class="muted small"><Snippet text={h.snippet} /></div>
-              {h.via && <div class="muted small">{t('gui.search.via', { terms: h.via.join(', ') })}</div>}
-              {h.alias && <div class="muted small">{t('gui.search.alias', { aliases: h.alias.join(', ') })}</div>}
-            </li>
-          ))}
-          {termHits.length > 0 && <li class="search-group muted small" role="presentation">{t('gui.search.terms')}</li>}
-          {termHits.map((x, k) => {
-            const i = hits.length + k;
-            return (
-              <li
-                key={`term:${x.code}`}
-                role="option"
-                aria-selected={i === active}
-                class={i === active ? 'active' : ''}
-                onMouseDown={e => {
-                  e.preventDefault();
-                  go(hrefs[i]!);
-                }}
-              >
-                <div>
-                  <strong>{x.term}</strong> <code>{x.code}</code>
-                  {x.aliases?.length ? <span class="muted small"> · {x.aliases.join(', ')}</span> : null}
-                </div>
-                <div class="muted small sym-doc">{x.def}</div>
-              </li>
-            );
-          })}
-          {codeHits.length > 0 && <li class="search-group muted small" role="presentation">{t('gui.search.code')}</li>}
-          {codeHits.map((c, k) => {
-            const i = hits.length + termHits.length + k;
-            return (
-              <li
-                key={`${c.path}#${c.symbol ?? ''}:${c.line ?? ''}`}
-                role="option"
-                aria-selected={i === active}
-                class={i === active ? 'active' : ''}
-                onMouseDown={e => {
-                  e.preventDefault();
-                  go(hrefs[i]!);
-                }}
-              >
-                <div>
-                  <span class="muted small">{c.kind}</span> <code>{c.symbol ?? c.path}</code>
-                  {c.symbol && <span class="muted small"> · {c.path}{c.line ? `:${c.line}` : ''}</span>}
-                </div>
-                {c.doc && <div class="muted small sym-doc">{c.doc}</div>}
-              </li>
-            );
-          })}
         </ul>
       )}
     </div>
@@ -4635,7 +5356,7 @@ function grepHref(q: string, o: { path: string; word: boolean; caseSensitive: bo
 
 /** 심볼 하나 중심의 호출 그래프 페이지. 왼쪽은 부르는 쪽, 오른쪽은 불리는 쪽이고 노드마다 그 방향으로 펼친다 */
 function CallGraphPage({ path, symbol }: { path: string; symbol: string }) {
-  const { data, error, reload } = useLoad(() => get<CallNeighbors>(`call-graph?path=${enc(path)}&symbol=${enc(symbol)}`), [path, symbol]);
+  const { data, error, missing, reload } = useLoad(() => get<CallNeighbors>(`call-graph?path=${enc(path)}&symbol=${enc(symbol)}`), [path, symbol]);
   const title = data?.center.term ?? symbol;
   return (
     <>
@@ -4643,12 +5364,13 @@ function CallGraphPage({ path, symbol }: { path: string; symbol: string }) {
       <p class="small">
         {navDepth > 0
           ? <button type="button" class="ghost-link" onClick={() => history.back()}>{t('gui.calls.back')}</button>
-          : <a href={codeHref(path, symbol)}>{t('gui.calls.toCode')}</a>}
+          : <a class="ghost-link" href={codeHref(path, symbol)}>{t('gui.calls.toCode')}</a>}
       </p>
       <h1>{t('gui.calls.title', { name: title })}</h1>
       <p class="muted small"><code>{path}#{symbol}</code></p>
       {!data ? (
-        error ? <Loading error={error} retry={reload} /> : <p class="muted small">{t('gui.code.usagesLoading')}</p>
+        missing ? <><p>{t('gui.code.noSuchSymbol', { name: symbol })}</p><MovedTo target={`${path}#${symbol}`} /></>
+        : error ? <Loading error={error} retry={reload} /> : <p class="muted small">{t('gui.code.usagesLoading')}</p>
       ) : (
         <CallGraphBody data={data} path={path} symbol={symbol} inline={false} />
       )}
@@ -4664,8 +5386,8 @@ function CallGraphInline({ path, symbol }: { path: string; symbol: string }) {
 }
 
 function CallGraphBody({ data, path, symbol, inline }: { data: CallNeighbors; path: string; symbol: string; inline: boolean }) {
-  const [unconfirmed, setUnconfirmed] = useState(false);
-  const [other, setOther] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useViewState('calls.unconfirmed', false);
+  const [other, setOther] = useViewState('calls.other', false);
   const filters = useMemo(() => ({ unconfirmed, other }), [unconfirmed, other]);
   const labels = useMemo<CallGraphLabels>(
     () => ({
@@ -4680,17 +5402,43 @@ function CallGraphBody({ data, path, symbol, inline }: { data: CallNeighbors; pa
     [],
   );
   if (!data.supported) return <p class="muted small">{t('gui.calls.unsupported')}</p>;
+  // 숨긴 것이 있다고 알리지 않으면, 불리는 함수가 아무도 안 부르는 함수로 보인다
+  const hidden = (links: CallNeighbors['callers'], more: number) => {
+    const n = links.filter(l => l.node.callable && !l.confirmed).length;
+    return n && n + more;
+  };
+  const [callersHidden, calleesHidden] = [hidden(data.callers, data.callersMore.callable), hidden(data.callees, data.calleesMore.callable)];
   return (
     <>
       {inline ? <p class="small cg-inline-top"><span class="muted">{t('gui.calls.hintShort')}</span> <a href={callsHref(path, symbol)}>{t('gui.calls.enlarge')}</a></p> : <p class="muted small">{t('gui.calls.hint')}</p>}
       <div class="grep-opts small">
-        <label><input type="checkbox" checked={unconfirmed} onChange={e => setUnconfirmed((e.target as HTMLInputElement).checked)} /> {t('gui.calls.showUnconfirmed')}</label>
+        <label><input type="checkbox" checked={unconfirmed} onChange={e => setUnconfirmed((e.target as HTMLInputElement).checked)} /> {t('gui.calls.showUnconfirmed')}{callersHidden + calleesHidden > 0 && <span class="muted"> {t('gui.calls.hiddenCount', { callers: callersHidden, callees: calleesHidden })}</span>}</label>
         <label><input type="checkbox" checked={other} onChange={e => setOther((e.target as HTMLInputElement).checked)} /> {t('gui.calls.showOther')}</label>
       </div>
       {data.topLevel > 0 && <p class="muted small">{t('gui.calls.topLevel', { n: data.topLevel })}</p>}
       {data.truncated && <p class="muted small">{t('gui.calls.truncated')}</p>}
       <CallGraphView key={`${path}#${symbol}`} initial={data} filters={filters} labels={labels} />
     </>
+  );
+}
+
+/** 파일 하나에서 처음에 보이는 줄 수. 한 파일이 수십 줄이면 다음 파일이 화면 밖으로 밀린다 */
+const GREP_LINES_SHOWN = 8;
+function GrepFile({ path, hits, about, mark }: { path: string; hits: TextSearch['hits']; about: string[] | undefined; mark: (h: TextSearch['hits'][number]) => ComponentChildren }) {
+  const [all, setAll] = useViewState(`grep.all.${path}`, false);
+  const shown = all ? hits : hits.slice(0, GREP_LINES_SHOWN);
+  return (
+    <section class="grep-file">
+      <h3><a href={codeHref(path)}><code>{path}</code></a> <span class="count">{hits.length}</span>{about && <span class="grep-about muted small">{about.join(' · ')}</span>}</h3>
+      <ul class="plain grep-lines">
+        {shown.map(h => (
+          <li key={h.line}>
+            <a href={`${codeHref(path)}#@${h.line}`}><span class="grep-no">{h.line}</span><code>{mark(h)}</code>{h.inside && <span class="grep-inside muted small">{t('gui.code.usageInside', { name: h.inside })}</span>}</a>
+          </li>
+        ))}
+      </ul>
+      {hits.length > GREP_LINES_SHOWN && <button class="usage-toggle inline grep-more" aria-expanded={all} onClick={() => setAll(v => !v)}>{all ? t('gui.code.depsHide') : t('gui.grep.moreLines', { count: hits.length - GREP_LINES_SHOWN })}</button>}
+    </section>
   );
 }
 
@@ -4733,18 +5481,7 @@ function GrepPage({ query, options }: { query: string; options: URLSearchParams 
         <>
           <p class="small">{t('gui.grep.summary', { lines: data.hits.length, files: data.files, scanned: data.scanned })}{data.more && <> · <strong>{t('gui.grep.more')}</strong></>}</p>
           {data.hits.length === 0 ? <p class="muted">{t('gui.search.none')}</p> : (
-            [...groups].map(([path, hits]) => (
-              <section key={path} class="grep-file">
-                <h3><a href={codeHref(path)}><code>{path}</code></a> <span class="count">{hits.length}</span></h3>
-                <ul class="plain grep-lines">
-                  {hits.map(h => (
-                    <li key={h.line}>
-                      <a href={`${codeHref(path)}#@${h.line}`}><span class="grep-no">{h.line}</span><code>{mark(h)}</code></a>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))
+            [...groups].map(([path, hits]) => <GrepFile key={`${path}|${query}`} path={path} hits={hits} about={data.about[path]} mark={mark} />)
           )}
         </>
       )}
@@ -4917,7 +5654,10 @@ function App() {
   // 호출 그래프: '#/calls/경로#심볼' (코드 탭의 한 화면)
   const calls = /^#\/calls\/([^#]+)#(.+)$/.exec(hash);
   const report = /^#\/reports\/([^/#]+)$/.exec(hash);
-  const work = /^#\/work(?:\/(\w+))?$/.exec(hash);
+  const work = /^#\/work(?:\/([\w-]+))?$/.exec(hash);
+  const structure = /^#\/structure(?:\/(graph|deps|packages))?$/.exec(hash);
+  // 관계 그래프 뒤에 문서 ID가 붙으면 그 문서를 가운데 둔 보기
+  const relation = /^#\/structure\/graph\/([^/#]+)$/.exec(hash);
   const codePath = code ? (code[1] ?? '').split('/').map(decode).join('/') : '';
   // 예전 주소(제안함)는 검토 탭의 그 목록으로 보낸다. 할 일 탭(#/todo)과 요청은 아래 효과에서 새 주소로 바꾼다
   const legacy = hash === '#/proposals' ? 'proposals' : null;
@@ -4926,14 +5666,16 @@ function App() {
     // 파일마다 새로 만든다: 소스를 펼친 상태와 강조한 줄이 다른 파일로 넘어가지 않게
     : code ? <CodePage key={codePath} path={codePath} symbol={code[2] ? decode(code[2]) : null} />
     : todo || legacy ? <TodoPage focus={todo?.[1] ?? legacy} />
-    : work ? <WorkPage focus={work[1] ?? null} />
+    // 다른 요청으로 옮기면 그 요청이 든 접는 칸을 펼치도록 새로 만든다
+    : work ? <WorkPage key={work[1]?.includes('-') ? work[1] : ''} focus={work[1] ?? null} />
     : recent ? <RecentTab kind={recent[1] ?? 'all'} />
     : calls ? <CallGraphPage key={hash} path={calls[1]!.split('/').map(decode).join('/')} symbol={decode(calls[2]!)} />
     : grep ? <GrepPage key={grep[1] ?? ''} query={decode((grep[1] ?? '').split('?')[0]!)} options={new URLSearchParams((grep[1] ?? '').split('?')[1] ?? '')} />
     : report ? <ReportPage id={decode(report[1]!)} />
     : hash === '#/docs' ? <Docs />
     : hash === '#/glossary' ? <><DocsTabs glossary /><GlossaryTable /></>
-    : hash === '#/structure' ? <Structure />
+    : relation ? <RelationPage id={decode(relation[1]!)} />
+    : structure ? <Structure view={(structure[1] ?? 'tree') as StructureView} />
     : hash === '#/decisions' ? <Decisions />
     : hash === '#/settings' ? <SettingsPage />
     : <Home />;
@@ -4955,10 +5697,29 @@ function App() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const current = doc ? '#/docs' : code || calls ? '#/code' : todo || legacy ? '#/review' : work || report ? '#/work' : recent ? '#/recent' : hash.startsWith('#/home') ? '#/' : hash === '#/glossary' ? '#/docs' : hash;
+  // 결정 문서는 "결정 목록으로"가 가는 결정 탭에 속한 것으로 보인다
+  const current = doc ? (isDecisionId(decode(doc[1]!)) ? '#/decisions' : '#/docs') : code || calls || grep ? '#/code' : todo || legacy ? '#/review' : work || report ? '#/work' : recent ? '#/recent' : relation || structure ? '#/structure' : hash.startsWith('#/home') ? '#/' : hash === '#/glossary' ? '#/docs' : hash;
+  // 좁은 화면에서는 탭 줄이 옆으로 밀린다. 지금 탭이 가려져 있으면 보이게 민다 (세로 스크롤은 건드리지 않는다)
+  const tabs = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const row = tabs.current;
+    const on = row?.querySelector<HTMLElement>('a.current');
+    if (row && on && row.scrollWidth > row.clientWidth) row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+  }, [current]);
+  const tab = NAV.find(n => n.hash === current);
+  // 문서와 보고서는 제목을 받은 뒤 그 화면이 다시 정한다
+  const pageName = doc ? decode(doc[1]!) : report ? decode(report[1]!) : relation ? decode(relation[1]!) : structure?.[1] ? t(`gui.structure.${structure[1]}`) : codePath ? codePath : calls ? decode(calls[2]!) : grep ? t('gui.grep.title') : hash === '#/settings' ? t('gui.settings.title') : hash === '#/glossary' ? t('gui.docs.tab.glossary') : tab ? t(tab.key) : '';
+  // 중심 보기는 받은 그래프로 문서 제목까지 스스로 붙인다. 여기서 번호만으로 덮지 않는다
+  usePageTitle(relation ? undefined : tab?.hash === '#/' ? '' : pageName);
+  // 탭 화면은 눈에 보이는 큰 제목이 없다. 화면 낭독기가 어느 화면인지 읽게 글자로만 둔다
+  const ownHeading = doc || report || calls || grep || hash === '#/settings';
+  // 없는 주소는 홈을 보이되, 말없이 바뀌어 헷갈리지 않게 알린다. 위 효과가 새 주소로 옮기는 예전 주소는 뺀다
+  const unknown = page.type === Home && !/^(#\/?(home.*|todo.*|requests|reports|recent\/report)?)?$/.test(hash);
   return (
     <GlossaryContext.Provider value={glossary}>
       <nav ref={nav}>
+        {/* 키보드로 쓰면 화면마다 상단 막대의 열세 곳을 지나야 본문에 닿는다. 초점을 받을 때만 보인다. '#main' 링크는 화면 주소로 읽혀 쓸 수 없다 */}
+        <button class="skip-nav" onClick={() => document.querySelector('main')?.focus()}>{t('gui.skipNav')}</button>
         <span class="brand" title={t(devBuild ? 'gui.brand.dev' : 'gui.brand.release')}>
           <span class={devBuild ? 'brand-dev' : 'brand-release'}>Dev</span>Wiki
         </span>
@@ -4975,7 +5736,9 @@ function App() {
             </span>
           )
         )}
-        {NAV.map(n => <a key={n.hash} href={n.hash} class={current === n.hash ? 'current' : ''}>{t(n.key)}</a>)}
+        <span class="nav-tabs" ref={tabs}>
+          {NAV.map(n => <a key={n.hash} href={n.hash} class={current === n.hash ? 'current' : ''} aria-current={current === n.hash ? 'page' : undefined}>{t(n.key)}</a>)}
+        </span>
         <Shortcuts />
         <span class="nav-end">
         <SearchBox />
@@ -4984,9 +5747,12 @@ function App() {
         <UpdateBadge t={t} href="#/settings" subscribe={onUpdateEvent} />
         </span>
         <ScanBanner />
+        <OfflineBanner />
       </nav>
-      <main class={doc ? 'page wide' : 'page'}>{page}</main>
+      {/* 본문 앞에 두어야 키보드로도 본문을 다 지나기 전에 닿는다 */}
       <PageOutline root={mainEl} label={t('gui.page.toc')} topLabel={t('gui.page.top')} />
+      <main tabIndex={-1} class={doc ? 'page wide' : 'page'}>{!ownHeading && <h1 class="sr-only">{pageName}</h1>}{unknown && <p class="notice warn">{t('gui.unknownPage', { hash })}</p>}{page}</main>
+      <ActionNotice />
     </GlossaryContext.Provider>
   );
 }
@@ -5002,6 +5768,7 @@ const root = document.getElementById('app')!;
 get<{ lang: string; messages: Record<string, string>; hub?: boolean; source?: boolean; hubUrl?: string; llm?: boolean }>('messages').then(
   ({ lang, messages: loaded, hub, source, hubUrl: remoteHub, llm }) => {
     messages = loaded;
+    setUnreachableText(t('gui.unreachable'));
     llmOn = llm === true;
     hubAvailable = hub === true;
     hubUrl = remoteHub ?? '';

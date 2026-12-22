@@ -27,6 +27,9 @@ test('코드 본문 검색: 인덱스 파일에서 대소문자 없이 줄을 �
   await refreshWiki(wiki);
   assert.deepEqual((await searchCodeLines(wiki, 'needle', { path: 'src/util/word.ts', word: true })).hits.map(h => h.line), [3], '낱말 단위: 앞뒤가 글자·숫자·_면 빼고');
   assert.equal((await searchCodeLines(wiki, 'n')).hits.length, 0, '한 글자는 찾지 않는다');
+  writeFileSync(join(root, 'src/util/where.ts'), "import 'qqx';\nexport function outer() {\n  return 'qqx';\n}\n");
+  await refreshWiki(wiki);
+  assert.deepEqual((await searchCodeLines(wiki, 'qqx')).hits.map(h => [h.line, h.inside]), [[1, null], [3, 'outer']], '그 줄을 품은 함수를 알린다');
 
   writeFileSync(join(root, 'src/util/many.ts'), 'export const zzq = 1;\n'.repeat(400));
   await refreshWiki(wiki);

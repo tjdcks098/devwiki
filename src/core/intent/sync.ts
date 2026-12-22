@@ -9,7 +9,7 @@ import { syncApprovals } from './approvals.ts';
 import type { Translate } from '../i18n/index.ts';
 import { computeLinks, crowdedSymbols, inWatch, resolveLinks, writeLinks, type CrowdedSymbol } from '../link/links.ts';
 import { loadReviews, saveReviews, type Reviewer } from '../link/reviews.ts';
-import { pruneSnapshots, recordResolution, snapshotReviewed } from '../link/snapshots.ts';
+import { pruneSnapshots, recordResolution, resolutionBase, snapshotReviewed } from '../link/snapshots.ts';
 import type { WikiPaths } from '../paths.ts';
 import { broadBodyLinkWarnings, constRefWarnings, extractDocRefs, resolveRef } from '../wiki/refs.ts';
 import { takeCodeReadFailure, unknownCodeNameWarnings } from '../wiki/codeNames.ts';
@@ -173,14 +173,16 @@ export function resolveStale(ctx: IntentContext, docId: string, now: Date, input
   if (!doc) throw new DevWikiError('intent.notFound', { id: docId });
   // 대상을 틀리게 적으면 "0개 해소"로 끝나 AI가 해소된 줄 안다. covers에 없으면 적힌 목록과 함께 거절한다
   const coverKey = input.coverKey === undefined ? undefined : parseCover(input.coverKey)?.key;
-  if (input.coverKey !== undefined && (coverKey === undefined || !doc.covers.some(c => c.key === coverKey))) {
+  // 본문에 적은 코드와 값도 이 문서의 연결이라, covers에 없어도 연결 목록에 있으면 받는다
+  const linked = (key: string) => doc.covers.some(c => c.key === key) || ctx.db.get('SELECT 1 FROM links WHERE doc_id = ? AND target = ?', docId, key) !== undefined;
+  if (input.coverKey !== undefined && (coverKey === undefined || !linked(coverKey))) {
     throw new DevWikiError('intent.resolveNotCovered', { id: docId, target: input.coverKey, covers: doc.covers.map(c => c.key).join(', ') || '-' });
   }
   const today = localDate(now);
   const { reviews, before, resolved } = updateFile(ctx.paths.reviews, () => {
     const reviews = loadReviewsGuarded(ctx);
     const { rows, reviewsChanged } = computeLinks(ctx.db, loaded.docs, reviews, today, loaded.unreadable === 0);
-    const before = new Map(Object.entries(reviews[docId] ?? {}).map(([key, e]) => [key, e.hash]));
+    const before = new Map(Object.entries(reviews[docId] ?? {}).map(([key, e]) => [key, { hash: e.hash, unseen: e.reviewed_by === 'ai' && !e.confirmed_at }]));
     const resolved = resolveLinks(rows, reviews, docId, today, {
       reviewer: input.reviewer,
       ...(note ? { note } : {}),
@@ -192,7 +194,10 @@ export function resolveStale(ctx: IntentContext, docId: string, now: Date, input
   // 해소 근거 diff의 앞쪽 판. 동기화의 스냅샷 정리보다 먼저 남겨야 그 판의 내용이 지워지지 않는다
   for (const [key, e] of Object.entries(reviews[docId] ?? {})) {
     const prev = before.get(key);
-    if (prev !== undefined && prev !== e.hash) recordResolution(ctx.db, docId, key, prev, e.hash);
+    if (prev === undefined || prev.hash === e.hash) continue;
+    // 사람이 확인하지 않은 AI 해소를 AI가 덮으면, 그 해소가 근거로 삼던 앞쪽 판을 이어받는다. 새로 잡으면 사람이 본 적 없는 변경이 근거에서 빠진다 (DEC-187)
+    const seen = input.reviewer === 'ai' && prev.unseen ? resolutionBase(ctx.db, docId, key, prev.hash) : undefined;
+    recordResolution(ctx.db, docId, key, seen ?? prev.hash, e.hash);
   }
   syncIntent(ctx, now);
   return resolved;

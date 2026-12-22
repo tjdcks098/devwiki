@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { acceptIntentDoc, getCodeEntryStats, getCodeGaps, getCodeView, getIntentDoc, getOverview, listDecisions, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
+import { acceptIntentDoc, getCodeEntryStats, getCodeGaps, getCodeView, getIntentDoc, getOverview, getWikiPage, listDecisions, refreshWiki, writeIntentDoc } from '../../../src/core/api.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
 async function wikiWithTopics() {
@@ -36,6 +36,73 @@ test('주제 페이지 상세: 상위·하위, 펼칠 결정, 역링크, 같은 
   assert.deepEqual(page.links.map(l => [l.target, l.source]), [['src/auth/service.ts', 'body'], ['src/util/helpers.ts', 'body']]);
   assert.match(page.wiki ? page.bodyHash : '', /^[0-9a-f]{40}$/);
   assert.equal((await getIntentDoc(wiki, 'TOPIC-002')).wiki.parent?.id, 'TOPIC-001');
+});
+
+test('본문의 코드 이름 자리: 한 곳으로 정해진 것만, 흔한 낱말은 문서가 다루는 파일 안에서만', async () => {
+  const { root, wiki } = await wikiWithTopics();
+  mkdirSync(join(root, 'src', 'two'), { recursive: true });
+  writeFileSync(join(root, 'src', 'two', 'a.ts'), 'export function twice() {}\nexport function open() {}\nexport const MAX_TRIES = 3;\n');
+  writeFileSync(join(root, 'src', 'two', 'b.ts'), 'export function twice() {}\n');
+  const topic = (id: string, covers: string, more = '') => writeFileSync(join(root, '.devwiki', 'docs', 'topics', `${id}.md`), ['---', `id: ${id}`, 'type: topic', `title: ${id}`, ...(covers ? ['covers:', `  - ${covers}`] : []), '---', '',
+    `\`AuthService.login\` \`twice\` \`open\` \`b.ts\` \`old:twice\` \`noSuchName\` \`toString\` ${more}`].join('\n'));
+  topic('TOPIC-005', '');
+  topic('TOPIC-006', 'src/two/a.ts');
+  topic('TOPIC-007', '', '`MAX_TRIES`');
+  await refreshWiki(wiki);
+  const names = async (id: string) => (await getIntentDoc(wiki, id)).codeNames;
+  assert.deepEqual(await names('TOPIC-005'), {
+    'AuthService.login': { path: 'src/auth/service.ts', symbol: 'AuthService.login' },
+    'b.ts': { path: 'src/two/b.ts' },
+  }, '두 곳에 있는 twice와 흔한 낱말 open은 잇지 않는다');
+  const own = await names('TOPIC-006');
+  assert.deepEqual([own['twice'], own['open']], [{ path: 'src/two/a.ts', symbol: 'twice' }, { path: 'src/two/a.ts', symbol: 'open' }], '문서가 다루는 파일 안의 것으로 좁힌다');
+  const cited = await names('TOPIC-007');
+  assert.deepEqual([cited['MAX_TRIES'], cited['twice']], [{ path: 'src/two/a.ts', symbol: 'MAX_TRIES' }, { path: 'src/two/a.ts', symbol: 'twice' }], '인용한 상수의 파일도 문서가 다루는 파일이다');
+});
+
+test('본문에 그냥 적힌 문서 번호: 있는 다른 문서만, 코드·[[ ]]·자기 번호·경로 조각은 뺀다', async () => {
+  const { root, wiki, dec, util } = await wikiWithTopics();
+  writeFileSync(join(root, '.devwiki', 'docs', 'topics', 'TOPIC-003.md'), ['---', 'id: TOPIC-003', 'type: topic', 'title: 번호', '---', '',
+    `${util}대로다(TOPIC-001·TOPIC-001). 자기 TOPIC-003, 없는 DEC-999, \`TOPIC-002\`, [[${dec}]], assets/TOPIC-002/a, X-TOPIC-002. 이어 적은 TOPIC-001·002, TOPIC-001·2026년.`, '', '```', 'TOPIC-002', '```'].join('\n'));
+  await refreshWiki(wiki);
+  const page = await getIntentDoc(wiki, 'TOPIC-003');
+  assert.deepEqual(page.wiki.mentions.map(m => m.id), [util, 'TOPIC-001', 'TOPIC-002'], '앞글자를 줄여 이어 적은 번호도 잇는다');
+  assert.equal(page.wiki.mentions[1]!.title, '인증', '눌러 보기 전에 제목을 알 수 있다');
+  assert.deepEqual((await getIntentDoc(wiki, 'TOPIC-001')).wiki.backlinks.map(b => b.id), ['TOPIC-002'], '가리키는 페이지로 세지 않는다');
+});
+
+test('같은 코드를 다루는 결정은 같은 심볼에 걸린 것을 먼저 보이고 그 심볼을 알린다', async () => {
+  const { wiki } = await wikiWithTopics();
+  const add = (title: string, covers: string[]) => {
+    const d = writeIntentDoc(wiki, { type: 'decision', title, body: '## Decision\n\nX.', covers });
+    acceptIntentDoc(wiki, d.id);
+    return d.id;
+  };
+  const wide = add('Everything', ['src/**']);
+  const file = add('Same file', ['src/auth/service.ts']);
+  const symbol = add('Same function', ['src/auth/service.ts#AuthService.login']);
+  const self = add('Login rule', ['src/auth/service.ts#AuthService.login']);
+  const ids = (await getIntentDoc(wiki, self)).wiki.related.filter(r => [wide, file, symbol].includes(r.id));
+  assert.deepEqual(ids.map(r => r.id), [symbol, file, wide], '같은 함수 → 같은 파일 → 넓은 glob');
+  assert.deepEqual(ids.map(r => r.shared), [['src/auth/service.ts#AuthService.login'], [], []]);
+});
+
+test('제안이 대체하려는 결정은 같은 코드를 다루는 결정 목록에 다시 나오지 않는다', async () => {
+  const { wiki, util } = await wikiWithTopics();
+  const next = writeIntentDoc(wiki, { type: 'decision', title: 'Helpers may cache', body: '## Decision\n\nMemoize.', covers: ['src/util/helpers.ts'], supersedes: util });
+  const other = writeIntentDoc(wiki, { type: 'decision', title: 'Helpers are typed', body: '## Decision\n\nTypes.', covers: ['src/util/helpers.ts'] });
+  acceptIntentDoc(wiki, other.id);
+  const page = await getIntentDoc(wiki, next.id);
+  assert.equal(page.wiki.supersedes?.id, util);
+  assert.deepEqual(page.wiki.related.map(r => r.id), [other.id]);
+});
+
+test('같은 문서를 ID와 제목으로 각각 링크해도 위키 페이지의 링크 목록에는 한 번만 나온다', async () => {
+  const { root, wiki } = await wikiWithTopics();
+  writeFileSync(join(root, '.devwiki', 'docs', 'topics', 'TOPIC-003.md'), ['---', 'id: TOPIC-003', 'type: topic', 'title: 안내', '---', '', '[[TOPIC-002]]의 입력과 [[로그인 화면]]의 오류를 본다.'].join('\n'));
+  await refreshWiki(wiki);
+  const text = String(await getWikiPage(wiki, 'TOPIC-003', { source: 'mcp' }));
+  assert.equal(text.match(/^- TOPIC-002 /gm)?.length, 1);
 });
 
 test('홈은 주제 목차와 최근 바뀐 서술 페이지를 준다', async () => {
@@ -95,6 +162,25 @@ test('코드 페이지 얕게 읽기: 하위 디렉터리는 파일 수만 세�
   }
   await assert.rejects(getCodeEntryStats(wiki, 'src/nope'), (e: Error & { key?: string }) => e.key === 'code.notFound');
   await assert.rejects(getCodeEntryStats(wiki, ''), (e: Error & { key?: string }) => e.key === 'code.notFound', '루트는 항목이 아니다');
+});
+
+test('디렉터리 표의 항목은 그것을 설명하는 주제를 함께 준다: 파일은 전부, 폴더는 설명된 파일의 절반 이상을 다루는 것만', async () => {
+  const { root, wiki, dec } = await wikiWithTopics();
+  mkdirSync(join(root, 'src', 'many'), { recursive: true });
+  for (const n of ['a', 'b', 'c', 'd']) writeFileSync(join(root, 'src', 'many', `${n}.ts`), `export const ${n} = 1;\n`);
+  const topic = (id: string, title: string, covers: string[]) => writeFileSync(join(root, '.devwiki', 'docs', 'topics', `${id}.md`), ['---', `id: ${id}`, 'type: topic', `title: ${title}`, 'covers:', ...covers.map(c => `  - ${c}`), '---', '', '본문.'].join('\n'));
+  topic('TOPIC-011', '넓은 주제', ['src/many/**']);
+  topic('TOPIC-012', '좁은 주제', ['src/many/a.ts']);
+  await refreshWiki(wiki);
+  const entries = async (path: string) => {
+    const v = await getCodeView(wiki, path);
+    return Object.fromEntries(v.kind === 'dir' ? v.entries.map(e => [e.name, e.about.map(a => a.title)]) : []);
+  };
+  const many = await entries('src/many');
+  assert.deepEqual(many['a.ts'], ['좁은 주제', '넓은 주제'], '콕 집어 건 주제가 먼저');
+  assert.deepEqual(many['b.ts'], ['넓은 주제']);
+  assert.deepEqual((await entries('src'))['many'], ['넓은 주제'], '네 파일 중 하나만 다루는 주제는 폴더 설명이 아니다');
+  assert.deepEqual((await entries('src/auth'))['service.ts'], ['인증'], `결정(${dec})은 설명이 아니다`);
 });
 
 test('설명 없는 파일: 주제·자료 페이지가 설명하지 않는 파일만, 결정만 걸린 파일은 다른 문서 수와 함께', async () => {

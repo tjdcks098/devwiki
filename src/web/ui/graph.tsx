@@ -1,241 +1,284 @@
-// 구조 탭의 관계 그래프. 의존성 없이 SVG로 그린다.
-// 노드는 주제·결정·목표, 선은 목차(parent)·본문 링크·같은 코드. 트리 배치(위에서 아래로)이고, 같은 코드 선은 노드를 골랐을 때만 그린다.
-// 노드를 고르면 이웃만 강조하고 옆 칸에 열기 링크를 보여준다.
-import { useMemo, useRef, useState } from 'preact/hooks';
+// 구조 탭의 문서 관계. 의존성 없이 HTML 표 모양과 SVG 선으로 그린다.
+// 관계 지도는 주제마다 걸린 결정을 한 줄로 보이고, 중심 보기는 문서 하나와 그 이웃만 보인다.
+// 결정 수백 개를 선으로 이으면 어디에 무엇이 걸렸는지 읽을 수 없어, 지도에는 선을 긋지 않는다.
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { WikiGraph } from './api.ts';
+import { docTone } from './chip.tsx';
+import { useViewState } from './table.tsx';
 
-interface Pos {
-  x: number;
-  y: number;
+type Node = WikiGraph['nodes'][number];
+
+export const graphHref = (id: string) => `#/structure/graph/${encodeURIComponent(id)}`;
+const docHref = (id: string) => `#/docs/${encodeURIComponent(id)}`;
+const plain = (title: string) => title.replace(/`/g, '');
+/** DEC-082 → 082. 지도에서는 칸이 모두 결정이라 앞부분을 뺀다 */
+const shortId = (id: string) => id.replace(/^DEC-/, '');
+
+interface Relations {
+  byId: Map<string, Node>;
+  /** 목차 순서의 주제와 깊이 */
+  topics: { node: Node; depth: number }[];
+  /** 주제 → 링크로 이어진 결정, 결정 → 링크로 이어진 주제. 어느 쪽이 링크했든 센다 (목차의 결정 수와 같게) */
+  decisionsOf: Map<string, string[]>;
+  topicsOf: Map<string, string[]>;
+  /** 링크로 이어진 주제가 없는 결정. 같은 코드를 다루는 가장 아래 주제별로 모으고, 그것도 없으면 topic이 null */
+  loose: { topic: Node | null; decisions: string[] }[];
 }
 
-const RADIUS: Record<string, number> = { vision: 15, goal: 11, 'non-goal': 9, topic: 11, decision: 6 };
-
-/** 트리 배치의 간격 */
-const SLOT = 130;
-const ROW = 90;
-const LEAF_GAP = 34;
-/** 주제 아래 결정 묶음의 열 수 */
-const GROUP_COLS = 3;
-/** 이름표 글자 수. 한 칸(SLOT) 안에 들어가게 자른다. 전체 제목은 고르면 옆 칸에 보인다 */
-const LABEL_MAX = 11;
-
-/**
- * 트리 배치: 맨 위 비전, 그 아래 목표·비목표, 가운데 주제 목차(parent) 트리, 맨 아래 결정과 그 밖의 문서.
- * 주제는 잎마다 칸 하나를 주고 부모를 자식들 가운데에 둔다(깔끔한 트리). 결정은 자기를 링크한 첫 주제 아래쪽 순서로
- * 늘어놓고 폭을 넘으면 다음 줄로 접는다. 같은 그래프면 같은 그림이 나오도록 무작위를 쓰지 않는다.
- */
-function layout(graph: WikiGraph): { pos: Map<string, Pos>; primary: Set<string> } {
-  const pos = new Map<string, Pos>();
+function relationsOf(graph: WikiGraph): Relations {
   const byId = new Map(graph.nodes.map(n => [n.id, n]));
   const isTopic = (id: string) => byId.get(id)?.type === 'topic';
+  const isDecision = (id: string) => byId.get(id)?.type === 'decision';
+  const push = (map: Map<string, string[]>, key: string, value: string) => map.set(key, [...(map.get(key) ?? []), value]);
+
   const children = new Map<string, string[]>();
   const hasParent = new Set<string>();
+  const decisionsOf = new Map<string, string[]>();
+  const topicsOf = new Map<string, string[]>();
+  const sameCode = new Map<string, string[]>();
   for (const e of graph.edges) {
-    if (e.kind !== 'parent' || !isTopic(e.from) || !isTopic(e.to)) continue;
-    (children.get(e.from) ?? children.set(e.from, []).get(e.from)!).push(e.to);
-    hasParent.add(e.to);
-  }
-  for (const list of children.values()) list.sort();
-  const roots = graph.nodes.filter(n => n.type === 'topic' && !hasParent.has(n.id)).map(n => n.id).sort();
-
-  // 주제 트리: 잎은 왼쪽부터 칸을 차지하고, 부모는 첫·끝 자식의 가운데
-  let slot = 0;
-  let deepest = -1;
-  const order: string[] = [];
-  const place = (id: string, depth: number, seen: Set<string>): number => {
-    seen.add(id);
-    order.push(id);
-    deepest = Math.max(deepest, depth);
-    const kids = (children.get(id) ?? []).filter(k => !seen.has(k));
-    const xs = kids.map(k => place(k, depth + 1, seen));
-    const x = xs.length ? (xs[0]! + xs[xs.length - 1]!) / 2 : slot++ * SLOT;
-    pos.set(id, { x, y: (2 + depth) * ROW });
-    return x;
-  };
-  const seen = new Set<string>();
-  for (const r of roots) place(r, 0, seen);
-  const mid = ((slot - 1) * SLOT) / 2;
-
-  // 위 두 줄: 비전, 목표·비목표 (트리 폭 가운데에 맞춘다)
-  const row = (ids: string[], y: number) => ids.forEach((id, i) => pos.set(id, { x: mid + (i - (ids.length - 1) / 2) * SLOT, y }));
-  row(graph.nodes.filter(n => n.type === 'vision').map(n => n.id), 0);
-  row(graph.nodes.filter(n => n.type === 'goal' || n.type === 'non-goal').map(n => n.id), ROW);
-
-  // 맨 아래: 나머지 문서. 자기를 링크한 첫 주제(트리 순서)의 x로 정렬해 그 주제 아래쪽에 오게 한다
-  const rank = new Map(order.map((id, i) => [id, i]));
-  // 집: 이 문서를 링크한 주제 중 가장 깊은(구체적인) 것. 최상위 주제는 거의 모든 결정을 링크해 한쪽에 몰리기 때문이다
-  const home = (id: string) => {
-    const from = graph.edges.filter(e => e.to === id && e.kind === 'ref' && pos.has(e.from) && isTopic(e.from)).map(e => e.from);
-    if (from.length === 0) return Infinity;
-    from.sort((a, b) => pos.get(b)!.y - pos.get(a)!.y || rank.get(a)! - rank.get(b)!);
-    return rank.get(from[0]!)!;
-  };
-  // 아래 줄 문서마다 기본으로 그리는 선은 첫 주제에서 오는 링크 하나다. 나머지는 노드를 골랐을 때 그린다
-  const primary = new Set<string>();
-  const rest = graph.nodes.filter(n => !pos.has(n.id)).map(n => ({ id: n.id, h: home(n.id) }));
-  const homeX = (h: number) => (h === Infinity ? Infinity : pos.get(order[h]!)!.x);
-  rest.sort((a, b) => homeX(a.h) - homeX(b.h) || a.h - b.h || a.id.localeCompare(b.id));
-  for (const r of rest) if (r.h !== Infinity) primary.add(`${order[r.h]}|${r.id}`);
-  // 주제마다 그 아래에 자기 결정 묶음(최대 3열)을 쌓는다. 묶음이 겹치면 오른쪽으로 민다. 주제가 없는 문서는 맨 오른쪽 묶음
-  const top = (2 + deepest + 1) * ROW;
-  const groups: { x: number; h: number; ids: string[] }[] = [];
-  for (const r of rest) {
-    const x = homeX(r.h);
-    const g = groups.at(-1);
-    if (g && g.x === x && g.h === r.h) g.ids.push(r.id);
-    else groups.push({ x, h: r.h, ids: [r.id] });
-  }
-  let cursor = -Infinity;
-  for (const g of groups) {
-    const cols = Math.min(GROUP_COLS, g.ids.length);
-    const w = cols * LEAF_GAP;
-    const want = g.x === Infinity ? cursor + LEAF_GAP : g.x - w / 2;
-    const left = Math.max(want, cursor + LEAF_GAP * 0.6);
-    g.ids.forEach((id, i) => pos.set(id, { x: left + ((i % cols) + 0.5) * LEAF_GAP, y: top + Math.floor(i / cols) * LEAF_GAP }));
-    cursor = left + w;
-  }
-  return { pos, primary };
-}
-
-export interface GraphLabels {
-  types: Record<string, string>;
-  edges: Record<'parent' | 'ref' | 'code', string>;
-  open: string;
-  stale: (n: number) => string;
-  hint: string;
-}
-
-export function GraphView({ graph, labels }: { graph: WikiGraph; labels: GraphLabels }) {
-  const { pos, primary } = useMemo(() => layout(graph), [graph]);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [view, setView] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
-  const svg = useRef<SVGSVGElement>(null);
-
-  const bounds = useMemo(() => {
-    const xs = [...pos.values()].map(p => p.x);
-    const ys = [...pos.values()].map(p => p.y);
-    const pad = 60;
-    const minX = Math.min(0, ...xs) - pad;
-    const minY = Math.min(0, ...ys) - pad;
-    return { x: minX, y: minY, w: Math.max(0, ...xs) + pad - minX, h: Math.max(0, ...ys) + pad - minY };
-  }, [pos]);
-  const vb = view ?? bounds;
-
-  const neighbors = useMemo(() => {
-    if (!selected) return null;
-    const set = new Set([selected]);
-    for (const e of graph.edges) {
-      if (e.from === selected) set.add(e.to);
-      if (e.to === selected) set.add(e.from);
+    if (e.kind === 'parent' && isTopic(e.from) && isTopic(e.to)) {
+      push(children, e.from, e.to);
+      hasParent.add(e.to);
+      continue;
     }
-    return set;
-  }, [selected, graph]);
-
-  const toSvg = (clientX: number, clientY: number) => {
-    const rect = svg.current!.getBoundingClientRect();
-    return { x: vb.x + ((clientX - rect.left) / rect.width) * vb.w, y: vb.y + ((clientY - rect.top) / rect.height) * vb.h };
+    const [topic, decision] = isTopic(e.from) && isDecision(e.to) ? [e.from, e.to] : isTopic(e.to) && isDecision(e.from) ? [e.to, e.from] : [];
+    if (!topic || !decision) continue;
+    if (e.kind === 'code') push(sameCode, decision, topic);
+    else {
+      push(decisionsOf, topic, decision);
+      push(topicsOf, decision, topic);
+    }
+  }
+  const topics: Relations['topics'] = [];
+  const seen = new Set<string>();
+  const walk = (id: string, depth: number) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    topics.push({ node: byId.get(id)!, depth });
+    for (const c of (children.get(id) ?? []).sort()) walk(c, depth + 1);
   };
+  const ids = graph.nodes.filter(n => n.type === 'topic').map(n => n.id).sort();
+  for (const id of ids) if (!hasParent.has(id)) walk(id, 0);
+  // 서로를 상위로 적은 주제들은 뿌리가 없어 위에서 빠진다
+  for (const id of ids) walk(id, 0);
+  for (const list of [...decisionsOf.values(), ...topicsOf.values()]) list.sort();
 
-  const picked = selected ? graph.nodes.find(n => n.id === selected) : undefined;
-  const open = (id: string) => { location.hash = `#/docs/${encodeURIComponent(id)}`; };
-  const types = [...new Set(graph.nodes.map(n => n.type))];
-  const byType = useMemo(() => new Map(graph.nodes.map(n => [n.id, n.type])), [graph]);
+  const rank = new Map(topics.map((x, i) => [x.node.id, i]));
+  const depth = new Map(topics.map(x => [x.node.id, x.depth]));
+  const groups = new Map<string | null, string[]>();
+  for (const n of graph.nodes) {
+    if (n.type !== 'decision' || topicsOf.has(n.id)) continue;
+    const near = (sameCode.get(n.id) ?? []).sort((a, b) => depth.get(b)! - depth.get(a)! || rank.get(a)! - rank.get(b)!)[0] ?? null;
+    groups.set(near, [...(groups.get(near) ?? []), n.id]);
+  }
+  const loose = [...groups]
+    .sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : rank.get(a)! - rank.get(b)!))
+    .map(([topic, decisions]) => ({ topic: topic === null ? null : byId.get(topic)!, decisions: decisions.sort() }));
+  return { byId, topics, decisionsOf, topicsOf, loose };
+}
 
+export interface MapLabels {
+  empty: string;
+  hint: string;
+  topic: string;
+  own: string;
+  shared: string;
+  loose: string;
+  looseHint: string;
+  near: (title: string) => string;
+  noNear: string;
+  stale: (n: number) => string;
+  staleShort: (n: number) => string;
+  topics: (n: number) => string;
+  open: string;
+  focus: string;
+  close: string;
+}
+
+/** 관계 지도: 주제를 목차 순서로 한 줄씩 놓고, 걸린 결정을 이 주제에만 걸린 것과 여러 주제가 함께 쓰는 것으로 나눈다 */
+export function RelationMap({ graph, labels }: { graph: WikiGraph; labels: MapLabels }) {
+  const rel = useMemo(() => relationsOf(graph), [graph]);
+  const [picked, setPicked] = useViewState<string | null>('graph.picked', null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const lit = hovered ?? picked;
+  const node = picked ? rel.byId.get(picked) : undefined;
+  if (rel.topics.length === 0 && rel.loose.length === 0) return <p class="muted">{labels.empty}</p>;
+  const chips = (ids: string[]) => ids.map(id => {
+    const n = rel.byId.get(id)!;
+    const shared = rel.topicsOf.get(id)?.length ?? 0;
+    return (
+      <button
+        key={id}
+        type="button"
+        class={`map-chip${shared > 1 ? ' shared' : ''}${n.status !== 'accepted' ? ' pending' : ''}${id === lit ? ' lit' : ''}`}
+        title={`${id} ${plain(n.title)}${n.stale ? `\n${labels.stale(n.stale)}` : ''}`}
+        aria-label={`${id} ${plain(n.title)}`}
+        aria-pressed={id === picked}
+        onClick={() => setPicked(p => (p === id ? null : id))}
+        onMouseEnter={() => setHovered(id)}
+        onMouseLeave={() => setHovered(null)}
+      >
+        {n.stale > 0 && <span class="dot dot-warn" />}{shortId(id)}{shared > 1 && <sup>{shared}</sup>}
+      </button>
+    );
+  });
   return (
-    <div class="graph">
-      <div class="graph-legend small">
-        {types.map(type => (
-          <span key={type}><svg width="14" height="14"><circle cx="7" cy="7" r="5" class={`gnode gnode-${type}`} /></svg> {labels.types[type] ?? type}</span>
-        ))}
-        <span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="gedge gedge-parent" /></svg> {labels.edges.parent}</span>
-        <span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="gedge gedge-ref" /></svg> {labels.edges.ref}</span>
-        <span><svg width="22" height="8"><line x1="0" y1="4" x2="22" y2="4" class="gedge gedge-code" /></svg> {labels.edges.code}</span>
-        <span class="muted">{labels.hint}</span>
-      </div>
-      <div class="graph-body">
-        <svg
-          ref={svg}
-          class="graph-canvas"
-          viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
-          onWheel={e => {
-            e.preventDefault();
-            const p = toSvg(e.clientX, e.clientY);
-            const k = e.deltaY > 0 ? 1.15 : 1 / 1.15;
-            setView({ x: p.x - (p.x - vb.x) * k, y: p.y - (p.y - vb.y) * k, w: vb.w * k, h: vb.h * k });
-          }}
-          onPointerDown={e => {
-            if ((e.target as Element).closest('.gnode-g')) return;
-            drag.current = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y };
-            (e.currentTarget as SVGSVGElement).setPointerCapture(e.pointerId);
-          }}
-          onPointerMove={e => {
-            const d = drag.current;
-            if (!d) return;
-            const rect = svg.current!.getBoundingClientRect();
-            setView({ x: d.vx - ((e.clientX - d.x) / rect.width) * vb.w, y: d.vy - ((e.clientY - d.y) / rect.height) * vb.h, w: vb.w, h: vb.h });
-          }}
-          onPointerUp={e => {
-            const d = drag.current;
-            drag.current = null;
-            // 끌지 않고 빈 곳을 누르면 고른 것을 푼다
-            if (d && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 4) setSelected(null);
-          }}
-        >
-          {graph.edges.map(e => {
-            const a = pos.get(e.from);
-            const b = pos.get(e.to);
-            if (!a || !b) return null;
-            const dim = neighbors && !(neighbors.has(e.from) && neighbors.has(e.to));
-            // 같은 코드 선은 결정끼리 가로로 얽혀 트리를 가린다. 고른 노드의 것만 그린다
-            if (e.kind === 'code' && (!neighbors || dim)) return null;
-            // 결정으로 가는 링크는 기본으로 첫 주제 것만 (여러 주제가 같은 결정을 끌어와 선이 엉키기 때문)
-            if (e.kind === 'ref' && !neighbors && byType.get(e.to) !== 'topic' && byType.get(e.from) === 'topic' && !primary.has(`${e.from}|${e.to}`)) return null;
-            return <line key={`${e.from}|${e.to}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} class={`gedge gedge-${e.kind} ${dim ? 'dim' : ''}`} />;
-          })}
-          {graph.nodes.map(n => {
-            const p = pos.get(n.id)!;
-            const r = RADIUS[n.type] ?? 7;
-            const dim = neighbors && !neighbors.has(n.id);
-            const showLabel = n.type !== 'decision' || (neighbors?.has(n.id) ?? false);
-            return (
-              <g
-                key={n.id}
-                class={`gnode-g ${dim ? 'dim' : ''}`}
-                transform={`translate(${p.x},${p.y})`}
-                // 키보드로도 쓴다: Tab으로 옮기고 Enter·Space로 고르며, 고른 노드에서 한 번 더 누르면 연다.
-                // SVG 요소에는 tabIndex prop이 그대로 "tabIndex" 속성으로 붙어 무시되므로 소문자 속성을 직접 단다
-                ref={el => el?.setAttribute('tabindex', '0')}
-                role="button"
-                aria-label={`${n.id} ${n.title}`}
-                aria-pressed={n.id === selected}
-                onClick={() => setSelected(n.id === selected ? null : n.id)}
-                onDblClick={() => open(n.id)}
-                onKeyDown={e => {
-                  if (e.key !== 'Enter' && e.key !== ' ') return;
-                  e.preventDefault();
-                  if (n.id === selected) open(n.id);
-                  else setSelected(n.id);
-                }}
-              >
-                <title>{`${n.id} ${n.title}`}</title>
-                {n.stale > 0 && <circle r={r + 4} class="gnode-stale" />}
-                <circle r={r} class={`gnode gnode-${n.type} ${n.status !== 'accepted' ? 'gnode-pending' : ''} ${n.id === selected ? 'gnode-selected' : ''}`} />
-                {showLabel && <text y={r + 12} class="glabel">{n.title.length > LABEL_MAX ? `${n.title.slice(0, LABEL_MAX - 1)}…` : n.title}</text>}
-              </g>
-            );
-          })}
-        </svg>
-        {picked && (
-          <aside class="graph-panel card">
-            <div class="doc-id">{picked.id}</div>
-            <strong>{picked.title}</strong>
-            {picked.stale > 0 && <div class="small warn-text">{labels.stale(picked.stale)}</div>}
-            <div><a class="ghost-link" href={`#/docs/${encodeURIComponent(picked.id)}`}>{labels.open} →</a></div>
-          </aside>
-        )}
-      </div>
+    <div class="rel-map">
+      <p class="muted small">{labels.hint}</p>
+      <div class="map-row map-head muted small" aria-hidden="true"><span>{labels.topic}</span><span>{labels.own}</span><span>{labels.shared}</span></div>
+      {rel.topics.map(({ node: topic, depth }) => {
+        const ids = rel.decisionsOf.get(topic.id) ?? [];
+        return (
+          <div key={topic.id} class={`map-row${lit && ids.includes(lit) ? ' lit' : ''}`}>
+            <span class="map-topic" style={{ paddingLeft: `${depth * 16}px` }}>
+              <a href={graphHref(topic.id)} title={topic.id}>{plain(topic.title)}</a>
+              {topic.stale > 0 && <span class="chip chip-warn" title={labels.stale(topic.stale)}>{labels.staleShort(topic.stale)}</span>}
+            </span>
+            <span>{chips(ids.filter(id => rel.topicsOf.get(id)!.length < 2))}</span>
+            <span>{chips(ids.filter(id => rel.topicsOf.get(id)!.length > 1))}</span>
+          </div>
+        );
+      })}
+      {rel.loose.length > 0 && (
+        <>
+          <h3>{labels.loose} <span class="count">{rel.loose.reduce((n, g) => n + g.decisions.length, 0)}</span></h3>
+          <p class="muted small">{labels.looseHint}</p>
+          {rel.loose.map(g => (
+            <div key={g.topic?.id ?? ''} class="map-row map-loose">
+              <span class="map-topic">{g.topic ? labels.near(plain(g.topic.title)) : labels.noNear}</span>
+              <span>{chips(g.decisions)}</span>
+            </div>
+          ))}
+        </>
+      )}
+      {node && (
+        <div class="map-picked" role="status">
+          <span class="map-picked-text">
+            <span class="doc-id">{node.id}</span> {plain(node.title)}{' '}
+            <span class="muted small">{labels.topics(rel.topicsOf.get(node.id)?.length ?? 0)}</span>
+          </span>
+          <span class="map-picked-actions">
+            <a class="ghost-link" href={graphHref(node.id)}>{labels.focus}</a>
+            <a class="ghost-link" href={docHref(node.id)}>{labels.open}</a>
+            <button type="button" onClick={() => setPicked(null)}>{labels.close}</button>
+          </span>
+        </div>
+      )}
     </div>
+  );
+}
+
+export interface FocusLabels {
+  hint: string;
+  parent: string;
+  children: string;
+  topicsIn: string;
+  decisionsIn: string;
+  goalsIn: string;
+  topicsOut: string;
+  decisionsOut: string;
+  goalsOut: string;
+  noneIn: string;
+  noneOut: string;
+  sameCode: string;
+  sameCodeHint: string;
+  stale: (n: number) => string;
+  open: string;
+}
+
+/** 중심 보기: 왼쪽은 이 문서를 가리키는 것, 오른쪽은 이 문서가 가리키는 것. 이웃을 누르면 그 문서가 가운데로 온다 */
+export function RelationFocus({ graph, id, labels }: { graph: WikiGraph; id: string; labels: FocusLabels }) {
+  const byId = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph]);
+  const box = useRef<HTMLDivElement>(null);
+  const [lines, setLines] = useState<{ d: string; tree: boolean }[]>([]);
+  const node = byId.get(id)!;
+  const pick = (kind: string, side: 'in' | 'out') =>
+    graph.edges
+      .filter(e => e.kind === kind && (side === 'in' ? e.to === id || (e.both && e.from === id) : e.from === id || (e.both && e.to === id)))
+      .map(e => byId.get(e.from === id ? e.to : e.from)!)
+      .sort((a, b) => a.id.localeCompare(b.id));
+  const group = (list: Node[], type: 'topic' | 'decision' | 'goal') => list.filter(n => (type === 'goal' ? n.type !== 'topic' && n.type !== 'decision' : n.type === type));
+  const refIn = pick('ref', 'in');
+  const refOut = pick('ref', 'out');
+  const left = [
+    { title: labels.parent, list: pick('parent', 'in'), tree: true },
+    { title: labels.topicsIn, list: group(refIn, 'topic'), tree: false },
+    { title: labels.decisionsIn, list: group(refIn, 'decision'), tree: false },
+    { title: labels.goalsIn, list: group(refIn, 'goal'), tree: false },
+  ].filter(s => s.list.length);
+  const right = [
+    { title: labels.children, list: pick('parent', 'out'), tree: true },
+    { title: labels.topicsOut, list: group(refOut, 'topic'), tree: false },
+    { title: labels.decisionsOut, list: group(refOut, 'decision'), tree: false },
+    { title: labels.goalsOut, list: group(refOut, 'goal'), tree: false },
+  ].filter(s => s.list.length);
+  // 링크로 이어진 문서에는 같은 코드 선이 없다(서버가 두 문서 사이 선을 하나만 준다)
+  const code = [...pick('code', 'in'), ...pick('code', 'out')];
+
+  // 상자 높이는 글자가 접히는 데 따라 달라, 그린 뒤에 재서 선을 잇는다
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => {
+      const base = el.getBoundingClientRect();
+      const mid = el.querySelector('.ego-mid')!.getBoundingClientRect();
+      const y = mid.top + mid.height / 2 - base.top;
+      setLines([...el.querySelectorAll<HTMLElement>('.ego-item')].map(item => {
+        const r = item.getBoundingClientRect();
+        const before = r.left < mid.left;
+        const x1 = (before ? r.right : r.left) - base.left;
+        const x2 = (before ? mid.left : mid.right) - base.left;
+        const y1 = r.top + r.height / 2 - base.top;
+        const h = (x1 + x2) / 2;
+        return { d: `M${x1},${y1} C${h},${y1} ${h},${y} ${x2},${y}`, tree: item.dataset.tree === 'true' };
+      }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [graph, id]);
+
+  const item = (n: Node, tree?: boolean) => (
+    <a key={n.id} class={`ego-item${n.status !== 'accepted' ? ' pending' : ''}`} data-tree={tree} href={graphHref(n.id)} title={plain(n.title)}>
+      <span class={`dot dot-${docTone(n.id)}`} /> <span class="doc-id">{n.id}</span>{' '}
+      {plain(n.title)}
+      {n.stale > 0 && <span class="chip chip-warn">{labels.stale(n.stale)}</span>}
+    </a>
+  );
+  const side = (sections: typeof left, none: string) => (
+    <div class="ego-side">
+      {sections.length === 0 && <p class="muted small">{none}</p>}
+      {sections.map(s => (
+        <div key={s.title}>
+          <h3>{s.title} <span class="count">{s.list.length}</span></h3>
+          {s.list.map(n => item(n, s.tree))}
+        </div>
+      ))}
+    </div>
+  );
+  return (
+    <>
+      <p class="muted small">{labels.hint}</p>
+      <div class="ego" ref={box}>
+        <svg aria-hidden="true">{lines.map((l, i) => <path key={i} d={l.d} class={l.tree ? 'tree' : ''} />)}</svg>
+        {side(left, labels.noneIn)}
+        <div class="ego-mid">
+          <span class="doc-id"><span class={`dot dot-${docTone(id)}`} /> {id}</span>
+          <strong>{plain(node.title)}</strong>
+          {node.stale > 0 && <span class="chip chip-warn">{labels.stale(node.stale)}</span>}
+          <a class="ghost-link" href={docHref(id)}>{labels.open}</a>
+        </div>
+        {side(right, labels.noneOut)}
+      </div>
+      {code.length > 0 && (
+        <div class="ego-code">
+          <h3>{labels.sameCode} <span class="count">{code.length}</span></h3>
+          <p class="muted small">{labels.sameCodeHint}</p>
+          <div class="ego-code-list">{code.sort((a, b) => a.id.localeCompare(b.id)).map(n => item(n))}</div>
+        </div>
+      )}
+    </>
   );
 }

@@ -41,6 +41,15 @@ acquireRunLock:
     - 실행기 잠금
     - run.lock
     - 런 락
+ActionNotice:
+  term: 처리 결과 알림
+  def: 승인·거절·검토 완료처럼 누르면 항목이 사라지는 동작의 결과를 화면 아래에 잠깐 보이는 알림.
+  aliases:
+    - 토스트 알림
+    - 스낵바
+    - 동작 결과 메시지
+    - action notice
+    - toast
 activateVersion:
   term: 판 바꾸기
   def: 런처와 터미널용 짧은 실행 파일을 쓰고, current를 그 판으로 바꾼다. 설치된 판만 받는다.
@@ -165,6 +174,14 @@ bodyConstRefs:
     - 값 인용 연결
     - 본문 상수 참조
     - body const refs
+bodySymbols:
+  term: 본문 코드 이름 자리 찾기
+  def: 문서 본문 백틱의 코드 이름을 심볼 자리로 푼다. 한 곳으로 정해진 것만 주어, 화면에서 이름을 눌러 코드로 가게 한다.
+  aliases:
+    - 본문 심볼 연결
+    - 백틱 이름 링크
+    - 코드 이름 클릭 이동
+    - body symbols
 broadBodyLinkWarnings:
   term: 본문 넓은 링크 경고
   def: 주제 본문에 심볼이 많은 파일 경로를 통째로 쓰면 심볼로 고치라고 내는 문서 경고.
@@ -206,6 +223,16 @@ cacheGlossary:
     - 용어집 색인 캐시
     - 용어집 사본
     - cache glossary
+calledAt:
+  term: 부르는 꼴 판정
+  def: "이름이 쓰인 자리가 호출 모양인지 본다: 괄호, 타입 인자 뒤의 괄호, 매크로, Kotlin의 끝 람다, JSX 요소, 데코레이터.
+    호출 그래프의 실선이 이것을 쓴다."
+  aliases:
+    - 호출 판정
+    - 호출 모양 확인
+    - 호출인지 검사
+    - call detection
+    - is called
 CallGraphView:
   term: 호출 그래프 화면
   def: 가운데 심볼 왼쪽에 부르는 쪽, 오른쪽에 불리는 쪽을 SVG로 그리고, 노드마다 그 방향으로 한 단계씩 펼친다.
@@ -232,6 +259,14 @@ cargoPackages:
     - Cargo 워크스페이스 인식
     - Cargo.toml 읽기
     - cargo packages
+ChangedWhileReading:
+  term: 읽는 동안 바뀜 알림
+  def: 제안을 띄워 둔 사이 AI가 그 제안을 고치면, 처음 연 때와 다른 곳을 카드에 보이는 알림.
+  aliases:
+    - 제안 변경 알림
+    - 검토 중 수정 알림
+    - changed while reading
+    - 읽는중 변경 경고
 checkForUpdate:
   term: 업데이트 확인
   def: GitHub Release 목록에서 지금 판보다 새로운 판을 찾고, 결과를 사용자 전체 파일 update.json에 남긴다. 실패해도
@@ -273,6 +308,14 @@ cleanAliases:
     - 별칭 정제
     - 별칭 중복 제거
     - clean aliases
+clipLines:
+  term: 줄을 살린 자르기
+  def: 긴 글을 정한 길이에서 자르되 줄바꿈은 그대로 두는 함수. 목록으로 된 요약이 한 줄로 뭉치지 않게 한다.
+  aliases:
+    - 줄바꿈 유지 자르기
+    - 여러 줄 말줄임
+    - clip lines
+    - truncate lines
 closeRequest:
   term: 요청 닫기
   def: 요청을 완료나 보류로 닫고 메모와 바뀐 파일을 남긴다.
@@ -445,6 +488,14 @@ DataTable:
     - 데이터테이블
     - DB 테이블
     - 정렬 필터 표
+dateLocale:
+  term: 날짜 표기 언어
+  def: 날짜와 시각을 적을 언어. 화면 언어를 따르되 브라우저에 그 언어의 지역 설정이 있으면 그것을 쓴다.
+  aliases:
+    - 날짜 로케일
+    - 날짜 형식 언어
+    - 시각 표시 언어
+    - date locale
 decide:
   term: 판단 기록
   def: push 판단을 사용 기록에 남기고, observe 모드면 출력할 글을 지운다.
@@ -476,14 +527,31 @@ dirGraph:
     - 디렉터리 의존성 그래프
     - 폴더 의존 그래프
     - dir graph
+dirGraphFiles:
+  term: 의존 칸의 파일 쌍
+  def: 디렉터리 의존 표의 칸 하나가 어느 파일이 어느 파일을 쓰는 것인지 준다. 많이 쓰는 파일부터 나온다.
+  aliases:
+    - 디렉터리 의존 파일 목록
+    - 폴더 의존 상세
+    - 의존 행렬 칸
+    - 의존표 셀 파일
+    - directory dependency file pairs
 DirGraphView:
   term: 의존 그래프 그림
-  def: 노드를 층으로 배치하고 순환을 점선으로 그리는 SVG 의존 그래프. 디렉터리 의존과 패키지 의존(nameOf로 이름 표시)이 같이 쓴다.
+  def: 노드를 층으로 배치하고 순환을 점선으로 그리는 SVG 의존 그래프. 패키지 의존이 쓴다(nameOf로 이름 표시). 디렉터리 의존은
+    표(DirMatrix)로 보인다.
   aliases:
     - 의존 그래프 뷰
     - 디렉터리 그래프 뷰
     - 의존성 그래프 SVG
     - dir graph view
+DirMatrix:
+  term: 디렉터리 의존 표
+  def: 줄의 폴더가 칸의 폴더를 몇 번 쓰는지 보이는 표. 서로 쓰는 두 폴더의 칸은 붉게 보인다.
+  aliases:
+    - DSM
+    - 의존 행렬
+    - 폴더 의존 표
 DOC_ASSETS_DIR:
   term: 문서 그림 폴더
   def: AI가 그린 그림을 두는 자리(.devwiki/assets). 문서마다 문서 ID 폴더를 둔다.
@@ -519,6 +587,14 @@ docEditNotices:
     - 문서 수정 알림
     - 편집 알림 합치기
     - doc edit notices
+docEdits:
+  term: 문서 커밋 전 변경 요약
+  def: 문서 파일마다 커밋 전에 바뀐 줄 수와, 바뀐 줄이 든 절의 제목들을 구한다. 최근 탭이 무엇이 바뀌었는지 보이는 데 쓴다.
+  aliases:
+    - 커밋 안 된 문서 변경
+    - 미커밋 문서 수정
+    - 바뀐 절 목록
+    - doc edits
 docGitStatus:
   term: 문서 폴더 git 상태 먼저 띄우기
   def: 문서 폴더(.devwiki/docs 등)의 git status를 기다리지 않고 띄운다. 화면 API가 색인 확인을 하는 동안 git이
@@ -576,6 +652,15 @@ enableWal:
     - WAL 모드 켜기
     - enable WAL
     - WAL 모드 전환
+enclosingSymbol:
+  term: 줄을 품은 심볼 찾기
+  def: 파일의 줄 번호를 주면 그 줄이 들어 있는 가장 안쪽 함수나 타입의 이름을 준다. 쓰인 곳과 코드 본문 검색이 함께 쓴다.
+  aliases:
+    - 감싸는 함수 찾기
+    - 줄 번호로 심볼 찾기
+    - 바깥 심볼
+    - enclosing function
+    - symbol at line
 enqueue:
   term: 큐에 담기
   def: 작업을 큐에 넣는다. 같은 파일의 설명은 합치고 넘치면 나누며, 묶음으로 보낸 작업에는 합치지 않는다.
@@ -709,6 +794,14 @@ ExtractedSymbol:
     - 추출 심볼
     - 심볼 추출 결과
     - extracted symbol
+extractMentions:
+  term: 그냥 적힌 번호 뽑기
+  def: 본문에 [[ ]] 없이 적힌 문서 번호들을 뽑는다. 화면에서 눌러 가게 하는 데만 쓰고 문서 사이 링크로 세지 않는다.
+  aliases:
+    - 맨 번호 추출
+    - 문서 번호 언급
+    - 본문 멘션
+    - extract mentions
 extractSymbols:
   term: 심볼 뽑기
   def: 파싱한 파일에서 함수·타입 등 심볼을 언어 모듈의 추출기로 뽑는다.
@@ -771,6 +864,30 @@ findUsages:
     - 참조 찾기
     - find usages
     - 쓰임 찾기
+FocusedDiff:
+  term: 심볼만 비교
+  def: 연결된 심볼 안에서 바뀐 줄만 먼저 보이고, 누르면 파일 전체의 비교를 보이는 화면 조각.
+  aliases:
+    - 심볼 diff
+    - 함수만 비교
+    - 좁혀 보는 diff
+    - 부분 비교 뷰
+    - focused diff
+Fold:
+  term: 접는 칸
+  def: GUI에서 눌러 펼치는 칸. 펼친 상태를 방문 기록에 남겨, 안의 링크로 갔다가 뒤로 와도 펼쳐진 채로 있다.
+  aliases:
+    - 접기
+    - 펼침
+    - fold
+foldAiReviews:
+  term: AI 검토 묶기
+  def: 최근 탭의 "전체"에서 하루의 AI 검토가 3건을 넘으면 한 줄로 묶는다. 누르면 하나씩 펼쳐진다.
+  aliases:
+    - AI 리뷰 접기
+    - AI 검토 접기
+    - 최근 탭 리뷰 묶음
+    - fold AI reviews
 folderLinks:
   term: 폴더 연결
   def: 추적 해제 폴더마다 그 폴더를 통째로 가리키는 문서 연결.
@@ -826,6 +943,12 @@ getGlossary:
 getIntentStatus:
   term: 위키 상태 모으기
   def: 문서 수·stale·끊김·문서 경고를 모아 status·GUI에 준다. 설정 파일의 알 수 없는 키도 경고로 더한다.
+  aliases:
+    - 위키 상태 수집
+    - 의도 상태 조회
+    - intent status
+    - 위키 현황 집계
+    - 위키 건강 점검
 getLanguageSettings:
   term: 언어 설정 보기
   def: 설정 화면에 보일 설정값, 지금 쓰는 언어, 그리고 환경 변수 DEVWIKI_LANG이 덮고 있으면 그 값을 돌려준다.
@@ -963,6 +1086,15 @@ goDocBefore:
     - Go doc comment
     - 고 문서 주석
     - 선언 위 주석
+GoneNotice:
+  term: 없어짐 알림
+  def: 보고 있던 문서나 파일이 없어지거나 옮겨졌을 때, 마지막으로 본 내용을 그대로 두고 위에 알리는 상자.
+  aliases:
+    - 삭제 알림
+    - 파일 이동 안내
+    - 사라짐 안내
+    - 삭제된 문서 배너
+    - gone notice
 goPackages:
   term: Go 모듈 읽기
   def: 저장소 안 go.mod마다 module 경로를 읽어 패키지(ecosystem go) 하나로 올린다.
@@ -1028,6 +1160,14 @@ hubCli:
     - hub CLI
     - 앱 실행 CLI
     - 고정본 아닌 CLI
+idMatch:
+  term: 문서 번호 맞춤
+  def: 검색어 전체가 문서 번호 모양이면 그 번호의 문서인지, 앞부분만 맞는지 본다. 대소문자·줄표·띄어쓰기는 보지 않는다.
+  aliases:
+    - 문서 ID 매칭
+    - 번호 검색 일치
+    - 아이디 맞추기
+    - id match
 imagePath:
   term: 그림 경로 해석
   def: 본문 그림 주소를 저장소 루트 기준 경로로 바꾼다. '/'로 시작하면 루트 기준, 아니면 문서 위치 기준이고, 바깥 주소와 루트 밖은
@@ -1391,6 +1531,12 @@ loadApprovals:
 loadConfig:
   term: 설정 읽기
   def: .devwiki/config.yaml을 읽어 기본값 위에 덮어쓴다. 값이 틀리면 오류를 내고, 모르는 키는 무시하되 목록으로 돌려준다.
+  aliases:
+    - 설정 로드
+    - config 읽기
+    - 설정 파일 불러오기
+    - config.yaml 파싱
+    - load config
 loadDocs:
   term: 문서 읽기
   def: docs/와 proposals/의 의도 문서를 모두 읽는다. ID가 겹치면 docs/ 쪽을 남기고 경고한다.
@@ -1522,6 +1668,14 @@ matchText:
     - 글자 맞춤
     - 텍스트 매치
     - 검색 낱말 맞춤
+matrixOrder:
+  term: 의존 표의 줄 순서
+  def: 디렉터리 의존 표에서 폴더를 놓는 순서. 덜 쓰이는 폴더부터 위에 두어, 거꾸로 거는 의존이 대각선 아래에 나오게 한다.
+  aliases:
+    - 의존성 매트릭스 정렬
+    - 폴더 배치 순서
+    - DSM 순서
+    - matrix order
 maxSerial:
   term: 가장 큰 번호
   def: PREFIX-NNN 꼴 ID들 가운데 가장 큰 번호.
@@ -1530,6 +1684,14 @@ maxSerial:
     - 최대 일련번호
     - 마지막 번호
     - 가장 큰 ID 번호
+mentionLinks:
+  term: 글 속 번호 링크
+  def: 글에 적힌 결정·요청·보고서 번호만 뽑아 링크로 늘어놓는다. 글 자체가 버튼이라 안에 링크를 넣을 수 없을 때 쓴다.
+  aliases:
+    - 본문 번호 링크
+    - 언급 링크
+    - 결정 요청 보고서 참조 링크
+    - mention links
 mergeAliases:
   term: 별칭 합치기
   def: 지금 말 뒤에 새 말을 더하고, 이름과 같거나 겹친 말은 뺀다.
@@ -1545,6 +1707,13 @@ MilestoneConfirm:
     - 마일스톤 확정 버튼
     - 완료 확인 버튼
     - 마일스톤 되돌리기 버튼
+MilestoneRequests:
+  term: 마일스톤 요청 목록
+  def: 마일스톤에 붙은 요청을 열린 것은 펼치고 닫힌 것은 접어 보인다. 작업 탭과 마일스톤 페이지가 함께 쓴다.
+  aliases:
+    - 마일스톤에 붙은 요청
+    - 마일스톤별 요청
+    - milestone requests
 moduleFiles:
   term: 모듈 경로의 파일들
   def: 본문 이름 검사에서 모듈 경로(조각들)에 해당하는 코드 파일을 고른다. 판정은 isModuleFile을 쓴다.
@@ -1562,6 +1731,14 @@ moduleMatch:
     - 모듈 일치 찾기
     - module match
     - 모듈 한정 이름 찾기
+MovedTo:
+  term: 옮겨 간 곳 안내
+  def: 링크가 가리킨 파일이나 심볼이 없을 때, 이름이 바뀌거나 옮겨 갔을 만한 곳을 보이는 화면 조각.
+  aliases:
+    - 이동된 위치 안내
+    - 이름 바뀐 파일 찾기
+    - 깨진 링크 대체 후보
+    - moved to
 mustReparse:
   term: 다시 파싱 판단
   def: "파싱할 수 있는 파일이 내용이 같아도 다시 파싱해야 하는지 본다: 추출 규칙이 바뀌었거나 언어 지원이 새로 생긴 파일."
@@ -1627,6 +1804,14 @@ noteAccessReason:
     - 거절 사유 적기
     - 접근 기록 이유
     - forbidden host 이유
+noteText:
+  term: 메모 글 그리기
+  def: 요청·검토 메모처럼 한 줄로 적힌 글에서 백틱은 코드 모양으로, 문서·요청·보고서 번호는 링크로 보인다.
+  aliases:
+    - 메모 렌더링
+    - 메모 속 번호 링크
+    - 메모 백틱 표시
+    - note text
 npmPackages:
   term: npm 패키지 인식
   def: package.json·워크스페이스 설정·pnpm-workspace.yaml로 npm 패키지를, tsconfig로 경로 별칭을 읽는
@@ -2068,6 +2253,18 @@ rejectLinkProposal:
     - 링크 제안 거절
     - 제안 거부
     - reject link proposal
+RelationFocus:
+  term: 중심 보기
+  def: 문서 하나를 가운데 두고, 가리키는 문서를 왼쪽, 가리키는 대상을 오른쪽에 보이는 화면.
+  aliases:
+    - 이웃 보기
+    - 문서 중심 그래프
+RelationMap:
+  term: 관계 지도
+  def: 주제마다 걸린 결정을 한 줄로 보이는 화면. 여러 주제가 함께 쓰는 결정을 따로 나눈다.
+  aliases:
+    - 관계 그래프
+    - 주제 결정 표
 reloadIfServerRestarted:
   term: 서버 재시작 따라가기
   def: 서버가 다시 뜨면 토큰만 다시 받고, 다른 프로젝트·dev면 페이지를 새로 고친다.
@@ -2359,6 +2556,22 @@ searchGlossaryTerms:
     - wiki_search 용어 결과
     - 검색창 용어 결과
     - glossary terms search
+searchRecords:
+  term: 요청·보고서 검색
+  def: 요청과 보고서를 번호나 제목으로 찾는다. 번호가 맞은 것, 열린 요청, 최근 것 순으로 보인다.
+  aliases:
+    - REQ 검색
+    - 작업 기록 찾기
+    - 요청 번호 검색
+    - search records
+searchWorkRecords:
+  term: 검색창의 요청·보고서 결과
+  def: 위키의 요청 목록과 보고서 목록을 모아 요청·보고서 검색에 넘긴다. GUI 검색창이 쓴다.
+  aliases:
+    - 검색창 작업 기록
+    - GUI 요청 검색
+    - 보고서 검색 결과 모으기
+    - search work records
 selectAliasTargets:
   term: 별칭 대상 고르기
   def: 별칭 작업에 담을 용어·주제·자료를 고른다. 비우면 별칭 없는 것 모두, 주면 그것 하나.
@@ -2535,6 +2748,15 @@ snapshotReviewed:
     - 검토본 저장
     - 검토 판 저장
     - snapshot reviewed
+snippetOf:
+  term: 검색 미리보기
+  def: 찾은 낱말이 가장 여럿 모인 본문 자리를 한 줄로 잘라 낱말을 표시한다. 기각된 대안은 다른 자리가 없을 때만 쓴다.
+  aliases:
+    - 검색 스니펫
+    - 본문 발췌
+    - 검색어 하이라이트
+    - search preview
+    - snippet
 spawnDetached:
   term: 떼어 띄우기
   def: GUI 서버·허브를 부모와 떨어진 프로세스로 띄운다. 띄우기 실패는 듣고 버려 부른 쪽이 죽지 않게 한다.
@@ -2617,6 +2839,14 @@ suggestAliases:
     - LLM 제안
     - 별칭 자동 생성
     - suggest aliases
+SupersedeDiff:
+  term: 옛 결정과 비교
+  def: 대체 제안과 대체될 옛 결정의 본문을 견주어 바뀐 곳을 색으로 보이는 화면 조각.
+  aliases:
+    - 대체 결정 diff
+    - 이전 결정 비교
+    - 대체 전후 차이
+    - supersede diff
 superviseSelf:
   term: 감독 프로세스
   def: 런처로 띄운 serve·hub가 얇은 부모로 남아 실제 서버를 자식으로 띄우고, 자식이 다시 띄워 달라는 코드(75)로 끝나면 새
@@ -2720,6 +2950,23 @@ tally:
     - 개수 합산
     - 파일 수 집계
     - tally counts
+TargetName:
+  term: 연결 대상 이름
+  def: 연결된 코드의 경로를 적는 화면 조각. 구조 연결은 "구조" 꼬리표를 달고, 폴더를 통째로 가리키면 코드 탭으로 잇는다.
+  aliases:
+    - 연결 경로 표시
+    - 링크 대상 이름
+    - 연결된 코드 경로
+    - 구조 꼬리표
+    - target name
+targetsByFile:
+  term: 파일별로 모은 연결
+  def: 문서 페이지의 "연결된 코드"에서 같은 파일에 걸린 연결을 파일 이름 아래로 모은다. 범위와 구조 연결은 하나씩 둔다.
+  aliases:
+    - 파일별 연결 묶기
+    - 연결된 코드 그룹
+    - 파일 단위 링크 모음
+    - targets by file
 Task:
   term: 작업
   def: AI 작업 큐의 작업 하나(초기 적재, 쉬운 말 설명).
@@ -2789,6 +3036,14 @@ termsNotInCode:
     - 못 찾은 용어
     - 미확인 용어
     - terms not in code
+TEST_PATH:
+  term: 시험 코드 경로 규칙
+  def: 시험 폴더 아래이거나 이름이 시험 꼴인 파일을 가려내는 규칙. 호출 그래프가 시험을 뒤에 두는 데 쓴다.
+  aliases:
+    - 테스트 파일 판별
+    - 테스트 경로 패턴
+    - 테스트 코드 구분
+    - test path
 tokenMatches:
   term: 쓰기 토큰 대조
   def: 요청의 쓰기 토큰을 서버 토큰과 일정한 시간으로 견준다. 없거나 길이가 다르면 틀린 것으로 본다.
@@ -2797,6 +3052,14 @@ tokenMatches:
     - 쓰기 토큰 확인
     - 토큰 검증
     - write token match
+topicsOfFiles:
+  term: 파일을 설명하는 주제
+  def: 파일마다 그것을 설명하는 주제·자료의 제목을 준다. 코드 탭 목록과 같은 기준을 쓴다.
+  aliases:
+    - 파일 관련 주제
+    - 파일별 문서 제목
+    - 파일 설명 문서
+    - topics of files
 topicTreeOf:
   term: 주제 목차
   def: 주제 페이지를 상위 주제로 엮은 목차 트리.
@@ -2926,6 +3189,13 @@ useMedia:
     - 반응형 훅
     - 창 너비 훅
     - media query hook
+usePageTitle:
+  term: 탭 제목 훅
+  def: 지금 화면 이름을 브라우저 탭 제목에 넣는 GUI 훅.
+  aliases:
+    - 탭 제목
+    - 페이지 제목
+    - page title
 usePreference:
   term: 고른 보기 기억
   def: 사람이 한 번 고른 보기 방식을 브라우저 저장소(localStorage)에 남겨 다른 페이지와 다음 방문에도 쓴다. 기록 항목마다 다른
@@ -2954,6 +3224,12 @@ useViewState:
 WAL_SIZE_LIMIT_BYTES:
   term: WAL 크기 상한
   def: 검사점 뒤 SQLite WAL 파일을 줄이는 크기(4MB)다. 큰 갱신 한 번에 커진 WAL이 계속 남지 않게 한다.
+  aliases:
+    - WAL 용량 제한
+    - WAL 파일 최대 크기
+    - journal_size_limit
+    - WAL size limit
+    - write-ahead log 상한
 watchActiveVersion:
   term: 판 따라가기
   def: 감독 아래 서버가 지금 쓰는 판(current)을 몇 초마다 읽어, 시작 때와 달라지면 한 번 알린다. 서버는 그 알림에 다시 떠 새

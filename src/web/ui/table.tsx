@@ -23,6 +23,7 @@ export interface PagerText {
   next: string;
   range: (from: number, to: number, total: number) => string;
   size: (n: number) => string;
+  sizeLabel: string;
 }
 
 export interface SortState {
@@ -225,7 +226,7 @@ function Pager({ page, pages, size, total, go, setSize, text }: {
           <button disabled={page === pages} onClick={() => go(page + 1)}>{text.next}</button>
         </span>
       )}
-      <select value={size} onChange={e => setSize(Number((e.target as HTMLSelectElement).value))}>
+      <select aria-label={text.sizeLabel} value={size} onChange={e => setSize(Number((e.target as HTMLSelectElement).value))}>
         {PAGE_SIZES.map(n => <option key={n} value={n}>{text.size(n)}</option>)}
       </select>
     </nav>
@@ -268,3 +269,14 @@ export function useMedia(query: string): boolean {
   }, [query]);
   return matches;
 }
+
+/** 단추로 쓰는 SVG 묶음(g)에 붙인다. button과 달리 브라우저가 키보드로 눌러 주지 않는다 */
+export const keyPress = (press: () => void) => ({
+  // SVG 요소에는 속성 이름이 적은 대로 들어가 소문자여야 한다
+  tabindex: 0,
+  onKeyDown: (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    press();
+  },
+});

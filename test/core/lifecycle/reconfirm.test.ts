@@ -12,6 +12,7 @@ import {
   pushStop,
   recordReconfirm,
   refreshWiki,
+  rejectIntentDoc,
   submitWikiTriage,
   syncIntentDocs,
   writeIntentDoc,
@@ -100,8 +101,15 @@ test('안 쓰인 결정: 주기가 지나면 AI 선별 후보가 되고, 고른 
   const textA = fileOf(root, wiki, a);
   assert.match(textA, new RegExp(`last_confirmed: ${today}`));
   assert.match(textA, /## Reconfirmation log\n\n- .*kept \(user\) — still REST for public API/);
-  // 수정 요청은 AI가 대체 결정을 제안할 때까지 brief에 남는다
+  // 수정 요청은 대체 결정을 승인하거나 유지로 답할 때까지 brief에 남는다
   humanReconfirm(wiki, b, { action: 'revise', reason: 'use Redis' }, now);
+  assert.match((await getBrief(wiki, { source: 'test' })).text, new RegExp(`${b} the user asked to revise it: use Redis`));
+  // 대체 제안이 올라오면 사람 차례라 brief에서 빠지고, 재확인함에는 그 제안이 붙는다. 거절하면 다시 AI에게 넘어간다
+  const next = writeIntentDoc(wiki, { type: 'decision', title: 'Redis sessions', supersedes: b, body: 'Use Redis.' }).id;
+  await refreshWiki(wiki);
+  assert.deepEqual(getReconfirm(wiki).queue.find(q => q.doc === b)?.proposal, { id: next, title: 'Redis sessions' });
+  assert.doesNotMatch((await getBrief(wiki, { source: 'test' })).text, new RegExp(`${b} the user asked`));
+  rejectIntentDoc(wiki, next, 'not now');
   assert.match((await getBrief(wiki, { source: 'test' })).text, new RegExp(`${b} the user asked to revise it: use Redis`));
   // 폐기는 이유가 필수이고, 효력이 끝나 재확인함에서 빠진다
   assert.throws(() => humanReconfirm(wiki, b, { action: 'retire', reason: '' }, now), /reason/i);

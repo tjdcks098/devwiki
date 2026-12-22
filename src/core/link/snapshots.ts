@@ -113,11 +113,15 @@ export interface ReviewDiffFile {
   after: string | null;
   /** 바뀐 심볼 요약 (api가 붙인다. 심볼을 뽑는 언어가 아니면 supported: false) */
   symbols?: import('../code/history.ts').SymbolChanges;
+  /** 심볼 연결이면 그 심볼의 줄 범위 (api가 붙인다). 화면이 파일 전체 대신 이 부분만 먼저 보인다 */
+  focus?: { symbol: string; before: [number, number][]; after: [number, number][] };
 }
 
 export interface ReviewDiff {
   /** 비교 기준을 어디서 찾았나. null이면 검토 당시 내용을 찾지 못했다 */
   base: 'snapshot' | 'git' | null;
+  /** 사람이 AI의 해소를 되돌려 기준 해시가 비어 있다. 비교할 판이 없는 까닭을 화면이 바로 적는다 */
+  reopened?: boolean;
   reviewedAt: string | null;
   reviewedBy: string | null;
   note: string | null;
@@ -235,7 +239,7 @@ export function reviewDiff(db: Db, root: string, reviewsFile: string, docId: str
   const link = linkOf(db, docId, target);
   const meta = metaOf(reviewsFile, docId, target);
   const before = versionAt(db, root, link.target_kind, target, link.reviewed_hash);
-  if (!before) return { base: null, ...meta, files: [], more: 0 };
+  if (!before) return { base: null, ...(link.reviewed_hash === '' && { reopened: true }), ...meta, files: [], more: 0 };
   return { base: before.base, ...meta, ...compare(before.files, currentVersion(db, root, link.target_kind, target)) };
 }
 
@@ -252,6 +256,11 @@ export function resolutionDiff(db: Db, root: string, reviewsFile: string, docId:
   const after = versionAt(db, root, link.target_kind, target, prev.new_hash);
   if (!before || !after) return { base: null, ...meta, files: [], more: 0 };
   return { base: before.base, ...meta, ...compare(before.files, after.files) };
+}
+
+/** newHash로 끝난 해소의 앞쪽 판. 이 PC에서 한 해소가 아니면 없다 */
+export function resolutionBase(db: Db, docId: string, target: string, newHash: string): string | undefined {
+  return db.get<{ prev_hash: string }>('SELECT prev_hash FROM review_prev WHERE doc_id = ? AND target = ? AND new_hash = ?', docId, target, newHash)?.prev_hash;
 }
 
 /** 해소할 때 이전 검토 해시를 남긴다 (해소 근거 diff의 앞쪽 판) */

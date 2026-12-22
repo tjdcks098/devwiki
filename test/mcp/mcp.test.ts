@@ -55,6 +55,10 @@ test('MCP 서버는 도구 10개를 제공하고 core와 같은 결과를 준다
     const typo = text(await client.callTool({ name: 'wiki_propose', arguments: { type: 'glossary', title: 'Typo', covers: ['src/auth/service.ts#AuthService.loginUser'] } }));
     assert.match(typo, /not found in the current code[\s\S]*- src\/auth\/service\.ts#AuthService\.loginUser: no symbol with that name in this file Did you mean: src\/auth\/service\.ts#AuthService\.login/);
     assert.match(text(await client.callTool({ name: 'wiki_propose', arguments: { type: 'note', title: 'A note' } })), /Recorded NOTE-001/);
+    const warned = text(await client.callTool({ name: 'wiki_propose', arguments: { type: 'note', title: 'Bad name', body: 'See `noSuchFunctionHere`.' } }));
+    assert.match(warned, /noSuchFunctionHere/);
+    assert.match(warned, /\(\.devwiki\/[^)]*NOTE-002\.md\)/, '경고가 어느 문서인지 알린다');
+    assert.doesNotMatch(warned, /\{file\}/);
     const strayFields = (await client.callTool({
       name: 'wiki_propose',
       arguments: { type: 'decision', title: 'Body in wrong fields', decision: 'Use X', rationale: 'Because' },
