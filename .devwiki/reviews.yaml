@@ -45,11 +45,11 @@ DEC-005:
       꼴은 그대로다."
 DEC-007:
   package.json:
-    hash: a9d52a4aa0739920b1baf888b6edbc9f6a31a162
+    hash: bc4e16e2f2edfb8690589c3bd46c0e4f1af10fe4
     reviewed_at: 2026-12-23
     reviewed_by: ai
-    note: "`scripts.build`에 hook 묶기가 더해지고 `yaml`·`zod`를 정확한 판으로 적었을 뿐, 런타임 의존성은
-      그대로다. 문법 패키지는 여전히 개발 의존성이고 `prepare`가 문법 파일만 `grammars/`로 복사한다."
+    note: 이번에 바뀐 것은 판 번호(version)다. 사람이 본 뒤의 나머지는 hook 묶기와 배포용 형식 검사를 더한 scripts,
+      yaml·zod를 정확한 판으로 적은 dependencies다. 런타임 의존성 다섯은 그대로고 문법은 WASM만 싣는다
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
@@ -4303,12 +4303,11 @@ NOTE-001:
       것은 이 편집뿐이라는 안내가 있다. 막는 때가 가까운 결정으로 좁혀진 것(DEC-219)은 이 관찰을 바꾸지 않는다."
 NOTE-002:
   package.json:
-    hash: a9d52a4aa0739920b1baf888b6edbc9f6a31a162
+    hash: bc4e16e2f2edfb8690589c3bd46c0e4f1af10fe4
     reviewed_at: 2026-12-23
     reviewed_by: ai
-    note: prepare는 여전히 `scripts/prepare.mjs`이고 files에도 들어 있어, src가 없는 설치본에서는 건너뛴다.
-      scripts는 build에 hook 묶기가, typecheck에 하나가 늘었고 dependencies는 정확한 판으로 바뀌었을
-      뿐이다.
+    note: 이번에 바뀐 것은 판 번호(version)다. scripts의 prepare는 그대로고, build에 hook 묶기를 더했다.
+      dependencies는 판을 정확히 적기만 했다. alpha.14 묶음을 빈 폴더에 설치해 hook·MCP·GUI가 뜨는 것을 봤다
   scripts/copy-grammars.mjs:
     hash: 182bd2b7e215f6f64deb5c1d2174d350281f8eb3
     reviewed_at: 2026-12-19
