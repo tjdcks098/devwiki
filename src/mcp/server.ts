@@ -28,8 +28,13 @@ import {
   getTriageBatch,
   submitWikiTriage,
   recordUsage,
+  brokenFilesNotice,
   olderVersionNotice,
-  resolveStaleLinks,
+  configErrorNotice,
+  leftText,
+  narrowHint,
+  resolveStaleByAi,
+  type ResolvedItem,
   searchGlossaryTerms,
   searchIntentDocs,
   writeIntentDoc,
@@ -52,6 +57,8 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 const WRITES = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
 /** wiki_terms 한 번에 받는 용어 수. 용어 정리 한 묶음은 넉넉히 받되, 응답이 문맥을 덮지 않게 둔다 */
 const TERMS_MAX = 200;
+/** wiki_resolve_stales 한 번에 받는 문서 수 */
+const RESOLVES_MAX = 100;
 
 export function createMcpServer(wiki: Wiki, version: string): McpServer {
   const { t } = wiki;
@@ -61,17 +68,19 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
   const args = <S extends z.ZodRawShape>(shape: S) =>
     z.strictObject(shape, {
       error: issue =>
-        issue.code === 'unrecognized_keys' ? t('mcp.unknownArgs', { keys: issue.keys.join(', '), allowed: Object.keys(shape).join(', ') }) : undefined,
+        issue.code === 'unrecognized_keys' ? t('mcp.unknownArgs', { keys: issue.keys.join(', '), allowed: Object.keys(shape).join(', ') || '-' }) : undefined,
     });
 
   /** 오류를 도구 결과로 돌려준다. 사용자용 오류는 번역하고, 그 밖의 오류는 메시지만 준다. */
-  const run = (tool: string, fn: () => Promise<string> | string) => async (): Promise<ToolResult> => {
+  const run = (tool: string, fn: () => Promise<string> | string, sync: 'none' | 'docs' | 'all' = 'none') => async (): Promise<ToolResult> => {
     try {
+      // hook이 없는 도구에서는 이 서버 말고 색인을 갱신할 곳이 없다. 낡은 색인으로 답하면 있는 것을 없다고 한다
+      if (sync !== 'none') await refreshWiki(wiki, sync === 'docs' ? { paths: [] } : {});
       const text = await fn();
       recordUsage(wiki, { type: 'mcp.call', tool, ok: true });
-      // 업데이트 전부터 떠 있는 서버면 결과마다 다시 시작을 알린다 (DEC-114)
-      const notice = olderVersionNotice(wiki);
-      return { content: [{ type: 'text', text: notice ? `${notice}\n\n${text}` : text }] };
+      // 업데이트 전부터 떠 있는 서버면 결과마다 다시 시작을 알린다 (DEC-114). 깨진 설정은 고칠 때까지, 그 밖의 읽지 못한 위키 파일은 파일마다 한 번 알린다
+      const notices = [olderVersionNotice(wiki), configErrorNotice(wiki), brokenFilesNotice(wiki)].filter(Boolean);
+      return { content: [{ type: 'text', text: [...notices, text].join('\n\n') }] };
     } catch (e) {
       recordUsage(wiki, { type: 'mcp.call', tool, ok: false });
       const message = e instanceof DevWikiError ? e.format(t) : (e as Error).message;
@@ -79,7 +88,15 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     }
   };
 
-  server.registerTool('wiki_brief', { description: t('mcp.tool.brief'), annotations: READ_ONLY }, () =>
+  /** 무엇을 해소했는지 적는다. 문서의 stale 전부를 해소하므로, 확인하지 않은 대상이 섞이면 AI가 여기서 알아챈다 */
+  const resolvedLine = ({ docId: id, targets, left = [], repeated = [] }: ResolvedItem) =>
+    [
+      targets.length ? t('mcp.resolved', { id, count: targets.length, targets: targets.join(', ') }) : left.length ? '' : t('mcp.resolvedNone', { id }),
+      left.length ? t('resolve.left', { id, targets: leftText(left, t) }) : '',
+      ...repeated.map(target => narrowHint(wiki, id, target)),
+    ].filter(Boolean).join(' ');
+
+  server.registerTool('wiki_brief', { description: t('mcp.tool.brief'), annotations: READ_ONLY, inputSchema: args({}) }, () =>
     run('wiki_brief', async () => (await getBrief(wiki, { source: 'mcp' })).text)(),
   );
 
@@ -93,7 +110,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
     ({ paths }) => run('wiki_context_for', async () => (await getFileContext(wiki, paths, { source: 'mcp' })).text ?? t('context.none'))(),
   );
 
-  server.registerTool('wiki_packages', { description: t('mcp.tool.packages'), annotations: READ_ONLY }, () =>
+  server.registerTool('wiki_packages', { description: t('mcp.tool.packages'), annotations: READ_ONLY, inputSchema: args({}) }, () =>
     run('wiki_packages', async () => {
       await refreshWiki(wiki);
       return renderPackageList(await getPackages(wiki), t);
@@ -121,12 +138,14 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       run('wiki_search', () => {
         const hits = searchIntentDocs(wiki, query, limit);
         const terms = searchGlossaryTerms(wiki, query, 5);
+        // 검색 순위를 고칠 근거: AI가 실제로 어떤 말로 찾고 무엇이 나왔는지. usage.log는 커밋하지 않는다
+        recordUsage(wiki, { type: 'search', source: 'mcp', query, docs: hits.map(h => h.id), terms: terms.length });
         if (!hits.length && !terms.length) return t('mcp.noResults');
-        const lines = hits.map(h => `- ${h.id} [${h.type}/${h.status}] ${h.title} — ${h.snippet}${h.via ? ` ${t('mcp.search.via', { terms: h.via.join(', ') })}` : ''}${h.alias ? ` ${t('mcp.search.alias', { aliases: h.alias.join(', ') })}` : ''}`);
+        const lines = hits.map(h => `- ${h.id} [${h.type}/${h.status}] ${h.title} — ${h.snippet}${h.via ? ` ${t('mcp.search.via', { terms: h.via.join(', ') })}` : ''}${h.alias ? ` ${t('mcp.search.alias', { aliases: h.alias.join(', ') })}` : ''}${h.covers ? ` ${t('mcp.search.covers', { targets: h.covers.join(', ') })}` : ''}`);
         // 용어는 말 → 코드 이름을 알려 준다. AI가 그 코드 이름으로 wiki_refs·wiki_context_for를 이어 부를 수 있다
         if (terms.length) lines.push('', t('mcp.search.terms'), ...terms.map(x => `- ${x.term} = \`${x.code}\`: ${x.def}${x.byAlias ? ` ${t('mcp.search.termAlias', { aliases: x.byAlias.join(', ') })}` : ''}`));
         return lines.join('\n');
-      })(),
+      }, 'docs')(),
   );
 
   server.registerTool(
@@ -191,7 +210,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         const untermed = input.body ? untermedCodeNames(wiki, input.body) : [];
         if (untermed.length) parts.push('', t('mcp.untermed', { names: untermed.slice(0, 10).map(n => `\`${n}\``).join(', ') }));
         return parts.join('\n');
-      })(),
+      }, 'all')(),
   );
 
   server.registerTool(
@@ -216,7 +235,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
         if (r.coverIssues.length) parts.push('', ...r.coverIssues.map(i => `- ${i.target}: ${describeCoverIssue(t, i)}`));
         if (r.broadCovers.length) parts.push('', ...r.broadCovers.map(b => `- ${describeBroadCover(t, b)}`));
         return parts.join('\n');
-      })(),
+      }, 'all')(),
   );
 
   server.registerTool(
@@ -274,7 +293,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           t(r.done ? 'mcp.taskDone' : 'mcp.taskPartial', { id: input.task_id, saved: r.saved }),
           ...(r.missing.length ? [t('mcp.taskMissing', { names: r.missing.join(', ') })] : []),
           ...(r.unknown.length ? [t('mcp.taskUnknown', { names: r.unknown.join(', ') })] : []),
-          t(r.remaining ? 'mcp.tasksRemaining' : 'mcp.tasksAllDone', { n: r.remaining }),
+          t(!r.remaining ? 'mcp.tasksAllDone' : r.done ? 'mcp.tasksLeft' : 'mcp.tasksRemaining', { n: r.remaining }),
         ].join('\n');
       })(),
   );
@@ -310,10 +329,10 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
             ? [t('mcp.termAmbiguous', { code: r.code, n: r.locations.length, items: r.locations.slice(0, 5).map(l => `- ${l.path}#${l.symbol}`).join('\n') })]
             : [];
         return [t('mcp.termSet', { code: r.code, term: r.term }), ...warn].join('\n');
-      })(),
+      }, 'all')(),
   );
 
-  const termItem = z.strictObject({
+  const termItem = args({
     code: z.string().min(1).describe(t('mcp.arg.termCode')),
     term: z.string().optional().describe(t('mcp.arg.term')),
     def: z.string().optional().describe(t('mcp.arg.termDef')),
@@ -347,7 +366,7 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
           ...(ambiguous.length ? [t('mcp.termsAmbiguous', { items: ambiguous.join(', ') })] : []),
           ...(r.failed.length ? [t('mcp.termsFailed', { n: r.failed.length }), ...r.failed.map(f => `- ${f.code}: ${f.error.format(t)}`)] : []),
         ].join('\n');
-      })(),
+      }, 'all')(),
   );
 
   server.registerTool(
@@ -447,8 +466,27 @@ export function createMcpServer(wiki: Wiki, version: string): McpServer {
       }),
     },
     ({ id, note, target }) =>
-      run('wiki_resolve_stale', () =>
-        t('mcp.resolved', { id, count: resolveStaleLinks(wiki, id, { reviewer: 'ai', note, ...(target !== undefined && { coverKey: target }) }) }),
+      run('wiki_resolve_stale', async () => {
+        const [r] = await resolveStaleByAi(wiki, [{ docId: id, note, ...(target !== undefined && { coverKey: target }) }]);
+        if (r!.error) throw r!.error;
+        return resolvedLine(r!);
+      })(),
+  );
+
+  server.registerTool(
+    'wiki_resolve_stales',
+    {
+      description: t('mcp.tool.resolves'),
+      annotations: WRITES,
+      inputSchema: args({
+        items: z.array(args({ id: z.string(), note: z.string().min(1).describe(t('mcp.arg.note')), target: z.string().optional().describe(t('mcp.arg.target')) })).min(1).max(RESOLVES_MAX),
+      }),
+    },
+    ({ items }) =>
+      run('wiki_resolve_stales', async () =>
+        (await resolveStaleByAi(wiki, items.map(i => ({ docId: i.id, note: i.note, ...(i.target !== undefined && { coverKey: i.target }) }))))
+          .map(r => `- ${r.error ? `${r.docId}: ${r.error.format(t)}` : resolvedLine(r)}`)
+          .join('\n'),
       )(),
   );
 

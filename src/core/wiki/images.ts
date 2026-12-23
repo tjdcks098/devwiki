@@ -1,6 +1,7 @@
 // 문서 본문의 그림 (![설명](경로)). GUI 서버가 내주는 종류와 본문 검사(깨진 그림 경고)가 같은 규칙을 쓴다
-import { existsSync, realpathSync, statSync } from 'node:fs';
-import { extname, resolve, sep } from 'node:path';
+import { statSync } from 'node:fs';
+import { extname } from 'node:path';
+import { realInside } from '../code/source.ts';
 import type { DocWarning } from '../intent/parse.ts';
 import { ENDED_STATUSES, type IntentDoc } from '../intent/model.ts';
 
@@ -17,10 +18,13 @@ export const DOC_IMAGE_TYPES: Readonly<Record<string, string>> = {
 /** AI가 그린 그림을 두는 자리 (루트 기준). 문서마다 <문서ID> 폴더를 둔다 */
 export const DOC_ASSETS_DIR = '.devwiki/assets';
 
-/** 본문의 그림 주소. 코드 블록과 인라인 코드 안은 예시라 뺀다. GUI(markdown.tsx)의 그림 토큰과 같은 모양이다 */
+/**
+ * 본문의 그림 주소. 코드 블록과 인라인 코드 안은 예시라 뺀다. GUI(markdown.tsx)의 그림 토큰과 같은 모양이다.
+ * 글자 칸의 '['와 주소 길이는 refs.ts의 MD_LINK와 같은 까닭으로 막는다. data: 주소는 길어도 바깥 그림으로 알린다
+ */
 export function bodyImages(body: string): string[] {
   const prose = body.replace(/^```[\s\S]*?^```/gm, '').replace(/`[^`\n]+`/g, '');
-  return [...new Set([...prose.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map(m => m[1]!))];
+  return [...new Set([...prose.matchAll(/!\[[^[\]]*\]\((data:|[^)\s]{1,2000}(?=\)))/g)].map(m => m[1]!))];
 }
 
 /**
@@ -49,12 +53,8 @@ export function imagePath(href: string, docPath: string): string | 'external' | 
 
 /** 루트 안의 실제 파일인지 (링크로 루트 밖을 가리키면 서버가 내주지 않으므로 없는 것으로 본다) */
 export function repoFileInside(root: string, rel: string): boolean {
-  const real = realpathSync(root);
-  const prefix = real.endsWith(sep) ? real : real + sep;
-  const file = resolve(real, rel);
-  if (!file.toLowerCase().startsWith(prefix.toLowerCase()) || !existsSync(file)) return false;
-  const target = realpathSync(file);
-  return target.startsWith(prefix) && statSync(target).isFile();
+  const file = realInside(root, rel);
+  return file !== null && statSync(file).isFile();
 }
 
 /**

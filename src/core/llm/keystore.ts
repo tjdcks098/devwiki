@@ -2,7 +2,7 @@
 // Windows는 사용자 계정에 묶인 DPAPI, macOS는 키체인, Linux는 secret-tool이다. Linux에 secret-tool이 없으면
 // 사람이 확인했을 때만 내 계정만 읽는 파일(600)에 평문으로 둔다. 어디에 무엇을 두었는지는 ~/.devwiki-hub/credentials.json에 적는다.
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import { writeFileAtomic } from '../fsx.ts';
@@ -29,6 +29,8 @@ export interface KeyStatus {
   secureProblem?: string;
   /** 환경변수에 인증 정보가 있으면 SDK가 그것을 먼저 쓴다 */
   env: string | null;
+  /** 환경변수가 바꿔 둔 보낼 곳. 코드와 보관한 키가 그리로 간다. 기본 주소면 null */
+  endpoint: string | null;
 }
 
 /** 외부 명령 실행. 시험은 가짜로 바꿔 OS 보관소를 건드리지 않는다 */
@@ -65,24 +67,42 @@ export function envCredential(): string | null {
   return ENV_CREDENTIALS.find(name => !!process.env[name]) ?? null;
 }
 
+/**
+ * ANTHROPIC_BASE_URL로 바꿔 둔 보낼 곳. SDK는 보관한 키도 이 주소로 보내므로 사람에게 알린다.
+ * 주소에 인증 정보가 들어 있을 수 있어 출처(호스트·포트)만 돌려준다
+ */
+export function envEndpoint(): string | null {
+  const raw = process.env['ANTHROPIC_BASE_URL']?.trim();
+  if (!raw) return null;
+  const origin = URL.parse(raw)?.origin ?? '?';
+  return origin === 'https://api.anthropic.com' ? null : origin;
+}
+
 const credentialsFile = () => join(devwikiHome(), 'credentials.json');
 /** 키체인·secret-tool에서 이 키를 찾는 이름 */
 const SERVICE = 'devwiki';
 /** API 키 글자: 영문·숫자·-·_ 만. 키체인 명령줄에 끼워 넣기 전에 다른 글자를 막는다 */
 const KEY_PATTERN = /^[A-Za-z0-9_-]{20,400}$/;
 
-function readCredentials(): Record<string, StoredKey> {
+/**
+ * 보관 정보. 파일이 깨졌으면 JSON 오류를 그대로 내지 않는다: Node가 처리 안 된 JSON 오류에 그 줄(평문 키)을 찍는다.
+ * 상태를 보거나 새로 넣을 때(orEmpty)는 없는 것으로 보아 다시 넣을 수 있게 한다
+ */
+function readCredentials(orEmpty = false): Record<string, StoredKey> {
   const file = credentialsFile();
   if (!existsSync(file)) return {};
-  return JSON.parse(readFileSync(file, 'utf8')) as Record<string, StoredKey>;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as Record<string, StoredKey>;
+  } catch {
+    if (orEmpty) return {};
+    throw new DevWikiError('llm.key.unreadable', { detail: file });
+  }
 }
 
 function writeCredentials(all: Record<string, StoredKey>): void {
   mkdirSync(devwikiHome(), { recursive: true });
-  const file = credentialsFile();
-  writeFileAtomic(file, `${JSON.stringify(all, null, 2)}\n`);
   // file 보관이면 키가 평문으로 들어 있다. Windows에서는 권한 비트가 뜻이 없지만 해가 없다
-  chmodSync(file, 0o600);
+  writeFileAtomic(credentialsFile(), `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
 }
 
 const fail = (detail: string) => new DevWikiError('llm.key.storeFailed', { detail: detail.trim().slice(0, 300) });
@@ -119,7 +139,7 @@ async function probeSecure(exec: Exec, platform: NodeJS.Platform): Promise<{ ava
 export async function keyStatus(provider: string, options: KeyStoreOptions = {}): Promise<KeyStatus> {
   const exec = options.exec ?? defaultExec;
   const platform = options.platform ?? process.platform;
-  const entry = readCredentials()[provider];
+  const entry = readCredentials(true)[provider];
   const probe = await probeSecure(exec, platform);
   return {
     stored: !!entry,
@@ -127,6 +147,7 @@ export async function keyStatus(provider: string, options: KeyStoreOptions = {})
     secureAvailable: probe.available,
     ...(probe.problem && { secureProblem: probe.problem }),
     env: envCredential(),
+    endpoint: envEndpoint(),
   };
 }
 
@@ -144,7 +165,7 @@ export async function saveKey(provider: string, rawKey: string, options: KeyStor
   if (!secure && !options.allowPlaintext) throw probe.problem ? new DevWikiError('llm.key.noKeyring', { detail: probe.problem }) : new DevWikiError('llm.key.noSecureStore');
   const backend: KeyBackend = secure ?? 'file';
   // 보관 방식이 바뀌면 옛 자리에 남은 키를 먼저 지운다
-  await removeFromBackend(provider, readCredentials()[provider], exec);
+  await removeFromBackend(provider, readCredentials(true)[provider], exec);
   let data: string | undefined;
   if (backend === 'dpapi') {
     const r = await exec('powershell.exe', [...PS, DPAPI_ENCRYPT], key);
@@ -159,7 +180,7 @@ export async function saveKey(provider: string, rawKey: string, options: KeyStor
   } else {
     data = key;
   }
-  const all = readCredentials();
+  const all = readCredentials(true);
   all[provider] = { backend, last4: key.slice(-4), saved_at: new Date().toISOString(), ...(data !== undefined && { data }) };
   writeCredentials(all);
   return keyStatus(provider, options);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { acceptIntentDoc, getCodeEntryStats, getCodeGaps, getCodeView, getSourceFile, openWiki, pushBeforeEdit, refreshWiki, setCodeTracked, writeIntentDoc, type Wiki } from '../../../src/core/api.ts';
@@ -20,6 +20,28 @@ test('추적 해제 폴더는 와일드카드 없는 `폴더/**` 제외 규칙�
   for (const bad of ['data/raw/../../secret.txt', 'data/raw/./a.csv', 'data/raw//a.csv', 'data/raw/..\\..\\secret.txt']) {
     assert.equal(untrackedFolderOf(folders, bad), undefined, bad);
   }
+  // 같은 .git 폴더를 여는 다른 이름들 (Windows·macOS)
+  for (const git of ['.git', '.GIT', 'GIT~1', '.git.', '.git ', '.git::$INDEX_ALLOCATION', 'GI7D29~1']) {
+    assert.equal(untrackedFolderOf(folders, `data/raw/x/${git}/config`), undefined, git);
+  }
+  for (const ok of ['.gitignore', '.github', 'git', 'digit~1']) assert.equal(untrackedFolderOf(folders, `data/raw/${ok}`), 'data/raw', ok);
+});
+
+test('추적 해제 폴더 안 git 저장소는 다른 이름이나 링크로 물어도 목록과 내용을 주지 않는다', async () => {
+  const { root, wiki } = await setup();
+  const repo = join(root, 'data', 'raw', 'inner');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  writeFileSync(join(repo, '.git', 'config'), 'url = https://user:token@example.test/x\n');
+  symlinkSync(join(repo, '.git'), join(root, 'data', 'raw', 'link'), 'junction');
+  setCodeTracked(wiki, 'data/raw', false);
+  await refreshWiki(wiki, { scanCode: true });
+  for (const dir of ['inner/.git', 'inner/.GIT', 'inner/GIT~1', 'inner/.git::$INDEX_ALLOCATION', 'link']) {
+    assert.throws(() => getSourceFile(wiki, `data/raw/${dir}/config`), { key: 'code.notFound' }, dir);
+    await assert.rejects(getCodeView(wiki, `data/raw/${dir}`), { key: 'code.notFound' }, dir);
+  }
+  const inner = await getCodeView(wiki, 'data/raw/inner');
+  assert.deepEqual(inner.kind === 'untracked' && inner.entries, []);
+  assert.equal(getSourceFile(wiki, 'data/raw/sub/b.txt').text, 'log line\n', '다른 파일은 그대로 읽는다');
 });
 
 /** data/raw(추적 해제 대상)와 data/keep.py가 있는 위키 */
@@ -111,6 +133,7 @@ test('추적 해제 폴더를 통째로 가리키는 연결은 정상이고 설�
   assert.ok(!(await getCodeGaps(wiki, '')).gaps.some(g => g.path === 'data/raw'));
   const inside = await getCodeView(wiki, 'data/raw');
   assert.deepEqual(inside.kind === 'untracked' && [...new Set(inside.docs.map(d => d.id))].sort(), [topic.id, structure.id].sort(), '폴더 화면에는 폴더를 통째로 가리키는 문서만');
+  assert.equal(inside.kind === 'untracked' && inside.described, true, '구조 연결이나 위쪽 glob으로 건 주제도 폴더를 설명한 것이다');
 
   // 폴더 안을 아무리 바꿔도 stale이 되지 않는다
   writeFileSync(join(wiki.paths.root, 'data', 'raw', 'a.csv'), 'changed\n');
@@ -132,6 +155,7 @@ test('추적 해제 폴더 안쪽(하위 폴더·파일·glob)에 건 연결은 
   const sub = await getCodeView(wiki, 'data/raw/sub');
   assert.equal(sub.kind, 'untracked');
   assert.deepEqual(sub.kind === 'untracked' && [...new Set(sub.docs.map(d => d.id))], [id], '안쪽 폴더에 건 문서가 그 화면에 보인다');
+  assert.equal(sub.kind === 'untracked' && sub.described, false, '안쪽에만 건 주제는 추적 해제한 폴더를 설명한 것이 아니다');
   const file = await getCodeView(wiki, 'data/raw/a.csv');
   assert.deepEqual(file.kind === 'untracked' && file.docs.map(d => d.target), ['data/raw/a.csv']);
 });

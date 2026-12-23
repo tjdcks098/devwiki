@@ -79,10 +79,10 @@ test('연결 코드가 바뀌면 주제 페이지 stale을 알리고(막지 않�
   assert.equal(stopEvent['topicStale'], 1);
 });
 
-test('brief는 주제 목차(제목 + 한 줄)를 트리로 넣는다', async () => {
+test('brief는 주제 목차(제목만)를 트리로 넣는다', async () => {
   const { wiki, parent, child } = await withTopics();
   const brief = await getBrief(wiki, { source: 'test' });
-  assert.match(brief.text, new RegExp(`\\n- ${parent} Authentication — Login goes through`));
+  assert.match(brief.text, new RegExp(`\\n- ${parent} Authentication\\n`));
   assert.match(brief.text, new RegExp(`\\n  - ${child} Login screen`));
 });
 

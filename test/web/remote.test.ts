@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { findProject, listProjects, registerProject } from '../../src/core/api.ts';
+import { findProject, GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, listProjects, portForKey, registerProject, REMOTE_PORT_MAX, REMOTE_PORT_MIN } from '../../src/core/api.ts';
 import { DevWikiError } from '../../src/core/errors.ts';
 import { startHub } from '../../src/web/hub.ts';
 import { probe } from '../../src/web/launch.ts';
@@ -23,7 +23,7 @@ const probeOutput = (o: { node?: string; nodeVersion?: string; cli?: string; ver
 function fakeSsh(env: Record<string, string> = {}) {
   const home = tempDir();
   const log = join(home, 'ssh.log');
-  const values: Record<string, string> = { DEVWIKI_HOME: home, DEVWIKI_SSH: JSON.stringify([process.execPath, FAKE_SSH]), FAKE_SSH_LOG: log, FAKE_SSH_PROBE: probeOutput(), FAKE_SSH_BAD_NODE: "", FAKE_SSH_UNREACHABLE: "", ...env };
+  const values: Record<string, string> = { DEVWIKI_HOME: home, DEVWIKI_SSH: JSON.stringify([process.execPath, FAKE_SSH]), FAKE_SSH_LOG: log, FAKE_SSH_PROBE: probeOutput(), FAKE_SSH_BAD_NODE: "", FAKE_SSH_UNREACHABLE: "", FAKE_SSH_POUR: "", ...env };
   const saved = Object.fromEntries(Object.keys(values).map(k => [k, process.env[k]]));
   Object.assign(process.env, values);
   after(() => {
@@ -50,6 +50,14 @@ test('원격 셸 낱말은 작은따옴표로 감싸 공백·따옴표·$가 풀
   assert.equal(shellQuote("it's $HOME"), `'it'\\''s $HOME'`);
   // 경로가 찾기 스크립트 안에 따옴표째 들어간다
   assert.match(probeScript("/srv/a b'c"), /\[ -f '\/srv\/a b'\\''c\/\.devwiki\/config\.yaml' \]/);
+});
+
+test('원격의 내 PC 포트는 허브·로컬 프로젝트의 포트와 겹치지 않는다: 뚫린 원격이 심은 서비스 워커가 같은 주소의 로컬 화면을 가로채지 못하게', () => {
+  assert.ok(REMOTE_PORT_MIN > GUI_PORT_MAX && HUB_PORT < GUI_PORT_MIN);
+  for (let i = 0; i < 500; i++) {
+    const port = portForKey(`user@host:/srv/p${i}`, REMOTE_PORT_MIN, REMOTE_PORT_MAX);
+    assert.ok(port >= REMOTE_PORT_MIN && port <= REMOTE_PORT_MAX, String(port));
+  }
 });
 
 test('찾기 결과는 표시 줄 사이만 읽고, 줄 수가 맞지 않으면 실패로 본다', () => {
@@ -99,7 +107,13 @@ test('원격 넣기는 node·devwiki가 없거나 DevWiki 프로젝트가 아니
   // ssh는 비밀번호를 묻지 않게(BatchMode) 부르고, 대상 앞에 --를 둔다
   const first = calls()[0]!;
   assert.ok(first.includes('BatchMode=yes'));
+  assert.ok(first.includes('-a') && first.includes('-x'), 'ssh 설정의 에이전트·X11 전달을 물려받지 않는다');
   assert.equal(first[first.indexOf('--') + 1], 'server');
+});
+
+test('원격이 글을 끝없이 쏟아도 끝부분만 들고 있는다 (다 모으면 문자열 한도를 넘겨 허브가 죽고 다른 원격까지 끊긴다)', async () => {
+  fakeSsh({ FAKE_SSH_POUR: String(1024 * 1024) });
+  await assert.rejects(addRemote('server', REMOTE_PATH, LOCAL), (e: unknown) => e instanceof DevWikiError && e.key === 'remote.unreachable' && String(e.params['detail']).length <= 64 * 1024);
 });
 
 /** 가짜 ssh로 원격 serve를 띄울 허브. 원격 위키는 이 PC의 시험 위키다 */
@@ -130,7 +144,7 @@ test('허브는 원격 프로젝트를 ssh 두 번으로 연다: 원격 serve를
   assert.equal(twin.json['url'], opened.json['url']);
   assert.equal(calls().filter(c => c.some(a => a.includes(' serve '))).length, 1);
   const url = String(opened.json['url']);
-  assert.match(url, /^http:\/\/127\.0\.0\.1:78\d\d\/$/);
+  assert.match(url, /^http:\/\/127\.0\.0\.1:79\d\d\/$/, '원격은 로컬 프로젝트(7811~7899)와 다른 포트를 쓴다');
   // 터널 너머는 원격 위키의 GUI이고, 프로젝트 메뉴 대신 내 PC 허브로 가는 링크를 받는다
   const hello = (await (await fetch(`${url}api/hello`)).json()) as { root: string };
   assert.equal(hello.root, root);
@@ -182,6 +196,18 @@ test('다시 띄우기: 원격 serve·터널을 끝내고 원격 판을 다시 �
   const { root: local } = setupFixtureWiki();
   registerProject(local);
   assert.equal((await post('restart', { root: local })).status, 404);
+  await post('remove', { root: id });
+});
+
+test('여는 도중에 다시 띄우면, 먼저 끝난 열기가 다시 띄우기의 자리를 지우지 않아 그 뒤의 열기도 함께 기다린다', async () => {
+  const { post, calls } = await hubWithRemote();
+  const id = String((await post('remote/add', { host: 'server', path: REMOTE_PATH })).json['root']);
+  const first = post('open', { root: id });
+  const restarted = post('restart', { root: id });
+  assert.equal((await first).status, 200);
+  const third = await post('open', { root: id });
+  assert.equal((await restarted).json['url'], third.json['url']);
+  assert.equal(calls().filter(c => c.some(a => a.includes(' serve '))).length, 2, '첫 열기와 다시 띄우기의 것뿐이다');
   await post('remove', { root: id });
 });
 

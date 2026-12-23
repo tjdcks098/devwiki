@@ -91,7 +91,8 @@ export class Db {
       if (result instanceof Promise) throw new DevWikiError('db.asyncTransaction');
     } catch (e) {
       this.#depth--;
-      this.#db.exec(this.#depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
+      // 디스크가 차거나 쓰기가 실패하면 SQLite가 트랜잭션을 스스로 되돌린다. 또 되돌리면 '트랜잭션이 없다'는 오류가 진짜 원인을 가린다
+      if (this.#db.isTransaction) this.#db.exec(this.#depth === 0 ? 'ROLLBACK' : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
       throw e;
     }
     this.#depth--;

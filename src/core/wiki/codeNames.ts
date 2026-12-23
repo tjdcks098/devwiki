@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { isModuleFile } from '../code/files.ts';
 import { readCodeText } from '../code/source.ts';
+import { namesUnder } from '../fsx.ts';
+import { isCodeName } from '../glossary/glossary.ts';
 import { ENDED_STATUSES, type IntentDoc } from '../intent/model.ts';
 import type { DocWarning } from '../intent/parse.ts';
 import { editDistance } from './refs.ts';
@@ -15,13 +17,17 @@ import { editDistance } from './refs.ts';
 export const CODE_MARKS = ['old', 'ext'] as const;
 export type CodeMark = (typeof CODE_MARKS)[number];
 
-const CODE_NAME = /^[A-Za-z_][A-Za-z0-9_]*(?:(?:::|\.)[A-Za-z_][A-Za-z0-9_]*)*$/;
 /** 이 확장자로 끝나면 코드 이름이 아니라 파일 이름으로 본다 */
 const FILE_EXT = /\.(?:rs|ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|java|kt|kts|cs|c|h|cc|cpp|cxx|hpp|hh|hxx|scm|wasm|md|json|jsonc|toml|ya?ml|lock|txt|html|css|sh|ps1|sql|db)$/;
 /** 이름 조각이 타입이면 나머지(필드·enum 값·멤버)를 그 정의 범위 안에서 찾는다 */
 const TYPE_KINDS = new Set(['struct', 'enum', 'class', 'interface', 'type', 'trait', 'module']);
 /** 모듈 경로가 디렉터리면 그 안의 이 이름 파일이 모듈 본체다 */
 const CHAIN = /[A-Za-z_][A-Za-z0-9_]*(?:(?:::|\.)[A-Za-z_][A-Za-z0-9_]*)*/g;
+/**
+ * 사슬에서 한 번에 이어 담는 조각 수. 문서가 적는 이름은 이보다 짧고, 모두 담으면 조각 수의 세제곱만큼 커져
+ * 이름 2,000개를 점으로 이은 한 줄(10KB)에 메모리가 1GB를 넘는다
+ */
+const CHAIN_SPAN = 10;
 const SIMILAR_NAMES = 3;
 
 export function markOf(token: string): { mark: CodeMark | null; name: string } {
@@ -38,7 +44,7 @@ export function bodyCodeNames(body: string, constants = false): string[] {
   const names = new Set<string>();
   for (const m of prose.matchAll(/`([^`\n]+)`/g)) {
     const name = m[1]!.trim();
-    if (!CODE_NAME.test(name)) continue;
+    if (!isCodeName(name)) continue;
     if (!constants && /^[A-Z][A-Z0-9_]+$/.test(name.split(/::|\./).at(-1)!)) continue;
     names.add(name);
   }
@@ -119,7 +125,7 @@ function load(db: Db, root: string): Loaded {
   const baseNames = new Set(db.all<{ path: string }>('SELECT path FROM files').map(r => r.path.slice(r.path.lastIndexOf('/') + 1)));
   for (const dir of [root, join(root, '.devwiki')]) {
     if (!existsSync(dir)) continue;
-    for (const entry of readdirSync(dir, { recursive: dir !== root }) as string[]) baseNames.add(entry.replace(/\\/g, '/').split('/').pop()!);
+    for (const entry of dir === root ? readdirSync(dir) : namesUnder(dir)) baseNames.add(entry.replace(/\\/g, '/').split('/').pop()!);
   }
   return { ...code, baseNames };
 }
@@ -134,7 +140,7 @@ function loadCode(db: Db, root: string, codeFiles: string[]): CodeTexts {
     else byName.set(s.name, [s]);
   }
   const texts = new Map<string, string>();
-  // 코드에 나오는 이름 사슬(a::b::c, a.b.c)의 모든 이어진 부분. 사슬 단위로 비교해 `Kind::breed`가 `FlockKind::breed`에 맞지 않는다
+  // 코드에 나오는 이름 사슬(a::b::c, a.b.c)의 이어진 부분 (CHAIN_SPAN개까지). 사슬 단위로 비교해 `Kind::breed`가 `FlockKind::breed`에 맞지 않는다
   const chains = new Set<string>();
   // 파일마다 경로 전체를 따라가지 않게 폴더의 실제 경로를 이 한 번 동안 기억한다 (색인 갱신과 같은 방식, DEC-136)
   const dirs = new Map<string, string>();
@@ -145,7 +151,7 @@ function loadCode(db: Db, root: string, codeFiles: string[]): CodeTexts {
     texts.set(path, text);
     for (const m of text.matchAll(CHAIN)) {
       const parts = m[0].split(/(::|\.)/);
-      for (let i = 0; i < parts.length; i += 2) for (let j = i; j < parts.length; j += 2) chains.add(parts.slice(i, j + 1).join(''));
+      for (let i = 0; i < parts.length; i += 2) for (let j = i; j < Math.min(parts.length, i + 2 * CHAIN_SPAN); j += 2) chains.add(parts.slice(i, j + 1).join(''));
     }
   }
   return { qualified, byName, codeFiles, texts, chains, complete };

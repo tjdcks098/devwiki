@@ -70,6 +70,11 @@
         (function_signature_item (visibility_modifier)? @exported name: (identifier) @name)
       ] @definition.method)))
 
-; import 자리: use 선언(함수 안 포함)과 본문 없는 mod 선언
+; import 자리: use 선언(함수 안 포함), 본문 없는 mod 선언, use 없이 전체 경로로 쓴 것(crate::·super::·self::로 시작하는 것만 rust.ts가 남긴다)
 (use_declaration) @import
 (mod_item !body) @import
+(scoped_identifier) @import
+(scoped_type_identifier) @import
+; 매크로 인자는 낱말로만 나뉘어, 경로의 첫 낱말에서 이어 읽는다
+(token_tree [(crate) (super)] @import)
+(token_repetition [(crate) (super)] @import)

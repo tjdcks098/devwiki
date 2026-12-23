@@ -40,6 +40,19 @@ test('queryWords는 소문자로 맞추고, 겹친 낱말과 (두 글자 이상 
   assert.deepEqual(queryWords('   '), []);
 });
 
+test('괄호·따옴표·문장 부호가 붙은 말로도 찾는다: `pushRead()`는 pushread다. 이름 안에 쓰는 글자는 남긴다', async () => {
+  assert.deepEqual(queryWords('`pushRead()`가 뭐야?'), ['pushread', '뭐야']);
+  assert.deepEqual(queryWords('searchDocs(db, query)'), ['searchdocs', 'db', 'query']);
+  assert.deepEqual(queryWords('.devwiki, C++ node:sqlite src/a.ts#Foo.bar 끝.'), ['.devwiki', 'c++', 'node:sqlite', 'src/a.ts#foo.bar']);
+  assert.deepEqual(queryWords('src/app/(auth)/page.tsx app/[slug]/page.tsx 검토/(승인 대기)'), ['src/app/(auth)/page.tsx', 'app/[slug]/page.tsx', '검토/', '승인', '대기'], '폴더 이름의 괄호에서만 가르지 않는다');
+  const { wiki } = await setup();
+  await refreshWiki(wiki);
+  const uses = writeIntentDoc(wiki, { type: 'note', title: '저장 규칙', body: '저장 전에 `hashPassword`를 부른다.' }, NOW).id;
+  for (const q of ['hashPassword()', '`hashPassword`', 'hashPassword(raw)', '"저장 규칙"', `[[${uses}]]`]) assert.deepEqual(searchIntentDocs(wiki, q).map(h => h.id), [uses], q);
+  assert.deepEqual(searchCode(wiki.db, 'AuthService.login()').map(h => h.symbol), ['AuthService.login']);
+  assert.deepEqual(searchCode(wiki.db, '`auth/service.ts#AuthService.login()`').map(h => h.symbol), ['AuthService.login']);
+});
+
 test('문서 검색은 붙여 쓴 말 안쪽과 두 글자 낱말도 찾고, 일부 낱말만 맞아도 맞은 수가 많은 순으로 보인다', async () => {
   const { wiki } = await setup();
   const both = writeIntentDoc(wiki, { type: 'note', title: '데이터전처리 흐름', body: '수집한 로그를 정리한다.' }, NOW).id;
@@ -77,6 +90,16 @@ test('용어의 말·다른 말로 찾으면 그 코드 이름을 쓴 문서도 
   assert.equal(terms[0]!.location?.path, 'src/util/helpers.ts', '코드 자리를 붙여 화면이 그리로 간다');
   assert.equal(terms[1]!.location, undefined, '색인에 없는 이름은 자리가 없다');
   assert.deepEqual(searchGlossaryTerms(wiki, '바꾼다').map(x => x.code), ['hashPassword'], '정의에만 맞아도 보인다');
+});
+
+test('용어로 맞은 낱말은 그 낱말만 맞은 것으로 센다: 뒤에 오는 안 맞은 낱말까지 세어 엉뚱한 문서가 앞서지 않는다', async () => {
+  const { wiki } = await setup();
+  writeTerm(wiki, { code: 'hashPassword', term: '비밀번호 지문', def: '비밀번호를 해시로 바꾼다.' });
+  const note = (title: string, body: string) => writeIntentDoc(wiki, { type: 'note', title, body, covers: [] }, NOW).id;
+  const byTerm = note('저장 방식', '`hashPassword`로 바꿔 둔다.');
+  const byWords = note('파서', '로드가 실패하면 캐시하지 않는다.');
+  // '지문'은 용어로 첫 문서에만, 나머지 두 낱말은 둘째 문서에만 맞는다
+  assert.deepEqual(searchIntentDocs(wiki, '지문 캐시 실패').map(h => h.id).slice(0, 2), [byWords, byTerm]);
 });
 
 test('주제·자료의 검색 별칭: 제목처럼 치고, 화면에서 고치며, 다른 종류에는 쓰지 않는다', async () => {
@@ -164,6 +187,7 @@ test('요청·보고서는 번호나 제목으로 찾고, 번호가 맞은 것 �
   assert.deepEqual(find('로그인'), ['REQ-002', 'RPT-001', 'REQ-001']);
   assert.deepEqual(find('로그인 화면'), ['REQ-002'], '낱말이 모두 들어야 한다');
   assert.deepEqual([find('REQ-001'), find('rpt1'), find('req-00'), find('없음')], [['REQ-001'], ['RPT-001'], ['REQ-002', 'REQ-001'], []], '앞의 0은 빼고 쳐도 되고, 0으로 시작하면 번호를 치는 중으로 본다');
+  for (const q of ['[[REQ-010]]', '`REQ-010`', '(REQ-010)', 'REQ-010.']) assert.deepEqual(find(q), ['REQ-010'], `괄호·따옴표가 붙은 번호로도 찾는다: ${q}`);
 });
 
 test('코드 이름 검색은 위키가 쓰는 경로#심볼 표기를 그대로 받는다', async () => {
@@ -178,4 +202,89 @@ test('검색어 전체가 제목·별칭에 통째로 든 문서가 그 말을 �
   const hub = writeIntentDoc(wiki, { type: 'topic', title: '대구 ES 리허설', body: '현장 모음.' }, NOW).id;
   const mention = writeIntentDoc(wiki, { type: 'note', title: '대구 일정과 ES 리허설 회고', body: '대구 ES 리허설은 [[대구 ES 리허설]]에 모았다. 대구 ES 리허설 둘째 날.' }, NOW).id;
   assert.deepEqual(searchIntentDocs(wiki, '대구 ES 리허설').map(h => h.id), [hub, mention]);
+});
+
+test('조사가 붙은 말, 띄어쓰기만 다른 말, 붙여 쓴 두 낱말로도 찾는다 (한글)', async () => {
+  const { wiki } = await setup();
+  const note = (title: string, body: string) => writeIntentDoc(wiki, { type: 'note', title, body }, NOW).id;
+  const edit = note('첫 편집 차단', '걸린 규칙을 보인다.');
+  const tab = note('화면 나눔', '검토 탭에 판정할 것을 모은다.');
+  const install = note('설치 안내', '설치하는 방법을 적는다.');
+  const find = (q: string) => searchIntentDocs(wiki, q);
+  assert.deepEqual(find('편집을').map(h => h.id), [edit]);
+  assert.deepEqual(find('편집에서는 뭐가 막나?').map(h => h.id), [edit]);
+  assert.deepEqual(find('검토탭').map(h => h.id), [tab]);
+  assert.match(find('검토탭')[0]!.snippet, /\[검토 탭\]/, '글에 있는 그대로 표시한다');
+  assert.deepEqual(find('검토탭에서').map(h => h.id), [tab], '조사와 띄어쓰기가 함께 달라도 찾는다');
+  assert.deepEqual(find('설치방법').map(h => h.id), [install], '어디에도 없는 말은 둘로 갈라 찾는다');
+  assert.deepEqual(find('설치우주선'), [], '한쪽만 위키에 있으면 가르지 않는다');
+
+  // 조사처럼 보이는 글자로 끝나는 이름씨는 친 그대로 든 문서가 앞이다
+  const restart = note('재시작 순서', '재시작 재시작 재시작');
+  const retry = note('재시도 간격', '세 번까지 한다.');
+  assert.deepEqual(find('재시도').map(h => h.id), [retry, restart]);
+  // 뒤에 조사가 또 붙은 곳이 있으면 이름씨다. 조사를 떼지 않아, 제목에 "재시"가 든 문서가 본문에서 다룬 문서를 이기지 않는다
+  const policy = note('실패 처리', '재시도를 세 번까지 한다.');
+  assert.deepEqual(find('재시도').map(h => h.id), [retry, policy]);
+});
+
+test('위키에 없는 말은 억지로 맞추지 않는다: 영문 낱말 안, 다른 말의 앞 글자, 붙여 넣은 긴 덩어리', async () => {
+  const { wiki } = await setup();
+  const note = (title: string, body: string) => writeIntentDoc(wiki, { type: 'note', title, body }, NOW).id;
+  note('묶음 만들기', 'web 화면을 pack으로 묶는다. 결정 문서를 적는다.');
+  const install = note('설치 안내', '설치하는 방법을 적는다. 걸린 규칙을 보인다.');
+  const find = (q: string) => searchIntentDocs(wiki, q).map(h => h.id);
+  assert.deepEqual(find('webpack을'), [], 'web과 pack으로 가르지 않는다');
+  assert.deepEqual(find('결정문'), [], '"결정 문서"에 맞지 않는다');
+  assert.deepEqual(find('설치방법'), [install]);
+  assert.deepEqual(find('설치하는방법을적는다걸린규칙을보인다'), [], '긴 덩어리는 가르지 않는다 (천 글자면 십 초가 넘게 걸렸다)');
+});
+
+test('여러 낱말로 찾으면 드문 낱말이 맞은 문서가 흔한 낱말만 여럿 맞은 문서보다 앞이다', async () => {
+  const { wiki } = await setup();
+  for (let i = 0; i < 8; i++) writeIntentDoc(wiki, { type: 'note', title: `메모 ${i}`, body: '화면에서 파일을 보는 일을 적는다.' }, NOW);
+  const rare = writeIntentDoc(wiki, { type: 'note', title: '열쇠고리', body: '암호화 보관소를 쓴다.' }, NOW).id;
+  assert.equal(searchIntentDocs(wiki, '화면에서 파일을 보관소')[0]!.id, rare);
+});
+
+test('짧은 검색어: 낱말 하나면 그 말을 제목에 두고 많이 쓴 긴 주제 페이지가 짧은 결정에 밀리지 않는다', async () => {
+  const { wiki } = await setup();
+  const long = (word: string) => `${word} 이야기를 적는다. `.repeat(6) + '여기서는 곁가지로 다른 일도 길게 풀어 쓴다. '.repeat(120);
+  const topic = (title: string, word: string) => writeIntentDoc(wiki, { type: 'topic', title, body: long(word) }, NOW).id;
+  const rule = (title: string, body: string) => {
+    const { id } = writeIntentDoc(wiki, { type: 'decision', title, body: `## 결정\n\n${body}`, covers: [] }, NOW);
+    acceptIntentDoc(wiki, id, NOW);
+    return id;
+  };
+  const hub = topic('앱과 허브', '허브');
+  const approval = topic('제안과 승인', '승인');
+  const install = topic('MCP·CLI·설치', '설치');
+  const hubScreen = rule('허브 화면은 프로젝트를 나란히 보인다', '허브 화면에서 고른다.');
+  const hubOrder = rule('허브 목록은 이름 순이다', '허브 목록을 이름으로 줄 세운다.');
+  const approveFirst = rule('승인 전에 옛 규칙을 함께 보인다', '승인 단추 위에 둔다.');
+  const installEach = rule('설치는 판마다 따로 둔다', '설치 폴더를 나눈다.');
+  const first = (q: string) => searchIntentDocs(wiki, q)[0]?.id;
+  for (const [q, id] of [
+    ['허브', hub], ['승인', approval], ['설치', install],
+    // 위키에 없는 말이 섞여도 남은 낱말이 하나면 같다
+    ['허브 뷁뷁', hub],
+    // 조사가 붙어도 같다
+    ['허브를', hub], ['승인까지', approval], ['설치에서', install],
+    // 둘이면 둘 다 맞은 문서가 앞이다
+    ['허브 화면', hubScreen], ['허브 목록', hubOrder], ['승인 단추', approveFirst], ['설치 폴더를', installEach],
+  ] as const) assert.equal(first(q), id, q);
+});
+
+test('연결(covers)한 코드 이름으로 찾고, 본문에 그 이름이 없으면 어느 연결로 찾았는지 알린다', async () => {
+  const { wiki } = await setup();
+  const covers = ['src/auth/service.ts#AuthService.login', 'src/auth/service.ts#AuthService'];
+  const doc = writeIntentDoc(wiki, { type: 'decision', title: '만료 규칙', body: '## 결정\n\n만료를 본다.', covers }, NOW).id;
+  acceptIntentDoc(wiki, doc, NOW);
+  const mention = writeIntentDoc(wiki, { type: 'note', title: '메모', body: 'login login login' }, NOW).id;
+  const find = (q: string) => searchIntentDocs(wiki, q).map(h => [h.id, h.covers]);
+  assert.deepEqual(find('login()'), [[doc, [covers[0]]], [mention, undefined]], '그 코드에 건 결정이 말만 한 문서보다 앞');
+  assert.deepEqual(find('service.ts'), [[doc, ['src/auth/service.ts']]], '파일 이름으로 맞은 연결 여럿은 경로 하나로 보인다');
+  assert.deepEqual(find('src\\auth\\service.ts'), [[doc, ['src/auth/service.ts']]], 'Windows에서 복사한 경로도 된다');
+  assert.deepEqual(find('AuthService.login을 만료'), [[doc, [covers[0]]]]);
+  assert.deepEqual(find('log').map(x => x[0]), [mention], '이름 일부로는 연결에 맞지 않는다');
 });

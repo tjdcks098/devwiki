@@ -1,14 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parse, stringify } from 'yaml';
+import { stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
-import { updateFile, writeFileAtomic } from '../fsx.ts';
+import { isMap, parseYaml, updateFile, writeFileAtomic } from '../fsx.ts';
 import { maxSerial, serialId } from '../ids.ts';
 import type { WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
 import { coverToYaml, parseCover, TYPE_INFO, type CoverTarget, type IntentDoc } from './model.ts';
 import { updateFrontmatter } from './parse.ts';
-import { loadDocs } from './store.ts';
+import { loadDocs, missingDoc } from './store.ts';
 
 /**
  * 연결 제안 (DEC-102). AI가 문서의 연결 대상(covers)을 더하거나 뺀다.
@@ -42,10 +42,18 @@ export interface CoverChange {
 
 const PREFIX = 'LINK';
 
+const nextProposalId = (items: readonly LinkProposal[]) => serialId(PREFIX, maxSerial(PREFIX, items.map(x => x.id)) + 1);
+const isProposal = (p: unknown) => isMap(p) && Array.isArray(p['add']) && Array.isArray(p['remove']);
+
+/**
+ * 두 브랜치의 제안을 손으로 합치면 같은 번호가 둘일 수 있다. 그대로 두면 뒤의 것을 승인해도 앞의 것이 반영되므로 뒤의 것에 새 번호를 준다:
+ * 이 번호는 대기하는 동안만 쓰고 비면 다시 쓰는 것이라 바꿔도 된다
+ */
 export function loadLinkProposals(file: string): LinkProposal[] {
   if (!existsSync(file)) return [];
-  const data = parse(readFileSync(file, 'utf8')) as unknown;
-  return Array.isArray(data) ? (data as LinkProposal[]) : [];
+  const items = (parseYaml(file, readFileSync(file, 'utf8'), data => Array.isArray(data) && data.every(isProposal)) ?? []) as LinkProposal[];
+  for (const [i, item] of items.entries()) if (items.findIndex(x => x.id === item.id) < i) item.id = nextProposalId(items);
+  return items;
 }
 
 function saveLinkProposals(file: string, items: readonly LinkProposal[], header: string): void {
@@ -57,8 +65,12 @@ function saveLinkProposals(file: string, items: readonly LinkProposal[], header:
 export const needsLinkApproval = (doc: IntentDoc) => doc.status === 'accepted' && TYPE_INFO[doc.type].needsApproval;
 
 function findDoc(paths: WikiPaths, id: string): IntentDoc {
-  const doc = loadDocs(paths).docs.find(d => d.id === id);
-  if (!doc) throw new DevWikiError('links.noDoc', { id });
+  const loaded = loadDocs(paths);
+  const doc = loaded.docs.find(d => d.id === id);
+  if (!doc) {
+    const missing = missingDoc(loaded, id);
+    throw missing.key === 'intent.unreadable' ? missing : new DevWikiError('links.noDoc', { id });
+  }
   if (doc.status === 'superseded' || doc.status === 'rejected' || doc.status === 'retired') throw new DevWikiError('links.retired', { id, status: doc.status });
   return doc;
 }
@@ -109,13 +121,17 @@ export function changeLinks(paths: WikiPaths, input: LinkChangeInput, now: Date,
   const proposal = updateFile(paths.linkProposals, () => {
     const items = loadLinkProposals(paths.linkProposals);
     const item: LinkProposal = {
-      id: serialId(PREFIX, maxSerial(PREFIX, items.map(x => x.id)) + 1),
+      id: nextProposalId(items),
       doc: doc.id,
       add: change.add.map(c => c.key),
       remove: change.remove.map(c => c.key),
       reason: input.reason.trim(),
       at: localDate(now),
     };
+    // 끊긴 연결은 사람이 승인할 때까지 세션마다 알려, 같은 제안이 되풀이해 온다
+    const what = (p: LinkProposal) => JSON.stringify([p.doc, p.add.toSorted(), p.remove.toSorted()]);
+    const waiting = items.find(p => what(p) === what(item));
+    if (waiting) return waiting;
     saveLinkProposals(paths.linkProposals, [...items, item], header);
     return item;
   });

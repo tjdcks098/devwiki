@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parse } from 'yaml';
@@ -233,6 +233,29 @@ test('본문에 적은 코드의 stale도 대상을 짚어 해소한다. covers�
   assert.ok(!getIntentStatus(wiki).stale.some(s => s.docId === topic));
 });
 
+test('검토 기록이 빈 커밋으로 옮겨 가, 연결된 문서가 사라졌거나 폐기됐으면 막지 않는다. 읽지 못한 문서가 있으면 막는다', async () => {
+  for (const leave of ['gone', 'retired', 'unreadable'] as const) {
+    const { root, wiki, id } = await withAcceptedDecision();
+    await refreshWiki(wiki, { now: NOW });
+    const file = join(root, `.devwiki/docs/decisions/${id}.md`);
+    if (leave === 'gone') rmSync(file);
+    else rewrite(file, readFileSync(file, 'utf8').replace(/^status: accepted$/m, leave === 'retired' ? 'status: retired' : '<<<<<<< HEAD'));
+    rewrite(join(root, '.devwiki/reviews.yaml'), '# reviews\n');
+    if (leave === 'unreadable') await assert.rejects(refreshWiki(wiki, { now: NOW }), { key: 'reviews.emptyFile' });
+    else await refreshWiki(wiki, { now: NOW });
+  }
+});
+
+test('다른 판이나 다른 PC가 마지막 연결을 빼서 검토 기록이 비었으면 막지 않는다', async () => {
+  const { root, wiki, id } = await withAcceptedDecision();
+  await refreshWiki(wiki, { now: NOW });
+  const file = join(root, `.devwiki/docs/decisions/${id}.md`);
+  rewrite(file, readFileSync(file, 'utf8').replace(/^covers:\n(?: +.*\n)+/m, 'covers: []\n'));
+  rewrite(join(root, '.devwiki/reviews.yaml'), '# reviews\n');
+  await refreshWiki(wiki, { now: NOW });
+  assert.deepEqual(linkStates(wiki), {});
+});
+
 test('검토 기록 파일이 비었는데 인덱스에 기준점이 있으면 기준점을 다시 잡지 않고 멈춘다 (지우면 다시 잡는다)', async () => {
   const { root, wiki, id } = await withAcceptedDecision();
   await refreshWiki(wiki, { now: NOW });
@@ -416,4 +439,16 @@ test('설정 파일의 알 수 없는 키(오타)는 상태 경고로 보인다'
   await refreshWiki(wiki);
   const found = getIntentStatus(wiki).warnings.filter(w => w.key === 'config.unknownKey');
   assert.deepEqual(found, [{ path: '.devwiki/config.yaml', key: 'config.unknownKey', params: { key: 'lifecyle', file: '.devwiki/config.yaml' } }]);
+});
+
+test('ID에 폴더 구분자가 든 제안은 승인하지 않는다. docs/ 밖에 문서가 써지기 때문이다', () => {
+  const { root, wiki } = setupFixtureWiki();
+  const outside = `devwiki-outside-${process.pid}`;
+  mkdirSync(join(root, '.devwiki/proposals'), { recursive: true });
+  for (const id of [`DEC-001/../../../../${outside}/style`, `DEC-002\\..\\..\\..\\..\\${outside}\\style`]) {
+    writeFileSync(join(root, '.devwiki/proposals/DEC-001.md'), `---\nid: ${id}\ntype: decision\nstatus: proposed\ntitle: 들여쓰기는 2칸\n---\n\n# 들여쓰기는 2칸\n`);
+    syncIntentDocs(wiki);
+    assert.throws(() => acceptIntentDoc(wiki, id, NOW), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.badId');
+  }
+  assert.ok(!existsSync(join(root, outside)) && !existsSync(join(root, '..', outside)));
 });

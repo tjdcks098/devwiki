@@ -3,13 +3,16 @@
 // Windows ssh는 연결 재사용(ControlMaster)을 못 해서 serve를 띄우는 연결과 터널 연결을 따로 둔다.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { DevWikiError } from '../core/errors.ts';
-import { GUI_PORT_MAX, GUI_PORT_MIN, nodeBelowRequired, portForKey, registerRemote, releaseAssetUrl, type RegisteredProject, type RemoteInfo } from '../core/api.ts';
+import { nodeBelowRequired, portForKey, registerRemote, REMOTE_PORT_MAX, REMOTE_PORT_MIN, releaseAssetUrl, type RegisteredProject, type RemoteInfo } from '../core/api.ts';
 import { IDLE_EXIT_SECONDS, probe } from './launch.ts';
 
 const START_TIMEOUT_MS = 30_000;
 /** 다시 띄울 때 끝낸 터널의 내 PC 포트가 풀리기를 기다리는 시간. 넘으면 다음 칸 포트로 연다 */
 const PORT_RELEASE_MS = 3_000;
 const PROBE_TIMEOUT_MS = 30_000;
+/** 원격이 찍은 글을 이만큼만(끝부분) 둔다. 끝없이 쏟는 원격이 문자열 한도를 넘겨 허브를 죽이고 다른 원격까지 끊지 않게 */
+const MAX_OUTPUT = 64 * 1024;
+const append = (text: string, chunk: string) => (text + chunk).slice(-MAX_OUTPUT);
 const BEGIN = '__DEVWIKI_BEGIN__';
 const END = '__DEVWIKI_END__';
 
@@ -39,7 +42,8 @@ function sshArgv(): string[] {
   return ['ssh'];
 }
 
-const BASE_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15'];
+/** -a -x: 허브가 오래 여는 연결에 ssh 설정의 에이전트·X11 전달을 물려주지 않는다 (원격이 뚫리면 내 키로 다른 서버에 들어갈 수 있다) */
+const BASE_OPTIONS = ['-a', '-x', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15'];
 
 function startSsh(args: string[]): ChildProcess {
   const [cmd, ...pre] = sshArgv();
@@ -52,8 +56,8 @@ function runSsh(host: string, command: string, timeoutMs: number): Promise<{ cod
     const child = startSsh(['--', host, command]);
     let stdout = '';
     let stderr = '';
-    child.stdout!.setEncoding('utf8').on('data', c => (stdout += c));
-    child.stderr!.setEncoding('utf8').on('data', c => (stderr += c));
+    child.stdout!.setEncoding('utf8').on('data', c => (stdout = append(stdout, c)));
+    child.stderr!.setEncoding('utf8').on('data', c => (stderr = append(stderr, c)));
     const timer = setTimeout(() => child.kill(), timeoutMs);
     child.on('error', e => {
       clearTimeout(timer);
@@ -185,7 +189,7 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
         resolve({ failed: lastLines(err) || 'timeout' });
       }, START_TIMEOUT_MS);
       const onData = (chunk: string) => {
-        out += chunk;
+        out = append(out, chunk);
         const m = /http:\/\/127\.0\.0\.1:(\d+)\//.exec(out);
         if (!m) return;
         clearTimeout(timer);
@@ -194,7 +198,7 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
         resolve(Number(m[1]));
       };
       serve.stdout!.setEncoding('utf8').on('data', onData);
-      serve.stderr!.setEncoding('utf8').on('data', chunk => (err += chunk));
+      serve.stderr!.setEncoding('utf8').on('data', chunk => (err = append(err, chunk)));
       serve.on('error', e => {
         clearTimeout(timer);
         resolve({ failed: e.message });
@@ -206,15 +210,15 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
     });
     if (typeof remotePort !== 'number') return remotePort;
 
-    const first = portForKey(project.root);
-    const range = GUI_PORT_MAX - GUI_PORT_MIN + 1;
+    const first = portForKey(project.root, REMOTE_PORT_MIN, REMOTE_PORT_MAX);
+    const range = REMOTE_PORT_MAX - REMOTE_PORT_MIN + 1;
     for (let i = 0; i < range; i++) {
-      const port = GUI_PORT_MIN + ((first - GUI_PORT_MIN + i) % range);
+      const port = REMOTE_PORT_MIN + ((first - REMOTE_PORT_MIN + i) % range);
       if ((await probe(port, 500)).kind !== 'free') continue;
       const tunnel = startSsh(['-N', '-o', 'ExitOnForwardFailure=yes', '-L', `127.0.0.1:${port}:127.0.0.1:${remotePort}`, '--', info.host]);
       let tunnelErr = '';
       let tunnelDone = false;
-      tunnel.stderr!.setEncoding('utf8').on('data', c => (tunnelErr += c));
+      tunnel.stderr!.setEncoding('utf8').on('data', c => (tunnelErr = append(tunnelErr, c)));
       tunnel.on('close', () => (tunnelDone = true));
       tunnel.on('error', e => ((tunnelErr += e.message), (tunnelDone = true)));
       const until = Date.now() + START_TIMEOUT_MS;
@@ -231,14 +235,16 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
         }
         await new Promise(r => setTimeout(r, 200));
       }
+      const bindFailed = tunnelDone;
       tunnel.kill();
-      // 그 사이 다른 프로그램이 포트를 잡았으면 다음 칸으로, 아니면 터널 자체가 안 된다
-      if ((await probe(port, 500)).kind !== 'free') continue;
+      // 그 사이 다른 프로그램이 포트를 잡았으면 다음 칸으로, 아니면 터널 자체가 안 된다. 스스로 끝나지 않은 터널은 포트를 잡은 것이다:
+      // 방금 끝낸 터널이 아직 답하는 것을 남의 프로그램으로 보고 칸마다 다시 기다리지 않는다
+      if (bindFailed && (await probe(port, 500)).kind !== 'free') continue;
       serve.kill();
       throw new DevWikiError('remote.tunnelFailed', { host: info.host, detail: lastLines(tunnelErr) || 'timeout' });
     }
     serve.kill();
-    throw new DevWikiError('app.noFreePort', { port: first, min: GUI_PORT_MIN, max: GUI_PORT_MAX });
+    throw new DevWikiError('app.noFreePort', { port: first, min: REMOTE_PORT_MIN, max: REMOTE_PORT_MAX });
   };
 
   /** @param fresh 원격 판을 늘 다시 찾는다(다시 띄우기: 원격에서 판을 올렸어도 허브와 같은 판이면 찾지 않던 것을 막는다) */
@@ -273,7 +279,10 @@ export function createRemoteConnections(hubUrl: () => string, local: { version: 
   // 따로 열면 serve·터널이 둘 생기고, 앞 연결이 끝날 때 뒤 연결을 지웠다
   const opening = new Map<string, Promise<{ url: string }>>();
   const track = (root: string, p: Promise<{ url: string }>) => {
-    const tracked = p.finally(() => opening.delete(root));
+    // 여는 도중에 다시 띄우면 줄은 다시 띄우기의 것이다. 먼저 끝난 쪽이 지우면 그 뒤에 온 열기가 serve를 하나 더 띄운다
+    const tracked = p.finally(() => {
+      if (opening.get(root) === tracked) opening.delete(root);
+    });
     opening.set(root, tracked);
     return tracked;
   };

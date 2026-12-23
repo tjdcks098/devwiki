@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { activateVersion, currentVersion, installVersion, nodeBelowRequired, versionCli, versionPaths } from '../../src/core/api.ts';
+import { pathToFileURL } from 'node:url';
+import { activateVersion, currentVersion, installVersion, nodeBelowRequired, nodeEntry, versionCli, versionPaths } from '../../src/core/api.ts';
 import { DevWikiError } from '../../src/core/errors.ts';
 import { postCommitBlock } from '../../src/git/install.ts';
+import { PACKAGE_DIR } from '../../src/core/paths.ts';
 import { hookCommand } from '../../src/hooks/install.ts';
 import { tempDir } from '../helpers.ts';
 
@@ -53,6 +55,20 @@ test('판 바꾸기: 런처가 current의 판을 불러오고, --hook이면 hook
   assert.equal(currentVersion(home), undefined, '판 번호 모양이 아니면 없는 것으로 본다');
 });
 
+test('판 설치: 바로가기로 뜬 GUI 서버처럼 PATH에 npm이 없어도, 지금 node와 함께 설치된 npm으로 설치한다', async t => {
+  const src = tempDir();
+  mkdirSync(join(src, 'package', 'dist', 'cli'), { recursive: true });
+  writeFileSync(join(src, 'package', 'package.json'), JSON.stringify({ name: 'devwiki', version: '3.0.0', type: 'module' }));
+  writeFileSync(join(src, 'package', 'dist', 'cli', 'main.js'), "console.log('3.0.0');\n");
+  assert.equal(spawnSync('tar', ['-czf', 'devwiki-3.0.0.tgz', 'package'], { cwd: src }).status, 0);
+  const path = process.env['PATH'];
+  t.after(() => (process.env['PATH'] = path));
+  process.env['PATH'] = tempDir();
+  const home = tempDir();
+  assert.equal((await installVersion('3.0.0', { home, from: join(src, 'devwiki-3.0.0.tgz') })).already, false);
+  assert.ok(existsSync(versionCli('3.0.0', home)));
+});
+
 test('판 설치: 버전 모양·이미 설치·없는 묶음·체크섬이 틀리면 내려받거나 npm을 부르기 전에 멈추고 아무것도 남기지 않는다', async () => {
   const home = tempDir();
   await assert.rejects(installVersion('1.0', { home }), errorKey('install.badVersion'));
@@ -69,6 +85,66 @@ test('판 설치: 버전 모양·이미 설치·없는 묶음·체크섬이 틀�
   assert.deepEqual(readdirSync(versionPaths(home).versions), ['1.0.0'], '실패한 판의 폴더나 임시 폴더를 남기지 않는다');
 });
 
+// 묶음의 체크섬은 의존성을 덮지 않는다. 범위로 적으면 시험한 판이 아니라 설치하는 순간에 npm에 올라와 있는 새 판이 들어온다
+test('직접 쓰는 실행 의존성은 package.json이 정확한 판으로 적고, 그 판은 package-lock.json과 같다', () => {
+  const read = (file: string) => JSON.parse(readFileSync(join(PACKAGE_DIR, file), 'utf8')) as Record<string, Record<string, unknown>>;
+  const pkg = read('package.json');
+  const locked = read('package-lock.json')['packages'] as Record<string, { version: string }>;
+  const direct = { ...pkg['dependencies'], ...pkg['optionalDependencies'] };
+  assert.deepEqual(direct, Object.fromEntries(Object.keys(direct).map(name => [name, locked[`node_modules/${name}`]?.version])));
+});
+
+/** 설치하면 흔적을 남기려 하는 묶음을 만든다 */
+function packVersion(version: string): string {
+  const src = tempDir();
+  mkdirSync(join(src, 'dist', 'cli'), { recursive: true });
+  writeFileSync(join(src, 'dist', 'cli', 'main.js'), `console.log('${version}');\n`);
+  writeFileSync(join(src, 'package.json'), JSON.stringify({ name: 'devwiki', version, scripts: { postinstall: `node -e "fs.writeFileSync('ran','')"` } }));
+  const packed = spawnSync('npm pack --no-update-notifier', { cwd: src, shell: true, encoding: 'utf8' });
+  assert.equal(packed.status, 0, packed.stderr);
+  return join(src, `devwiki-${version}.tgz`);
+}
+
+test('판 설치: 묶음을 설치하고 판을 확인하며, 설치 스크립트는 돌리지 않는다', async () => {
+  const home = tempDir();
+  const r = await installVersion('3.0.0', { home, from: packVersion('3.0.0') });
+  assert.deepEqual([r.already, r.checked], [false, false]);
+  assert.ok(existsSync(versionCli('3.0.0', home)));
+  assert.equal(existsSync(join(r.dir, 'node_modules', 'devwiki', 'ran')), false);
+  assert.deepEqual(readdirSync(versionPaths(home).versions), ['3.0.0'], '임시 폴더를 남기지 않는다');
+});
+
+// 바탕화면 바로가기는 node를 절대 경로로 띄운다. fnm을 쓰는 PC의 탐색기에는 node·npm이 PATH에 없어 화면의 업데이트 버튼이 늘 실패했다
+test('판 설치: PATH에 node·npm이 없어도 지금 도는 node 옆의 npm으로 설치한다', { skip: !existsSync(join(dirname(process.execPath), process.platform === 'win32' ? 'npm.cmd' : 'npm')) && 'npm이 node 옆에 없음' }, async () => {
+  const home = tempDir();
+  const from = packVersion('3.1.0');
+  const path = process.env['PATH'];
+  process.env['PATH'] = process.platform === 'win32' ? join(process.env['SystemRoot']!, 'System32') : tempDir();
+  try {
+    assert.equal((await installVersion('3.1.0', { home, from })).already, false);
+  } finally {
+    process.env['PATH'] = path;
+  }
+});
+
+test('설정에 적을 node: fnm이 셸마다 만드는 임시 링크만 풀고, 판을 바꿔도 남는 링크(fnm의 기본 판, nvm-windows)는 그대로 둔다', t => {
+  const dir = realpathSync(tempDir());
+  const [real, alias] = [join(dir, 'node-versions', 'v24'), join(dir, 'aliases', 'default')];
+  const shell = (name: string) => join(dir, 'fnm_multishells', name);
+  for (const d of [real, join(dir, 'aliases'), join(dir, 'fnm_multishells')]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(real, 'node'), '');
+  try {
+    symlinkSync(real, alias, 'junction');
+    symlinkSync(alias, shell('1_1'), 'junction');
+    symlinkSync(real, shell('2_2'), 'junction');
+  } catch {
+    return t.skip('이 환경은 링크를 만들 수 없다');
+  }
+  assert.equal(nodeEntry(join(shell('1_1'), 'node')), join(alias, 'node'));
+  assert.equal(nodeEntry(join(shell('2_2'), 'node')), join(real, 'node'));
+  assert.equal(nodeEntry(join(alias, 'node')), join(alias, 'node'));
+});
+
 test('런처로 실행 중이면 hook·post-commit 명령이 판 폴더 대신 런처를 가리킨다', () => {
   const launcher = join(tempDir(), 'bin', 'devwiki.mjs');
   const g = globalThis as { __devwikiLauncher?: string };
@@ -80,6 +156,23 @@ test('런처로 실행 중이면 hook·post-commit 명령이 판 폴더 대신 �
     assert.ok(postCommitBlock('/p').includes(`"${posix}" update --root "/p"`));
   } finally {
     delete g.__devwikiLauncher;
+  }
+});
+
+// 옛 판이 깐 devwiki.cmd로 devwiki install이나 upgrade를 부르면, 도는 중인 그 파일이 새 글로 바뀐다
+test('Windows: 옛 devwiki.cmd가 도는 동안 그 파일을 새 것으로 바꿔도, 명령은 한 번만 돌고 종료 코드가 그대로다', { skip: process.platform !== 'win32' && 'Windows에만 있는 동작' }, () => {
+  const home = tempDir();
+  fakeVersion(home, '1.0.0');
+  const { bin } = activateVersion('1.0.0', home);
+  const cmd = join(bin, 'devwiki.cmd');
+  const current = readFileSync(cmd, 'utf8');
+  const versions = pathToFileURL(join(PACKAGE_DIR, 'src', 'core', 'versions.ts')).href;
+  writeFileSync(versionCli('1.0.0', home), `import { activateVersion } from '${versions}';\nactivateVersion('1.0.0', ${JSON.stringify(home)});\nconsole.log('ran', ...process.argv.slice(2));\nprocess.exitCode = 3;\n`);
+  for (const before of ['@node "%~dp0devwiki.mjs" %*\r\n', current]) {
+    writeFileSync(cmd, before);
+    const r = spawnSync('cmd.exe', ['/d', '/c', cmd, 'install'], { encoding: 'utf8' });
+    assert.deepEqual([r.stdout.trim(), r.stderr, r.status], ['ran install', '', 3]);
+    assert.equal(readFileSync(cmd, 'utf8'), current);
   }
 });
 

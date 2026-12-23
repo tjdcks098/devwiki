@@ -24,8 +24,8 @@ export function clipText(text: string, maxChars: number): string {
 export function clipLines(text: string, maxChars: number): string {
   const lines = text.trim();
   if (lines.length <= maxChars) return lines;
-  // 기호나 굵은 이름표만 남은 마지막 줄("- ", "- **저장:**")은 빈 항목으로 보이므로 뺀다
-  return `${lines.slice(0, maxChars - 1).replace(/\n\s*(?:[-*+]|\d+[.)])?\s*(?:\*\*[^*\n]*\*{0,2}:?)?\s*$/, '')}…`;
+  // 기호나 굵은 이름표만 남은 마지막 줄("- ", "- **저장:**")은 빈 항목으로 보이므로 뺀다. \s*를 잇달아 두면 공백 400자에도 되짚기가 길다
+  return `${lines.slice(0, maxChars - 1).replace(/\n\s*(?:(?:[-*+]|\d+[.)])\s*)?(?:\*\*[^*\n]*\*{0,2}:?\s*)?$/, '')}…`;
 }
 
 /** 결정 문서의 절 이름. 한국어·영어 문서를 모두 받는다. */
@@ -52,11 +52,12 @@ export function section(body: string, name: SectionName): string | null {
   let collecting = false;
   const out: string[] = [];
   for (const line of lines) {
-    const heading = /^#{2,6}\s+(.+?)\s*$/.exec(line);
+    const heading = /^#{2,6}\s+([^]+)$/.exec(line);
     if (heading) {
       if (collecting) break;
-      const title = heading[1]!.toLowerCase().replace(/\s*[(（].*[)）]\s*$/, '');
-      collecting = names.includes(title);
+      // 절 이름은 짧다. 긴 줄에 괄호 정규식을 대면 여는 괄호마다 끝까지 훑는다
+      const title = heading[1]!.trimEnd().toLowerCase();
+      collecting = title.length <= 300 && names.includes(title.replace(/\s*[(（].*[)）]$/, ''));
       continue;
     }
     if (collecting) out.push(line);

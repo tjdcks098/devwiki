@@ -28,14 +28,18 @@
       name: (type_identifier) @owner
       type: (interface_type (method_elem name: (field_identifier) @name) @definition.method))))
 
-; 상수·변수는 첫 줄만 (값이 길 수 있다). 한 줄에 이름이 여럿이면 이름마다 하나다
+; 상수·변수는 첫 줄만 (값이 길 수 있다). 한 줄에 이름이 여럿이면 이름마다 하나다.
+; '_'는 이름이 아니다: 'var _ Iface = (*T)(nil)'을 담으면 '_'를 쓰는 모든 곳이 그 심볼을 부르는 것으로 이어진다
 ((source_file (const_declaration (const_spec name: (identifier) @name) @definition.variable))
+  (#not-eq? @name "_")
   (#set! signature "line"))
 
 ((source_file (var_declaration (var_spec name: (identifier) @name) @definition.variable))
+  (#not-eq? @name "_")
   (#set! signature "line"))
 
 ((source_file (var_declaration (var_spec_list (var_spec name: (identifier) @name) @definition.variable)))
+  (#not-eq? @name "_")
   (#set! signature "line"))
 
 ; import 자리: 경로 하나마다

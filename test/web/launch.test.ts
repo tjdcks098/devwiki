@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { createServer, request } from 'node:http';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createServer, request, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
-import { addLocalProject, createWikiSkeleton, findProject, isWikiRoot, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, markProjectUsed, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
+import { addLocalProject, createWikiSkeleton, findProject, initWiki, isWikiRoot, GUI_PORT_MAX, GUI_PORT_MIN, hubCli, listProjects, markProjectUsed, projectGuiPort, registerProject, setHubCli, unregisterProject } from '../../src/core/api.ts';
 import { startHub } from '../../src/web/hub.ts';
 import { describeProjects, ensureProjectServer, hasDisplay, isDevCli, launchDetached, probe } from '../../src/web/launch.ts';
 import { startServer } from '../../src/web/server.ts';
@@ -78,6 +78,31 @@ test('GUI 포트: auto면 경로로 정한 범위 안의 같은 포트, 설정�
   assert.deepEqual(projectGuiPort(a), first);
   writeFileSync(join(a, '.devwiki', 'config.yaml'), 'gui:\n  port: 7950\n');
   assert.deepEqual(projectGuiPort(a), { port: 7950, fixed: true });
+});
+
+test('포트 조사: 답을 쓰다 끊거나, 조금씩 끝없이 흘리거나, 너무 많이 쏟는 프로그램은 다른 프로그램으로 보고 끝낸다', async () => {
+  const odd: Record<string, (res: ServerResponse) => void> = {
+    끊김: res => {
+      res.writeHead(200, { 'content-length': '100' });
+      res.write('{"app":');
+      setTimeout(() => res.destroy(), 30);
+    },
+    흘림: res => {
+      res.writeHead(200);
+      const drip = setInterval(() => res.write(' '), 50);
+      res.on('close', () => clearInterval(drip));
+    },
+    쏟음: res => void res.end(JSON.stringify({ app: 'devwiki', root: '/x', pad: 'a'.repeat(3 * 1024 * 1024) })),
+  };
+  for (const [name, answer] of Object.entries(odd)) {
+    const server = createServer((_, res) => answer(res));
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
+    const late = new Promise(r => setTimeout(r, 5000, 'late').unref());
+    const found = await Promise.race([probe((server.address() as AddressInfo).port, 300), late]);
+    server.closeAllConnections();
+    server.close();
+    assert.deepEqual(found, { kind: 'other' }, name);
+  }
 });
 
 test('GUI 서버: hello로 자기 프로젝트를 밝히고, 보는 화면이 없으면 유휴 종료를 부른다', async () => {
@@ -234,6 +259,22 @@ test('로컬 프로젝트 추가: 절대 경로의 폴더만 받고, 위키가 �
   const made = await addLocalProject(plain, { init: true });
   assert.deepEqual([made.initialized, made.added, isWikiRoot(plain)], [true, true, true]);
   assert.ok(findProject(plain));
+
+  // 문서가 이미 든 위키를 받은 폴더면 초기 적재를 처음부터 다시 담지 않는다 (CLI init과 같다, DEC-209)
+  const received = tempDir();
+  mkdirSync(join(received, '.devwiki', 'docs', 'decisions'), { recursive: true });
+  writeFileSync(join(received, '.devwiki', 'docs', 'decisions', 'DEC-001.md'), '---\nid: DEC-001\ntype: decision\nstatus: accepted\ntitle: Kept\ncovers: []\n---\n\n# Kept\n');
+  await addLocalProject(received, { init: true });
+  assert.equal(existsSync(join(received, '.devwiki', 'tasks.yaml')), false);
+  assert.ok(existsSync(join(plain, '.devwiki', 'tasks.yaml')), '새 위키는 담는다');
+
+  // 위키가 있는 폴더의 하위 폴더는 만들지 묻기 전에 알린다 (CLI init과 같다). --nested로 만든 위키는 그대로 넣는다
+  const pkg = join(plain, 'pkg');
+  mkdirSync(pkg);
+  for (const options of [{}, { init: true }]) await assert.rejects(addLocalProject(pkg, options), keyIs('init.parentExists'));
+  assert.equal(isWikiRoot(pkg), false);
+  await initWiki(pkg, { nested: true });
+  assert.equal((await addLocalProject(pkg)).added, true);
 });
 
 test('허브: 로컬 추가와 사용자 전체 언어 설정 API, 언어를 바꾸면 허브 문구가 바로 바뀐다 (REQ-113)', async () => {

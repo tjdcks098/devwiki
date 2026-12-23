@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
-import { readParsed, writeFileAtomic } from '../fsx.ts';
-import { parse, stringify } from 'yaml';
-import { DevWikiError } from '../errors.ts';
+import { isMap, parseYaml, readParsed, writeFileAtomic } from '../fsx.ts';
+import { stringify } from 'yaml';
 
 export type Reviewer = 'human' | 'ai';
 
@@ -22,20 +21,20 @@ export type Reviews = Record<string, Record<string, ReviewEntry>>;
 export function loadReviews(file: string): Reviews {
   if (!existsSync(file)) return {};
   return readParsed(file, 'reviews', text => {
-    try {
-      const data = parse(text) as unknown;
-      return data && typeof data === 'object' ? (data as Reviews) : {};
-    } catch (e) {
-      throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
-    }
+    const data = (parseYaml(file, text, data => isMap(data) && Object.values(data).every(v => v === null || isMap(v))) ?? {}) as Record<string, Record<string, Partial<ReviewEntry> | null> | null>;
+    // 충돌을 풀며 줄을 지우면 문서 번호나 연결 이름만 남는다. 문서만 남은 것은 기록이 없는 것이고, 해시가 없는 연결은 무엇을 검토했는지 몰라 다시 보게 한다
+    const entries = Object.entries(data).flatMap(([id, targets]) => (targets ? [[id, Object.fromEntries(Object.entries(targets).map(([key, e]) => [key, typeof e?.hash === 'string' ? e : { ...e, hash: '' }]))]] : []));
+    return Object.fromEntries(entries) as Reviews;
   });
 }
 
 /**
  * 키를 정렬해 써서, 바뀐 부분만 diff에 나오게 한다.
  * @param header 파일 머리 주석 (현재 언어). 각 줄에 '# '를 붙여 쓴다
+ * @param outdated 바꿔 끼우기 직전에 부른다. 참이면 쓰지 않는다
+ * @returns 썼는지
  */
-export function saveReviews(file: string, reviews: Reviews, header: string): void {
+export function saveReviews(file: string, reviews: Reviews, header: string, outdated?: () => boolean): boolean {
   const sorted: Reviews = {};
   for (const docId of Object.keys(reviews).sort()) {
     const targets = reviews[docId]!;
@@ -44,5 +43,5 @@ export function saveReviews(file: string, reviews: Reviews, header: string): voi
     sorted[docId] = Object.fromEntries(keys.map(k => [k, targets[k]!]));
   }
   const comment = header.split('\n').map(line => `# ${line}`).join('\n') + '\n\n';
-  writeFileAtomic(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''));
+  return writeFileAtomic(file, comment + (Object.keys(sorted).length ? stringify(sorted) : ''), { outdated });
 }

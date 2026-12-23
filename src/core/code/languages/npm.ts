@@ -1,8 +1,9 @@
 // npm 생태계(TypeScript·TSX·JavaScript가 같이 쓴다): package.json·pnpm-workspace.yaml로 패키지를, tsconfig.json으로 paths 별칭을 읽고,
 // 상대 경로·별칭·패키지 이름 import를 저장소 안 파일로 푼다.
-import { posix } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { dirOf, joinRepo } from './paths.ts';
+import { globMatches, isHeavyGlob } from '../glob.ts';
+import { withoutEndSlash } from '../../paths.ts';
+import { dirOf, joinRepo, packageOf, topManifests } from './paths.ts';
 import type { PackageIndex, PackageInfo, PackageSupport, PathAliases, ResolveContext } from './types.ts';
 
 const ECMA_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'];
@@ -46,12 +47,12 @@ const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 /** 워크스페이스 glob ('packages/*', './apps/**', '!packages/old') */
-const cleanGlob = (g: string) => g.replace(/^\.\//, '').replace(/\/+$/, '');
+const cleanGlob = (g: string) => withoutEndSlash(g.replace(/^\.\//, ''));
 
 function matchesGlobs(dir: string, globs: readonly string[]): boolean {
   const include = globs.filter(g => !g.startsWith('!')).map(cleanGlob);
   const exclude = globs.filter(g => g.startsWith('!')).map(g => cleanGlob(g.slice(1)));
-  return include.some(g => posix.matchesGlob(dir, g)) && !exclude.some(g => posix.matchesGlob(dir, g));
+  return include.some(g => globMatches(dir, g)) && !exclude.some(g => globMatches(dir, g));
 }
 
 /** exports 값에서 파일 경로들을 조건 우선순위대로 꺼낸다 (소스에 가까운 것부터) */
@@ -89,6 +90,8 @@ function readPackageJson(dir: string, manifest: string, json: Json): PackageInfo
       subpaths[key] = withFallbacks(dir, exportTargets(value), []);
     }
   }
+  const own: Record<string, string[]> = {};
+  if (isObject(json['imports'])) for (const [key, value] of Object.entries(json['imports'])) if (key.startsWith('#')) own[key] = withFallbacks(dir, exportTargets(value), []);
   return {
     ecosystem: 'npm',
     dir,
@@ -98,30 +101,50 @@ function readPackageJson(dir: string, manifest: string, json: Json): PackageInfo
     ...(typeof json['description'] === 'string' && { description: json['description'] }),
     entries: withFallbacks(dir, fields, ['src/index', 'index']),
     ...(Object.keys(subpaths).length > 0 && { subpaths }),
+    ...(Object.keys(own).length > 0 && { imports: own }),
   };
 }
 
-/** tsconfig의 extends 사슬을 따라 baseUrl·paths를 정한다. 패키지 이름 extends(@tsconfig/…)는 따라가지 않는다 */
-function readAliases(config: string, load: (path: string) => Json | null): PathAliases | null {
-  let baseUrl: { from: string; value: string } | undefined;
-  let paths: { from: string; value: Record<string, string[]> } | undefined;
-  const seen = new Set<string>();
-  // 자식이 부모를 덮으므로, 자식부터 올라가며 아직 정해지지 않은 것만 채운다
-  for (let cur: string | null = config; cur && !seen.has(cur); ) {
-    seen.add(cur);
-    const json = load(cur);
-    if (!json) break;
-    const opts = isObject(json['compilerOptions']) ? json['compilerOptions'] : {};
-    if (!baseUrl && typeof opts['baseUrl'] === 'string') baseUrl = { from: cur, value: opts['baseUrl'] };
-    if (!paths && isObject(opts['paths'])) {
-      paths = { from: cur, value: Object.fromEntries(Object.entries(opts['paths']).map(([k, v]) => [k, strings(v)])) };
-    }
-    const ext = typeof json['extends'] === 'string' ? json['extends'] : strings(json['extends'])[0];
-    cur = ext && (ext.startsWith('./') || ext.startsWith('../')) ? joinRepo(dirOf(cur), ext.endsWith('.json') ? ext : `${ext}.json`) : null;
+interface PathOptions {
+  baseUrl?: { from: string; value: string };
+  paths?: { from: string; value: Record<string, string[]> };
+}
+
+/** tsconfig의 extends 사슬을 따라 baseUrl·paths를 정한다. extends가 배열이면 뒤의 것이 앞의 것을 덮는다. 패키지 이름 extends(@tsconfig/…)는 따라가지 않는다 */
+function pathOptions(config: string, load: (path: string) => Json | null, seen: readonly string[] = []): PathOptions {
+  const json = seen.includes(config) ? null : load(config);
+  if (!json) return {};
+  const opts = isObject(json['compilerOptions']) ? json['compilerOptions'] : {};
+  let out: PathOptions = {
+    ...(typeof opts['baseUrl'] === 'string' && { baseUrl: { from: config, value: opts['baseUrl'] } }),
+    ...(isObject(opts['paths']) && { paths: { from: config, value: Object.fromEntries(Object.entries(opts['paths']).map(([k, v]) => [k, strings(v)])) } }),
+  };
+  const parents = typeof json['extends'] === 'string' ? [json['extends']] : strings(json['extends']);
+  // 자식이 부모를 덮으므로 아직 정해지지 않은 것만 채운다
+  for (const ext of parents.reverse()) {
+    if (!ext.startsWith('./') && !ext.startsWith('../')) continue;
+    out = { ...pathOptions(joinRepo(dirOf(config), ext.endsWith('.json') ? ext : `${ext}.json`), load, [...seen, config]), ...out };
   }
-  if (!paths) return null;
-  const base = baseUrl ? joinRepo(dirOf(baseUrl.from), baseUrl.value) : dirOf(paths.from);
-  return { dir: dirOf(config), base, paths: paths.value, config };
+  return out;
+}
+
+/**
+ * 이 tsconfig가 적용되는 폴더의 별칭. 스스로 정한 것이 없고 references만 있으면(Vite 기본 틀) 같은 폴더의 가리키는 설정 중 별칭이 있는 첫 것을 쓴다.
+ * baseUrl이 있으면 별칭에 없는 이름도 그 폴더에서 찾는다 (NestJS의 'src/…')
+ */
+function readAliases(config: string, load: (path: string) => Json | null): PathAliases | null {
+  const refs = load(config)?.['references'];
+  const linked = (Array.isArray(refs) ? refs : [])
+    .flatMap(r => (isObject(r) && typeof r['path'] === 'string' ? [joinRepo(dirOf(config), r['path'])] : []))
+    .filter(p => p.endsWith('.json') && dirOf(p) === dirOf(config));
+  for (const from of [config, ...linked]) {
+    const { baseUrl, paths } = pathOptions(from, load);
+    if (!baseUrl && !paths) continue;
+    const base = baseUrl ? joinRepo(dirOf(baseUrl.from), baseUrl.value) : dirOf(paths!.from);
+    const own = paths?.value ?? {};
+    return { dir: dirOf(config), base, paths: baseUrl ? { ...own, '*': [...(own['*'] ?? []), '*'] } : own, config };
+  }
+  return null;
 }
 
 export const npmPackages: PackageSupport = {
@@ -149,24 +172,31 @@ export const npmPackages: PackageSupport = {
       return json;
     };
 
-    const root = loadJson('package.json');
-    const globs: string[] = [];
-    const ws = root?.['workspaces'];
-    globs.push(...strings(ws), ...(isObject(ws) ? strings(ws['packages']) : []));
-    if (fileSet.has('pnpm-workspace.yaml')) {
-      try {
-        const y: unknown = parseYaml(readText('pnpm-workspace.yaml') ?? '');
-        if (isObject(y)) globs.push(...strings(y['packages']));
-      } catch (e) {
-        out.errors.push({ path: 'pnpm-workspace.yaml', message: e instanceof Error ? e.message : String(e) });
+    for (const top of fileSet.has('pnpm-workspace.yaml') ? ['package.json'] : topManifests(files, 'package.json')) {
+      const at = dirOf(top);
+      const root = loadJson(top);
+      const globs: string[] = [];
+      const add = (path: string, found: string[]) => {
+        globs.push(...found);
+        for (const g of found) if (isHeavyGlob(g)) out.errors.push({ path, message: `workspace glob is too complex: ${g.slice(0, 80)}` });
+      };
+      const ws = root?.['workspaces'];
+      add(top, [...strings(ws), ...(isObject(ws) ? strings(ws['packages']) : [])]);
+      const pnpm = joinRepo(at, 'pnpm-workspace.yaml');
+      if (fileSet.has(pnpm)) {
+        try {
+          const y: unknown = parseYaml(readText(pnpm) ?? '');
+          if (isObject(y)) add(pnpm, strings(y['packages']));
+        } catch (e) {
+          out.errors.push({ path: pnpm, message: e instanceof Error ? e.message : String(e) });
+        }
       }
-    }
-    if (root) out.packages.push(readPackageJson('', 'package.json', root));
-    if (globs.length) {
+      if (root) out.packages.push(readPackageJson(at, top, root));
+      if (!globs.length) continue;
       for (const f of files) {
-        if (!f.endsWith('/package.json') || f.split('/').includes('node_modules')) continue;
+        if (f === top || !f.endsWith('/package.json') || f.split('/').includes('node_modules') || (at && !f.startsWith(`${at}/`))) continue;
         const dir = dirOf(f);
-        if (!matchesGlobs(dir, globs)) continue;
+        if (!matchesGlobs(at ? dir.slice(at.length + 1) : dir, globs)) continue;
         const json = loadJson(f);
         if (json) out.packages.push(readPackageJson(dir, f, json));
       }
@@ -229,8 +259,19 @@ function resolvePackage(spec: string, ctx: ResolveContext): string | null {
   return firstIndexed([joinRepo(pkg.dir, sub), joinRepo(pkg.dir, 'src', sub)], ctx.has);
 }
 
-/** 상대 경로, tsconfig paths 별칭, 저장소 안 패키지 이름 순으로 푼다. 바깥 패키지는 null */
+/** package.json의 imports ('#lib/*'): 이 파일이 속한 패키지의 것만 쓴다 */
+function resolveOwnImport(from: string, spec: string, ctx: ResolveContext): string | null {
+  for (const [key, targets] of Object.entries(packageOf(ctx.packages, from, 'npm')?.imports ?? {})) {
+    const star = matchAlias(key, spec);
+    const found = star === null ? null : firstIndexed(targets.map(t => t.replace('*', star)), ctx.has);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** 상대 경로, package.json imports('#…'), tsconfig paths 별칭, 저장소 안 패키지 이름 순으로 푼다. 바깥 패키지는 null */
 export function resolveEcma(from: string, spec: string, ctx: ResolveContext): string | null {
   if (spec.startsWith('./') || spec.startsWith('../')) return firstIndexed([joinRepo(dirOf(from), spec)], ctx.has);
+  if (spec.startsWith('#')) return resolveOwnImport(from, spec, ctx) ?? resolveAlias(from, spec, ctx);
   return resolveAlias(from, spec, ctx) ?? resolvePackage(spec, ctx);
 }

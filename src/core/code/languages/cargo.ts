@@ -1,8 +1,9 @@
-// Cargo 생태계(Rust): 루트 Cargo.toml의 [workspace] members·exclude와 각 멤버의 [package]·[lib]·의존 이름 바꾸기를 읽는다.
+// Cargo 생태계(Rust): 루트(없으면 가장 위) Cargo.toml의 [workspace] members·exclude와 각 멤버의 [package]·[lib]·의존 이름 바꾸기를 읽는다.
 // 다른 크레이트를 가리키는 use의 해석은 rust.ts에 있다 (모듈 파일 따라가기를 같이 쓰므로).
 import { createRequire } from 'node:module';
-import { posix } from 'node:path';
-import { dirOf, joinRepo } from './paths.ts';
+import { globMatches, isHeavyGlob } from '../glob.ts';
+import { withoutEndSlash } from '../../paths.ts';
+import { dirOf, joinRepo, topManifests } from './paths.ts';
 import type { PackageIndex, PackageInfo, PackageSupport } from './types.ts';
 
 type Table = Record<string, unknown>;
@@ -14,7 +15,7 @@ const parseToml = (text: string): unknown => (toml ??= createRequire(import.meta
 const isTable = (v: unknown): v is Table => typeof v === 'object' && v !== null && !Array.isArray(v) && !(v instanceof Date);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const text = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
-const cleanGlob = (g: string) => g.replace(/^\.\//, '').replace(/\/+$/, '');
+const cleanGlob = (g: string) => withoutEndSlash(g.replace(/^\.\//, ''));
 
 /** version·description이 { workspace = true }이면 루트 [workspace.package]의 값을 쓴다 */
 function inherited(value: unknown, key: string, workspace: Table | undefined): string | undefined {
@@ -81,22 +82,26 @@ export const cargoPackages: PackageSupport = {
         return null;
       }
     };
-    if (!files.includes('Cargo.toml')) return out;
-    const root = load('Cargo.toml');
-    if (!root) return out;
-    const workspace = isTable(root['workspace']) ? root['workspace'] : undefined;
-    const self = readPackage('', 'Cargo.toml', root, workspace);
-    if (self) out.packages.push(self);
-    const members = strings(workspace?.['members']).map(cleanGlob);
-    const exclude = strings(workspace?.['exclude']).map(cleanGlob);
-    if (!members.length) return out;
-    for (const f of files) {
-      if (!f.endsWith('/Cargo.toml')) continue;
-      const dir = dirOf(f);
-      if (!members.some(g => posix.matchesGlob(dir, g)) || exclude.some(g => dir === g || posix.matchesGlob(dir, g))) continue;
-      const manifest = load(f);
-      const info = manifest && readPackage(dir, f, manifest, workspace);
-      if (info) out.packages.push(info);
+    for (const top of topManifests(files, 'Cargo.toml')) {
+      const at = dirOf(top);
+      const root = load(top);
+      if (!root) continue;
+      const workspace = isTable(root['workspace']) ? root['workspace'] : undefined;
+      const self = readPackage(at, top, root, workspace);
+      if (self) out.packages.push(self);
+      const members = strings(workspace?.['members']).map(cleanGlob);
+      const exclude = strings(workspace?.['exclude']).map(cleanGlob);
+      for (const g of [...members, ...exclude]) if (isHeavyGlob(g)) out.errors.push({ path: top, message: `workspace glob is too complex: ${g.slice(0, 80)}` });
+      if (!members.length) continue;
+      for (const f of files) {
+        if (f === top || !f.endsWith('/Cargo.toml') || (at && !f.startsWith(`${at}/`))) continue;
+        const dir = dirOf(f);
+        const rel = at ? dir.slice(at.length + 1) : dir;
+        if (!members.some(g => globMatches(rel, g)) || exclude.some(g => rel === g || globMatches(rel, g))) continue;
+        const manifest = load(f);
+        const info = manifest && readPackage(dir, f, manifest, workspace);
+        if (info) out.packages.push(info);
+      }
     }
     return out;
   },

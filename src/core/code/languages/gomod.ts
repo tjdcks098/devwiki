@@ -6,7 +6,7 @@ import type { PackageIndex, PackageSupport } from './types.ts';
 /** go.mod의 module 지시문. 주석과 따옴표를 뗀다 */
 export function goModulePath(text: string): string | null {
   for (const raw of text.replace(/^\uFEFF/, '').split('\n')) {
-    const m = /^\s*module\s+("?)([^\s"]+)\1\s*$/.exec(raw.replace(/\/\/.*$/, ''));
+    const m = /^\s*module\s+("?)([^\s"]+)\1\s*$/.exec(raw.split('//', 1)[0]!);
     if (m) return m[2]!;
   }
   return null;

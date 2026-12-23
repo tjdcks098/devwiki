@@ -3,13 +3,14 @@
 // 설명은 .devwiki/explanations.yaml에 '경로#심볼' → {text, hash}로 커밋한다. hash는 쓸 때의 심볼 내용 해시라,
 // 지금 해시와 다르면 코드가 바뀐 뒤라 낡았을 수 있다고 보인다 (지우지 않는다: 대개 여전히 대략 맞다).
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFileAtomic } from '../fsx.ts';
-import { join } from 'node:path';
-import { parse, stringify } from 'yaml';
+import { parseYaml, writeFileAtomic } from '../fsx.ts';
+import { stringify } from 'yaml';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
-import { sha1 } from '../code/extract.ts';
+import { bodyHash, sha1 } from '../code/extract.ts';
+import { loadSameContent, sameContent, type SameContent } from '../link/links.ts';
 import { isExcluded } from '../code/files.ts';
+import { realInside } from '../code/source.ts';
 import type { Lang, Translate } from '../i18n/index.ts';
 import type { Task } from './queue.ts';
 
@@ -33,15 +34,8 @@ export const explanationKey = (path: string, symbol: string) => `${path}#${symbo
 
 export function loadExplanations(file: string): Explanations {
   if (!existsSync(file)) return {};
-  let data: unknown;
-  try {
-    data = parse(readFileSync(file, 'utf8'));
-  } catch (e) {
-    throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
-  }
-  if (!data || typeof data !== 'object') return {};
   const out: Explanations = {};
-  for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+  for (const [k, v] of Object.entries(parseYaml(file, readFileSync(file, 'utf8')) ?? {})) {
     const e = v as Partial<Explanation> | null;
     if (!(k.includes('#') && e && typeof e.text === 'string' && e.text.trim() && typeof e.hash === 'string')) continue;
     out[k] = {
@@ -77,22 +71,45 @@ interface SymbolRow {
   start_line: number;
   end_line: number;
   hash: string;
+  crlf_hash: string | null;
 }
 
-const SYMBOL_COLUMNS = 'file, qualified_name, kind, exported, signature, doc, start_line, end_line, hash';
+const SYMBOL_COLUMNS = 'file, qualified_name, kind, exported, signature, doc, start_line, end_line, hash, crlf_hash';
+type HashRow = { file: string; qualified_name: string; hash: string; crlf_hash: string | null };
 
 /** 설명이 없거나, 쓴 뒤 코드가 바뀐 심볼 */
 /**
  * 설명은 이름 하나에 하나라, 같은 이름의 심볼(오버로드)을 모두 합친 해시와 비교한다. 하나뿐이면 그 해시 그대로다.
  * 첫 오버로드 해시로 저장하고 오버로드마다 비교하면 나머지가 늘 낡아 보여 끝없이 다시 담긴다
  */
-function nameHashes(rows: readonly { file: string; qualified_name: string; hash: string }[]): Map<string, string> {
+function nameHashes(rows: readonly HashRow[], column: 'hash' | 'crlf_hash' = 'hash'): Map<string, string> {
   const parts = new Map<string, string[]>();
   for (const r of rows) {
     const key = explanationKey(r.file, r.qualified_name);
-    parts.set(key, [...(parts.get(key) ?? []), r.hash]);
+    // 설명은 본문에 대한 것이라 꾸밈(속성·데코레이터)만 바뀐 것은 치지 않는다
+    parts.set(key, [...(parts.get(key) ?? []), bodyHash(r[column] ?? r.hash)]);
   }
   return new Map([...parts].map(([k, hs]) => [k, hs.length === 1 ? hs[0]! : sha1(hs.join('\n'))]));
+}
+
+/** 설명을 쓴 뒤 코드가 그대로인가. 줄 끝을 맞추지 않던 판이 CRLF 파일에서 적은 해시와, 추출 규칙만 다른 해시도 그대로로 본다 */
+function freshness(rows: readonly HashRow[], known: SameContent): (key: string, hash: string | undefined) => boolean {
+  const now = nameHashes(rows);
+  const crlf = nameHashes(rows, 'crlf_hash');
+  return (key, hash) => hash !== undefined && (hash === now.get(key) || hash === crlf.get(key) || sameContent(known, sameKey(key), hash, now.get(key) ?? ''));
+}
+
+/** 연결 대상(links.ts)과 섞이지 않게 한 열쇠. 설명의 해시는 꾸밈을 빼고 셈해 연결의 해시와 다르다 */
+const sameKey = (key: string) => `explain:${key}`;
+
+/** 설명이 있는 이름들의 지금 해시. 추출 규칙만 바뀐 것을 가리는 데 쓴다 (keepSameContent) */
+export function explainedHashes(db: Db, explanations: Explanations): Map<string, { path: string; hash: string }> {
+  const out = new Map<string, { path: string; hash: string }>();
+  for (const path of new Set(Object.keys(explanations).map(k => k.slice(0, k.indexOf('#'))))) {
+    const rows = db.all<HashRow>('SELECT file, qualified_name, hash, crlf_hash FROM symbols WHERE file = ? ORDER BY start_line', path);
+    for (const [key, hash] of nameHashes(rows)) if (explanations[key]) out.set(sameKey(key), { path, hash });
+  }
+  return out;
 }
 
 export interface ExplainScope {
@@ -113,7 +130,7 @@ export function selectExplainTargets(db: Db, explanations: Explanations, lang: L
     ? db.all<SymbolRow>(`SELECT ${SYMBOL_COLUMNS} FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line`, clean, symbol)
     : db.all<SymbolRow>(`SELECT ${SYMBOL_COLUMNS} FROM symbols ORDER BY file, start_line`).filter(s => !clean || s.file === clean || s.file.startsWith(`${clean}/`));
   const out = new Map<string, string[]>();
-  const hashes = nameHashes(rows);
+  const fresh = freshness(rows, loadSameContent(db));
   if (!rows.length) {
     // 심볼이 없는 곳(문서 파일, 빈 프로젝트)은 담을 것이 없을 뿐이다. 없는 경로·심볼만 오류다
     const exists = !symbol && (!clean || !!db.get('SELECT 1 FROM files WHERE path = ? OR path LIKE ? LIMIT 1', clean, `${clean}/%`));
@@ -122,7 +139,7 @@ export function selectExplainTargets(db: Db, explanations: Explanations, lang: L
   }
   for (const s of rows) {
     const key = explanationKey(s.file, s.qualified_name);
-    if (isExcluded(s.file, exclude) || explanations[key]?.hash === hashes.get(key)) continue;
+    if (isExcluded(s.file, exclude) || fresh(key, explanations[key]?.hash)) continue;
     if (scope.auto && (!s.exported || docServesAsExplanation(s.doc, lang))) continue;
     const list = out.get(s.file) ?? [];
     if (!list.includes(s.qualified_name)) list.push(s.qualified_name);
@@ -139,7 +156,9 @@ export function renderExplainTask(db: Db, root: string, t: Translate, task: Task
   const path = task.path ?? '';
   let lines: string[] = [];
   try {
-    lines = readFileSync(join(root, path), 'utf8').split(/\r?\n/);
+    // 큐와 색인은 받은 저장소에 들어 있던 것일 수 있어, 거기 적힌 경로가 저장소 안인지 본다
+    const file = realInside(root, path);
+    if (file !== null) lines = readFileSync(file, 'utf8').split(/\r?\n/);
   } catch {
     // 파일이 사라졌으면 시그니처만 보인다
   }
@@ -176,7 +195,7 @@ export function acceptExplanations(db: Db, task: Task, submitted: Record<string,
       unknown.push(name);
       continue;
     }
-    const rows = db.all<{ file: string; qualified_name: string; hash: string }>('SELECT file, qualified_name, hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', path, name);
+    const rows = db.all<HashRow>('SELECT file, qualified_name, hash, crlf_hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', path, name);
     // 그 사이 사라진 심볼은 설명할 대상이 없으니 처리한 것으로 본다
     if (!rows.length) {
       wanted.delete(name);
@@ -198,11 +217,13 @@ export function acceptExplanations(db: Db, task: Task, submitted: Record<string,
 export function staleExplainTargets(db: Db, explanations: Explanations, exclude: readonly string[]): Map<string, string[]> {
   const files = [...new Set(Object.keys(explanations).map(k => k.slice(0, k.indexOf('#'))))].filter(f => !isExcluded(f, exclude));
   const out = new Map<string, string[]>();
+  const known = loadSameContent(db);
   for (const file of files) {
-    const hashes = nameHashes(db.all<{ file: string; qualified_name: string; hash: string }>('SELECT file, qualified_name, hash FROM symbols WHERE file = ? ORDER BY start_line', file));
-    for (const [key, hash] of hashes) {
+    const rows = db.all<HashRow>('SELECT file, qualified_name, hash, crlf_hash FROM symbols WHERE file = ? ORDER BY start_line', file);
+    const fresh = freshness(rows, known);
+    for (const key of nameHashes(rows).keys()) {
       const e = explanations[key];
-      if (e && e.hash !== hash) out.set(file, [...(out.get(file) ?? []), key.slice(file.length + 1)]);
+      if (e && !fresh(key, e.hash)) out.set(file, [...(out.get(file) ?? []), key.slice(file.length + 1)]);
     }
   }
   return out;
@@ -210,7 +231,7 @@ export function staleExplainTargets(db: Db, explanations: Explanations, exclude:
 
 /** 지금 코드의 심볼 해시 (사람이 고친 설명을 지금 코드 기준으로 저장할 때). 심볼이 없으면 undefined */
 export function currentExplanationHash(db: Db, path: string, name: string): string | undefined {
-  return nameHashes(db.all<{ file: string; qualified_name: string; hash: string }>('SELECT file, qualified_name, hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', path, name)).get(explanationKey(path, name));
+  return nameHashes(db.all<HashRow>('SELECT file, qualified_name, hash, crlf_hash FROM symbols WHERE file = ? AND qualified_name = ? ORDER BY start_line', path, name)).get(explanationKey(path, name));
 }
 
 export const isUnreviewed = (e: Explanation) => e.by === 'runner' && e.reviewed === false;
@@ -221,11 +242,13 @@ export function explanationsOfFile(db: Db, explanations: Explanations, path: str
   const prefix = `${path}#`;
   const keys = Object.keys(explanations).filter(k => k.startsWith(prefix));
   if (!keys.length) return out;
-  const hashes = nameHashes(db.all<{ file: string; qualified_name: string; hash: string }>('SELECT file, qualified_name, hash FROM symbols WHERE file = ? ORDER BY start_line', path));
+  const rows = db.all<HashRow>('SELECT file, qualified_name, hash, crlf_hash FROM symbols WHERE file = ? ORDER BY start_line', path);
+  const hashes = nameHashes(rows);
+  const fresh = freshness(rows, loadSameContent(db));
   for (const k of keys) {
     const name = k.slice(prefix.length);
     const e = explanations[k]!;
-    out.set(name, { text: e.text, stale: hashes.has(k) && hashes.get(k) !== e.hash, unreviewed: isUnreviewed(e) });
+    out.set(name, { text: e.text, stale: hashes.has(k) && !fresh(k, e.hash), unreviewed: isUnreviewed(e) });
   }
   return out;
 }

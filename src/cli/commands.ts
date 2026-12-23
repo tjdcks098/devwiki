@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ParseArgsConfig } from 'node:util';
-import { DevWikiError } from '../core/errors.ts';
+import { DevWikiError, orIfUnreadable } from '../core/errors.ts';
 import {
   activateVersion,
   checkForUpdate,
@@ -27,6 +27,7 @@ import {
   getIndexStatus,
   getPackages,
   renderPackageList,
+  editedAfterApproval,
   getIntentStatus,
   indexedDescribeExcludes,
   INIT_MODES,
@@ -35,6 +36,7 @@ import {
   BOOTSTRAP_PARTS,
   clearTasks,
   listTasks,
+  envEndpoint,
   estimateRun,
   runTasks,
   getLlmSettings,
@@ -48,29 +50,39 @@ import {
   type BootstrapPart,
   isWikiRoot,
   readGuiAccessLog,
-  listRequests,
+  openRequests,
+  brokenFilesNotice,
   openWiki,
+  ownIndex,
   refreshWiki,
   getReport,
   recordIncident,
   parsePeriodBound,
   THRESHOLDS,
   rejectIntentDoc,
+  leftText,
+  linksLeft,
+  requireWiki,
   resolveStaleLinks,
   type InitMode,
+  type OpenWikiOptions,
   type Report,
   type RefreshResult,
   type Wiki,
   acceptLinkProposal,
   rejectLinkProposal,
   listLinkProposals,
+  linkedFallbackFiles,
+  outsideFallbackFiles,
   syncFallbackFiles,
   isLinkProposalId,
+  ensureLine,
+  nodeEntry,
 } from '../core/api.ts';
 import type { MessageKey, Translate } from '../core/i18n/index.ts';
-import { installPostCommit, uninstallPostCommit } from '../git/install.ts';
-import { installClaudeHooks, uninstallClaudeHooks } from '../hooks/install.ts';
-import { installMcpConfig, uninstallMcpConfig } from '../mcp/install.ts';
+import { gitTracked, installPostCommit, uninstallPostCommit } from '../git/install.ts';
+import { CODEX_HOOKS, codexHooksInstalled, installClaudeHooks, installCodexHooks, uninstallClaudeHooks, uninstallCodexHooks } from '../hooks/install.ts';
+import { CODEX_CONFIG, codexMcpInstalled, installCodexMcp, installMcpConfig, uninstallCodexMcp, uninstallMcpConfig } from '../mcp/install.ts';
 import { ensureHub, installShortcut, openAppWindow, uninstallShortcut } from '../web/launch.ts';
 import { RESTART_EXIT_CODE, superviseSelf, takeSupervised, watchActiveVersion } from '../web/supervise.ts';
 
@@ -132,9 +144,7 @@ export interface Command {
   positionals?: boolean;
   /** 도움말에 덧붙일 옵션·인자 설명 */
   optionHelp?: MessageKey[];
-  /** 아직 구현 전이면 예정 단계를 적는다 */
-  plannedFor?: string;
-  run?: (ctx: CommandContext, values: Record<string, unknown>, positionals: string[]) => number | Promise<number>;
+  run: (ctx: CommandContext, values: Record<string, unknown>, positionals: string[]) => number | Promise<number>;
 }
 
 export const EXIT = { ok: 0, error: 1, usage: 2 } as const;
@@ -182,8 +192,8 @@ function listSome(items: readonly string[], t: Translate): string {
   return items.length > MAX_LISTED ? `${shown} ${t('cli.andMore', { count: items.length - MAX_LISTED })}` : shown;
 }
 
-async function withWiki<T>(root: string, fn: (wiki: Wiki) => T | Promise<T>): Promise<T> {
-  const wiki = openWiki(root);
+async function withWiki<T>(root: string, fn: (wiki: Wiki) => T | Promise<T>, options: OpenWikiOptions = {}): Promise<T> {
+  const wiki = openWiki(root, options);
   try {
     return await fn(wiki);
   } finally {
@@ -202,27 +212,35 @@ function reportRefresh(ctx: CommandContext, { code: s, intent: i }: RefreshResul
 const initCommand: Command = {
   name: 'init',
   summary: 'cmd.init.summary',
-  options: { mode: { type: 'string', default: 'full' } },
-  optionHelp: ['cmd.init.optMode'],
+  options: { mode: { type: 'string' }, nested: { type: 'boolean' } },
+  optionHelp: ['cmd.init.optMode', 'cmd.init.optNested'],
   async run(ctx, values) {
-    const mode = values['mode'] as string;
+    const mode = (values['mode'] as string | undefined) ?? 'full';
     if (!INIT_MODES.includes(mode as InitMode)) {
       ctx.err(ctx.t('init.invalidMode', { mode, modes: INIT_MODES.join(', ') }));
       return EXIT.usage;
     }
-    const result = await initWiki(ctx.root);
+    const result = await initWiki(ctx.root, { nested: values['nested'] === true });
     for (const file of result.created) ctx.out(ctx.t('init.created', { path: file }));
     for (const file of result.kept) ctx.out(ctx.t('init.kept', { path: file }));
     reportRefresh(ctx, result);
+    if (result.code.gitignoreSkipped) ctx.err(ctx.t('init.noGitignore'));
     for (const file of result.fallback) ctx.out(ctx.t('fallback.written', { file }));
+    for (const file of result.fallbackOutside) ctx.err(ctx.t('fallback.outside', { file }));
+    for (const file of result.fallbackLinked) ctx.err(ctx.t('fallback.linked', { file }));
     tryRegister(ctx, ctx.root);
     ctx.out(ctx.t('init.done', { root: ctx.root }));
+    // 저장소를 받은 팀원이 다시 init해도, 이미 채운 위키의 초기 적재를 처음부터 다시 담지 않는다
+    const hasDocs = result.intent.docs > 0;
+    if (hasDocs) ctx.out(ctx.t('init.trust', { count: result.intent.docs }));
     ctx.out(ctx.t('init.connect'));
-    if (mode === 'light' || mode === 'full') {
+    if (hasDocs && values['mode'] === undefined) ctx.out(ctx.t('init.hasDocs'));
+    else if (mode === 'light' || mode === 'full') {
       const q = await withWiki(ctx.root, wiki => queueInitTasks(wiki, mode));
       ctx.out(ctx.t('init.queued', { mode, bootstrap: q.bootstrap, explain: q.explain }));
       ctx.out(ctx.t('tasks.cli.hint'));
     }
+    if (!hasDocs) ctx.out(ctx.t('init.accept'));
     return EXIT.ok;
   },
 };
@@ -243,6 +261,7 @@ const llmCommand: Command = {
         ctx.out(ctx.t('llm.cli.status', { state: ctx.t(s.provider === 'none' ? 'llm.cli.off' : 'llm.cli.on'), model: s.model, effort: s.effort }));
         ctx.out(s.key.stored ? ctx.t('llm.cli.keyStored', { last4: s.key.last4 ?? '', backend: backendName(s.key.backend) }) : ctx.t('llm.cli.keyNone'));
         if (s.key.env) ctx.out(ctx.t('llm.cli.env', { name: s.key.env }));
+        if (s.key.endpoint) ctx.out(ctx.t('llm.cli.endpoint', { url: s.key.endpoint }));
         return EXIT.ok;
       }
       if (action === 'on' || action === 'off') {
@@ -311,6 +330,8 @@ const tasksCommand: Command = {
         }
         const plan = await estimateRun(wiki);
         if (!plan.enabled) throw new DevWikiError('llm.disabled');
+        const endpoint = envEndpoint();
+        if (endpoint) ctx.out(ctx.t('llm.cli.endpoint', { url: endpoint }));
         ctx.out(ctx.t('tasks.run.plan', { provider: plan.provider, model: plan.model, tasks: plan.tasks, symbols: plan.symbols, stale: plan.staleSymbols, aliases: plan.aliasTargets, tokens: plan.inputTokens }));
         if (!plan.tasks && !plan.waitingBatches) {
           ctx.out(ctx.t('tasks.run.nothing'));
@@ -372,7 +393,13 @@ const updateCommand: Command = {
     withWiki(ctx.root, async wiki => {
       reportRefresh(ctx, await refreshWiki(wiki, positionals.length > 0 ? { paths: positionals } : {}));
       for (const file of syncFallbackFiles(wiki)) ctx.out(ctx.t('fallback.written', { file }));
-      return EXIT.ok;
+      for (const file of outsideFallbackFiles(wiki)) ctx.err(ctx.t('fallback.outside', { file }));
+      for (const file of linkedFallbackFiles(wiki)) ctx.err(ctx.t('fallback.linked', { file }));
+      // 깨진 파일이 있으면 마지막 색인으로 답했을 뿐 갱신된 것이 아니다
+      const broken = brokenFilesNotice(wiki);
+      if (!broken) return EXIT.ok;
+      ctx.err(broken);
+      return EXIT.error;
     }),
 };
 
@@ -390,23 +417,30 @@ const statusCommand: Command = {
   name: 'status',
   summary: 'cmd.status.summary',
   run: ctx =>
-    withWiki(ctx.root, wiki => {
+    withWiki(ctx.root, async wiki => {
+      // hook이 없는 도구나 편집기에서 고친 것도 지금 상태로 보인다. 더 새 판이 고친 위키면 읽기만 한다 (refreshWiki가 지킨다)
+      await refreshWiki(wiki);
       const s = getIndexStatus(wiki);
       ctx.out(ctx.t('status.files', { files: s.files, code: s.codeFiles, partial: s.partialFiles.length }));
       ctx.out(ctx.t('status.symbols', { symbols: s.symbols }));
       ctx.out(s.lastFullScan ? ctx.t('status.lastScan', { time: s.lastFullScan }) : ctx.t('status.neverScanned'));
       if (s.partialFiles.length > 0) ctx.out(ctx.t('update.partial', { count: s.partialFiles.length, files: listSome(s.partialFiles, ctx.t) }));
+      const own = ownIndex(wiki);
+      if (own) ctx.out(ctx.t('status.ownIndex', { file: own }));
 
       const i = getIntentStatus(wiki);
       ctx.out(ctx.t('status.intent', i.byStatus));
       const issue = (x: { docId: string; target: string }) => `${x.docId} → ${x.target}`;
       if (i.open.length) ctx.out(ctx.t('status.open', { items: listSome(i.open, ctx.t) }));
-      const requests = listRequests(wiki).filter(r => r.status === 'open');
+      const requests = openRequests(wiki);
       if (requests.length) ctx.out(ctx.t('status.requests', { count: requests.length, items: listSome(requests.map(r => `${r.id} ${r.text}`), ctx.t) }));
       if (i.proposals.length) ctx.out(ctx.t('status.proposals', { items: listSome(i.proposals, ctx.t) }));
-      const links = listLinkProposals(wiki);
+      const edited = editedAfterApproval(wiki);
+      if (edited.length) ctx.out(ctx.t('status.edited', { items: listSome(edited, ctx.t) }));
+      const links = orIfUnreadable(() => listLinkProposals(wiki), []);
       if (links.length) ctx.out(ctx.t('status.links', { items: listSome(links.map(p => `${p.id} ${p.doc}`), ctx.t) }));
       if (i.stale.length) ctx.out(ctx.t('status.stale', { items: listSome(i.stale.map(issue), ctx.t) }));
+      if (i.drift.length) ctx.out(ctx.t('status.drift', { items: listSome(i.drift.map(issue), ctx.t) }));
       if (i.broken.length) ctx.out(ctx.t('status.broken', { items: listSome(i.broken.map(issue), ctx.t) }));
       if (i.warnings.length) {
         ctx.out(ctx.t('status.warnings', { count: i.warnings.length }));
@@ -423,12 +457,16 @@ const statusCommand: Command = {
     }),
 };
 
+/** hook과 MCP가 없는 도구는 이 출력으로 결정을 읽는다. 읽지 못한 위키 파일이 있으면 앞에 알린다 */
+const withBrokenNotice = (wiki: Wiki, text: string) => [brokenFilesNotice(wiki), text].filter(Boolean).join('\n\n');
+
 const briefCommand: Command = {
   name: 'brief',
   summary: 'cmd.brief.summary',
   run: ctx =>
     withWiki(ctx.root, async wiki => {
-      ctx.out((await getBrief(wiki, { source: 'cli' })).text);
+      const { text } = await getBrief(wiki, { source: 'cli' });
+      ctx.out(withBrokenNotice(wiki, text));
       return EXIT.ok;
     }),
 };
@@ -444,7 +482,8 @@ const contextCommand: Command = {
         ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.context.args') }));
         return EXIT.usage;
       }
-      ctx.out((await getFileContext(wiki, positionals, { source: 'cli' })).text ?? ctx.t('context.none'));
+      const { text } = await getFileContext(wiki, positionals, { source: 'cli' });
+      ctx.out(withBrokenNotice(wiki, text ?? ctx.t('context.none')));
       return EXIT.ok;
     }),
 };
@@ -458,41 +497,124 @@ const mcpCommand: Command = {
       const { serveStdio } = await import('../mcp/server.ts');
       await serveStdio(wiki, ctx.version);
       return EXIT.ok;
-    }),
+    }, { keepLastConfig: true }),
 };
+
+/** 설정 파일을 읽거나 고치지 못한 까닭. DevWikiError의 message는 사람이 읽는 글이 아니라 메시지 키다 */
+const reasonOf = (ctx: CommandContext, e: unknown): string => (e instanceof DevWikiError ? e.format(ctx.t) : (e as Error).message);
+
+/** Codex 설정(.codex)을 넣거나 새로 맞춘다 (DEC-195). hook이 바뀌었으면(다시 승인해야 하면) true, 넣지 못했으면 undefined */
+async function installCodex(ctx: CommandContext): Promise<boolean | undefined> {
+  // 추적하는 파일은 .gitignore가 듣지 않아 이 PC의 경로가 커밋된다
+  const files = [CODEX_HOOKS, CODEX_CONFIG];
+  const tracked = gitTracked(ctx.root, files);
+  if (tracked?.length) {
+    ctx.err(ctx.t('hooks.codexTracked', { files: tracked.join(' ') }));
+    return undefined;
+  }
+  // git을 부르지 못했어도 .git이 있으면 더한다
+  if (tracked || existsSync(join(ctx.root, '.git'))) for (const f of files) ensureLine(join(ctx.root, '.gitignore'), f);
+  let file = CODEX_HOOKS;
+  try {
+    const hooks = installCodexHooks(ctx.root);
+    ctx.out(hooks.changed ? ctx.t('hooks.codexInstalled', { file, replaced: hooks.replaced ? ctx.t('hooks.replaced') : '' }) : ctx.t('hooks.codexKept', { file }));
+    if (hooks.moved) ctx.out(ctx.t('hooks.codexMoved', { file }));
+    file = CODEX_CONFIG;
+    const mcp = await installCodexMcp(ctx.root, SELF_CLI);
+    if (mcp.paste) ctx.err(ctx.t('hooks.codexMcpPaste', { file, block: mcp.paste }));
+    else ctx.out(ctx.t(mcp.changed ? 'hooks.mcpInstalled' : 'hooks.mcpKept', { file }));
+    return hooks.changed;
+  } catch (e) {
+    ctx.err(ctx.t('hooks.codexFailed', { file, detail: reasonOf(ctx, e) }));
+    return undefined;
+  }
+}
+
+/** Codex 설정에서 DevWiki 것만 뺀다. 뺀 것이 있으면 true, 빼지 못한 것이 있으면 undefined */
+async function uninstallCodex(ctx: CommandContext): Promise<boolean | undefined> {
+  let file = CODEX_HOOKS;
+  try {
+    const hooks = uninstallCodexHooks(ctx.root);
+    if (hooks) ctx.out(ctx.t('hooks.claudeRemoved', { file }));
+    if (hooks && hooks.moved) ctx.out(ctx.t('hooks.codexMoved', { file }));
+    file = CODEX_CONFIG;
+    const mcp = await uninstallCodexMcp(ctx.root);
+    if (mcp === undefined) ctx.err(ctx.t('hooks.codexMcpCut', { file }));
+    if (mcp) ctx.out(ctx.t('hooks.mcpRemoved', { file }));
+    return mcp === undefined ? undefined : !!hooks || mcp;
+  } catch (e) {
+    ctx.err(ctx.t('hooks.codexFailed', { file, detail: reasonOf(ctx, e) }));
+    return undefined;
+  }
+}
+
+/**
+ * 위키를 열지 않는다: 설정이 깨졌거나 밖을 가리키는 링크라 위키가 열리지 않아도 hook은 뺄 수 있어야 한다.
+ * .devwiki를 먼저 지웠어도 마찬가지다. 뺀 것이 없을 때만 위키 폴더인지 보고, 하위 폴더면 위키가 있는 폴더를 알린다.
+ * 읽지 못하는 설정이 있어도 나머지는 뺀다
+ */
+async function uninstallHooks(ctx: CommandContext, codexOnly: boolean): Promise<number> {
+  let failed = false;
+  const drop = (file: string, run: (root: string) => boolean): boolean => {
+    if (codexOnly) return false;
+    try {
+      return run(ctx.root);
+    } catch (e) {
+      ctx.err(ctx.t('hooks.codexFailed', { file, detail: reasonOf(ctx, e) }));
+      failed = true;
+      return false;
+    }
+  };
+  const claude = drop('.claude/settings.local.json', uninstallClaudeHooks);
+  const git = drop('post-commit', uninstallPostCommit);
+  const mcp = drop('.mcp.json', uninstallMcpConfig);
+  if (claude) ctx.out(ctx.t('hooks.claudeRemoved', { file: '.claude/settings.local.json' }));
+  if (git) ctx.out(ctx.t('hooks.gitRemoved'));
+  if (mcp) ctx.out(ctx.t('hooks.mcpRemoved', { file: '.mcp.json' }));
+  const codex = await uninstallCodex(ctx);
+  if (codex === undefined || failed) return EXIT.error;
+  if (!claude && !git && !mcp && !codex) {
+    requireWiki(ctx.root);
+    ctx.out(ctx.t('hooks.nothingToRemove'));
+  }
+  return EXIT.ok;
+}
 
 const hooksCommand: Command = {
   name: 'hooks',
   summary: 'cmd.hooks.summary',
   positionals: true,
   optionHelp: ['cmd.hooks.args'],
-  run: (ctx, _values, positionals) =>
-    // 위키가 초기화돼 있는지 확인하고 설정(push.mode)을 읽기 위해 연다.
-    withWiki(ctx.root, wiki => {
-      const action = positionals[0];
-      if (action === 'install') {
-        const claude = installClaudeHooks(ctx.root);
-        ctx.out(ctx.t('hooks.claudeInstalled', { file: claude.file, replaced: claude.replaced ? ctx.t('hooks.replaced') : '' }));
-        const git = installPostCommit(ctx.root);
-        ctx.out(git ? ctx.t('hooks.gitInstalled', { file: git.file }) : ctx.t('hooks.noGit'));
-        ctx.out(ctx.t(installMcpConfig(ctx.root, SELF_CLI) ? 'hooks.mcpInstalled' : 'hooks.mcpKept', { file: '.mcp.json' }));
-        ctx.out(ctx.t('hooks.nodePath', { node: process.execPath }));
-        ctx.out(ctx.t('hooks.mode', { mode: wiki.config.push.mode }));
-        return EXIT.ok;
-      }
-      if (action === 'uninstall') {
-        const claude = uninstallClaudeHooks(ctx.root);
-        const git = uninstallPostCommit(ctx.root);
-        const mcp = uninstallMcpConfig(ctx.root);
-        if (claude) ctx.out(ctx.t('hooks.claudeRemoved', { file: '.claude/settings.local.json' }));
-        if (git) ctx.out(ctx.t('hooks.gitRemoved'));
-        if (mcp) ctx.out(ctx.t('hooks.mcpRemoved', { file: '.mcp.json' }));
-        if (!claude && !git && !mcp) ctx.out(ctx.t('hooks.nothingToRemove'));
-        return EXIT.ok;
-      }
+  run: async (ctx, _values, positionals) => {
+    const [action, tool] = positionals;
+    const codexOnly = tool === 'codex';
+    if ((tool !== undefined && !codexOnly) || (action !== 'install' && action !== 'uninstall')) {
       ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.hooks.args') }));
       return EXIT.usage;
-    }),
+    }
+    if (action === 'uninstall') return uninstallHooks(ctx, codexOnly);
+    // 위키가 초기화돼 있는지 확인하고 설정(push.mode)을 읽기 위해 연다.
+    return withWiki(ctx.root, async wiki => {
+      if (codexOnly && (await installCodex(ctx)) === undefined) return EXIT.error;
+      if (!codexOnly) {
+        const claude = installClaudeHooks(ctx.root);
+        ctx.out(ctx.t('hooks.claudeInstalled', { file: claude.file, replaced: claude.replaced ? ctx.t('hooks.replaced') : '' }));
+      }
+      const git = installPostCommit(ctx.root);
+      ctx.out(git ? ctx.t(git.kept ? 'hooks.gitKept' : 'hooks.gitInstalled', { file: git.file }) : ctx.t('hooks.noGit'));
+      if (!codexOnly) ctx.out(ctx.t(installMcpConfig(ctx.root, SELF_CLI) ? 'hooks.mcpInstalled' : 'hooks.mcpKept', { file: '.mcp.json' }));
+      // 팀이 함께 쓰는 .mcp.json이나 git hook 폴더(core.hooksPath)는 git이 추적해 .gitignore가 듣지 않는다
+      const wrote = [...(codexOnly ? [] : ['.claude/settings.local.json', '.mcp.json']), ...(git && !git.kept ? [git.file] : [])];
+      const tracked = wrote.flatMap(file => gitTracked(ctx.root, [file]) ?? []);
+      if (tracked.length) ctx.err(ctx.t('hooks.tracked', { files: tracked.join(' ') }));
+      ctx.out(ctx.t('hooks.nodePath', { node: nodeEntry(), command: `devwiki hooks install${codexOnly ? ' codex' : ''}` }));
+      ctx.out(ctx.t('hooks.mode', { mode: wiki.config.push.mode }));
+      // 이미 붙어 있는 Codex도 새로 맞춘다: Node를 옮기면 이 명령을 다시 실행하라는 안내가 Codex에도 맞게
+      const refreshed = !codexOnly && (codexHooksInstalled(ctx.root) || codexMcpInstalled(ctx.root)) && (await installCodex(ctx));
+      if (codexOnly || refreshed) ctx.out(ctx.t('hooks.codexApprove'));
+      return EXIT.ok;
+    });
+  },
 };
 
 /** 판별 설치 (MS-006): 이 CLI의 판을 사용자 전체 폴더의 versions/<버전>/에 설치하고, 런처가 그 판을 쓰게 한다 */
@@ -817,7 +939,7 @@ const resolveCommand: Command = {
   options: { target: { type: 'string' }, note: { type: 'string' } },
   optionHelp: ['cmd.resolve.args'],
   run: (ctx, values, positionals) =>
-    withWiki(ctx.root, wiki => {
+    withWiki(ctx.root, async wiki => {
       const id = positionals[0];
       if (!id || positionals.length > 1) {
         ctx.err(ctx.t('cli.badArgs', { detail: ctx.t('cmd.resolve.args') }));
@@ -826,7 +948,9 @@ const resolveCommand: Command = {
       const target = typeof values['target'] === 'string' ? values['target'] : undefined;
       const note = typeof values['note'] === 'string' ? values['note'] : undefined;
       const count = resolveStaleLinks(wiki, id, { reviewer: 'human', ...(note ? { note } : {}), ...(target ? { coverKey: target } : {}) });
-      ctx.out(ctx.t('mcp.resolved', { id, count }));
+      ctx.out(ctx.t('resolve.done', { id, count }));
+      const left = await linksLeft(wiki, id);
+      if (left.length) ctx.out(ctx.t('resolve.left', { id, targets: leftText(left, ctx.t) }));
       return EXIT.ok;
     }),
 };

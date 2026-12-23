@@ -4,6 +4,9 @@ import type { Db } from './adapter.ts';
 /**
  * 버전별 마이그레이션. 인덱스는 언제든 재생성할 수 있는 캐시지만, AI 작업 큐가 들어 있어 버리지 않고 이어 쓴다.
  * 첫 배포 전까지는 v1을 직접 고쳐도 된다. 배포 후에는 새 버전을 뒤에 추가만 한다.
+ * 표나 칸을 없애거나 이름을 바꾸면, 같은 PC의 옛 판이 자기 색인을 여기서 채우지 못하고 처음부터 다시 읽는다 (open.ts).
+ * meta 값의 꼴을 바꿀 때는 새 열쇠를 쓴다: 옛 판이 그 값을 그대로 옮겨 읽는다.
+ * 표를 더하면 옛 판이 따로 둔 색인에는 없다. 거기서 옮겨 오는 자리(api.ts의 adoptRecords)가 그 표를 읽지 않게 한다
  */
 export const MIGRATIONS: readonly string[] = [
   // v1: M1-PLAN.md §5
@@ -200,25 +203,62 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE intent_docs ADD COLUMN codeless TEXT;
   DELETE FROM meta WHERE key = 'intent_cache';
   `,
+  // v12: 해시를 줄 끝 LF로 맞춘 내용으로 만든다. 옛 해시(CRLF 그대로)로 적힌 검토 기록을 알아보도록 CRLF일 때의 해시도 둔다.
+  // 크기를 틀리게 두어 다음 확인에서 모든 파일을 다시 읽게 한다. 해시를 비우면 그 확인 전의 승인이 빈 기준점을 커밋되는 검토 기록에 적는다.
+  `
+  ALTER TABLE files ADD COLUMN crlf_hash TEXT;
+  ALTER TABLE symbols ADD COLUMN crlf_hash TEXT;
+  UPDATE files SET size = -1;
+  `,
+  // v13: JSON 파일의 최상위 키 (jsonKeys.ts)와, 연결할 수 있는 이름을 한 번에 보는 link_names.
+  // 크기를 틀리게 두어 다음 확인에서 JSON 파일을 한 번 다시 읽는다 (indexer.ts의 needsKeys)
+  `
+  CREATE TABLE json_keys (
+    file       TEXT NOT NULL REFERENCES files(path) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    start_line INTEGER NOT NULL,
+    end_line   INTEGER NOT NULL,
+    hash       TEXT NOT NULL
+  );
+  CREATE INDEX json_keys_by_file ON json_keys(file, name);
+  CREATE VIEW link_names AS
+    SELECT file, qualified_name AS name, start_line, end_line, hash FROM symbols
+    UNION ALL SELECT file, name, start_line, end_line, hash FROM json_keys;
+  UPDATE files SET size = -1 WHERE lang = 'json';
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
 
-export function migrate(db: Db): void {
-  const versionOf = () => db.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
+/**
+ * 우리가 만들지 않은 뷰나 트리거가 있는가. git은 .gitignore에 든 index.db도 커밋하고, 받을 때 묻지 않고 덮는다.
+ * 끝나지 않는 뷰로 표를 바꿔치기한 색인이면 그 저장소의 모든 hook이 시간 제한까지 멈춘다.
+ * SQLite는 type의 대소문자를 가리지 않고 읽으므로('View'도 뷰다) 여기서도 가리지 않는다
+ */
+export function plantedSchema(db: Db): boolean {
+  return db.all<{ sql: string }>("SELECT sql FROM sqlite_master WHERE lower(type) IN ('view', 'trigger')").some(r => !MIGRATIONS.some(m => m.includes(r.sql)));
+}
+
+export const indexVersion = (db: Db): number => db.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
+
+/** @param fill 마지막 단계와 한 트랜잭션에서 부른다. 그래야 함께 여는 다른 프로세스가 아직 채우지 않은 색인을 보지 않는다 */
+export function migrate(db: Db, fill?: () => void): void {
   const check = (found: number) => {
     if (found > SCHEMA_VERSION) throw new DevWikiError('db.tooNew', { file: db.path, found, supported: SCHEMA_VERSION });
   };
   // 최신이면 쓰기 잠금 없이 끝낸다 (hook처럼 자주 여는 쪽)
-  check(versionOf());
+  check(indexVersion(db));
+  if (plantedSchema(db)) throw new DevWikiError('db.planted', { file: db.path });
+  if (indexVersion(db) === SCHEMA_VERSION) return;
   for (;;) {
     // 버전은 쓰기 잠금(BEGIN IMMEDIATE)을 잡은 뒤 다시 읽는다. 다른 프로세스가 그사이 같은 단계를 끝냈으면
     // 그 단계를 또 돌리다 "table already exists"로 실패하기 때문이다 (DEC-097)
     const done = db.transaction(() => {
-      const version = versionOf();
+      const version = indexVersion(db);
       check(version);
       if (version >= SCHEMA_VERSION) return true;
       db.exec(MIGRATIONS[version]!);
+      if (version + 1 === SCHEMA_VERSION) fill?.();
       db.exec(`PRAGMA user_version = ${version + 1}`);
       return false;
     });

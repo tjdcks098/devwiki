@@ -5,14 +5,15 @@ import { readFileSync, statSync } from 'node:fs';
 import { posix } from 'node:path';
 import { DevWikiError } from '../errors.ts';
 import type { Db } from '../db/adapter.ts';
-import { git, gitAsync, lit, revPath } from '../wiki/page.ts';
+import { git, gitAsync, gitAt, lit, revPath } from '../wiki/page.ts';
 import { coversPath } from '../link/links.ts';
 import { coverScope, ENDED_STATUSES_SQL, type CoverTarget } from '../intent/model.ts';
-import { readCodeText, realInside } from './source.ts';
-import { gitStatus, gitStatusAtAsync, isExcluded, type GitStatusEntry } from './files.ts';
-import type { ExtractedSymbol } from './extract.ts';
+import { isBinaryContent, readCodeText, realInside } from './source.ts';
+import { gitStatus, gitStatusAt, gitStatusAtAsync, isExcluded, type GitStatusEntry } from './files.ts';
+import { sha1, toLf, type ExtractedSymbol } from './extract.ts';
 import { extractSymbols } from './languages/index.ts';
-import { parseLangOf } from './lang.ts';
+import { langOf, parseLangOf } from './lang.ts';
+import { jsonKeys } from './jsonKeys.ts';
 import { withTree, type Parsers } from './parser.ts';
 
 /** 한 번에 보여 줄 커밋 수 */
@@ -83,9 +84,9 @@ export function fileHistory(db: Db, root: string, path: string, exclude: readonl
   // 인덱스에도 git 기록에도 없는 경로는 없는 파일이다. 디렉터리 경로면 가장 최근 커밋에 그 이름의 파일이 없다
   if (!indexed && commits[0]?.path !== path) throw new DevWikiError('code.notFound', { path });
   const more = commits.length > HISTORY_LIMIT;
-  const dirty = git(root, ['status', '--porcelain', '--', lit(path)]);
-  const untracked = dirty?.startsWith('??') ?? false;
-  const head: FileCommit[] = dirty?.trim() && !untracked ? [{ hash: null, author: null, date: null, subject: null, path }] : [];
+  const dirty = gitStatusAt(root, [path])?.entries.find(e => e.path === path);
+  const untracked = dirty?.xy === '??';
+  const head: FileCommit[] = dirty && !untracked ? [{ hash: null, author: null, date: null, subject: null, path }] : [];
   return { available: true, commits: [...head, ...commits.slice(0, HISTORY_LIMIT)], more, untracked };
 }
 
@@ -173,7 +174,8 @@ function contentHash(root: string, path: string): string | null {
   try {
     const st = statSync(real);
     if (st.size > HASH_READ_LIMIT) return `size:${st.size}:${st.mtimeMs}`;
-    return createHash('sha1').update(readFileSync(real)).digest('hex');
+    const raw = readFileSync(real);
+    return sha1(isBinaryContent(raw) ? raw : toLf(raw));
   } catch {
     return null;
   }
@@ -481,7 +483,7 @@ function gitText(root: string, rev: string, path: string): string {
 function gitBlobs(root: string, ids: readonly string[]): Map<string, string> {
   const texts = new Map<string, string>();
   if (ids.length === 0) return texts;
-  const out = spawnSync('git', ['-C', root, 'cat-file', '--batch'], { input: ids.join('\n') + '\n', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  const out = spawnSync('git', [...gitAt(root), 'cat-file', '--batch'], { input: ids.join('\n') + '\n', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
   if (out.status !== 0) return texts;
   const buf = out.stdout as Buffer;
   let at = 0;
@@ -648,11 +650,11 @@ export function symbolHistory(db: Db, parsers: Parsers, root: string, path: stri
   return { available: true, commits, more: history.more };
 }
 
-/** 내용 안에서 이 이름의 심볼이 차지하는 줄 범위들(1부터, 양 끝 포함). 오버로드처럼 정의가 여럿이면 하나씩이라 사이에 낀 다른 함수는 들지 않는다. 없으면 빈 목록 */
+/** 내용 안에서 이 이름의 심볼이 차지하는 줄 범위들(1부터, 양 끝 포함, 앞에 붙은 속성·데코레이터 포함). 오버로드처럼 정의가 여럿이면 하나씩이라 사이에 낀 다른 함수는 들지 않는다. 없으면 빈 목록 */
 export function symbolRangesOfText(parsers: Parsers, path: string, text: string, name: string): [number, number][] {
   const lang = parseLangOf(path);
-  const found = lang ? symbolsIn(parsers, lang, text).filter(s => s.qualifiedName === name) : [];
-  return found.map((s): [number, number] => [s.startLine, s.endLine]).sort((a, b) => a[0] - b[0]);
+  const found: { startLine: number; endLine: number; decoratedLine?: number }[] = lang ? symbolsIn(parsers, lang, text).filter(s => s.qualifiedName === name) : langOf(path) === 'json' ? jsonKeys(text).filter(k => k.name === name) : [];
+  return found.map((s): [number, number] => [s.decoratedLine ?? s.startLine, s.endLine]).sort((a, b) => a[0] - b[0]);
 }
 
 /** 이미 가진 두 판의 내용으로 바뀐 심볼을 비교한다 (검토 뒤 바뀐 내용·해소 근거) */

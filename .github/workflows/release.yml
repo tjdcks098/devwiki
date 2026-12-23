@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
+      # 뒤의 job은 이 값을 바꿀 수 없다. publish가 이것으로 묶음을 다시 확인한다
+      sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,13 +41,15 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: npm ci
-      - name: 묶음과 체크섬 만들기
+      - id: pack
+        name: 묶음과 체크섬 만들기
         run: |
           npm pack
           file="devwiki-${{ steps.version.outputs.version }}.tgz"
           test -f "$file"
           sha256sum "$file" > "$file.sha256"
           cat "$file.sha256"
+          echo "sha256=$(cut -d' ' -f1 "$file.sha256")" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
@@ -90,9 +94,60 @@ jobs:
           git add .
           git -c user.name=ci -c user.email=ci@example.invalid commit -qm init
           devwiki init --mode code-only
+          # 위키에 문서가 없으면 hook은 할 말이 없어 빈 출력을 낸다. 결정을 하나 두어야 hook이 도는지 보인다
+          mkdir -p .devwiki/docs/decisions
+          printf -- '---\nid: DEC-001\ntype: decision\nstatus: accepted\ntitle: hello returns the name\ncovers:\n  - src/a.ts\n---\n\n# hello returns the name\n' > .devwiki/docs/decisions/DEC-001.md
           devwiki update
           devwiki status
           devwiki context src/a.ts
+          hook="$(npm root -g)/devwiki/dist/hooks/main.js"
+          echo '{"session_id":"ci","hook_event_name":"SessionStart"}' | node "$hook" --root "$proj" | grep DEC-001
+          echo '{"session_id":"ci","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"src/a.ts"}}' | node "$hook" --root "$proj" | grep '"deny"'
+      # AI 도구와 사람이 실제로 쓰는 길: hooks install이 적은 설정 그대로 MCP를 띄우고, GUI의 첫 화면과 스크립트를 받는다
+      - name: 설치본의 MCP와 GUI 띄워 보기
+        timeout-minutes: 3
+        env:
+          DEVWIKI_HOME: ${{ runner.temp }}/devwiki-home
+        run: |
+          cd "$RUNNER_TEMP/proj"
+          devwiki hooks install
+          test -f .claude/settings.local.json
+          cat > "$RUNNER_TEMP/check.mjs" <<'EOF'
+          import { spawn } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+          // 출력에서 pick이 값을 돌려줄 때까지 기다린다. 먼저 끝나거나 60초가 지나면 실패다
+          const until = (child, pick) => new Promise((ok, fail) => {
+            let out = '';
+            child.stdout.setEncoding('utf8').on('data', c => { out += c; const v = pick(out); if (v) ok(v); });
+            child.on('error', fail).on('exit', code => fail(new Error(`먼저 끝남 ${code}: ${out}`)));
+            setTimeout(() => fail(new Error(`시간 초과: ${out}`)), 60_000).unref();
+          });
+          const start = (command, args) => spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'] });
+
+          const { command, args } = JSON.parse(readFileSync('.mcp.json', 'utf8')).mcpServers.devwiki;
+          const mcp = start(command, args);
+          const send = message => mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+          const reply = id => until(mcp, out => out.split('\n').slice(0, -1).map(line => JSON.parse(line)).find(m => m.id === id));
+          send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'ci', version: '1' } } });
+          console.log('MCP', (await reply(1)).result.serverInfo);
+          send({ method: 'notifications/initialized' });
+          send({ id: 2, method: 'tools/call', params: { name: 'wiki_brief', arguments: {} } });
+          const brief = (await reply(2)).result;
+          if (brief.isError || !brief.content[0].text) throw new Error(JSON.stringify(brief));
+
+          const gui = start(process.execPath, [process.argv[2], 'serve', '--port', '0']);
+          const url = await until(gui, out => /http:\/\/127\.0\.0\.1:\d+\//.exec(out)?.[0]);
+          const page = await (await fetch(url)).text();
+          const script = /src="\.?\/?(assets\/[^"]+\.js)"/.exec(page)[1];
+          for (const path of ['api/hello', 'api/code', script]) {
+            const res = await fetch(url + path);
+            console.log('GUI', path, res.status, (await res.text()).length);
+            if (!res.ok) throw new Error(path);
+          }
+          for (const child of [mcp, gui]) child.kill();
+          process.exit(0);
+          EOF
+          node "$RUNNER_TEMP/check.mjs" "$(npm root -g)/devwiki/dist/cli/main.js"
 
   publish:
     needs: [pack, smoke]
@@ -109,8 +164,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.pack.outputs.version }}
+          SHA256: ${{ needs.pack.outputs.sha256 }}
         # 0.1.0-alpha.1처럼 '-'가 붙은 버전은 프리릴리스로 올린다 (정식 판이 아님을 Release 화면에 표시)
         run: |
+          # smoke가 의존성 코드를 돌린 뒤라, 올릴 묶음이 pack이 만든 그것인지 다시 본다
+          echo "$SHA256  devwiki-$VERSION.tgz" > "devwiki-$VERSION.tgz.sha256"
+          sha256sum -c "devwiki-$VERSION.tgz.sha256"
           pre=()
           case "$VERSION" in *-*) pre=(--prerelease) ;; esac
           gh release create "$TAG" "devwiki-$VERSION.tgz" "devwiki-$VERSION.tgz.sha256" \

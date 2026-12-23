@@ -12,6 +12,8 @@ import { codeForTerm, type Glossary } from '../glossary/glossary.ts';
 export const REFS_CALLERS_SHOWN = 40;
 /** 이름이 맞는 심볼 후보를 이만큼만 적는다 */
 const CALL_TARGETS_SHOWN = 3;
+/** 심볼을 읽지 못하는 파일 가운데 이름이 적힌 것을 이만큼만 적는다 */
+const UNREAD_SHOWN = 5;
 /** 이름만 준 경우 후보 심볼 최대 수 */
 const CANDIDATES_SHOWN = 20;
 
@@ -93,15 +95,17 @@ export function renderSymbolRefs(
   const own = docs(target.path, target.symbol);
   if (own.length) out.push(t('refs.selfDocs', { ids: own.join(', ') }));
 
-  // 부르는 쪽: (파일, 품은 심볼)로 묶는다. usages는 확인된 파일이 앞에 온다
+  // 부르는 쪽: (파일, 품은 심볼, 확인 여부)로 묶는다. usages는 확인된 것이 앞에 온다
   const callers = new Map<string, { path: string; inside: string | null; lines: number[]; confirmed: boolean }>();
   for (const u of usages.usages) {
-    const key = `${u.path}#${u.inside ?? ''}`;
+    const key = `${u.path}#${u.inside ?? ''}#${u.confirmed}`;
     const c = callers.get(key) ?? { path: u.path, inside: u.inside, lines: [], confirmed: u.confirmed };
     c.lines.push(u.line);
+    c.confirmed ||= u.confirmed;
     callers.set(key, c);
   }
-  const list = [...callers.values()];
+  // 확인된 파일 안에도 이름만 같은 자리가 있다. 한도에 걸려도 확실한 쪽이 남게 앞에 둔다
+  const list = [...callers.values()].sort((a, b) => Number(b.confirmed) - Number(a.confirmed));
   const shown = list.slice(0, REFS_CALLERS_SHOWN);
   const line = (c: (typeof list)[number]) =>
     t('refs.caller', { where: c.inside ? `${c.path}#${c.inside}` : t('refs.top', { path: c.path }), lines: c.lines.join(', '), docs: docTag(docs(c.path, c.inside)) });
@@ -113,6 +117,10 @@ export function renderSymbolRefs(
   const hidden = list.length - shown.length;
   if (hidden > 0) out.push(t('refs.moreCallers', { n: hidden }));
   if (usages.total > usages.usages.length) out.push(t('refs.truncated', { total: usages.total, shown: usages.usages.length }));
+  if (usages.unread.length) {
+    const more = usages.unread.length > UNREAD_SHOWN ? t('refs.callMore', { n: usages.unread.length - UNREAD_SHOWN }) : '';
+    out.push('', t('refs.unread', { n: usages.unread.length, paths: usages.unread.slice(0, UNREAD_SHOWN).join(', ') + more }));
+  }
 
   out.push('');
   if (!calls.supported) out.push(t('refs.callsUnsupported'));

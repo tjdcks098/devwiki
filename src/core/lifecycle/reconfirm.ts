@@ -4,9 +4,9 @@
 // - 새 영역(glob 연결, 결정 이후 생긴 디렉터리): must는 재확인함, should는 참고로만 알린다.
 // 후보·쓰임·새 영역은 매번 계산한다. 선별 결과·재확인함·사람 확인을 기다리는 AI 기록만 .devwiki/reconfirm.yaml에 둔다.
 import { existsSync, readFileSync } from 'node:fs';
-import { updateFile, writeFileAtomic } from '../fsx.ts';
+import { isMap, parseYaml, updateFile, writeFileAtomic } from '../fsx.ts';
 import { join } from 'node:path';
-import { parse, stringify } from 'yaml';
+import { stringify } from 'yaml';
 import { pathsMatcher } from '../code/files.ts';
 import { ancestors } from '../code/indexer.ts';
 import type { Db } from '../db/adapter.ts';
@@ -42,7 +42,7 @@ export interface QueueItem {
   /** 새 영역 디렉터리 (new_area만) */
   area?: string;
   /** 사람이 수정을 요청함. 다음 brief로 AI에게 넘긴다 */
-  revise?: { reason: string; at: string };
+  revise?: { reason: string; at: string; /** 요청할 때 이미 기다리던 대체 제안들. 이 요청에 답한 것이 아니다 */ pending?: string[] };
   /** 수정을 요청한 뒤 AI가 올려 승인을 기다리는 대체 제안. 파일에 적지 않고 볼 때 찾는다 */
   proposal?: { id: string; title: string };
 }
@@ -99,7 +99,8 @@ function loadState(paths: WikiPaths): State {
   const file = statePath(paths);
   const empty: State = { triage: {}, queue: [], ai: [] };
   if (!existsSync(file)) return empty;
-  const data = parse(readFileSync(file, 'utf8')) as Partial<State> | null;
+  const lists = (d: Partial<State>) => [d.queue ?? [], d.ai ?? []].every(x => Array.isArray(x) && x.every(isMap));
+  const data = parseYaml(file, readFileSync(file, 'utf8'), lists) as Partial<State> | null;
   return { triage: data?.triage ?? {}, queue: data?.queue ?? [], ai: data?.ai ?? [], ...(data?.nagged_at ? { nagged_at: String(data.nagged_at) } : {}) };
 }
 
@@ -143,8 +144,8 @@ export function usedDocIds(ctx: LifecycleCtx): Set<string> {
   const used = new Set<string>();
   if (existsSync(ctx.paths.usageLog)) {
     for (const line of readFileSync(ctx.paths.usageLog, 'utf8').split('\n')) {
-      // 파일 문맥: 읽을 때 붙임(read), 편집 전 막음(before_edit), wiki_context_for(context)
-      if (!line.includes('"docs":[') || !(line.includes('"event":"read"') || line.includes('"event":"before_edit"') || line.includes('"type":"context"'))) continue;
+      // 파일 문맥: 읽을 때 붙임(read), 편집이나 셸 명령 전에 막음(before_edit·before_shell), wiki_context_for(context)
+      if (!line.includes('"docs":[') || !(/"event":"(?:read|before_edit|before_shell)"/.test(line) || line.includes('"type":"context"'))) continue;
       try {
         const e = JSON.parse(line) as { ts?: string; docs?: unknown };
         if (!e.ts || Date.parse(e.ts) < since || !Array.isArray(e.docs)) continue;
@@ -271,9 +272,8 @@ export function reconfirmStatus(ctx: LifecycleCtx): ReconfirmStatus {
   for (const a of mustAreas(ctx.db)) {
     if (!queue.some(q => q.doc === a.doc && q.area === a.area)) queue.push({ doc: a.doc, trigger: 'new_area', reason: '', at: a.since, by: 'program', area: a.area });
   }
-  const proposalFor = (id: string) => ctx.db.get<{ id: string; title: string }>("SELECT id, title FROM intent_docs WHERE supersedes = ? AND status = 'proposed' ORDER BY id DESC LIMIT 1", id);
   const asked = queue.map(q => {
-    const proposal = q.revise && proposalFor(q.doc);
+    const proposal = q.revise && pendingReplacements(ctx.db, q.doc).find(p => !q.revise!.pending?.includes(p.id));
     return proposal ? { ...q, proposal: { id: proposal.id, title: proposal.title } } : q;
   });
   const queued = new Set(queue.map(q => q.doc));
@@ -454,6 +454,9 @@ export function decideArea(ctx: LifecycleCtx, id: string, area: string, applies:
   recordArea(ctx, lifeDoc(ctx.db, id), area, applies, text, 'human');
 }
 
+/** 이 문서를 대체하려고 승인을 기다리는 제안들. 최근 것부터 */
+const pendingReplacements = (db: Db, id: string) => db.all<{ id: string; title: string }>("SELECT id, title FROM intent_docs WHERE supersedes = ? AND status = 'proposed' ORDER BY id DESC", id);
+
 /** 사람이 수정을 요청한다. 대체 결정을 승인하거나(옛 결정의 효력이 끝남) 사람이 유지로 답할 때까지 brief에 남는다 */
 export function requestRevise(ctx: LifecycleCtx, id: string, reason: string): void {
   const text = oneLine(reason);
@@ -463,8 +466,11 @@ export function requestRevise(ctx: LifecycleCtx, id: string, reason: string): vo
     const state = loadState(ctx.paths);
     const today = localDate(ctx.now);
     const items = state.queue.filter(q => q.doc === id && q.trigger !== 'new_area');
-    if (!items.length) state.queue.push({ doc: id, trigger: 'human', reason: '', at: today, by: 'human', revise: { reason: text, at: today } });
-    for (const q of items) q.revise = { reason: text, at: today };
+    const pending = pendingReplacements(ctx.db, id).map(p => p.id);
+    // 항목마다 새로 만든다. 같은 객체를 나눠 쓰면 yaml에 별칭(&a1)으로 적힌다
+    const revise = () => ({ reason: text, at: today, ...(pending.length > 0 && { pending: [...pending] }) });
+    if (!items.length) state.queue.push({ doc: id, trigger: 'human', reason: '', at: today, by: 'human', revise: revise() });
+    for (const q of items) q.revise = revise();
     updateDocFile(ctx.paths.root, d.path, {}, logLine(ctx, 'reconfirm.logRevise', { note: text }));
     saveState(ctx, state);
   });
@@ -476,9 +482,9 @@ export function retireDecision(ctx: LifecycleCtx, id: string, reason: string): v
   if (!text) throw new DevWikiError('reconfirm.reasonRequired', { id });
   const d = lifeDoc(ctx.db, id);
   const today = localDate(ctx.now);
-  updateDocFile(ctx.paths.root, d.path, { status: 'retired', retired_at: today, retired_reason: text }, logLine(ctx, 'reconfirm.logRetire', { note: text }));
   locked(ctx, () => {
     const state = loadState(ctx.paths);
+    updateDocFile(ctx.paths.root, d.path, { status: 'retired', retired_at: today, retired_reason: text }, logLine(ctx, 'reconfirm.logRetire', { note: text }));
     state.queue = state.queue.filter(q => q.doc !== id);
     state.ai = state.ai.filter(a => a.doc !== id);
     delete state.triage[id];

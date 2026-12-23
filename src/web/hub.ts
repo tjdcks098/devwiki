@@ -13,7 +13,7 @@ import { createTranslator, resolveLang } from '../core/i18n/index.ts';
 import { addLocalProject, findProject, getUserLanguage, hubAccessLogFile, setUserLanguage, unregisterProject } from '../core/api.ts';
 import { describeProjects, markUsed, openAppWindow, openProject } from './launch.ts';
 import { addRemote, createRemoteConnections } from './remote.ts';
-import { HttpError, isLoopbackHost, isSameOrigin, noteAccessReason, tokenMatches, PACKAGE_VERSION, readJson, REQUIRED_NODE, send, staticFile, trackAccess, TYPES, type ServeHandle } from './server.ts';
+import { HttpError, isLoopbackHost, isSameOrigin, noteAccessReason, parsePath, tokenMatches, PACKAGE_VERSION, readJson, REQUIRED_NODE, retireServiceWorker, send, staticFile, trackAccess, TYPES, type ServeHandle } from './server.ts';
 import { createUpdateApi } from './update-api.ts';
 
 export interface HubOptions {
@@ -70,12 +70,13 @@ export function startHub(options: HubOptions): Promise<ServeHandle> {
     trackAccess(req, res, accessFile, options.log);
     try {
       if (!isLoopbackHost(req.headers.host)) throw new HttpError(403, 'forbidden host');
-      const url = new URL(req.url ?? '/', 'http://localhost');
+      const url = parsePath(() => new URL(req.url ?? '/', 'http://localhost'));
       // GUI 서버와 같은 규칙(DEC-092): 다른 사이트의 페이지가 이미지 등으로 읽기 API를 부르지 못하게 한다.
       // 막지 않으면 SSE 연결을 붙들어 유휴 종료를 막거나 포트 조사·업데이트 확인을 일으켰다. 화면으로 옮겨 오는 이동만 받는다
       if (req.headers['sec-fetch-site'] === 'cross-site' && !(req.headers['sec-fetch-mode'] === 'navigate' && !url.pathname.startsWith('/api/'))) {
         throw new HttpError(403, 'cross-site request');
       }
+      if (retireServiceWorker(req, res)) return;
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
         const found = staticFile(url.pathname, 'hub.html');

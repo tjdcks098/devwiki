@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -17,6 +17,25 @@ test('카탈로그마다 자리표시자 이름이 같다', () => {
   for (const key of Object.keys(en) as (keyof typeof en)[]) {
     assert.deepEqual(names(ko[key]), names(en[key]), key);
   }
+});
+
+test('검토 탭의 절을 부르는 안내는 화면에 적힌 이름 그대로다', () => {
+  for (const m of [ko, en]) {
+    assert.ok(m['links.pendingEdit'].includes(`"${m['gui.todo.edited']}"`), m['links.pendingEdit']);
+    assert.ok(m['approvals.header'].includes(`"${m['gui.todo.edited']}"`), m['approvals.header']);
+    assert.ok(m['links.header'].includes(`"${m['gui.todo.links']}"`), m['links.header']);
+  }
+});
+
+test('쓰지 않는 문구가 남아 있지 않다', () => {
+  const src = join(import.meta.dirname, '../../src');
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter(f => /\.tsx?$/.test(f) && !/[\\/]i18n[\\/](?:ko|en)\.ts$/.test(f));
+  const code = files.map(f => readFileSync(join(src, f), 'utf8')).join('\n');
+  // 값으로 이어 만드는 키는 앞부분만 본다. 무엇이든 맞는 `gui.`은 화면의 Badge가 받는 종류로 좁힌다
+  const made = [...code.matchAll(/`((?:[a-z]\w*\.){2,})\$\{/gi)].map(m => m[1]!);
+  const badges = /function Badge\(\{[^}]*\}: \{ kind: ([^;]*);/.exec(code)![1]!.match(/\w+/g)!.map(k => `gui.${k}.`);
+  const unused = Object.keys(en).filter(key => !['\'', '"', '`'].some(q => code.includes(q + key + q)) && ![...made, ...badges].some(p => key.startsWith(p)));
+  assert.deepEqual(unused, []);
 });
 
 test('자리표시자를 채우고, 모르는 자리표시자는 그대로 둔다', () => {

@@ -1,11 +1,17 @@
 // 소스 강조를 워커에 맡긴다. 워커는 처음 쓸 때 하나 만들어 계속 쓴다.
-import type { HighlightResponse, Segment } from './highlight-lines.ts';
+import { toLines, type HighlightResponse, type Segment } from './highlight-lines.ts';
 
 export type { Segment } from './highlight-lines.ts';
 
+/**
+ * 이 안에 끝나지 않으면 색 없이 보인다. 강조 문법의 정규식은 긴 글에서 제곱으로 느려지는데(java에서 8만 자가 이어진 이름은 20초 넘게),
+ * 워커가 하나라 그대로 두면 그 뒤에 연 파일도 모두 뜨지 않는다
+ */
+export const HIGHLIGHT_MS = 10_000;
+
 let worker: Worker | undefined;
 let nextId = 1;
-const waiting = new Map<number, { resolve: (lines: Segment[][]) => void; reject: (e: Error) => void }>();
+const waiting = new Map<number, { text: string; resolve: (lines: Segment[][]) => void; reject: (e: Error) => void }>();
 
 function getWorker(): Worker {
   if (worker) return worker;
@@ -29,7 +35,14 @@ function getWorker(): Worker {
 export function highlightLines(text: string, lang: string | null): Promise<Segment[][]> {
   return new Promise((resolve, reject) => {
     const id = nextId++;
-    waiting.set(id, { resolve, reject });
+    waiting.set(id, { text, resolve, reject });
     getWorker().postMessage({ id, text, lang });
+    setTimeout(() => {
+      if (!waiting.has(id)) return;
+      worker?.terminate();
+      worker = undefined;
+      for (const w of waiting.values()) w.resolve(toLines(null, w.text));
+      waiting.clear();
+    }, HIGHLIGHT_MS);
   });
 }

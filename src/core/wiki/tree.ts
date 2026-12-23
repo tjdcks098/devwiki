@@ -46,8 +46,11 @@ export function topicTree(topics: readonly TreeInput[]): TreeNode[] {
   }
   // TOPIC-9 < TOPIC-10처럼 번호를 수로 견준다. localeCompare(numeric)는 처음 부를 때 ICU 정렬을 띄워 세션 시작 hook이 9ms쯤 늦어진다
   const compareIds = (a: string, b: string) => {
-    const [, pa = a, na = ''] = /^(.*?)(\d*)$/.exec(a) ?? [];
-    const [, pb = b, nb = ''] = /^(.*?)(\d*)$/.exec(b) ?? [];
+    // 숫자 앞에서만 시작해야 숫자가 길게 이어진 ID에서 되짚지 않는다. 이 정렬은 세션 시작 hook이 부른다
+    const na = /(?<!\d)\d+$/.exec(a)?.[0] ?? '';
+    const nb = /(?<!\d)\d+$/.exec(b)?.[0] ?? '';
+    const pa = a.slice(0, a.length - na.length);
+    const pb = b.slice(0, b.length - nb.length);
     if (pa !== pb) return pa < pb ? -1 : 1;
     return Number(na || -1) - Number(nb || -1) || (a < b ? -1 : a > b ? 1 : 0);
   };

@@ -2,10 +2,10 @@
 // 보안: GUI에는 승인·거절 같은 쓰기 동작이 있어, 사용자가 연 다른 사이트가 localhost로 요청을 보내는 공격(CSRF)과
 // DNS rebinding을 막아야 한다. 그래서 127.0.0.1에만 열고, Host·Origin을 확인하고, 쓰기 요청에는 시작할 때마다 새로 만드는 토큰을 요구한다.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { basename, extname, join, normalize, resolve, sep } from 'node:path';
+import { basename, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   CROWDED_SYMBOL_DOCS,
@@ -112,6 +112,7 @@ import {
   acceptLinkProposal,
   rejectLinkProposal,
   DOC_IMAGE_TYPES,
+  realInside,
 } from '../core/api.ts';
 import { DevWikiError } from '../core/errors.ts';
 import { en } from '../core/i18n/en.ts';
@@ -224,6 +225,21 @@ export function isLoopbackHost(host: string | undefined): boolean {
   return /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/i.test(host ?? '');
 }
 
+/** 설치되면 바로 자기 등록을 지우는 서비스 워커 */
+const RETIRE_WORKER = "addEventListener('install',()=>skipWaiting());addEventListener('activate',e=>e.waitUntil(registration.unregister()));";
+
+/**
+ * 서비스 워커 스크립트 요청이면 스스로 지워지는 워커를 준다. DevWiki는 워커를 쓰지 않으므로, 이 요청은 이 포트를 전에 쓴 다른 웹 앱이
+ * 심은 워커를 브라우저가 새로 고치려는 것이다. 404로 답하면 옛 워커가 그대로 남아 화면을 가로챈다. 이 요청은 옛 워커를 거치지 않는다
+ */
+export function retireServiceWorker(req: IncomingMessage, res: ServerResponse): boolean {
+  if (req.headers['service-worker'] !== 'script') return false;
+  // 하위 폴더에서 넓은 범위로 등록한 워커도 범위 검사에 걸리지 않고 바뀌게 한다
+  res.setHeader('service-worker-allowed', '/');
+  send(res, 200, RETIRE_WORKER, TYPES['.js']);
+  return true;
+}
+
 /** 쓰기 요청의 Origin: 있으면 요청을 받은 주소(Host)와 같은 출처여야 한다 (같은 PC의 다른 포트 페이지도 막는다) */
 /** 쓰기 토큰 비교. 비교 시간으로 토큰을 한 글자씩 맞혀 보지 못하게 길이가 같으면 일정한 시간으로 견준다 */
 export function tokenMatches(given: string | string[] | undefined, token: string): boolean {
@@ -239,7 +255,7 @@ export function isSameOrigin(origin: string | undefined, host: string | undefine
 
 /**
  * 문서가 보여주는 저장소 안의 그림 (/files/<루트 기준 경로>). 읽기 전용이고 그림 종류(`DOC_IMAGE_TYPES`)만 준다.
- * 링크를 따라가도 저장소 밖으로 나가지 않도록 실제 경로(realpath)로 확인하고, SVG를 바로 열어도 스크립트가 돌지 않게 IMAGE_CSP를 붙인다
+ * 링크를 따라가도 저장소 밖으로 나가지 않도록 실제 경로로 확인하고(`realInside`), SVG를 바로 열어도 스크립트가 돌지 않게 IMAGE_CSP를 붙인다
  */
 export function serveRepoImage(repoRoot: string, path: string, res: ServerResponse): void {
   let rel: string;
@@ -249,15 +265,8 @@ export function serveRepoImage(repoRoot: string, path: string, res: ServerRespon
     throw new HttpError(400, 'bad path');
   }
   const type = DOC_IMAGE_TYPES[extname(rel).toLowerCase()];
-  const root = realpathSync(repoRoot);
-  // 드라이브 루트(D:\)는 이미 구분자로 끝난다. sep를 또 붙이면 어떤 파일과도 맞지 않아 모두 404였다
-  const prefix = root.endsWith(sep) ? root : root + sep;
-  const file = resolve(root, rel);
-  // 파일 시스템에 묻기 전에 글자로 루트 안인지 본다. \\host\share 같은 UNC 경로면 existsSync가 SMB로 접속해
-  // 인증 정보(NTLM)를 보내고 그동안 서버가 멈춘다
-  const inside = file.toLowerCase().startsWith(prefix.toLowerCase());
-  const real = type && inside && existsSync(file) ? realpathSync(file) : null;
-  if (!real || !real.startsWith(prefix) || !statSync(real).isFile()) {
+  const real = type ? realInside(repoRoot, rel) : null;
+  if (!real || !statSync(real).isFile()) {
     send(res, 404, 'not found', 'text/plain; charset=utf-8');
     return;
   }
@@ -269,6 +278,15 @@ export class HttpError extends Error {
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
+  }
+}
+
+/** 요청 주소를 푼다. 깨진 주소(`//`, 잘못된 퍼센트 인코딩)는 서버 오류(500)가 아니라 잘못된 요청(400)이다 */
+export function parsePath<T>(parse: () => T): T {
+  try {
+    return parse();
+  } catch {
+    throw new HttpError(400, 'bad path');
   }
 }
 
@@ -521,7 +539,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     }
     // 승인 뒤 직접 바뀐 문서: 받아들이거나 되돌린다 (DEC-095)
     if (resource === 'approvals' && id && (action === 'confirm' || action === 'revert')) {
-      if (action === 'confirm') confirmApprovalEdit(wiki, id);
+      if (action === 'confirm') confirmApprovalEdit(wiki, id, new Date(), str(body['revision']));
       else revertApprovalEdit(wiki, id);
       return { ok: true };
     }
@@ -892,12 +910,13 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
     try {
       // DNS rebinding 방지: 이 서버의 주소로 들어온 요청만 받는다.
       if (!isLoopbackHost(req.headers.host)) throw new HttpError(403, 'forbidden host');
-      const url = new URL(req.url ?? '/', 'http://localhost');
+      const url = parsePath(() => new URL(req.url ?? '/', 'http://localhost'));
       // 다른 사이트의 페이지가 보낸 요청은 읽기도 받지 않는다 (이미지·스크립트로 읽기 API·파일을 부르거나 사용 기록을 부풀리지 못하게).
       // 바깥에서 GUI 화면으로 옮겨 오는 이동만 받는다. 브라우저가 아닌 호출(헤더 없음)과 같은 사이트(허브의 다른 포트)는 그대로 받는다
       if (req.headers['sec-fetch-site'] === 'cross-site' && !(req.headers['sec-fetch-mode'] === 'navigate' && isPageRoute(url.pathname))) {
         throw new HttpError(403, 'cross-site request');
       }
+      if (retireServiceWorker(req, res)) return;
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') throw new HttpError(405, 'method not allowed');
         if (url.pathname.startsWith('/files/')) serveRepoImage(wiki.paths.root, url.pathname, res);
@@ -905,7 +924,7 @@ export function startServer(wiki: Wiki, options: ServeOptions): Promise<ServeHan
         else serveStatic(url.pathname, res);
         return;
       }
-      const parts = url.pathname.slice('/api/'.length).split('/').filter(Boolean).map(decodeURIComponent);
+      const parts = parsePath(() => url.pathname.slice('/api/'.length).split('/').filter(Boolean).map(decodeURIComponent));
       if (req.method === 'GET' && parts.length === 1 && parts[0] === 'events') {
         openEvents(req, res);
         return;

@@ -107,6 +107,17 @@ test('틀린 항목은 빼고 읽고, 말·다른 말로 코드 이름을 찾는
   assert.ok(isCodeName('Store::rot') && isCodeName('AuthService.login') && !isCodeName('a b') && !isCodeName('f()'));
 });
 
+test('손으로 적다 틀린 항목은 용어를 쓸 때 지우지 않고 남겨, 고치면 읽힌다', () => {
+  const { wiki } = setup();
+  writeTerm(wiki, { code: 'one', term: '하나', def: '첫째.' });
+  writeFileSync(wiki.paths.glossary, `${readFileSync(wiki.paths.glossary, 'utf8')}three:\n  term: 셋\ntwo: 둘\n`);
+  writeTerm(wiki, { code: 'one', def: '첫 번째.' });
+  assert.match(readFileSync(wiki.paths.glossary, 'utf8'), /def: 첫 번째\.\nthree:\n {2}term: 셋\ntwo: 둘\n/);
+  writeTerm(wiki, { code: 'two', term: '둘', def: '둘째.' });
+  assert.deepEqual(Object.keys(loadGlossary(wiki.paths.glossary)), ['one', 'two']);
+  assert.equal(readFileSync(wiki.paths.glossary, 'utf8').match(/^two:/gm)?.length, 1);
+});
+
 test('객체가 물려받은 이름(toString·__proto__)을 용어로 착각하지 않는다', () => {
   const { wiki } = setup();
   writeFileSync(wiki.paths.glossary, '__proto__:\n  term: 원형\n  def: 물려받는 곳\n');

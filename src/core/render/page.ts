@@ -17,7 +17,7 @@ export function renderWikiPage(db: Db, t: Translate, id: string): string | null 
 
   const lines = [`# ${doc.id} ${doc.title}`, t('page.meta', { type: doc.type, status: doc.status }) + (doc.implementation ? ` · ${doc.implementation}` : '') + ` · ${doc.path}`];
   if (extras.parent) lines.push(t('page.parent', { id: extras.parent.id, title: extras.parent.title }));
-  lines.push('', doc.body.replace(/^#\s+.*(\r?\n)+/, '').trim());
+  lines.push('', doc.body.replace(/^#\s+(?:\S.*)?(\r?\n)+/, '').trim());
 
   // 같은 문서를 ID와 제목으로 각각 링크하면([[ID]], [[제목]]) 두 줄이 되므로, 목록에는 문서마다 처음 것만 둔다
   const listed = extras.refs.filter((r, i) => r.doc && extras.refs.findIndex(x => x.doc?.id === r.doc!.id) === i);

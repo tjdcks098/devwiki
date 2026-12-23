@@ -9,7 +9,7 @@ import type { PackageIndex, PackageInfo, PackageSupport, ResolveContext } from '
 import { readCodeText } from './source.ts';
 
 /** 패키지 읽기 규칙이 바뀌면 올린다. 다음 갱신에서 manifest를 다시 읽는다 */
-export const PACKAGES_VERSION = 1;
+export const PACKAGES_VERSION = 2;
 
 export const EMPTY_PACKAGES: PackageIndex = { packages: [], aliases: [], errors: [] };
 
@@ -126,6 +126,7 @@ export function resolveContext(db: Db, paths: Set<string> = indexedPathSet(db)):
     }
     return { byName, byFile };
   });
+  const partial = lazy(() => new Set(db.all<{ path: string }>("SELECT path FROM files WHERE parse_status = 'partial'").map(r => r.path)));
   const symbols = new Map<string, Set<string>>();
   return {
     has: p => paths.has(p),
@@ -139,5 +140,6 @@ export function resolveContext(db: Db, paths: Set<string> = indexedPathSet(db)):
       if (!s) symbols.set(path, (s = new Set(db.all<{ qualified_name: string }>('SELECT qualified_name FROM symbols WHERE file = ?', path).map(r => r.qualified_name))));
       return s;
     },
+    partial: path => partial().has(path),
   };
 }

@@ -71,7 +71,8 @@ export function checkPageSize(doc: IntentDoc): DocWarning[] {
     const section = s.title || doc.title;
     const params = { path: doc.path, section };
     if (s.items.length >= SECTION_ITEMS_MAX) warnings.push({ path: doc.path, key: 'intent.warn.sectionItems', params: { ...params, count: s.items.length, max: SECTION_ITEMS_MAX } });
-    const longest = Math.max(0, ...s.items.map(chars));
+    // 인자로 펼치면 항목이 십만 개를 넘는 문서에서 스택이 넘쳐 동기화 전체가 실패한다
+    const longest = s.items.reduce((max, item) => Math.max(max, chars(item)), 0);
     if (longest >= ITEM_CHARS_MAX) warnings.push({ path: doc.path, key: 'intent.warn.longItem', params: { ...params, count: longest, max: ITEM_CHARS_MAX } });
     if (s.prose >= SECTION_PROSE_MAX) warnings.push({ path: doc.path, key: 'intent.warn.sectionProse', params: { ...params, count: s.prose, max: SECTION_PROSE_MAX } });
   }

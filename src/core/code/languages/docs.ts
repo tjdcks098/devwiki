@@ -1,18 +1,25 @@
 // 문서 주석 규칙. 주석 꼴은 여러 언어가 같이 쓰므로(/** */, ///, docstring) 언어 모듈은 여기서 고른다.
 import type { Node } from 'web-tree-sitter';
 import { clipDoc } from '../extract.ts';
+import { outOfTime } from '../treesitter.ts';
+
+/** 블록 주석의 닫는 표시와 그 앞 공백을 뗀다. 정규식(\s*\*\/$)은 주석 가운데의 긴 공백에서 제곱으로 되짚는다 */
+const withoutClose = (text: string): string => (text.endsWith('*/') ? text.slice(0, -2).trimEnd() : text);
 
 /**
  * 바로 위에 붙은 '/** ... *\/' 주석만 문서로 본다. 한 줄 이상 떨어진 주석은 다른 맥락일 수 있다.
  * TS·JS 문법은 주석을 comment, Kotlin 문법은 block_comment로 낸다 (KDoc)
  */
 export function jsdocBefore(node: Node): string | null {
-  const prev = node.previousNamedSibling;
+  let prev = node.previousNamedSibling;
+  // TS 메서드의 데코레이터는 메서드 앞의 형제이고, 주석은 그 위에 쓴다
+  while (prev?.type === 'decorator' && node.startPosition.row - prev.endPosition.row <= 1 && !outOfTime(node.tree)) {
+    node = prev;
+    prev = prev.previousNamedSibling;
+  }
   if ((prev?.type !== 'comment' && prev?.type !== 'block_comment') || !prev.text.startsWith('/**')) return null;
   if (node.startPosition.row - prev.endPosition.row > 1) return null;
-  const text = prev.text
-    .replace(/^\/\*\*\s?/, '')
-    .replace(/\s*\*\/$/, '')
+  const text = withoutClose(prev.text.replace(/^\/\*\*\s?/, ''))
     .split('\n')
     .map(line => line.replace(/^\s*\*\s?/, ''))
     .join('\n')
@@ -27,15 +34,17 @@ export function jsdocBefore(node: Node): string | null {
 export function rustDocBefore(node: Node): string | null {
   let prev = node.previousNamedSibling;
   let top = node.startPosition.row;
-  while (prev?.type === 'attribute_item' && top - lastRow(prev) <= 1) {
+  while (prev?.type === 'attribute_item' && top - lastRow(prev) <= 1 && !outOfTime(node.tree)) {
     top = prev.startPosition.row;
     prev = prev.previousNamedSibling;
   }
-  const lines: string[] = [];
-  while (prev && isOuterDoc(prev) && top - lastRow(prev) <= 1) {
+  let lines: string[] = [];
+  // 앞 형제를 찾는 값도 그 앞의 형제 수만큼이라, 주석 줄이 수만이면 제곱이다
+  while (prev && isOuterDoc(prev) && top - lastRow(prev) <= 1 && !outOfTime(node.tree)) {
     const text = prev.namedChildren.find(c => c.type === 'doc_comment')?.text ?? '';
     if (prev.type === 'block_comment') {
-      lines.unshift(...text.split('\n').map(line => line.replace(/^\s*\*\s?/, '')));
+      // 인자로 펼치면 십만 줄이 넘는 주석에서 스택이 넘친다
+      lines = [...text.split('\n').map(line => line.replace(/^\s*\*\s?/, '')), ...lines];
       top = prev.startPosition.row;
       break;
     }
@@ -68,12 +77,12 @@ export function goDocBefore(node: Node): string | null {
 }
 
 function commentLinesBefore(node: Node): string | null {
-  const lines: string[] = [];
+  let lines: string[] = [];
   let top = node.startPosition.row;
-  for (let prev = node.previousNamedSibling; prev?.type === 'comment' && top - prev.endPosition.row === 1; prev = prev.previousNamedSibling) {
+  for (let prev = node.previousNamedSibling; prev?.type === 'comment' && top - prev.endPosition.row === 1 && !outOfTime(node.tree); prev = prev.previousNamedSibling) {
     if (prev.text.startsWith('/*')) {
       if (lines.length) break;
-      lines.unshift(...prev.text.replace(/^\/\*\s?/, '').replace(/\s*\*\/$/, '').split('\n'));
+      lines = withoutClose(prev.text.replace(/^\/\*\s?/, '')).split('\n');
       break;
     }
     lines.unshift(prev.text.replace(/^\/\/ ?/, ''));
@@ -97,6 +106,45 @@ export function docstringOf(decl: Node): string | null {
 function cleandoc(text: string): string {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const rest = lines.slice(1).filter(l => l.trim());
-  const indent = rest.length ? Math.min(...rest.map(l => l.length - l.trimStart().length)) : 0;
+  const indent = rest.reduce((min, l) => Math.min(min, l.length - l.trimStart().length), rest.length ? Infinity : 0);
   return [lines[0]!.trim(), ...lines.slice(1).map(l => l.slice(indent))].join('\n').trim();
+}
+
+/**
+ * C·C++(Doxygen)·C#: 바로 위에 붙은 '///'·'//!' 줄들이나 '/** *\/'·'/*! *\/' 하나를 문서로 본다. 보통 주석과, 앞 선언을 설명하는 '///<'나 선언 뒤에 이어 쓴 주석은 문서가 아니다.
+ * C# 문법은 이어진 '///' 줄을 documentation_comment 하나로, C 문법은 줄마다 comment로 낸다
+ */
+export function doxygenBefore(node: Node): string | null {
+  const lines: string[] = [];
+  let top = node.startPosition.row;
+  for (let prev = node.previousNamedSibling; prev && /^(comment|documentation_comment)$/.test(prev.type) && top - lastRow(prev) === 1 && !trailsCode(prev) && !outOfTime(node.tree); prev = prev.previousNamedSibling) {
+    const text = prev.text.replace(/\r/g, '').trimEnd();
+    if (/^\/\*[*!](?![*/<])/.test(text)) {
+      if (!lines.length) lines.push(...text.replace(/^\/\*[*!]\s?/, '').replace(/\s*\*\/$/, '').split('\n').map(line => line.replace(/^\s*\*\s?/, '')));
+      break;
+    }
+    if (!/^\/\/[/!](?![/<])/.test(text)) break;
+    lines.unshift(...text.split('\n').map(line => line.replace(/^\s*\/\/[/!] ?/, '')));
+    top = prev.startPosition.row;
+  }
+  return clipDoc(lines.join('\n').trim());
+}
+
+/** 같은 줄 앞에 코드가 있는 주석인가: 'int cap = 4; /// 칸 수' */
+function trailsCode(comment: Node): boolean {
+  const prev = comment.previousSibling;
+  return prev !== null && lastRow(prev) === comment.startPosition.row;
+}
+
+/** C# XML 문서에서 태그를 걷는다: '<see cref="Order"/>' → 'Order', '<param name="id">번호</param>' → 'id: 번호' */
+export function xmlDocBefore(node: Node): string | null {
+  const text = doxygenBefore(node);
+  if (!text) return null;
+  const plain = text
+    .replace(/<\w+\s+(?:cref|name|langword)="(?:[A-Z]:)?([^"]*)"\s*\/>/g, '$1')
+    .replace(/<(?:param|typeparam)\s+name="([^"]*)"\s*>/g, '$1: ')
+    .replace(/<\/?[A-Za-z][^<>]*>/g, '')
+    .replace(/&(lt|gt|quot|apos|amp);/g, (_, e: 'lt' | 'gt' | 'quot' | 'apos' | 'amp') => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[e])
+    .split('\n').map(line => line.trim()).filter(Boolean).join('\n');
+  return clipDoc(plain);
 }

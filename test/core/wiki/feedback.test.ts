@@ -1,10 +1,10 @@
 // 원격 프로젝트 피드백 (REQ-115·116·117·118): 출처로 적은 비코드 파일, 생성물 사본의 용어 자리, describe.exclude 권유, 잠금 실패 뒤 중복 기록,
 // 추적 해제로 색인에서만 빠진 파일
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { indexedDescribeExcludes, pushAfterShell, pushStop, refreshWiki, syncIntentDocs, UNTRACK_HINT_FILES, writeIntentDoc, writeTerm } from '../../../src/core/api.ts';
+import { acceptIntentDoc, indexedDescribeExcludes, pushAfterShell, pushStop, refreshWiki, syncIntentDocs, UNTRACK_HINT_FILES, writeIntentDoc, writeTerm } from '../../../src/core/api.ts';
 import { isNonCodeFile } from '../../../src/core/code/languages/index.ts';
 import { setupFixtureWiki } from '../../helpers.ts';
 
@@ -76,6 +76,21 @@ test('추적 해제로 색인에서만 빠진 파일은 지운 파일로 세지 
   const text = JSON.stringify(stop) + JSON.stringify(after);
   assert.match(text, /README\.md/, '디스크에서 지운 파일은 그대로 센다');
   assert.doesNotMatch(text, /share\/row/, '추적 해제한 파일은 바뀐 파일이 아니다');
+});
+
+test('AI 지시 파일을 못 써도 이미 쓴 문서를 실패로 답하지 않고, 다음 동기화가 지시 파일을 맞춘다', async () => {
+  const { wiki } = setupFixtureWiki();
+  await refreshWiki(wiki, { now: NOW });
+  const agents = join(wiki.paths.root, 'AGENTS.md');
+  rmSync(agents, { force: true });
+  mkdirSync(join(agents, 'taken'), { recursive: true });
+  const { id } = writeIntentDoc(wiki, { type: 'decision', title: 'Keep it small', body: '## Decision\n\nSmall.', covers: ['src/types.ts'], strength: 'must' }, NOW);
+  assert.equal(acceptIntentDoc(wiki, id, NOW).id, id);
+  assert.equal(wiki.db.get<{ status: string }>('SELECT status FROM intent_docs WHERE id = ?', id)?.status, 'accepted');
+  assert.throws(() => syncIntentDocs(wiki, NOW), 'update처럼 직접 맞추는 자리는 오류를 보인다');
+  rmSync(agents, { recursive: true });
+  syncIntentDocs(wiki, NOW);
+  assert.match(readFileSync(agents, 'utf8'), /Keep it small/);
 });
 
 test('문서를 쓴 뒤 검토 기록 잠금을 못 얻어도 기록은 성공으로 돌려주고, 다음 동기화가 반영한다 (REQ-117)', async () => {

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { parse, stringify } from 'yaml';
-import { applyDocMigration, planDocMigration, refreshWiki } from '../../../src/core/api.ts';
+import { applyDocMigration, openWiki, planDocMigration, refreshWiki } from '../../../src/core/api.ts';
 import { loadRequests } from '../../../src/core/requests/requests.ts';
 import { extractDocRefs } from '../../../src/core/wiki/refs.ts';
 import { openChecklistItems } from '../../../src/core/wiki/migrate.ts';
-import { setupFixtureWiki } from '../../helpers.ts';
+import { setupFixtureWiki, tempDir } from '../../helpers.ts';
 
 const AT = '2026-12-01T10:00:00+09:00';
 
@@ -176,4 +176,62 @@ test('[[ID#절]]은 문서 부분으로 잇고, 체크리스트는 맨 바깥 �
     { text: 'a b', question: false },
     { text: 'e', question: true },
   ]);
+});
+
+test('옮길 폴더가 저장소 밖을 가리키는 링크면, 밖의 원본을 지우거나 그 글을 저장소에 넣지 않는다', async t => {
+  const { root, wiki } = setupFixtureWiki();
+  const outside = tempDir();
+  writeFileSync(join(outside, 'diary.md'), '# diary\n\nSECRET\n');
+  try {
+    symlinkSync(outside, join(root, 'notes'), 'junction');
+  } catch {
+    t.skip('이 환경은 링크를 만들 수 없다');
+    return;
+  }
+  assert.throws(() => planDocMigration(wiki, 'notes'), /wiki\.linkOutside/);
+  // 계획 파일은 커밋되므로 받은 저장소에 이미 들어 있을 수 있다
+  writeFileSync(join(root, '.devwiki', 'migrate-plan.yaml'), stringify({ source: 'notes', files: [{ source: 'notes/diary.md', kind: 'topic', id: 'TOPIC-001', title: 'diary', parent: null }] }));
+  await assert.rejects(applyDocMigration(wiki, false), /wiki\.linkOutside/);
+  assert.ok(existsSync(join(outside, 'diary.md')));
+  assert.ok(!existsSync(join(root, '.devwiki', 'docs', 'topics')));
+});
+
+test('받은 저장소의 계획 파일이 .git 안을 원본으로 적어도, git 설정을 지우거나 문서로 옮기지 않는다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  mkdirSync(join(root, '.git'));
+  writeFileSync(join(root, '.git', 'config'), 'url = https://me:TOKEN@example.test/x.git\n');
+  for (const source of ['.git/config', '.devwiki/../.GIT/config', 'docs/../.git/config']) {
+    writeFileSync(join(root, '.devwiki', 'migrate-plan.yaml'), stringify({ source: 'docs', files: [{ source, kind: 'topic', id: 'TOPIC-001', title: 't', parent: null }] }));
+    await assert.rejects(applyDocMigration(wiki, false), /migrate\.sourceMissing/);
+  }
+  assert.ok(existsSync(join(root, '.git', 'config')));
+});
+
+test('git이 추적하는 폴더 링크가 있어도, 저장소를 링크로 열었어도 옮기기가 끝난다', async t => {
+  const { root: real } = setupFixtureWiki();
+  const root = join(tempDir(), 'opened');
+  try {
+    symlinkSync(real, root, 'junction');
+  } catch {
+    t.skip('이 환경은 링크를 만들 수 없다');
+    return;
+  }
+  const wiki = openWiki(root);
+  mkdirSync(join(root, 'old'));
+  writeFileSync(join(root, 'old', 'a.md'), '# a\n');
+  try {
+    symlinkSync(join(root, 'old'), join(root, 'alias'), 'dir');
+  } catch {
+    t.skip('이 환경은 링크를 만들 수 없다');
+    return;
+  }
+  spawnSync('git', ['init', '-q', root]);
+  try {
+    planDocMigration(wiki, 'old');
+    await applyDocMigration(wiki, false);
+  } finally {
+    // 색인이 열려 있으면 Windows에서 폴더를 지우지 못한다
+    wiki.close();
+  }
+  assert.ok(existsSync(join(root, '.devwiki', 'docs', 'topics', 'TOPIC-001.md')));
 });

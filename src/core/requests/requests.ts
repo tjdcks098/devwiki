@@ -3,7 +3,8 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DevWikiError } from '../errors.ts';
-import { updateFile, writeFileAtomic } from '../fsx.ts';
+import { hasConflictMarkers } from '../format.ts';
+import { guardWikiLinks, updateFile, writeFileAtomic } from '../fsx.ts';
 import { maxSerial, serialId } from '../ids.ts';
 import type { Translate } from '../i18n/index.ts';
 import type { WikiPaths } from '../paths.ts';
@@ -37,7 +38,9 @@ interface Meta {
 }
 
 const ARCHIVE_DAYS = 7;
-const LINE = /^\s*[-*]\s*\[( |x|X|-)\]\s*(?:(REQ-\d+)\s+)?(.*?)\s*(?:<!--\s*devwiki\s*(\{.*\})\s*-->)?\s*$/;
+const LINE = /^\s*[-*]\s*\[( |x|X|-)\]\s*(?:(REQ-\d+)\s+)?([^]*)$/;
+/** 줄 끝의 메타데이터 주석. 본문과 한 정규식으로 찾으면 공백이 길게 든 한 줄(4KB)에 십몇 초를 되짚는다 */
+const META = /<!--\s*devwiki\s*(\{[^]*\})\s*-->$/;
 const MARK: Record<RequestStatus, string> = { open: ' ', done: 'x', deferred: '-' };
 
 export function requestsFile(paths: WikiPaths): string {
@@ -57,7 +60,11 @@ export function parseRequests(text: string): RequestItem[] {
   for (const line of text.split(/\r?\n/)) {
     const m = LINE.exec(line);
     if (!m) continue;
-    const [, mark, id, visible, metaJson] = m;
+    const [, mark, id] = m;
+    const rest = m[3]!.trimEnd();
+    const tail = META.exec(rest);
+    const metaJson = tail?.[1];
+    const visible = (tail ? rest.slice(0, tail.index) : rest).trimEnd();
     let meta: Meta = {};
     try {
       meta = metaJson ? (JSON.parse(metaJson) as Meta) : {};
@@ -67,7 +74,7 @@ export function parseRequests(text: string): RequestItem[] {
     const status: RequestStatus = mark === ' ' ? 'open' : mark === '-' ? 'deferred' : 'done';
     // 닫힌 항목의 " — 완료: ..." 꼬리는 저장할 때 메타데이터로 다시 만드므로 본문에서 뗀다.
     // 본문에도 " — "가 있을 수 있어, 메모로 끝나는 마지막 꼬리만 뗀다.
-    const textPart = status !== 'open' && meta.note !== undefined ? stripTail(visible ?? '', meta.note) : (visible ?? '');
+    const textPart = status !== 'open' && meta.note !== undefined ? stripTail(visible, meta.note) : visible;
     if (!textPart.trim()) continue;
     items.push({
       id: id ?? '',
@@ -85,7 +92,7 @@ export function parseRequests(text: string): RequestItem[] {
 }
 
 /** 요청 한 줄에 들어갈 글. 줄바꿈이 있으면 체크리스트 줄이 깨져 메타가 사라지므로 " / "로 잇는다 (DEC-093) */
-const oneLine = (s: string) => s.split(/\s*\r?\n\s*/).filter(Boolean).join(' / ').trim();
+const oneLine = (s: string) => s.split('\n').map(line => line.trim()).filter(Boolean).join(' / ');
 
 function stripTail(visible: string, note: string): string {
   const at = visible.lastIndexOf(`: ${oneLine(note)}`);
@@ -115,9 +122,18 @@ function nextRequestId(items: readonly RequestItem[], archived: readonly Request
   return serialId('REQ', maxSerial('REQ', [...items, ...archived].map(i => i.id)) + 1);
 }
 
+/**
+ * 요청을 읽는다. 병합 충돌 표시가 남아 있으면 멈춘다: 줄 단위로 읽으면 양쪽 줄이 모두 읽혀, 다시 쓰는 순간 표시만 사라지고
+ * 닫은 요청이 되살아나며 같은 번호가 둘이 된다. 고치는 쪽(기록·닫기·다시 열기)도 모두 이 함수로 먼저 읽으므로 함께 멈춘다
+ */
 export function loadRequests(paths: WikiPaths): RequestItem[] {
   const file = requestsFile(paths);
-  return existsSync(file) ? parseRequests(readFileSync(file, 'utf8')) : [];
+  if (!existsSync(file)) return [];
+  const text = readFileSync(file, 'utf8');
+  if (hasConflictMarkers(text)) throw new DevWikiError('wiki.conflicted', { file });
+  // UTF-16으로 다시 쓴 파일(PowerShell 5.1의 `>`)은 한 줄도 읽히지 않는다. 빈 목록으로 보면 요청을 더하는 순간 나머지가 지워진다
+  if (text.includes('\0')) throw new DevWikiError('config.parseError', { file }, { key: 'wiki.notText' });
+  return parseRequests(text);
 }
 
 export function loadArchived(paths: WikiPaths): RequestItem[] {
@@ -143,6 +159,7 @@ export function saveRequests(paths: WikiPaths, items: RequestItem[], t: Translat
   const keep = items.filter(i => !old.includes(i));
   if (old.length) {
     const file = archiveFile(paths);
+    guardWikiLinks(file);
     if (!existsSync(file)) writeFileSync(file, `# ${t('requests.archiveTitle')}\n\n`, 'utf8');
     appendFileSync(file, old.map(i => renderLine(i, t)).join('\n') + '\n', 'utf8');
   }
@@ -156,7 +173,7 @@ export function saveRequests(paths: WikiPaths, items: RequestItem[], t: Translat
 /** 요청을 기록한다. 같은 내용의 열린 요청이 이미 있으면 새로 만들지 않고 그것을 돌려준다. */
 /** milestone은 부르는 쪽(api)이 마일스톤인지 확인한 ID다 */
 export function addRequest(paths: WikiPaths, text: string, t: Translate, now: Date, milestone?: string): RequestItem {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = oneLine(text).replace(/\s+/g, ' ');
   if (!clean) throw new DevWikiError('requests.textRequired');
   // ID를 고르는 일까지 잠금 안에서 해야 동시에 기록한 두 요청이 같은 ID를 받지 않는다
   return updateFile(requestsFile(paths), () => {
@@ -179,14 +196,27 @@ export interface CloseInput {
   files?: string[];
 }
 
+/**
+ * 번호로 요청 하나를 고른다. 두 사람의 목록을 합치며 양쪽 줄을 모두 남기면 같은 번호가 둘이 된다. 앞의 것을 고르면 다른 사람의 요청이
+ * 닫히므로, 짐작하지 않고 멈춰 알린다 (DEC-224)
+ * @param status 먼저 찾을 쪽: 닫을 것은 열린 것(open)에서, 다시 열 것은 닫힌 것(closed)에서
+ */
+function pickRequest(items: readonly RequestItem[], id: string, status: 'open' | 'closed'): RequestItem {
+  const same = items.filter(i => i.id === id);
+  const fit = same.filter(i => (i.status === 'open') === (status === 'open'));
+  if (fit.length > 1) throw new DevWikiError('requests.duplicateId', { id, items: fit.map(i => `- ${i.text}`).join('\n') });
+  const item = fit[0] ?? same[0];
+  if (!item) throw new DevWikiError('requests.notFound', { id });
+  return item;
+}
+
 /** 요청을 완료하거나 보류한다. AI는 근거(note) 없이 닫을 수 없다 (DEC-014, A2b 미결 2). */
 export function closeRequest(paths: WikiPaths, id: string, input: CloseInput, t: Translate, now: Date): RequestItem {
   const note = input.note?.trim();
   if (input.by === 'ai' && !note) throw new DevWikiError(input.status === 'done' ? 'requests.doneNoteRequired' : 'requests.deferReasonRequired');
   return updateFile(requestsFile(paths), () => {
     const items = loadRequests(paths);
-    const item = items.find(i => i.id === id);
-    if (!item) throw new DevWikiError('requests.notFound', { id });
+    const item = pickRequest(items, id, 'open');
     if (item.status !== 'open') throw new DevWikiError('requests.notOpen', { id, status: item.status });
     item.status = input.status;
     item.closedAt = now.toISOString();
@@ -202,8 +232,7 @@ export function closeRequest(paths: WikiPaths, id: string, input: CloseInput, t:
 export function reopenRequest(paths: WikiPaths, id: string, t: Translate, now: Date): RequestItem {
   return updateFile(requestsFile(paths), () => {
     const items = loadRequests(paths);
-    const item = items.find(i => i.id === id);
-    if (!item) throw new DevWikiError('requests.notFound', { id });
+    const item = pickRequest(items, id, 'closed');
     item.status = 'open';
     delete item.closedAt;
     delete item.note;

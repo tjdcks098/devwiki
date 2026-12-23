@@ -2,8 +2,8 @@
 // current에 적힌 판을 불러온다. hook·MCP·post-commit·바로가기·허브 목록은 런처만 가리키므로, 판을 바꿔도 다시 설치하지 않는다.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { DevWikiError } from './errors.ts';
 import { writeFileAtomic } from './fsx.ts';
 import { devwikiHome } from './registry.ts';
@@ -21,7 +21,7 @@ export function isVersion(value: string): boolean {
 /**
  * 자식 프로세스를 기다린다. GUI 서버가 업데이트 버튼으로 설치할 때도 부르므로, 기다리는 동안 다른 요청을 막지 않게 비동기로 돈다
  */
-function run(command: string, args: string[], options: { cwd?: string; shell?: boolean } = {}): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }> {
+function run(command: string, args: string[], options: { cwd?: string; shell?: boolean; env?: NodeJS.ProcessEnv } = {}): Promise<{ status: number | null; stdout: string; stderr: string; error?: Error }> {
   return new Promise(resolve => {
     let stdout = '';
     let stderr = '';
@@ -85,6 +85,16 @@ export function launcherEntry(): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+/**
+ * 설정 파일(hook·MCP·post-commit)에 적을 node. fnm은 셸마다 임시 링크(fnm_multishells)로 node를 잡고, Windows의 execPath는 그 링크 그대로다.
+ * 그 링크는 셸에서 판을 바꾸면 다른 Node를 가리키고 지워지면 hook이 말없이 꺼지므로, 그 링크가 가리키는 자리를 적는다.
+ * 끝까지 풀지는 않는다: 대개 fnm의 기본 판(aliases/default)을 가리키고, 그 자리는 nvm-windows의 링크처럼 판을 바꿔도 남는다
+ */
+export function nodeEntry(node = process.execPath): string {
+  const at = /^(.*[\\/]fnm_multishells[\\/][^\\/]+)[\\/](.+)$/i.exec(node);
+  return at ? resolve(dirname(at[1]!), readlinkSync(at[1]!), at[2]!) : node;
+}
+
 export function releaseAssetUrl(version: string, file: string): string {
   return `https://github.com/${RELEASE_REPO}/releases/download/v${version}/${file}`;
 }
@@ -123,6 +133,19 @@ async function fetchPackage(version: string, from: string | undefined): Promise<
   return { data, checked: true };
 }
 
+/**
+ * npm을 부르는 법. 지금 node와 함께 설치된 npm을 먼저 쓴다: fnm·nvm은 터미널을 열 때만 PATH에 넣으므로, 바로가기로 뜬 허브와 GUI 서버는
+ * npm을 이름으로 찾지 못한다. 배포판이 npm을 따로 두는 곳(Debian 등)만 이름으로 부르고, 그때는 Windows에서 .cmd라 셸을 거친다
+ */
+function npmRunner(): { command: string; first: string[]; shell: boolean } {
+  const dir = dirname(process.execPath);
+  const cli = [join(dir, 'node_modules'), join(dir, '..', 'lib', 'node_modules')].map(modules => join(modules, 'npm', 'bin', 'npm-cli.js')).find(existsSync);
+  if (cli) return { command: process.execPath, first: [cli], shell: false };
+  const name = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  if (!(process.env['PATH'] ?? '').split(delimiter).some(at => at && existsSync(join(at, name)))) throw new DevWikiError('install.noNpm', { node: process.execPath });
+  return { command: 'npm', first: [], shell: true };
+}
+
 export interface InstallVersionResult {
   version: string;
   dir: string;
@@ -148,8 +171,11 @@ export async function installVersion(version: string, options: { from?: string; 
   try {
     writeFileSync(join(staging, tgzName(version)), data);
     writeFileSync(join(staging, 'package.json'), `${JSON.stringify({ name: `devwiki-version-${version}`, private: true }, null, 2)}\n`);
-    // npm은 Windows에서 .cmd라 셸로 부른다. 인자는 위에서 모양을 확인한 버전으로 만든 고정 문자열뿐이다
-    const npm = await run(`npm install ./${tgzName(version)} --omit=dev --no-audit --no-fund --loglevel=error`, [], { cwd: staging, shell: true });
+    // 셸을 거칠 수도 있다. 인자는 위에서 모양을 확인한 버전으로 만든 고정 문자열뿐이다.
+    // 묶음 체크섬은 의존성을 덮지 않는다. 설치 스크립트가 필요한 실행 의존성은 없으므로 꺼서, 바뀐 의존성이 설치하는 순간에 돌지 않게 한다
+    const { command, first, shell } = npmRunner();
+    const args = [...first, 'install', `./${tgzName(version)}`, '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'];
+    const npm = shell ? await run([command, ...args].join(' '), [], { cwd: staging, shell }) : await run(command, args, { cwd: staging });
     if (npm.status !== 0) throw new DevWikiError('install.npmFailed', { error: (npm.stderr || npm.error?.message || '').trim().slice(0, 2000) });
     const cli = join(staging, 'node_modules', 'devwiki', 'dist', 'cli', 'main.js');
     const got = (await run(process.execPath, [cli, '--version'])).stdout.trim();
@@ -185,9 +211,17 @@ globalThis.__devwikiLauncher = self;
 await import(pathToFileURL(join(dist, hook ? 'hooks/main.js' : 'cli/main.js')).href);
 `;
 
+/** 0.1.0-alpha.13까지 쓴 devwiki.cmd의 길이 */
+const OLD_CMD_BYTES = 29;
+
 /** 터미널에서 devwiki로 부르는 짧은 실행 파일들. PATH에 bin을 더하면 쓴다 */
 function writeShims(bin: string): void {
-  writeFileAtomic(join(bin, 'devwiki.cmd'), '@node "%~dp0devwiki.mjs" %*\r\n');
+  // cmd는 이름만 적은 node를 지금 폴더에서 먼저 찾는다. 받은 저장소의 node.cmd가 돌지 않게 PATH에서만 찾게 한다
+  // DEVWIKI_EXE_PATH는 그 값을 사용자가 아니라 우리가 넣었다는 표시다 (exe-path.ts).
+  // cmd는 배치 파일을 한 줄 돌릴 때마다 다시 열어 읽던 자리부터 잇는다. 이 파일로 부른 install·upgrade가 이 파일을 바꾸므로, 옛 파일이 끝나는
+  // 자리에서 새 줄이 시작해 그대로 끝나게 한다. 그러지 않으면 글자 가운데부터 이어져 오류를 내고 같은 명령을 한 번 더 돌린다.
+  // 이 글을 다시 바꿀 때는 지금 글이 끝나는 자리도 같게 한다
+  writeFileAtomic(join(bin, 'devwiki.cmd'), `${'@goto run'.padEnd(OLD_CMD_BYTES - 2)}\r\n@exit /b %errorlevel%\r\n:run\r\n` + '@setlocal\r\n@if not defined NoDefaultCurrentDirectoryInExePath set "DEVWIKI_EXE_PATH=1"\r\n@set "NoDefaultCurrentDirectoryInExePath=1"\r\n@node "%~dp0devwiki.mjs" %*\r\n');
   const sh = join(bin, 'devwiki');
   writeFileAtomic(sh, '#!/bin/sh\nexec node "$(dirname "$0")/devwiki.mjs" "$@"\n');
   chmodSync(sh, 0o755);

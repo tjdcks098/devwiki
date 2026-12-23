@@ -1,4 +1,16 @@
+import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * DevWiki 패키지 폴더(package.json이 있는 곳, 끝에 구분자가 붙음). 소스(src/), 빌드(dist/), 묶은 hook(dist/hooks/bundle/)의 깊이가 달라
+ * 단계 수로 적지 않고 위로 올라가며 찾는다
+ */
+export const PACKAGE_DIR: string = (() => {
+  for (let dir = new URL('.', import.meta.url); ; dir = new URL('..', dir)) {
+    if (existsSync(new URL('package.json', dir)) || new URL('..', dir).href === dir.href) return fileURLToPath(dir);
+  }
+})();
 
 /**
  * 내부 경로 표기는 OS와 무관하게 '/'로 통일한다.
@@ -6,6 +18,24 @@ import { join, relative } from 'node:path';
  */
 export function toPosix(p: string): string {
   return p.replaceAll('\\', '/');
+}
+
+/**
+ * git 저장소 폴더의 이름인가. Windows·macOS는 `.GIT`도, Windows는 짧은 이름(`GIT~1`)·끝의 점과 빈칸·스트림(`.git::$INDEX_ALLOCATION`)도
+ * 같은 폴더로 연다. git이 자기 폴더를 지키는 규칙(core.protectNTFS)과 같은 꼴이다
+ */
+export function isGitDirName(name: string): boolean {
+  return /^(?:\.git|git~\d+|gi[0-9a-f]{4}~\d+)[. ]*(?::.*)?$/i.test(name);
+}
+
+/** 끝의 '/'를 모두 뗀다. 앞이 '/'가 아닌 자리에서만 시작해야 '/'가 길게 이어진 글에서 제곱으로 되짚지 않는다 */
+export function withoutEndSlash(path: string): string {
+  return path.replace(/(?<!\/)\/+$/, '');
+}
+
+/** 셸 명령 글자에 넣을 경로를 큰따옴표로 감싼다. 폴더 이름의 `$( )`가 명령으로 풀리지 않게 한다. PowerShell은 둥근 큰따옴표(“ ” „)도 따옴표로 읽는다 */
+export function quotePath(path: string, shell: 'sh' | 'powershell' = 'sh'): string {
+  return `"${shell === 'sh' ? path.replace(/["$`\\]/g, '\\$&') : path.replace(/["$`“”„]/g, '`$&')}"`;
 }
 
 /** 프로젝트 루트 기준 상대 경로를 '/' 표기로 돌려준다. */

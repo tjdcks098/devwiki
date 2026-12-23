@@ -7,6 +7,7 @@ import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { acceptIntentDoc, addUserRequest, createWikiSkeleton, openWiki, readGuiAccessLog, refreshWiki, resolveStaleLinks, runTasks, writeIntentDoc, writeTerm, writeWikiReport } from '../../src/core/api.ts';
 import { accessKind, staticFile, tokenMatches, isLoggedRequest, isLoopbackHost, isSameOrigin, startServer, type ServeOptions } from '../../src/web/server.ts';
+import { startHub } from '../../src/web/hub.ts';
 import { runCli, setupFixtureWiki } from '../helpers.ts';
 
 interface Res {
@@ -100,6 +101,17 @@ test('쓰기 API는 토큰이 있어야 하고, 승인·거절·stale 해소·�
   assert.equal(await revision(), undefined, '승인된 문서에는 지문이 없다');
   assert.ok(existsSync(join(root, `.devwiki/docs/goals/${proposal}.md`)));
   assert.match(readFileSync(join(wiki.paths.dir, 'usage.log'), 'utf8'), /"action":"accept","id":"GOAL-001","source":"gui"/);
+
+  // 승인 뒤 직접 바뀐 글도 읽은 글과 같을 때만 받아들인다
+  const doc = join(root, `.devwiki/docs/goals/${proposal}.md`);
+  const edited = async () => ((await call(port, 'GET', '/api/todo')).json() as { edited: { docId: string; revision: string }[] }).edited;
+  appendFileSync(doc, '\nEdited.\n');
+  const [seen] = await edited();
+  appendFileSync(doc, '\nNot read yet.\n');
+  const [now] = await edited();
+  assert.equal((await write(`/api/approvals/${proposal}/confirm`, { revision: seen!.revision })).json()['key'], 'intent.changedSinceRead');
+  assert.equal((await write(`/api/approvals/${proposal}/confirm`, { revision: now!.revision })).status, 200);
+  assert.deepEqual(await edited(), []);
 
   const req = addUserRequest(wiki, 'Fix the typo');
   const closed = (await write(`/api/requests/${req.id}/close`, { status: 'done' })).json();
@@ -618,6 +630,9 @@ test('검색 별칭과 용어 검색 API: 주제 별칭 저장, 용어의 다른
   assert.equal((await write(`/api/docs/${accepted}/aliases`, { aliases: ['x'] })).status, 400, '결정에는 쓰지 않는다');
   const hits = (await call(port, 'GET', '/api/search?q=etl')).json() as unknown as { id: string }[];
   assert.equal(hits[0]?.id, topic.id);
+  const linked = writeIntentDoc(wiki, { type: 'spec', title: 'Password rules', covers: ['src/util/helpers.ts'] });
+  const byCode = (await call(port, 'GET', '/api/search?q=helpers.ts')).json() as unknown as { id: string; covers?: string[] }[];
+  assert.deepEqual(byCode.find(h => h.id === linked.id)?.covers, ['src/util/helpers.ts'], '연결로만 찾은 문서는 그 연결을 함께 준다');
   writeTerm(wiki, { code: 'hashPassword', term: 'Password hash', def: 'Hashes a password' });
   assert.equal((await write('/api/glossary/aliases', { code: 'hashPassword', aliases: ['pw'] })).status, 200);
   const terms = (await call(port, 'GET', '/api/search/terms?q=pw')).json() as unknown as { code: string; location?: { path: string } }[];
@@ -669,6 +684,34 @@ test('정적 파일: 폴더와 깨진 퍼센트 인코딩은 없는 파일로 �
   assert.equal(staticFile('/assets'), undefined);
   assert.equal(staticFile('/%E0%A4%A'), undefined);
   assert.equal(staticFile('/..%5c..%5cpackage.json'), undefined);
+});
+
+test('서비스 워커 스크립트 요청에는 스스로 지워지는 워커를 준다: 이 포트를 전에 쓴 다른 앱의 워커가 화면을 계속 가로채지 못하게 한다', async () => {
+  const { port } = await serve();
+  const hub = await startHub({ port: 0, selfCli: 'devwiki.mjs' });
+  after(() => hub.close());
+  const worker = { 'service-worker': 'script', 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'serviceworker' };
+  for (const p of [port, Number(new URL(hub.url).port)]) {
+    for (const path of ['/sw.js', '/assets/old/worker.js', '/api/x/sw.js']) {
+      const res = await fetch(`http://127.0.0.1:${p}${path}`, { headers: worker });
+      assert.equal(res.status, 200, path);
+      assert.match(res.headers.get('content-type') ?? '', /javascript/);
+      assert.equal(res.headers.get('service-worker-allowed'), '/', '넓은 범위로 등록한 워커도 바뀐다');
+      assert.match(await res.text(), /unregister/);
+    }
+    assert.equal((await call(p, 'GET', '/sw.js')).status, 404, '보통 요청에는 없는 파일이다');
+    assert.equal((await call(p, 'GET', '/sw.js', { ...worker, host: 'evil.test' })).status, 403, 'Host 검사는 그대로다');
+  }
+});
+
+test('풀 수 없는 요청 주소는 서버 오류가 아니라 잘못된 요청(400)이다', async () => {
+  const { port } = await serve();
+  const hub = await startHub({ port: 0, selfCli: 'devwiki.mjs' });
+  after(() => hub.close());
+  assert.equal((await call(port, 'GET', '//')).status, 400);
+  assert.equal((await call(port, 'GET', '/api/%E0%A4%A')).status, 400);
+  assert.equal((await call(Number(new URL(hub.url).port), 'GET', '//')).status, 400);
+  assert.equal((await call(port, 'GET', '/api/hello')).status, 200);
 });
 
 test('쓰기 토큰은 같은 길이·같은 값일 때만 맞고, 없거나 여러 개면 틀린다', () => {

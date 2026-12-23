@@ -1,9 +1,9 @@
 // 사용자 전체 프로젝트 목록 (~/.devwiki-hub/projects.json). 허브가 이 목록에서 프로젝트를 골라 GUI를 띄운다.
 // 목록은 부가 기능이라, 쓰지 못해도 init·serve 같은 본 동작은 막지 않는다(부르는 쪽이 오류를 경고로 바꾼다).
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { loadConfig } from './config/index.ts';
-import { updateFile } from './fsx.ts';
+import { existsLocal, updateFile } from './fsx.ts';
 import { devwikiHome } from './home.ts';
 import { wikiPaths } from './paths.ts';
 
@@ -38,12 +38,29 @@ export const remoteRoot = (host: string, path: string): string => `${host}:${pat
 export const HUB_PORT = 7810;
 export const GUI_PORT_MIN = 7811;
 export const GUI_PORT_MAX = 7899;
+/**
+ * 원격 프로젝트의 내 PC 쪽 포트 범위. 로컬 프로젝트와 겹치지 않게 나눈다: 브라우저는 주소(포트까지)마다 서비스 워커를 기억하므로,
+ * 같은 포트를 돌려 쓰면 뚫린 원격이 심은 워커가 나중에 그 포트로 뜬 로컬 프로젝트의 화면과 쓰기 토큰을 가로챈다
+ */
+export const REMOTE_PORT_MIN = 7900;
+export const REMOTE_PORT_MAX = 7988;
 
 export { devwikiHome };
 
 /** DevWiki 프로젝트인가: init이 만드는 설정 파일로 판단한다. `.devwiki` 폴더만으로는 다른 것과 헷갈린다 */
 export function isWikiRoot(root: string): boolean {
-  return existsSync(wikiPaths(root).config);
+  return existsLocal(wikiPaths(root).config);
+}
+
+/** dir의 위쪽 폴더 가운데 가장 가까운 위키. git 저장소 밖으로는 나가지 않는다: 거기 있는 위키는 다른 저장소의 것이다 */
+export function parentWikiRoot(dir: string): string | undefined {
+  for (let at = dir; !existsSync(join(at, '.git')); ) {
+    const up = dirname(at);
+    if (up === at) return undefined;
+    if (isWikiRoot(up)) return up;
+    at = up;
+  }
+  return undefined;
 }
 
 const registryFile = () => join(devwikiHome(), 'projects.json');
@@ -201,13 +218,13 @@ export function projectGuiPort(root: string): { port: number; fixed: boolean } {
   return { port: portForKey(rootKey(root)), fixed: false };
 }
 
-/** 열쇠(경로)로 정한 GUI_PORT_MIN~MAX 중 하나. 원격 프로젝트의 내 PC 쪽 포트도 이것으로 정한다 */
-export function portForKey(key: string): number {
+/** 열쇠(경로)로 정한 min~max 중 하나. 원격 프로젝트의 내 PC 쪽 포트는 REMOTE_PORT_MIN~MAX로 부른다 */
+export function portForKey(key: string, min = GUI_PORT_MIN, max = GUI_PORT_MAX): number {
   // FNV-1a: 의존성 없이 짧은 문자열을 고르게 흩는다
   let h = 0x811c9dc5;
   for (const ch of key) {
     h ^= ch.codePointAt(0)!;
     h = Math.imul(h, 0x01000193) >>> 0;
   }
-  return GUI_PORT_MIN + (h % (GUI_PORT_MAX - GUI_PORT_MIN + 1));
+  return min + (h % (max - min + 1));
 }

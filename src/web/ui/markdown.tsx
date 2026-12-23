@@ -53,7 +53,8 @@ export function TermText({ item, gotoLabel }: { item: GlossaryItem; gotoLabel: s
   );
 }
 
-const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^[\]\n]+\]\])|(!\[[^\]]*\]\([^)\s]+\))|(\[[^\]]+\]\([^)\s]+\))/g;
+// 글자 칸의 '['와 주소 길이는 막는다 (core/wiki/refs.ts의 MD_LINK와 같은 까닭). 막지 않으면 '['를 늘어놓은 문서가 화면을 멈춘다
+const INLINE = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^[\]\n]+\]\])|(!\[[^[\]]*\]\([^)\s]{1,2000}\))|(\[[^[\]]+\]\([^)\s]{1,2000}\))/g;
 /** 서버가 내주는 그림 종류 (core/wiki/images.ts의 DOC_IMAGE_TYPES와 같게 둔다) */
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg)$/i;
 
@@ -253,7 +254,7 @@ export function Markdown({ source, links = {} }: { source: string; links?: LinkC
       continue;
     }
     // GFM 표: 머리 줄 다음에 구분 줄(---)이 와야 표다
-    if (line.trim().startsWith('|') && i + 1 < lines.length && TABLE_SEPARATOR.test(lines[i + 1]!)) {
+    if (line.trim().startsWith('|') && i + 1 < lines.length && TABLE_SEPARATOR.test(lines[i + 1]!.trim())) {
       const head = cells(line);
       i += 2;
       const rows: string[][] = [];

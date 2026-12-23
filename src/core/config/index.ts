@@ -1,8 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFileAtomic } from '../fsx.ts';
+import { dirname } from 'node:path';
+import { insideRepo, writeFileAtomic } from '../fsx.ts';
 import { isMap, isScalar, parse, parseDocument, stringify } from 'yaml';
+import { isHeavyGlob } from '../code/glob.ts';
 import { DevWikiError, type MessageRef } from '../errors.ts';
 import { LANGS, type LangSetting, type Translate } from '../i18n/index.ts';
+import { isGitDirName } from '../paths.ts';
 
 export interface Config {
   language: LangSetting;
@@ -76,21 +79,28 @@ export interface LoadedConfig {
   config: Config;
   /** 무시된 알 수 없는 키 (점 표기). 동작은 계속하되 사용자에게 알린다. */
   unknownKeys: string[];
+  /** 읽은 설정 글. 파일이 없으면 빈 글 */
+  text: string;
 }
 
 type Check = (value: unknown, key: string) => void;
 
-export function loadConfig(file: string): LoadedConfig {
-  if (!existsSync(file)) return { config: structuredClone(DEFAULT_CONFIG), unknownKeys: [] };
+/** saved를 주면 파일 대신 그 글을 읽는다 (전에 읽어 둔 설정). 오류에는 file을 적는다 */
+export function loadConfig(file: string, saved?: string): LoadedConfig {
+  // CLI와 허브는 위키를 열기 전에 설정만 읽기도 하므로, 밖을 가리키는 링크인지 여기서도 본다
+  if (saved === undefined) insideRepo(dirname(dirname(file)), file);
+  if (saved === undefined && !existsSync(file)) return { config: structuredClone(DEFAULT_CONFIG), unknownKeys: [], text: '' };
 
   let raw: unknown;
+  let text = '';
   try {
-    raw = parse(readFileSync(file, 'utf8'));
+    text = saved ?? readFileSync(file, 'utf8');
+    raw = parse(text);
   } catch (e) {
     throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
   }
   // 빈 파일은 기본값으로 본다.
-  if (raw === null || raw === undefined) return { config: structuredClone(DEFAULT_CONFIG), unknownKeys: [] };
+  if (raw === null || raw === undefined) return { config: structuredClone(DEFAULT_CONFIG), unknownKeys: [], text };
 
   const fail = (key: string, problem: MessageRef): never => {
     throw new DevWikiError('config.invalid', { file, key }, problem);
@@ -98,11 +108,17 @@ export function loadConfig(file: string): LoadedConfig {
   const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
   const isInt = (v: unknown): v is number => Number.isInteger(v);
 
+  const globs: Check = (v, k) => {
+    if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' });
+    const heavy = (v as string[]).find(isHeavyGlob);
+    if (heavy !== undefined) fail(k, { key: 'config.expected.lightGlob', params: { glob: heavy.slice(0, 80) } });
+  };
+
   const checks: Record<string, Check> = {
     language: (v, k) => {
       if (v !== 'auto' && !LANGS.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: ['auto', ...LANGS].join(', ') } });
     },
-    exclude: (v, k) => { if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' }); },
+    exclude: globs,
     'brief.tokens': (v, k) => { if (!isInt(v) || v <= 0) fail(k, { key: 'config.expected.positiveInt' }); },
     'brief.staleTop': (v, k) => { if (!isInt(v) || v < 0) fail(k, { key: 'config.expected.nonNegativeInt' }); },
     'brief.reconfirmTop': (v, k) => { if (!isInt(v) || v < 0) fail(k, { key: 'config.expected.nonNegativeInt' }); },
@@ -111,12 +127,12 @@ export function loadConfig(file: string): LoadedConfig {
     'push.mode': (v, k) => {
       if (!PUSH_MODES.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: PUSH_MODES.join(', ') } });
     },
-    'describe.exclude': (v, k) => { if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' }); },
-    'review.watch': (v, k) => { if (!Array.isArray(v) || v.some(x => typeof x !== 'string')) fail(k, { key: 'config.expected.stringArray' }); },
+    'describe.exclude': globs,
+    'review.watch': globs,
     'gui.port': (v, k) => { if (v !== 'auto' && !(isInt(v) && v > 0 && v <= 65535)) fail(k, { key: 'config.expected.port' }); },
     // 루트 밖 파일을 고치지 않게 루트 기준 상대 경로만 받는다
     'fallback.files': (v, k) => {
-      if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || !x || /^([a-zA-Z]:)?[\\/]/.test(x) || x.split(/[\\/]/).includes('..'))) fail(k, { key: 'config.expected.relativePaths' });
+      if (!Array.isArray(v) || v.some(x => typeof x !== 'string' || !x || /^([a-zA-Z]:)?[\\/]/.test(x) || x.split(/[\\/]/).some(p => p === '..' || isGitDirName(p)))) fail(k, { key: 'config.expected.relativePaths' });
     },
     'llm.provider': (v, k) => {
       if (!LLM_PROVIDERS.includes(v as never)) fail(k, { key: 'config.expected.oneOf', params: { values: LLM_PROVIDERS.join(', ') } });
@@ -127,7 +143,8 @@ export function loadConfig(file: string): LoadedConfig {
     },
   };
 
-  if (!isObject(raw)) fail('(root)', { key: 'config.expected.object' });
+  // 맵이 아니면 값 하나가 틀린 것이 아니라 파일이 깨진 것이다 (UTF-16으로 다시 씀, 키 가운데서 잘림)
+  if (!isObject(raw)) throw new DevWikiError('config.parseError', { file }, { key: 'config.expected.object' });
   const config = structuredClone(DEFAULT_CONFIG) as unknown as Record<string, unknown>;
   const unknownKeys: string[] = [];
 
@@ -135,7 +152,8 @@ export function loadConfig(file: string): LoadedConfig {
   const merge = (target: Record<string, unknown>, source: Record<string, unknown>, prefix: string) => {
     for (const [k, v] of Object.entries(source)) {
       const key = prefix ? `${prefix}.${k}` : k;
-      if (!(k in target)) { unknownKeys.push(key); continue; }
+      // in으로 보면 __proto__가 통과해, 설정 파일 하나가 이 프로세스의 모든 객체를 바꾼다
+      if (!Object.hasOwn(target, k)) { unknownKeys.push(key); continue; }
       const current = target[k];
       if (isObject(current)) {
         if (!isObject(v)) fail(key, { key: 'config.expected.object' });
@@ -152,17 +170,17 @@ export function loadConfig(file: string): LoadedConfig {
   const noDot = (patterns: string[]) => patterns.map(p => p.replace(/^(\.\/)+/, ''));
   out.exclude = noDot(out.exclude);
   out.describe.exclude = noDot(out.describe.exclude);
-  return { config: out, unknownKeys };
+  return { config: out, unknownKeys, text };
 }
 
 /** init이 쓰는 설정 파일 본문. 주석은 현재 언어로 쓴다. */
-export function renderConfigTemplate(t: Translate): string {
+export function renderConfigTemplate(t: Translate, language: LangSetting = DEFAULT_CONFIG.language): string {
   const d = DEFAULT_CONFIG;
   return [
     `# ${t('config.template.header')}`,
     '',
     `# ${t('config.template.language')}`,
-    `language: ${d.language}`,
+    `language: ${language}`,
     '',
     `# ${t('config.template.exclude')}`,
     'exclude:',

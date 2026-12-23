@@ -1,6 +1,6 @@
 // 코드 화면의 호출 그래프: 심볼 하나를 부르는 심볼과 그 심볼이 부르는 심볼(한 단계). 화면은 노드를 펼칠 때마다 그 노드로 다시 부른다.
 // "이름이 같은 곳"(usages.ts)과 "부르는 것"(calls.ts)을 심볼 단위로 묶을 뿐 새로 색인하지 않는다. 둘 다 이름으로 맞추므로
-// 정의 파일을 import한 파일에서 쓴 것(부르는 쪽)과 후보가 하나뿐인 것(불리는 쪽)만, 그것도 부르는 꼴이 있을 때만 확인된 연결로 표시한다 (DEC-188).
+// 정의 파일을 import한 파일에서 쓴 것(부르는 쪽)과 후보가 하나로 정해지는 것(불리는 쪽)만, 그것도 적힌 자리가 어긋나지 않고(forms.ts) 부르는 꼴이 있을 때만 확인된 연결로 표시한다.
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import { findCalls } from './calls.ts';
@@ -30,7 +30,7 @@ export interface CallLink {
   node: CallNode;
   /** 부르는 쪽: 상대 파일에서 이름이 쓰인 줄. 불리는 쪽: 가운데 심볼 파일에서 이름이 쓰인 줄 */
   lines: number[];
-  /** 부르는 쪽은 정의 파일을 import한 파일인가, 불리는 쪽은 이름이 맞는 후보가 하나뿐인가. 대상이 함수·클래스면 부르는 꼴도 한 번은 있어야 한다 */
+  /** 부르는 쪽은 정의 파일을 import한 파일인가, 불리는 쪽은 후보가 그 심볼 하나로 정해지는 자리가 있는가 (CallTarget.certain). 대상이 함수·클래스면 부르는 꼴도 한 번은 있어야 한다 */
   confirmed: boolean;
 }
 
@@ -77,10 +77,10 @@ export function callNeighbors(db: Db, root: string, parsers: Parsers, path: stri
   const center = nodeOf(path, symbol);
   if (!center) throw new DevWikiError('code.notFound', { path: `${path}#${symbol}` });
 
-  const usages = findUsages(db, root, parsers, path, symbol);
+  const usages = findUsages(db, root, parsers, path, symbol, { unread: false });
   const calls = findCalls(db, root, parsers, path, symbol);
 
-  const callerMap = new Map<string, { path: string; symbol: string; lines: number[]; confirmed: boolean }>();
+  const callerMap = new Map<string, { path: string; symbol: string; lines: number[]; confirmed: boolean; sure: boolean }>();
   let topLevel = 0;
   for (const u of usages.usages) {
     if (u.inside === null) {
@@ -90,7 +90,9 @@ export function callNeighbors(db: Db, root: string, parsers: Parsers, path: stri
     // 자기 안(재귀·자기 멤버)이나 자기를 품은 것(클래스 본문)에서 쓴 것은 부르는 쪽이 아니다
     if (u.path === path && (contains(symbol, u.inside) || contains(u.inside, symbol))) continue;
     const key = `${u.path}#${u.inside}`;
-    const c = callerMap.get(key) ?? { path: u.path, symbol: u.inside, lines: [], confirmed: false };
+    const c = callerMap.get(key) ?? { path: u.path, symbol: u.inside, lines: [], confirmed: false, sure: u.confirmed };
+    // 확인된 줄이 먼저 온다. 그것이 있으면 이름만 같은 줄은 섞지 않는다
+    if (c.sure && !u.confirmed) continue;
     c.lines.push(u.line);
     c.confirmed ||= u.confirmed && (u.called || !center.callable);
     callerMap.set(key, c);
@@ -103,8 +105,8 @@ export function callNeighbors(db: Db, root: string, parsers: Parsers, path: stri
       const key = `${target.path}#${target.symbol}`;
       const c = calleeMap.get(key) ?? { path: target.path, symbol: target.symbol, lines: new Set<number>(), confirmed: false };
       call.lines.forEach(l => c.lines.add(l));
-      // 같은 심볼을 가리키는 이름 중 하나라도 후보가 하나뿐이면 확인된 것이다
-      c.confirmed ||= call.targets.length === 1 && (call.called || !nodeOf(target.path, target.symbol)?.callable);
+      // 같은 심볼을 가리키는 이름 중 하나라도 이 심볼로 정해지면 확인된 것이다
+      c.confirmed ||= target.certain && (call.called || !nodeOf(target.path, target.symbol)?.callable);
       calleeMap.set(key, c);
     }
   }

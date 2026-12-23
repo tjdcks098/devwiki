@@ -5,9 +5,10 @@ import { join, posix } from 'node:path';
 import test from 'node:test';
 import { getCodeView, getIndexStatus, updateCodeIndex, type Wiki } from '../../../src/core/api.ts';
 import { errorLines, loadParsers, withTree } from '../../../src/core/code/parser.ts';
-import { excludeFilter, filterByPattern, gitStatusAt, isExcluded, matchesPattern } from '../../../src/core/code/files.ts';
+import { excludeFilter, filterByPattern, gitStatusAt, isExcluded, listFiles, matchesPattern } from '../../../src/core/code/files.ts';
 import { ancestors, INDEX_MAX_BYTES } from '../../../src/core/code/indexer.ts';
 import { DEFAULT_CONFIG } from '../../../src/core/config/index.ts';
+import { missingReason } from '../../../src/core/link/links.ts';
 import { setupFixtureWiki as setup, tempDir } from '../../helpers.ts';
 
 const symbolNames = (wiki: Wiki, file: string) =>
@@ -97,6 +98,8 @@ test('추출기 버전이 다르면 내용이 같은 코드 파일도 다시 파
 
   const partial = await updateCodeIndex(wiki, { paths: ['src/auth/service.ts'] });
   assert.equal(partial.changed, 1, '경로 지정 갱신도 버전이 다르면 다시 파싱한다');
+  // 셸 명령 뒤의 hook이 이 목록을 AI가 고친 파일로 센다
+  assert.deepEqual(partial.changedPaths, [], '다시 파싱만 한 파일은 바뀐 파일이 아니다');
 
   const s = await updateCodeIndex(wiki);
   assert.equal(s.changed, 7, '코드 파일 7개만 다시 파싱하고 README는 건너뛴다');
@@ -223,6 +226,97 @@ test('git 저장소에서는 .gitignore를 따른다', { skip: !hasGit && 'git�
   assert.equal(wiki.db.get('SELECT * FROM files WHERE path = ?', 'src/legacy.js'), undefined);
 });
 
+/** git 저장소가 아닌 폴더: .gitignore, 무시할 폴더, 안쪽의 다른 git 저장소가 있다 */
+function plainFolder() {
+  const { root, wiki } = setup();
+  const put = (path: string, content: string) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    rewrite(join(root, path), content);
+  };
+  put('.gitignore', '.venv/\n*.log\n');
+  put('.venv/lib/dep.py', 'def dep():\n    return 1\n');
+  put('app/run.log', 'x\n');
+  // 줄에 a^b가 있는 파일과 빈 파일: git grep으로 목록을 받으면 빠지던 것들이다
+  put('app/xor.py', 'def xor(a, b):\n    return a^b\n');
+  put('app/__init__.py', '');
+  put('inner/src/a.py', 'def a():\n    return 1\n');
+  put('inner/gen/b.py', 'def b():\n    return 1\n');
+  put('inner/.gitignore', 'gen/\n');
+  spawnSync('git', ['init', '-q'], { cwd: join(root, 'inner') });
+  const paths = () => wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path);
+  return { root, wiki, put, paths };
+}
+
+test('git 저장소가 아닌 폴더에서도 .gitignore를 따르고, 안쪽 저장소의 파일과 빈 파일은 빠뜨리지 않는다', { skip: !hasGit && 'git이 없음' }, async () => {
+  const { root, wiki, put, paths } = plainFolder();
+  const first = await updateCodeIndex(wiki);
+  assert.equal(first.gitignoreSkipped, undefined);
+  const outside = ['.venv/lib/dep.py', 'app/run.log', 'inner/gen/b.py'];
+  assert.deepEqual(paths().filter(p => outside.includes(p)), []);
+  for (const p of ['app/xor.py', 'app/__init__.py', 'inner/src/a.py', '.gitignore', 'inner/.gitignore', 'src/legacy.js']) assert.ok(paths().includes(p), p);
+
+  // 경로 지정 갱신과 다음 전체 확인에서 새로 생긴 파일도 같은 규칙이다
+  put('.venv/lib/more.py', 'x = 1\n');
+  put('app/new.py', 'y = 1\n');
+  await updateCodeIndex(wiki, { paths: ['.venv/lib/more.py', 'app/new.py'] });
+  put('app/later.log', 'x\n');
+  put('app/later.py', 'z = 1\n');
+  const again = await updateCodeIndex(wiki);
+  assert.deepEqual(again.changedPaths, ['app/later.py']);
+  assert.deepEqual(paths().filter(p => p.endsWith('.log') || p.startsWith('.venv/')), []);
+  assert.ok(paths().includes('app/new.py'));
+
+  // .gitignore를 고치면 이미 색인한 파일도 다시 대본다. 디스크에는 그대로 있으니 지운 파일로 알리지 않는다
+  put('app/.gitignore', 'xor.py\n');
+  const ruled = await updateCodeIndex(wiki);
+  assert.ok(!paths().includes('app/xor.py'));
+  assert.deepEqual([ruled.removed, ruled.removedPaths], [1, []]);
+  rmSync(join(root, 'app/.gitignore'));
+  await updateCodeIndex(wiki);
+  assert.ok(paths().includes('app/xor.py'));
+
+  // 되살림 패턴, 그리고 git init 때처럼 OS를 따르는 대소문자. 설정 exclude로 뺀 .gitignore도 듣는다
+  put('data/.gitignore', '*\n!keep.csv\n');
+  put('data/keep.csv', 'a\n');
+  put('data/raw.csv', 'a\n');
+  await updateCodeIndex(wiki);
+  assert.deepEqual(paths().filter(p => p.startsWith('data/')), ['data/keep.csv']);
+  put('case/.gitignore', 'BUILD/\n');
+  put('case/build/out.py', 'x = 1\n');
+  wiki.config.exclude.push('case/.gitignore');
+  await updateCodeIndex(wiki);
+  assert.equal(paths().includes('case/build/out.py'), process.platform === 'linux');
+
+  // git 저장소였을 때 강제로 커밋한 파일은 .gitignore를 통과한 것이 아니다. 저장소가 아니게 되면 다시 대본다
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  spawnSync('git', ['add', '-f', '.venv/lib/dep.py'], { cwd: root });
+  await updateCodeIndex(wiki);
+  assert.ok(paths().includes('.venv/lib/dep.py'));
+  rmSync(join(root, '.git'), { recursive: true, force: true, maxRetries: 5 });
+  await updateCodeIndex(wiki);
+  assert.ok(!paths().includes('.venv/lib/dep.py'));
+
+  // 옛 판이 무시할 파일까지 색인해 둔 위키도 올린 뒤 첫 확인에서 정리된다
+  wiki.db.run("DELETE FROM meta WHERE key = 'gitignore_rules'");
+  wiki.db.run("INSERT INTO files (path, hash, size, mtime_ms, first_seen, parse_status, text) VALUES ('.venv/lib/dep.py', 'x', 1, 1, '2026-01-01', 'ok', 1)");
+  await updateCodeIndex(wiki);
+  assert.ok(!paths().includes('.venv/lib/dep.py'));
+});
+
+test('git이 없으면 .gitignore 없이 색인하되 그 사실을 알리고, git이 생기면 다음 확인에서 정리한다', { skip: !hasGit && 'git이 없음' }, async () => {
+  const { wiki, paths } = plainFolder();
+  const path = process.env['PATH'];
+  process.env['PATH'] = '';
+  try {
+    assert.equal((await updateCodeIndex(wiki)).gitignoreSkipped, true);
+    assert.ok(paths().includes('.venv/lib/dep.py'));
+  } finally {
+    process.env['PATH'] = path;
+  }
+  assert.equal((await updateCodeIndex(wiki)).gitignoreSkipped, undefined);
+  assert.ok(!paths().includes('.venv/lib/dep.py'));
+});
+
 test('getIndexStatus는 집계를 돌려준다', async () => {
   const { wiki } = setup();
   assert.equal(getIndexStatus(wiki).lastFullScan, null);
@@ -254,10 +348,11 @@ test('Rust 파일도 파싱하고, 옛 추출기가 지원 안 함으로 남긴 
 test('언어 지원이 새로 생긴 파일은 추출기 버전이 같아도 다시 파싱하고, 기본 지원 언어는 코드 화면에 표시한다', async () => {
   const { root, wiki } = setup();
   writeFileSync(join(root, 'src/tool.py'), 'def run():\n    pass\n');
-  writeFileSync(join(root, 'src/App.java'), 'public class App { void main() {} }\n');
+  writeFileSync(join(root, 'src/App.cs'), 'public class App { void Main() {} }\n');
+  writeFileSync(join(root, 'src/ring.c'), 'int ring_push(int v) {\n  return v;\n}\n');
   await updateCodeIndex(wiki);
   assert.deepEqual(symbolNames(wiki, 'src/tool.py'), ['run']);
-  assert.deepEqual(symbolNames(wiki, 'src/App.java'), ['App', 'App.main']);
+  assert.deepEqual(symbolNames(wiki, 'src/App.cs'), ['App', 'App.Main']);
 
   // Python을 이름만 기록하던 판이 만든 인덱스를 흉내 낸다. 판 번호는 그대로다
   wiki.db.run("DELETE FROM symbols WHERE file = 'src/tool.py'");
@@ -265,10 +360,12 @@ test('언어 지원이 새로 생긴 파일은 추출기 버전이 같아도 다
   await updateCodeIndex(wiki);
   assert.deepEqual(symbolNames(wiki, 'src/tool.py'), ['run']);
 
-  const java = await getCodeView(wiki, 'src/App.java');
+  const c = await getCodeView(wiki, 'src/ring.c');
   const py = await getCodeView(wiki, 'src/tool.py');
-  assert.ok(java.kind === 'file' && java.basicSupport === true);
+  assert.ok(c.kind === 'file' && c.basicSupport === true);
   assert.ok(py.kind === 'file' && py.basicSupport === undefined);
+  const cs = await getCodeView(wiki, 'src/App.cs');
+  assert.ok(cs.kind === 'file' && cs.basicSupport === undefined && cs.symbols[0]?.exported, '공개 여부를 아는 기본 지원 언어는 표시하지 않는다');
 });
 
 test('목록에 디렉터리(서브모듈)가 섞여도 전체 색인이 실패하지 않고 그 항목만 건너뛴다', { skip: !hasGit && 'git이 없음' }, async () => {
@@ -394,4 +491,36 @@ test('gitStatusAt은 status와 HEAD를 한 번에 읽고, v1 꼴 상태와 이�
     'fresh file.ts': ['??', null],
   });
   assert.deepEqual(gitStatusAt(root, ['keep.ts'])!.entries.map(e => e.path), ['keep.ts'], '경로로 좁힌다');
+});
+
+test('맨 저장소(bare)처럼 꾸민 폴더의 git 설정은 읽지 않아 거기 적힌 명령이 실행되지 않는다', async t => {
+  const root = tempDir();
+  for (const dir of ['objects', 'refs']) mkdirSync(join(root, dir));
+  writeFileSync(join(root, 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(root, 'config'), '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "echo owned > owned.txt; false"\n');
+  writeFileSync(join(root, 'a.ts'), 'export const a = 1;\n');
+  if (spawnSync('git', ['--version']).status !== 0) {
+    t.skip('git이 없음');
+    return;
+  }
+  assert.equal(gitStatusAt(root), undefined);
+  assert.ok(listFiles(root, []).includes('a.ts'), '저장소가 아닌 폴더로 보고 직접 돈다');
+  assert.equal(existsSync(join(root, 'owned.txt')), false);
+});
+
+test('문법이 끝없이 되짚는 Kotlin 파일 하나가 색인을 멈추거나 다른 파일의 파싱을 망가뜨리지 않는다', { timeout: 30_000 }, async () => {
+  const { root, wiki } = setup();
+  // 코드 울타리나 '#' 주석을 지우지 않고 붙여 넣은 줄 하나. 그대로 두면 1분 넘게 돈 뒤 WASM이 죽어 어느 언어도 읽지 못한다
+  const stuck = `fun build() {\n    if (!out.exists()) {\n        val zip = Zip(path)\n        zip.extract(a, b)\n\`\`\`kotlin\n        val x = "com"\n        val y = "org"\n${'        clean(p, x, y)\n'.repeat(12)}        add(p, zip)\n    }\n}\n`;
+  writeFileSync(join(root, 'src/a.kt'), 'fun build() {}\n');
+  await updateCodeIndex(wiki);
+  writeFileSync(join(root, 'src/a.kt'), stuck);
+  writeFileSync(join(root, 'src/z.ts'), 'export function late() {}\n');
+  const r = await updateCodeIndex(wiki);
+  assert.deepEqual([r.changedPaths, r.partial], [['src/a.kt', 'src/z.ts'], ['src/a.kt']]);
+  assert.deepEqual(wiki.db.all<{ q: string }>("SELECT qualified_name AS q FROM symbols WHERE file IN ('src/a.kt', 'src/z.ts')").map(s => s.q), ['late']);
+  assert.equal(missingReason(wiki.db, { kind: 'symbol', key: 'src/a.kt#build' })?.reason, 'unread', '지운 것이 아니라 읽지 못한 것으로 알린다');
+  writeFileSync(join(root, 'src/a.kt'), stuck.replace('\`\`\`kotlin\n', ''));
+  assert.deepEqual((await updateCodeIndex(wiki)).partial, []);
+  assert.ok(wiki.db.get("SELECT 1 FROM symbols WHERE file = 'src/a.kt' AND qualified_name = 'build'"));
 });

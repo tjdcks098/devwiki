@@ -33,6 +33,14 @@ jobs:
       # npm ci의 prepare가 문법 WASM을 복사하고 dist·web-dist를 빌드한다
       - run: npm ci
       - run: npm run typecheck
+      # 시험은 src만 돌린다. 배포되는 CLI와 묶은 hook이 뜨는지는 빌드한 것으로 한 번 확인한다
+      - name: 빌드한 CLI와 hook 돌려 보기
+        shell: bash
+        env:
+          DEVWIKI_HOME: ${{ runner.temp }}/devwiki-home
+        run: |
+          node dist/cli/main.js --version
+          echo '{"session_id":"ci","hook_event_name":"SessionStart"}' | node dist/hooks/main.js --root . | grep -q additionalContext
       # 시험이 멈추면 작업 한도(30분)까지 기다리지 않고 끝낸다. 평소 전체 시험은 몇 분이면 끝난다
       - run: npm test
         timeout-minutes: 10

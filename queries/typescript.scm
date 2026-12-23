@@ -15,6 +15,9 @@
       ] @signature) @definition.function
   ])
 
+; import 자리: import x = require('./y')
+(import_statement (import_require_clause source: (string))) @import
+
 ; ── 클래스 (abstract 포함, declare 클래스) ──
 (program
   [

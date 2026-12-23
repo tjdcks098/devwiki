@@ -2,7 +2,8 @@
 // 두 단계다: plan이 계획 파일(종류·ID·제목·상위)을 만들고, 사람이나 AI가 고친 뒤 apply가 옮긴다.
 // 문서 사이 링크를 [[ID]]로 바꾸려면 모든 문서의 ID가 먼저 정해져 있어야 해서 나눴다.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
-import { updateFile, writeFileAtomic } from '../fsx.ts';
+import { realInside } from '../code/source.ts';
+import { insideRepo, updateFile, writeFileAtomic } from '../fsx.ts';
 import { maxSerial, serialId } from '../ids.ts';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { parse, stringify } from 'yaml';
@@ -57,7 +58,8 @@ const MAX_SCAN_BYTES = 1024 * 1024;
 const BINARY_EXT = /\.(png|jpe?g|gif|webp|ico|bmp|svg|pdf|zip|gz|7z|exe|dll|so|dylib|wasm|ttf|otf|woff2?|mp[34]|wav|ogg|glb|gltf|bin|db|lock)$/i;
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const MD_LINK = /(!?)\[([^\]\n]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/g;
+/** 글자 칸의 '['와 주소 길이는 refs.ts의 MD_LINK와 같은 까닭으로 막는다 */
+const MD_LINK = /(!?)\[([^[\]\n]*)\]\(([^)\s]{1,2000})(\s+"[^"]*")?\)/g;
 const INLINE_CODE = /(`+)[^`]*?\1/g;
 
 export function planFile(paths: WikiPaths): string {
@@ -90,8 +92,9 @@ function firstHeading(text: string): string | null {
     } else if (m) {
       fence = m[1]!;
     } else {
-      const h = /^#\s+(.+?)\s*#*\s*$/.exec(line);
-      if (h) return h[1]!;
+      const title = /^#\s+(\S[^]*)$/.exec(line)?.[1]!.trimEnd();
+      // 닫는 '#'까지 정규식 하나로 떼면 제목 가운데의 공백 4,000자에 끝나지 않는다
+      if (title) return title.replace(/(?<!#)#+$/, '').trimEnd() || title;
     }
   }
   return null;
@@ -108,6 +111,8 @@ function idCounter(prefix: string, docs: readonly IntentDoc[]): () => string {
  */
 export function planMigration(paths: WikiPaths, docs: readonly IntentDoc[], sourceDir: string): MigratePlan {
   const abs = resolve(paths.root, sourceDir);
+  // 밖을 가리키는 링크면, 옮길 때 밖의 원본을 지우고 그 글을 저장소에 넣게 된다
+  insideRepo(paths.root, abs);
   if (!existsSync(abs) || !statSync(abs).isDirectory()) throw new DevWikiError('migrate.sourceMissing', { source: sourceDir });
   if (!insideRoot(paths.root, abs) || abs === paths.dir || abs.startsWith(paths.dir + sep)) throw new DevWikiError('migrate.sourceOutside', { source: sourceDir });
   const base = toRepoRelative(paths.root, abs);
@@ -166,7 +171,9 @@ function validatePlan(paths: WikiPaths, docs: readonly IntentDoc[], plan: Migrat
   for (const f of plan.files) {
     if (!MIGRATE_KINDS.includes(f.kind)) throw new DevWikiError('migrate.badKind', { source: f.source, kind: String(f.kind), kinds: MIGRATE_KINDS.join(', ') });
     const abs = join(paths.root, f.source);
-    if (!f.source || !existsSync(abs) || !insideRoot(paths.root, abs)) throw new DevWikiError('migrate.sourceMissing', { source: f.source });
+    insideRepo(paths.root, abs);
+    // 계획 파일은 받은 저장소에 들어 있던 것일 수 있다. .git 안(config의 토큰)도 원본으로 받지 않는다
+    if (!f.source || !insideRoot(paths.root, abs) || realInside(paths.root, relative(paths.root, abs)) === null) throw new DevWikiError('migrate.sourceMissing', { source: f.source });
     // 같은 원본을 두 번 옮기면 두 번째 지우기에서 실패해 반쯤 옮긴 상태가 남는다
     const source = toRepoRelative(paths.root, abs);
     if (sources.has(source)) throw new DevWikiError('migrate.sourceTwice', { source: f.source });
@@ -316,8 +323,10 @@ function findOutsideRefs(paths: WikiPaths, moved: ReadonlyMap<string, string>): 
   const out: MigrateResult['outsideRefs'] = [];
   for (const file of files) {
     if (moved.has(file) || (file.startsWith('.devwiki/') && !/\.md$/i.test(file)) || BINARY_EXT.test(file)) continue;
-    const abs = join(paths.root, file);
-    if (!existsSync(abs) || statSync(abs).size > MAX_SCAN_BYTES) continue;
+    const abs = realInside(paths.root, file);
+    // git 목록에는 폴더로 가는 링크와 서브모듈도 있다
+    const stat = abs === null ? undefined : statSync(abs);
+    if (abs === null || !stat?.isFile() || stat.size > MAX_SCAN_BYTES) continue;
     const lines = readFileSync(abs, 'utf8').split(/\r?\n/);
     const isMd = /\.md$/i.test(file);
     lines.forEach((line, i) => {

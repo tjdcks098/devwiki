@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import test from 'node:test';
 import {
   addTasks,
@@ -19,8 +19,8 @@ import {
 import { DatabaseSync } from 'node:sqlite';
 import type { Db } from '../../../src/core/db/adapter.ts';
 import { acceptExplanations, docServesAsExplanation, explanationsOfFile, loadExplanations, selectExplainTargets } from '../../../src/core/tasks/explain.ts';
-import { enqueue, TASK_BATCH, type Task } from '../../../src/core/tasks/queue.ts';
-import { setupFixtureWiki as setup } from '../../helpers.ts';
+import { countTasks, enqueue, saveTasks, TASK_BATCH, type Task } from '../../../src/core/tasks/queue.ts';
+import { setupFixtureWiki as setup, tempDir } from '../../helpers.ts';
 
 test('디렉터리는 export된 심볼 중 주석이 설명 노릇을 못 하는 것만, 파일은 고른 그대로 담는다', async () => {
   const { wiki } = setup();
@@ -132,9 +132,9 @@ test('한국어 설정에서는 한글이 없는 주석을 설명으로 보지 �
 
 test('오버로드는 이름 하나로 설명하고, 설명한 뒤에는 다시 담지 않으며 하나가 바뀌면 낡은 것으로 본다', () => {
   const s = new DatabaseSync(':memory:');
-  s.exec('CREATE TABLE symbols (file, name, qualified_name, kind, exported, signature, doc, start_line, end_line, hash); CREATE TABLE files (path)');
+  s.exec('CREATE TABLE symbols (file, name, qualified_name, kind, exported, signature, doc, start_line, end_line, hash, crlf_hash); CREATE TABLE files (path); CREATE TABLE meta (key, value)');
   s.exec("INSERT INTO files VALUES ('A.java')");
-  s.exec("INSERT INTO symbols VALUES ('A.java','foo','A.foo','method',1,null,null,3,5,'h1'), ('A.java','foo','A.foo','method',1,null,null,7,9,'h2'), ('A.java','bar','A.bar','method',1,null,null,11,12,'h3')");
+  s.exec("INSERT INTO symbols VALUES ('A.java','foo','A.foo','method',1,null,null,3,5,'h1',null), ('A.java','foo','A.foo','method',1,null,null,7,9,'h2',null), ('A.java','bar','A.bar','method',1,null,null,11,12,'h3',null)");
   const db = { all: (q: string, ...p: never[]) => s.prepare(q).all(...p), get: (q: string, ...p: never[]) => s.prepare(q).get(...p) } as unknown as Db;
   const scope = { path: '', auto: true };
   assert.deepEqual([...selectExplainTargets(db, {}, 'en', [], scope)], [['A.java', ['A.foo', 'A.bar']]]);
@@ -146,4 +146,50 @@ test('오버로드는 이름 하나로 설명하고, 설명한 뒤에는 다시 
   s.exec("UPDATE symbols SET hash = 'h2b' WHERE hash = 'h2'");
   assert.equal(explanationsOfFile(db, entries, 'A.java').get('A.foo')!.stale, true, '오버로드 하나가 바뀌면 낡았다');
   assert.deepEqual([...selectExplainTargets(db, entries, 'en', [], scope)], [['A.java', ['A.foo']]]);
+});
+
+test('방향 요약의 작업 수는 큐를 파싱하지 않고 줄로 세고, 사람이 모양을 바꾼 큐는 파싱해 같은 수를 낸다', () => {
+  const { wiki } = setup();
+  const file = wiki.paths.tasks;
+  const zero = { explain: 0, bootstrap: 0, alias: 0 };
+  assert.deepEqual(countTasks(file), zero, '파일이 없음');
+  saveTasks(file, [], '머리\n둘째 줄');
+  assert.deepEqual(countTasks(file), zero);
+  const tasks: Task[] = [];
+  enqueue(tasks, [
+    { kind: 'explain', path: 'src/a.ts', symbols: ['kind: alias', '- id: TASK-9', '여러\n  kind: explain\n줄'], source: 'cli' },
+    { kind: 'bootstrap', part: 'topics', path: 'src', files: ['src/a.ts'], source: 'init' },
+    { kind: 'alias', targets: ['term:kind', 'doc:DEC-001'], source: 'ai' },
+  ], new Date());
+  saveTasks(file, tasks, '머리');
+  const expected = { explain: 1, bootstrap: 1, alias: 1 };
+  assert.deepEqual(countTasks(file), expected);
+  const text = readFileSync(file, 'utf8');
+  writeFileSync(file, text + '      ] 파싱하면 오류가 나는 줄\n');
+  assert.deepEqual(countTasks(file), expected, '평소에는 파싱하지 않는다');
+  const idFirst = text.replace(/^- kind: explain\n((?: .*\n)*?) {2}id: TASK-1\n/m, '- id: TASK-1\n  kind: explain\n$1');
+  assert.notEqual(idFirst, text);
+  for (const changed of [text.replaceAll('\n', '\r\n'), JSON.stringify(tasks), text.replace('- kind: explain', '- kind: "explain"'), idFirst]) {
+    writeFileSync(file, changed);
+    assert.deepEqual(countTasks(file), expected, changed.slice(0, 80));
+  }
+  // 갈래를 모르는 작업은 loadTasks처럼 세지 않는다
+  writeFileSync(file, text.replace('- kind: explain', '- kind: later'));
+  assert.deepEqual(countTasks(file), { ...expected, explain: 0 });
+});
+
+test('받은 저장소의 큐와 색인에 적힌 저장소 밖 경로는 작업 글에 싣지 않는다', async () => {
+  const { root, wiki } = setup();
+  await refreshWiki(wiki);
+  const secret = join(tempDir(), 'id_ed25519');
+  writeFileSync(secret, 'PRIVATE KEY');
+  const path = relative(root, secret).replaceAll('\\', '/');
+  // 저장소가 커밋해 둔 index.db처럼, 파일 줄 없이 심볼 줄만 있는 색인
+  const db = new DatabaseSync(wiki.paths.db, { enableForeignKeyConstraints: false });
+  db.prepare("INSERT INTO symbols (file, name, qualified_name, kind, exported, start_line, end_line, hash) VALUES (?, 'a', 'a', 'function', 1, 1, 9, 'x')").run(path);
+  db.close();
+  saveTasks(wiki.paths.tasks, [{ id: 'TASK-1', kind: 'explain', path, symbols: ['a'], source: 'init', created_at: '2026-01-01T00:00:00.000Z' }], '');
+  const { text } = (await nextTaskFor(wiki))!;
+  assert.match(text, /### a \(function/);
+  assert.doesNotMatch(text, /PRIVATE KEY/);
 });

@@ -7,11 +7,14 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DevWikiError } from '../core/errors.ts';
+import { userEnv } from '../core/exe-path.ts';
 import { byRecentUse, GUI_PORT_MAX, GUI_PORT_MIN, HUB_PORT, isWikiRoot, listProjects, markProjectUsed, projectGuiPort, rootKey, windowsPowerShellEnv, type RegisteredProject } from '../core/api.ts';
 
 /** 런처가 띄운 서버는 보는 창이 없으면 이만큼 뒤에 스스로 끝난다 */
 export const IDLE_EXIT_SECONDS = 300;
 const START_TIMEOUT_MS = 15_000;
+/** 포트를 조사할 때 읽는 답의 한도 (글자). hello와 첫 페이지는 훨씬 작다 */
+const MAX_PROBE_BODY = 1024 * 1024;
 const ICON = fileURLToPath(new URL('../../web-dist/devwiki.ico', import.meta.url));
 /**
  * 띄울 dev CLI(src/cli/main.ts) 옆의 감시 스크립트. 띄우는 쪽의 위치로 찾으면 안 된다: 고정본 서버가 프로젝트 메뉴로
@@ -37,11 +40,18 @@ export type Probe = { kind: 'free' } | { kind: 'project'; root: string } | { kin
 function get(port: number, path: string, timeoutMs: number): Promise<{ status: number; body: string } | 'refused' | 'error'> {
   return new Promise(resolve => {
     // keep-alive 연결을 남기지 않는다: 런처가 바로 끝나고, 상대 서버도 닫을 때 기다리지 않게
-    const req = request({ host: '127.0.0.1', port, path, agent: false, headers: { host: `127.0.0.1:${port}` }, timeout: timeoutMs }, res => {
+    // timeout은 조용한 시간만 잰다. 조금씩 계속 답하는 프로그램도 끝내게 전체 시간(signal)도 둔다
+    const req = request({ host: '127.0.0.1', port, path, agent: false, headers: { host: `127.0.0.1:${port}` }, timeout: timeoutMs, signal: AbortSignal.timeout(timeoutMs * 2) }, res => {
       let body = '';
       res.setEncoding('utf8');
-      res.on('data', c => (body += c));
+      res.on('data', c => {
+        body += c;
+        // 그 포트의 다른 프로그램이나 원격이 끝없이 답하면 문자열 한도를 넘겨 이 프로세스가 죽는다
+        if (body.length > MAX_PROBE_BODY) res.destroy();
+      });
       res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      // 다 받기 전에 끊기면 end도 req의 error도 오지 않는다. 'end' 뒤에 오는 close는 이미 정한 답을 바꾸지 않는다
+      res.on('close', () => resolve('error'));
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.on('error', e => resolve((e as NodeJS.ErrnoException).code === 'ECONNREFUSED' ? 'refused' : 'error'));
@@ -248,7 +258,7 @@ export function hasDisplay(platform: NodeJS.Platform = process.platform, env: No
 
 /** 떼어 놓고 띄운다. 실행 파일이 없거나 실행하지 못해도 이 프로세스(허브·GUI 서버)가 끝나지 않게 오류를 받아 둔다 */
 export function launchDetached(cmd: string, args: string[]): void {
-  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, env: userEnv() });
   child.on('error', () => {});
   child.unref();
 }

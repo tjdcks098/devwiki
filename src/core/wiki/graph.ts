@@ -2,7 +2,12 @@
 // 코드 파일은 노드로 넣지 않는다: 수백 개라 그림이 뭉개진다. 대신 "같은 파일을 다루는 주제와 결정"을 선으로 잇는다.
 import type { Db } from '../db/adapter.ts';
 
-export const GRAPH_TYPES = ['vision', 'goal', 'non-goal', 'topic', 'decision'] as const;
+const GRAPH_TYPES = ['vision', 'goal', 'non-goal', 'topic', 'decision'];
+const GRAPH_STATUSES = ['accepted', 'open', 'proposed'];
+const inList = (values: readonly string[]) => `(${values.map(v => `'${v}'`).join(', ')})`;
+
+/** 관계 그래프에 나오는 문서인가 */
+export const inGraph = (doc: { type: string; status: string }) => GRAPH_TYPES.includes(doc.type) && GRAPH_STATUSES.includes(doc.status);
 
 export interface GraphNode {
   id: string;
@@ -32,7 +37,7 @@ export function wikiGraph(db: Db): WikiGraph {
     `SELECT d.id, d.title, d.type, d.status, d.parent, coalesce(s.n, 0) AS stale
      FROM intent_docs d
      LEFT JOIN (SELECT doc_id, count(*) AS n FROM links WHERE state = 'stale' GROUP BY doc_id) s ON s.doc_id = d.id
-     WHERE d.type IN (${GRAPH_TYPES.map(t => `'${t}'`).join(', ')}) AND d.status IN ('accepted', 'open', 'proposed')
+     WHERE d.type IN ${inList(GRAPH_TYPES)} AND d.status IN ${inList(GRAPH_STATUSES)}
      ORDER BY d.id`,
   );
   const ids = new Set(nodes.map(n => n.id));

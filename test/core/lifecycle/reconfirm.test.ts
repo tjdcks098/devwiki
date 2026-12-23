@@ -55,6 +55,8 @@ test('기록 절: 없으면 만들고, 있으면 그 절 끝(다음 절 앞)에 
   assert.equal(a, '# T\n\nbody\n\n## Log\n\n- one\n');
   assert.equal(appendLog(a, 'Log', '- two'), '# T\n\nbody\n\n## Log\n\n- one\n- two\n');
   assert.equal(appendLog('# T\n\n## Log\n\n- one\n\n## After\n\nx\n', 'Log', '- two'), '# T\n\n## Log\n\n- one\n- two\n\n## After\n\nx\n');
+  // git의 core.autocrlf가 CRLF로 풀어 놓은 문서. 머리만 LF로 다시 쓴 뒤에 불려 줄 끝이 섞여 있다
+  assert.equal(appendLog('---\nid: x\n---\n\r\n# T\r\n\r\n## Log\r\n\r\n- one\r\n', 'Log', '- two'), '---\r\nid: x\r\n---\r\n\r\n# T\r\n\r\n## Log\r\n\r\n- one\r\n- two\r\n');
 });
 
 test('안 쓰인 결정: 주기가 지나면 AI 선별 후보가 되고, 고른 것만 재확인함으로 가며, must를 세 번 고르지 않으면 사람에게 올린다', async () => {
@@ -111,6 +113,17 @@ test('안 쓰인 결정: 주기가 지나면 AI 선별 후보가 되고, 고른 
   assert.doesNotMatch((await getBrief(wiki, { source: 'test' })).text, new RegExp(`${b} the user asked`));
   rejectIntentDoc(wiki, next, 'not now');
   assert.match((await getBrief(wiki, { source: 'test' })).text, new RegExp(`${b} the user asked to revise it: use Redis`));
+  // 요청보다 먼저 올라와 있던 제안은 그 요청에 답한 것이 아니다. 요청은 AI에게 가고, 그 뒤에 올린 제안만 답으로 친다
+  const early = writeIntentDoc(wiki, { type: 'decision', title: 'Early draft', supersedes: b, body: 'Draft.' }).id;
+  await refreshWiki(wiki);
+  humanReconfirm(wiki, b, { action: 'revise', reason: 'set the expiry too' }, now);
+  assert.equal(getReconfirm(wiki).queue.find(q => q.doc === b)?.proposal, undefined);
+  assert.match((await getBrief(wiki, { source: 'test' })).text, new RegExp(`${b} the user asked to revise it: set the expiry too`));
+  const answer = writeIntentDoc(wiki, { type: 'decision', title: 'With expiry', supersedes: b, body: 'Expiry too.' }).id;
+  await refreshWiki(wiki);
+  assert.equal(getReconfirm(wiki).queue.find(q => q.doc === b)?.proposal?.id, answer);
+  assert.doesNotMatch(readFileSync(join(wiki.paths.dir, 'reconfirm.yaml'), 'utf8'), /[&*]a1/, 'yaml 별칭으로 적지 않는다');
+  for (const p of [early, answer]) rejectIntentDoc(wiki, p, 'not now');
   // 폐기는 이유가 필수이고, 효력이 끝나 재확인함에서 빠진다
   assert.throws(() => humanReconfirm(wiki, b, { action: 'retire', reason: '' }, now), /reason/i);
   humanReconfirm(wiki, b, { action: 'retire', reason: 'sessions are gone' }, now);

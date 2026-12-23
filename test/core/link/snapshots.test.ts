@@ -148,6 +148,45 @@ test('AI가 확인받지 않은 자기 해소를 다시 해소하면 근거는 �
   assert.ok(after.before!.includes('ByHuman') && !after.before!.includes('Last'), '사람이 해소한 판도 새 앞쪽 판');
 });
 
+test('이어받을 앞쪽 판의 내용이 없으면 이번 변경이라도 보이고, 앞선 변경이 빠졌다고 알린다', async () => {
+  const { root, wiki, id } = await seeded(['src/types.ts#User']);
+  const target = 'src/types.ts#User';
+  const file = join(root, 'src/types.ts');
+  const change = async (from: string, to: string) => {
+    const text = readFileSync(file, 'utf8');
+    assert.ok(text.includes(from), from);
+    writeFileSync(file, text.replace(from, to));
+    await refreshWiki(wiki, { now: NOW });
+  };
+  const resolve = async () => {
+    resolveStaleLinks(wiki, id, { reviewer: 'ai', note: '확인함' }, NOW);
+    await refreshWiki(wiki, { now: NOW });
+    return getResolutionDiff(wiki, id, target);
+  };
+  const open = /(interface User \{)/.exec(readFileSync(file, 'utf8'))![1]!;
+  await change(open, `${open}\n  one: number;`);
+  // 다른 PC에서 받은 저장소처럼 앞쪽 판을 담아 둔 것이 없다
+  wiki.db.run('DELETE FROM review_snapshots');
+  assert.equal((await resolve()).base, null, '첫 해소의 앞쪽 판은 찾을 수 없다');
+
+  await change('  one: number;', '  one: number;\n  two: number;');
+  const second = await resolve();
+  assert.equal(second.base, 'snapshot');
+  assert.equal(second.partial, true, '앞선 변경이 빠졌다고 알린다');
+  assert.ok(second.files[0]!.before!.includes('one') && second.files[0]!.after!.includes('two'));
+
+  await change('  two: number;', '  two: number;\n  three: number;');
+  const third = await resolve();
+  assert.equal(third.partial, true, '빠진 것은 사람이 확인할 때까지 빠져 있다');
+  assert.ok(!third.files[0]!.before!.includes('two'), '찾을 수 있는 앞쪽 판부터 견준다');
+
+  confirmAiResolutions(wiki, [{ docId: id, target }], NOW);
+  await change('  three: number;', '  three: number;\n  four: number;');
+  const fourth = await resolve();
+  assert.equal(fourth.partial, undefined);
+  assert.ok(fourth.files[0]!.before!.includes('three'));
+});
+
 test('autocrlf로 작업 트리가 CRLF여도 git 기록에서 검토 당시 판을 찾는다', { skip: !hasGit && 'git이 없음' }, async () => {
   const { root, wiki } = setupFixtureWiki();
   const file = join(root, 'src/types.ts');

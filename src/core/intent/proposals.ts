@@ -6,7 +6,7 @@ import { toRepoRelative, type WikiPaths } from '../paths.ts';
 import { localDate } from '../time.ts';
 import { ALIAS_TYPES, cleanAliases, coverToYaml, DOC_TYPES, MILESTONE_PROGRESS, parseCover, TYPE_INFO, type DocType, type MilestoneProgress, type Strength } from './model.ts';
 import { renderNewDoc, updateFrontmatter } from './parse.ts';
-import { acceptedPath, docFileIds, loadDocs, nextId, proposalPath } from './store.ts';
+import { acceptedPath, docFileIds, loadDocs, missingDoc, nextId, proposalPath } from './store.ts';
 
 export interface DocInput {
   type: DocType;
@@ -66,9 +66,10 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
 
   // 두 세션이 동시에 써도 같은 ID를 받지 않게, ID를 정하고 파일을 쓰기까지 잠근다
   return updateFile(paths.proposals, () => {
-    const { docs } = loadDocs(paths);
+    const loaded = loadDocs(paths);
+    const { docs } = loaded;
     const replaced = input.supersedes ? docs.find(d => d.id === input.supersedes) : undefined;
-    if (input.supersedes && !replaced) throw new DevWikiError('intent.notFound', { id: input.supersedes });
+    if (input.supersedes && !replaced) throw missingDoc(loaded, input.supersedes);
     // 승인이 필요 없는 문서는 쓰는 순간 대체를 반영하므로, 승인이 필요한 문서(결정 등)를 사람 승인 없이 밀어내지 못하게 한다
     if (replaced && !TYPE_INFO[input.type].needsApproval && !input.open && TYPE_INFO[replaced.type].needsApproval) {
       throw new DevWikiError('intent.supersedeNeedsApproval', { id: replaced.id, type: input.type });
@@ -77,6 +78,9 @@ export function createDoc(paths: WikiPaths, input: DocInput, now: Date): Written
     const pendingVision = input.type === 'vision' ? docs.find(d => d.type === 'vision' && d.status === 'proposed') : undefined;
     if (pendingVision) throw new DevWikiError('intent.visionPending', { id: pendingVision.id });
     const supersedes = input.supersedes ?? (input.type === 'vision' ? docs.find(d => d.type === 'vision' && d.status === 'accepted')?.id : undefined);
+    // 지금 비전의 머리가 깨졌으면 비전이 없는 줄 알고 같은 번호로 또 만든다. 고치고 나면 새 제안이 겹친 번호로 빠진다
+    const unread = input.type === 'vision' && !supersedes ? missingDoc(loaded, TYPE_INFO.vision.prefix) : undefined;
+    if (unread?.key === 'intent.unreadable') throw unread;
 
     const info = TYPE_INFO[input.type];
     const id = nextId(input.type, docs, docFileIds(paths));
@@ -123,8 +127,12 @@ function markSuperseded(paths: WikiPaths, oldId: string, newId: string): void {
 }
 
 function findProposal(paths: WikiPaths, id: string) {
-  const doc = loadDocs(paths).docs.find(d => d.id === id);
-  if (!doc) throw new DevWikiError('intent.notFound', { id });
+  const loaded = loadDocs(paths);
+  const doc = loaded.docs.find(d => d.id === id);
+  if (!doc) throw missingDoc(loaded, id);
+  // 대체할 문서의 머리가 깨졌으면 대체 표시를 적을 수 없다. 지나치면 그 파일을 고친 뒤 두 결정이 모두 유효해진다
+  const old = doc.supersedes && !loaded.docs.some(d => d.id === doc.supersedes) ? missingDoc(loaded, doc.supersedes) : undefined;
+  if (old?.key === 'intent.unreadable') throw old;
   if (doc.status !== 'proposed') throw new DevWikiError('intent.notProposed', { id, status: doc.status });
   return doc;
 }

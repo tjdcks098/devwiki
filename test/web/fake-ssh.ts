@@ -1,6 +1,7 @@
 // 시험용 가짜 ssh (DEVWIKI_SSH로 바꿔 끼운다). 받은 인자를 FAKE_SSH_LOG에 한 줄씩 남기고:
 // - `-N -L 127.0.0.1:내포트:127.0.0.1:원격포트`: 그 포트를 잇는 TCP 중계를 연다 (터널)
 // - `bash -lic …`: FAKE_SSH_PROBE의 글을 그대로 찍는다 (원격에서 찾은 결과)
+// - FAKE_SSH_POUR가 있으면 표준오류에 그만큼(글자)을 한 줄로 쏟고 255로 끝난다
 // - 그 밖(원격 serve): 명령을 sh 낱말로 풀고, 이 프로세스 안에서 FAKE_SSH_ROOT의 위키로 GUI 서버를 띄운다.
 //   node 경로가 FAKE_SSH_BAD_NODE와 같으면 sh처럼 "not found"로 127을 내고 끝난다 (옮겨진 node)
 import { appendFileSync } from 'node:fs';
@@ -31,6 +32,11 @@ const command = commandWords.join(' ');
 
 if (process.env['FAKE_SSH_UNREACHABLE']) {
   process.stderr.write('ssh: connect to host example port 22: Connection refused\n');
+  process.exit(255);
+}
+
+if (process.env['FAKE_SSH_POUR']) {
+  await new Promise(done => process.stderr.write('x'.repeat(Number(process.env['FAKE_SSH_POUR'])), done));
   process.exit(255);
 }
 

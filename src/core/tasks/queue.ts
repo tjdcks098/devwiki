@@ -2,8 +2,8 @@
 // 처리하는 쪽은 둘이다: 사용자의 AI 세션(wiki_tasks_next)과, 설명·별칭 작업을 맡는 실행기(devwiki tasks run·GUI 실행 버튼, MS-003).
 // 파일은 .devwiki/tasks.yaml이고 커밋하지 않는다(처리하면 지워지는 일시 상태). DB를 다시 만들어도 남게 파일에 둔다.
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFileAtomic } from '../fsx.ts';
-import { parse, stringify } from 'yaml';
+import { parseYaml, writeFileAtomic } from '../fsx.ts';
+import { stringify } from 'yaml';
 import { DevWikiError } from '../errors.ts';
 
 export const TASK_KINDS = ['explain', 'bootstrap', 'alias'] as const;
@@ -37,13 +37,23 @@ export const TASK_BATCH = 30;
 
 export function loadTasks(file: string): Task[] {
   if (!existsSync(file)) return [];
-  let data: unknown;
-  try {
-    data = parse(readFileSync(file, 'utf8'));
-  } catch (e) {
-    throw new DevWikiError('config.parseError', { file, detail: (e as Error).message });
-  }
+  const data = parseYaml(file, readFileSync(file, 'utf8'));
   return Array.isArray(data) ? data.filter((x): x is Task => !!x && typeof x === 'object' && typeof x.id === 'string' && TASK_KINDS.includes(x.kind)) : [];
+}
+
+/**
+ * 갈래별 작업 수. 세션 시작마다 도는 brief가 쓴다. 파일 1만 개를 적재한 큐(2.4MB)는 파싱에만 1.5초가 들어,
+ * saveTasks가 쓰는 줄 모양이면 갈래 줄만 센다. 사람이 고쳐 모양이 다르면 파싱한다
+ */
+export function countTasks(file: string): Record<TaskKind, number> {
+  const count = (kinds: readonly string[]) => Object.fromEntries(TASK_KINDS.map(k => [k, kinds.filter(x => x === k).length])) as Record<TaskKind, number>;
+  if (!existsSync(file)) return count([]);
+  const lines = readFileSync(file, 'utf8').split(/\r?\n/).filter(l => l && !l.startsWith('#'));
+  const kinds = lines.flatMap(l => /^(?:- | {2})kind: (explain|bootstrap|alias)$/.exec(l)?.[1] ?? []);
+  const ids = lines.filter(l => /^(?:- | {2})id: TASK-\d+$/.test(l)).length;
+  const items = lines.filter(l => l.startsWith('- ')).length;
+  const plain = items === kinds.length && items === ids && lines.every(l => /^(?: |- [a-z_]+: )/.test(l));
+  return count(plain ? kinds : loadTasks(file).map(x => x.kind));
 }
 
 export function saveTasks(file: string, tasks: readonly Task[], header: string): void {

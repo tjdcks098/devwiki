@@ -242,6 +242,8 @@ export interface DocDetail extends DocSummary {
   implementation: string | null;
   bodyHash: string;
   wiki: PageExtras;
+  /** 관계 그래프에 나오는 문서인가 */
+  inGraph: boolean;
   rejection?: { reason: string; at: string | null };
   /** 마일스톤만: 진행 */
   progress?: WorkMilestone['progress'];
@@ -385,7 +387,7 @@ export interface CodeLinkInfo extends DocBrief {
 
 export type CodeView =
   | { kind: 'dir'; path: string; entries: CodeEntry[]; watched?: 'self' | 'ancestor'; docs: CodeLinkInfo[] }
-  | { kind: 'untracked'; path: string; folder: string; entries?: DiskEntry[]; total?: number; docs: CodeLinkInfo[] }
+  | { kind: 'untracked'; path: string; folder: string; entries?: DiskEntry[]; total?: number; docs: CodeLinkInfo[]; described: boolean }
   | {
       kind: 'file';
       path: string;
@@ -393,7 +395,7 @@ export type CodeView =
       parseStatus: string;
       /** 일부만 파싱된 파일에서 파서가 읽지 못한 줄 (앞 몇 개와 전체 수) */
       parseErrors?: { lines: number[]; total: number };
-      /** 기본 지원 언어: 이름·종류만 읽고 공개 여부·문서 주석이 없다 */
+      /** 공개 여부를 모르는 기본 지원 언어: 심볼이 모두 비공개다 */
       basicSupport?: true;
       /** 주요 코드로 골랐는지: self는 스스로, ancestor는 위 디렉터리가 */
       watched?: 'self' | 'ancestor';
@@ -409,6 +411,8 @@ export type CodeView =
         /** 쉬운 말 설명. stale이면 쓴 뒤 코드가 바뀜, unreviewed면 실행기가 써서 사람이 아직 안 봄 */
         explanation?: { text: string; stale: boolean; unreviewed: boolean };
       }[];
+      /** JSON 파일의 최상위 키. 연결한 자리를 짚는 데만 쓴다 */
+      keys?: { qualifiedName: string; startLine: number; endLine: number }[];
       docs: CodeLinkInfo[];
       crowded: { name: string; docs: number }[];
     };
@@ -476,6 +480,7 @@ export interface Overview {
     links: { ok: number; stale: number; broken: number };
     decisions: { total: number; linked: number };
     lastScan: string | null;
+    ownIndex: string | null;
   };
   activity: TimelineEvent[];
   reports: ReportSummary[];
@@ -499,6 +504,8 @@ export interface Todo {
   /** 주요 코드 밖이라 확인을 기다리지 않는 AI 해소 수 */
   aiOutside: number;
   stale: LinkIssue[];
+  /** 본문에 숫자까지 적은 상수의 값이 바뀐 것 */
+  drift: LinkIssue[];
   /** candidates: 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (covers 표기) */
   broken: (LinkIssue & { reason: string; lang: string | null; candidates: string[] })[];
   open: DocSummary[];
@@ -518,6 +525,7 @@ export interface Todo {
     approvedAt: string;
     before: ApprovedContent | null;
     after: ApprovedContent;
+    revision: string;
   }[];
   /** 사람의 승인을 기다리는 연결 제안 (DEC-102) */
   links: LinkProposalView[];
@@ -562,7 +570,7 @@ export interface LlmSettings {
   configuredModel: string;
   defaultModel: string;
   effort: string;
-  key: { stored: boolean; last4?: string; backend?: string; secureAvailable: boolean; secureProblem?: string; env: string | null };
+  key: { stored: boolean; last4?: string; backend?: string; secureAvailable: boolean; secureProblem?: string; env: string | null; endpoint: string | null };
 }
 
 /** 고를 수 있는 모델 (서버 LlmModels) */
@@ -675,6 +683,8 @@ export interface DocHit {
   via?: string[];
   /** 검색 별칭으로만 맞은 경우 그 별칭 */
   alias?: string[];
+  /** 연결(covers)한 코드 이름으로만 맞은 경우 그 연결 대상 */
+  covers?: string[];
 }
 
 /** 검색창의 용어 결과 (core/search.ts) */
@@ -710,6 +720,8 @@ export interface UsageResult {
   usages: { path: string; line: number; text: string; inside: string | null; confirmed: boolean }[];
   total: number;
   confirmed: number;
+  /** 심볼을 읽지 못하는 파일(.vue 등) 가운데 이 이름이 적힌 것 */
+  unread: string[];
 }
 
 /** AI 작업 큐의 작업 하나 (서버 TaskView) */
@@ -794,6 +806,7 @@ export interface DirDeps {
 export interface ReviewDiff {
   base: 'snapshot' | 'git' | null;
   reopened?: boolean;
+  partial?: boolean;
   reviewedAt: string | null;
   reviewedBy: string | null;
   note: string | null;

@@ -1,3 +1,5 @@
+import { isHeavyGlob } from '../code/glob.ts';
+
 export const DOC_TYPES = ['vision', 'goal', 'non-goal', 'decision', 'spec', 'glossary', 'note', 'topic', 'reference', 'milestone'] as const;
 export type DocType = (typeof DOC_TYPES)[number];
 
@@ -160,6 +162,7 @@ export function coverScope(kind: string, key: string): { path: string; isGlob: b
 /**
  * covers 항목 하나를 해석한다. 문자열이면 경로나 glob, '#'가 있으면 심볼, 'structure:'로 시작하면 구조 연결이다.
  * { symbol: 'path#Name' }, { structure: 'src/web/**' } 형태도 받는다 (PLAN.md §4.1 예시 형식).
+ * 대조가 끝나지 않을 수 있는 glob은 읽지 못한 항목으로 본다 (isHeavyGlob).
  */
 export function parseCover(raw: unknown): CoverTarget | undefined {
   let text: string | undefined;
@@ -180,12 +183,13 @@ export function parseCover(raw: unknown): CoverTarget | undefined {
   }
   const key = text.trim().replaceAll('\\', '/').replace(/^\.\//, '');
   if (!key) return undefined;
-  if (structure) return key.includes('#') ? undefined : { kind: 'structure', key: STRUCTURE_PREFIX + key };
+  if (structure) return key.includes('#') || isHeavyGlob(key) ? undefined : { kind: 'structure', key: STRUCTURE_PREFIX + key };
   if (forceSymbol || key.includes('#')) {
     const [file, name] = key.split('#');
     return file && name ? { kind: 'symbol', key } : undefined;
   }
-  return { kind: GLOB_CHARS.test(key) ? 'glob' : 'file', key };
+  if (!GLOB_CHARS.test(key)) return { kind: 'file', key };
+  return isHeavyGlob(key) ? undefined : { kind: 'glob', key };
 }
 
 /** 파일에 쓸 때의 covers 항목 형태. 심볼은 객체로 써서 사람이 읽을 때 구분되게 한다. */

@@ -66,7 +66,7 @@ export interface ModeStats {
   linkedEdits: number;
   /** 셸 명령이 바꾼 파일 수 (사후 감지) */
   shellChanges: number;
-  /** 그중 결정이 걸린 파일: 편집 전에 결정을 보여줄 기회가 없었던 편집 (사각지대) */
+  /** 그중 고치기 전에 보여 주지 못한 결정이 걸린 파일 (사각지대) */
   blindEdits: number;
   /** 편집 전에 결정이 노출된 편집 (inject: 차단으로 지금 보여줌 + 이미 보여줌) */
   exposed: number;
@@ -174,15 +174,21 @@ export function computeReport(all: readonly UsageRecord[], current: CurrentState
         if (e['event'] === 'after_edit' && e['via'] === 'shell') {
           s.shellChanges += Array.isArray(e['files']) ? e['files'].length : 0;
           const blind = Array.isArray(e['blind']) ? e['blind'].length : 0;
-          // 도달률 분모에 넣는다. 셸 편집은 노출되지 않았고, AI가 스스로 조회했는지는 알 수 없어 세지 않는다.
-          s.blindEdits += blind;
-          s.linkedEdits += blind;
+          const seen = Array.isArray(e['seen']) ? e['seen'].length : 0;
+          // 도달률 분모에 넣는다. AI가 스스로 조회했는지는 알 수 없어 세지 않는다.
+          // 옛 기록에는 seen이 없고, 이미 본 결정이 걸린 파일도 blind에 들어 있다
+          // observe 모드는 보여 준 것이 없으므로 모두 못 보고 고친 것이다
+          s.blindEdits += e['mode'] === 'inject' ? blind : blind + seen;
+          s.linkedEdits += blind + seen;
+          if (e['mode'] === 'inject') s.exposed += seen;
         }
+        // 셸 명령은 실행 뒤의 blind·seen으로 이미 세므로 막은 횟수만 더한다
+        if (e['event'] === 'before_shell' && action === 'deny') s.denies++;
         if (e['event'] === 'before_edit' && e['linked'] === true) {
           s.linkedEdits++;
           if (action === 'deny') s.denies++;
-          // observe 모드는 아무것도 보여주지 않으므로 노출로 세지 않는다.
-          if (e['mode'] === 'inject') s.exposed++;
+          // observe 모드는 아무것도 보여주지 않으므로 노출로 세지 않는다. 막지 못하고 붙이기만 한 것은 고친 뒤에 보여(after) 세지 않는다.
+          if (e['mode'] === 'inject' && e['exposed'] !== 'after') s.exposed++;
           const file = e['file'];
           if (typeof file === 'string' && (lookups.get(file) ?? []).some(t => t <= Date.parse(e.ts))) s.selfLookups++;
         }

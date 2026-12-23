@@ -62,7 +62,7 @@ function targetLine(db: Db, glossary: Glossary, t: Translate, key: string): stri
   const id = key.slice(DOC_KEY.length);
   const d = aliasDocs(db).find(x => x.id === id);
   if (!d) return null;
-  const body = flat(d.body.replace(/^#\s+.*(\r?\n)+/, ''));
+  const body = flat(d.body.replace(/^#\s+(?:\S.*)?(\r?\n)+/, ''));
   return t('tasks.alias.doc', { key, title: d.title, aliases: docAliases(d).join(', ') || '-', excerpt: body.slice(0, ALIAS_EXCERPT) + (body.length > ALIAS_EXCERPT ? '…' : '') });
 }
 

@@ -1,6 +1,7 @@
 // 지원 언어 목록. 언어별 처리는 각 모듈에 있고, 나머지 코드는 이 목록으로만 언어를 안다.
 import type { Node } from 'web-tree-sitter';
 import type { ExtractedSymbol } from '../extract.ts';
+import { gaveUpOn } from '../treesitter.ts';
 import { c, cpp } from './cfamily.ts';
 import { csharp } from './csharp.ts';
 import { go } from './go.ts';
@@ -21,8 +22,8 @@ export const LANGUAGES: readonly LanguageModule[] = [
   python,
   go,
   kotlin,
-  // 기본 지원 (문법 패키지의 tags.scm): 이름과 종류만, 공개 여부·문서 주석 없음. 의존 관계는 보충 쿼리로 더한다
   java,
+  // 기본 지원 (문법 패키지의 tags.scm): 이름과 종류, 문서 주석. 공개 여부는 C#만. 빠진 선언과 의존 관계는 보충 쿼리로 더한다
   csharp,
   cpp,
   c,
@@ -62,9 +63,10 @@ export function languageById(id: string): LanguageModule | undefined {
   return BY_ID.get(id);
 }
 
-/** 파싱한 파일의 심볼. 언어 모듈의 추출기로 넘긴다 */
+/** 파싱한 파일의 심볼. 언어 모듈의 추출기로 넘긴다. 시간 한도를 넘긴 파일은 없다 */
 export function extractSymbols(root: Node, lang: string): ExtractedSymbol[] {
   const parse = BY_ID.get(lang)?.parse;
   if (!parse) throw new Error(`no symbol extractor for ${lang}`);
-  return parse.extract(root);
+  const symbols = parse.extract(root);
+  return gaveUpOn(root.tree) ? [] : symbols;
 }

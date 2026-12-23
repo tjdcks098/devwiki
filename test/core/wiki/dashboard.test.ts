@@ -428,3 +428,15 @@ test('제안할 때 지금 없는 연결 대상을 이유와 후보로 알리고
   assert.equal(reasons.get('src/tool.css#run'), 'unsupported', '할 일 탭의 끊긴 연결도 같은 이유를 준다');
   assert.equal(reasons.get('src/gone.ts'), 'noFile');
 });
+
+test('일부만 읽은 파일의 없는 심볼은, 그 이름이 파일에 적혀 있을 때만 파서가 못 읽은 것일 수 있다고 알린다', async () => {
+  const { root, wiki } = setupFixtureWiki();
+  // 닫지 않은 when이 뒤 선언까지 삼킨다
+  writeFileSync(join(root, 'src/K.kt'), 'package m\n\nfun a(x: Any) = when (x) {\n    is A\n\nclass Pay {\n    fun pay() = 1\n}\n');
+  await refreshWiki(wiki);
+  const w = writeIntentDoc(wiki, { type: 'decision', title: 'Pay', body: '## Decision\n\nP.', covers: ['src/K.kt#Pay.pay', 'src/K.kt#Pay.refund'] });
+  assert.deepEqual(w.coverIssues.map(i => [i.target, i.reason, i.lang]), [
+    ['src/K.kt#Pay.pay', 'unread', 'kotlin'],
+    ['src/K.kt#Pay.refund', 'noSymbol', null],
+  ]);
+});

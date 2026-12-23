@@ -3,6 +3,8 @@ import { lstat, lstatSync, readdirSync, readFileSync, realpathSync, statSync, ty
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
+import { realpathLocal } from '../fsx.ts';
+import { isGitDirName } from '../paths.ts';
 import { langOf } from './lang.ts';
 
 /** 브라우저가 한 번에 그리고 강조할 수 있는 크기. 넘으면 보여주지 않는다 */
@@ -17,7 +19,7 @@ export interface SourceFile {
 const realRoots = new Map<string, string>();
 
 /**
- * 저장소 안의 실제 경로. 링크를 따라 저장소 밖으로 나가거나 없는 파일이면 null이다.
+ * 저장소 안의 실제 경로. 링크를 따라 저장소 밖이나 .git 안(config에 토큰이 든 원격 주소가 있을 수 있다)으로 가거나 없는 파일이면 null이다.
  * 색인·소스 보기·검색·diff가 링크를 통해 밖 파일(비밀 등)을 읽지 않게 하는 공통 관문이다.
  *
  * dirs는 파일을 많이 훑는 한 번의 작업(색인 갱신) 동안 폴더의 실제 경로를 기억하는 곳이다. 주면 파일 자체가 링크가 아닐 때
@@ -107,7 +109,7 @@ function realDirOf(dir: string, prefix: string, dirs: Map<string, string>): stri
   if (real !== undefined) return real;
   const parent = dirname(dir);
   if (dir.length < prefix.length || parent === dir) real = realpathSync(dir);
-  else real = lstatSync(dir).isSymbolicLink() ? realpathSync(dir) : join(realDirOf(parent, prefix, dirs), basename(dir));
+  else real = lstatSync(dir).isSymbolicLink() ? realpathLocal(dir) : join(realDirOf(parent, prefix, dirs), basename(dir));
   dirs.set(dir, real);
   return real;
 }
@@ -117,13 +119,17 @@ function resolveInside(root: string, path: string, dirs?: Map<string, string>, l
     const inside = insideAbs(root, path);
     if (!inside) return null;
     const { abs, prefix } = inside;
-    const lstat = dirs ? (lstatted ?? lstatSync(abs)) : undefined;
-    if (lstat && !lstat.isSymbolicLink()) {
-      const real = join(realDirOf(dirname(abs), prefix, dirs!), basename(abs));
-      return real.startsWith(prefix) ? { real, lstat } : null;
+    if (dirs) {
+      // 폴더부터 본다: 폴더가 네트워크로 가는 링크면 그 안의 파일을 lstat만 해도 접속한다
+      const dir = realDirOf(dirname(abs), prefix, dirs);
+      const lstat = lstatted ?? lstatSync(abs);
+      if (!lstat.isSymbolicLink()) {
+        const real = join(dir, basename(abs));
+        return real.startsWith(prefix) ? { real, lstat } : null;
+      }
     }
-    const real = realpathSync(abs);
-    return real.startsWith(prefix) ? { real } : null;
+    const real = realpathLocal(abs);
+    return real.startsWith(prefix) && !real.slice(prefix.length).split(sep).some(isGitDirName) ? { real } : null;
   } catch {
     return null;
   }
@@ -200,7 +206,7 @@ export function readDiskPath(root: string, path: string): { kind: 'file' } | { k
     if (st.isFile()) return { kind: 'file' };
     if (!st.isDirectory()) return null;
     const items = readdirSync(real, { withFileTypes: true })
-      .filter(d => d.name !== '.git' && !d.isSymbolicLink() && (d.isDirectory() || d.isFile()))
+      .filter(d => !isGitDirName(d.name) && !d.isSymbolicLink() && (d.isDirectory() || d.isFile()))
       .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
     const entries: DiskEntry[] = [];
     for (const d of items.slice(0, DISK_ENTRIES_MAX)) {

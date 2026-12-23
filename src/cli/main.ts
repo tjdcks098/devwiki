@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import '../core/exe-path.ts';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
@@ -92,10 +93,6 @@ export async function main(argv: string[]): Promise<number> {
   }
   if (!command) {
     err(t('cli.unknownCommand', { name: commandName }));
-    return EXIT.usage;
-  }
-  if (!command.run) {
-    err(t('cli.notImplemented', { name: command.name, phase: command.plannedFor ?? '?' }));
     return EXIT.usage;
   }
 

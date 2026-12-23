@@ -207,9 +207,15 @@ export interface DocEdits {
  */
 export const lit = (path: string): string => `:(literal)${path}`;
 
+/**
+ * git을 부를 때 맨 앞에 두는 인자. git은 폴더가 맨 저장소(bare) 모양이면 그 안의 config를 읽고, 거기 적힌 명령(core.fsmonitor 등)을 실행한다.
+ * 받은 저장소는 그런 폴더를 커밋해 둘 수 있으므로, .git으로 찾은 저장소만 쓴다
+ */
+export const gitAt = (root: string): string[] => ['-c', 'safe.bareRepository=explicit', '-C', root];
+
 export function git(root: string, args: string[]): string | undefined {
   // quotePath를 끄지 않으면 한글 등 비 ASCII 경로가 "\355..." 꼴로 나와 경로 비교가 모두 어긋난다
-  const r = spawnSync('git', ['-c', 'core.quotePath=false', '-C', root, ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  const r = spawnSync('git', ['-c', 'core.quotePath=false', ...gitAt(root), ...args], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return r.status === 0 ? r.stdout : undefined;
 }
 
@@ -219,7 +225,7 @@ export function git(root: string, args: string[]): string | undefined {
  */
 export function gitAsync(root: string, args: string[]): Promise<string | undefined> {
   return new Promise(done =>
-    execFile('git', ['-c', 'core.quotePath=false', '-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) =>
+    execFile('git', ['-c', 'core.quotePath=false', ...gitAt(root), ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout) =>
       done(err ? undefined : stdout),
     ),
   );
@@ -393,8 +399,8 @@ function headingLines(root: string, path: string): { lines: string[]; headings: 
   const lines = stripFences(text).split('\n');
   const head = lines[0]?.trim() === '---' ? lines.findIndex((l, i) => i > 0 && l.trim() === '---') : -1;
   const headings = lines.flatMap((l, i) => {
-    const m = i > head ? /^(#{1,4})\s+(.+?)\s*$/.exec(l) : null;
-    return m ? [{ line: i + 1, text: m[2]!.replace(/[`*]/g, ''), top: m[1] === '#' }] : [];
+    const m = i > head ? /^(#{1,4})\s+(\S[^]*)$/.exec(l) : null;
+    return m ? [{ line: i + 1, text: m[2]!.trimEnd().replace(/[`*]/g, ''), top: m[1] === '#' }] : [];
   });
   return { lines, headings };
 }
@@ -529,7 +535,7 @@ export interface CodeFileView {
   parseStatus: string;
   /** 일부만 파싱된 파일에서 파서가 읽지 못한 줄 (앞 PARSE_ERROR_LINES개와 전체 수) */
   parseErrors?: { lines: number[]; total: number };
-  /** 기본 지원 언어(문법 패키지의 tags로 이름·종류만 읽음): 공개 여부와 문서 주석이 없다 (DEC-089) */
+  /** 공개 여부를 모르는 기본 지원 언어(문법 패키지의 tags로 읽음). 심볼이 모두 비공개다 (DEC-089) */
   basicSupport?: true;
   /** 주요 코드(review.watch)로 골랐는지: self는 스스로, ancestor는 위 디렉터리가 (DEC-091) */
   watched?: 'self' | 'ancestor';
@@ -546,6 +552,8 @@ export interface CodeFileView {
     /** 쉬운 말 설명 (tasks/explain.ts). stale은 쓴 뒤 코드가 바뀜 */
     explanation?: { text: string; stale: boolean; unreviewed: boolean };
   }[];
+  /** JSON 파일의 최상위 키. 연결한 자리를 짚는 데만 쓴다 (심볼 목록의 쓰인 곳·설명 단추가 키에는 맞지 않는다) */
+  keys?: { qualifiedName: string; startLine: number; endLine: number }[];
   docs: CodeLinkInfo[];
   /** 기능이 몰린 심볼(qualifiedName)과 직접 건 문서 수 (crowdedSymbols) */
   crowded: { name: string; docs: number }[];
@@ -574,6 +582,8 @@ export interface CodeUntrackedView {
   total?: number;
   /** 그 폴더를 통째로 가리키는 문서 연결 */
   docs: CodeLinkInfo[];
+  /** 그 폴더를 설명하는 주제·자료가 있나 (설명 비율과 같은 기준). 안쪽 파일에만 건 주제는 아니다 */
+  described: boolean;
 }
 
 export interface CodeGapsView {
@@ -584,7 +594,7 @@ export interface CodeGapsView {
 }
 
 /** 사람이 읽을 설명(주제·자료 페이지)이 있는 문서인가. 코드 탭 막대와 "설명 없는 파일"이 같은 기준을 쓴다 */
-const describes = (l: { type: string }) => l.type === 'topic' || l.type === 'reference';
+export const describes = (l: { type: string }) => l.type === 'topic' || l.type === 'reference';
 
 /**
  * 주제 설명 비율의 분모에 드는 파일인가: 이진 파일(그림 등)과 describe.exclude(lock 같은 생성물)만 뺀다.
@@ -753,7 +763,8 @@ export function codeView(
         clean,
       )
       .map(s => ({ name: s.name, qualifiedName: s.qualified_name, kind: s.kind, signature: s.signature, doc: s.doc, exported: s.exported === 1, startLine: s.start_line, endLine: s.end_line }));
-    return { kind: 'file', path: clean, lang: file.lang, parseStatus: file.parse_status, symbols, docs: linksByFile(db, [clean]).get(clean) ?? [], crowded: crowdedSymbols(db, clean).map(c => ({ name: c.target.slice(clean.length + 1), docs: c.docs.length })) };
+    const keys = db.all<{ qualifiedName: string; startLine: number; endLine: number }>('SELECT name AS qualifiedName, start_line AS startLine, end_line AS endLine FROM json_keys WHERE file = ? ORDER BY start_line', clean);
+    return { kind: 'file', path: clean, lang: file.lang, parseStatus: file.parse_status, symbols, ...(keys.length && { keys }), docs: linksByFile(db, [clean]).get(clean) ?? [], crowded: crowdedSymbols(db, clean).map(c => ({ name: c.target.slice(clean.length + 1), docs: c.docs.length })) };
   }
   const prefix = clean ? `${clean}/` : '';
   const rows = filesUnder(db, prefix);

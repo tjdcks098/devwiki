@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { addUserRequest, closeUserRequest, listRequests, pushAfterEdit, pushSessionStart, reopenUserRequest } from '../../../src/core/api.ts';
+import { addUserRequest, closeUserRequest, getBrief, getIntentStatus, listRequests, pushAfterEdit, pushSessionStart, reopenUserRequest } from '../../../src/core/api.ts';
 import { DevWikiError } from '../../../src/core/errors.ts';
 import { createTranslator } from '../../../src/core/i18n/index.ts';
 import { parseRequests, requestsFile, saveRequests } from '../../../src/core/requests/requests.ts';
@@ -100,4 +100,51 @@ test('닫힌 지 7일 지난 요청은 보관 파일로 옮긴다', () => {
   assert.ok(existsSync(archive));
   assert.match(readFileSync(archive, 'utf8'), /REQ-001 오래된 요청/);
   assert.equal(addUserRequest(wiki, '그다음 요청', new Date('2026-01-21T00:00:00Z')).id, 'REQ-003', '보관된 번호도 다시 쓰지 않는다');
+});
+
+test('요청 파일에 병합 충돌 표시가 있으면 읽지도 쓰지도 않고 그 파일을 알리며, brief와 상태 조회는 계속된다', async () => {
+  const { wiki } = setupFixtureWiki();
+  const done = addUserRequest(wiki, '닫은 요청');
+  closeUserRequest(wiki, done.id, { status: 'done', note: '끝', by: 'human' });
+  addUserRequest(wiki, '우리 요청');
+  const file = requestsFile(wiki.paths);
+  const lines = readFileSync(file, 'utf8').split('\n');
+  const at = lines.findIndex(l => l.includes('REQ-002'));
+  lines.splice(at, 1, '<<<<<<< HEAD', lines[at]!, '=======', '- [ ] REQ-001 닫은 요청', '- [ ] REQ-002 저쪽 요청', '>>>>>>> bob');
+  const conflicted = lines.join('\n');
+  writeFileSync(file, conflicted);
+
+  assert.equal(errorKey(() => addUserRequest(wiki, '새 요청')), 'wiki.conflicted');
+  assert.equal(errorKey(() => closeUserRequest(wiki, 'REQ-002', { status: 'done', note: '끝', by: 'ai' })), 'wiki.conflicted');
+  assert.equal(errorKey(() => reopenUserRequest(wiki, 'REQ-001')), 'wiki.conflicted');
+  assert.equal(readFileSync(file, 'utf8'), conflicted, '표시만 지운 채 양쪽 줄을 남기지 않는다');
+
+  assert.doesNotMatch((await getBrief(wiki, { source: 'mcp' })).text, /REQ-00/);
+  assert.deepEqual(getIntentStatus(wiki).warnings.map(w => [w.path, w.key]), [['.devwiki/requests.md', 'wiki.broken.warning']]);
+});
+
+test('병합으로 번호가 겹친 요청은 짐작해 닫지 않고 멈추며, 번호를 지우면 새 번호를 받아 닫을 수 있다 (DEC-224)', () => {
+  const { wiki } = setupFixtureWiki();
+  const file = requestsFile(wiki.paths);
+  // 충돌 표시만 지워 두 사람의 줄을 모두 남긴 목록
+  const mine = '- [ ] REQ-002 카드 단말기 붙이기 <!-- devwiki {"at":"2026-12-22T01:00:00.000Z"} -->';
+  const theirs = '- [ ] REQ-002 취소 화면 만들기 <!-- devwiki {"at":"2026-12-22T00:00:00.000Z"} -->';
+  writeFileSync(file, `# Requests\n\n${mine}\n${theirs}\n`);
+  const close = (id: string) => closeUserRequest(wiki, id, { status: 'done', note: '취소 화면을 만들었다', by: 'ai' });
+  assert.equal(errorKey(() => close('REQ-002')), 'requests.duplicateId');
+  assert.equal(readFileSync(file, 'utf8'), `# Requests\n\n${mine}\n${theirs}\n`, '아무것도 바꾸지 않는다');
+  assert.equal(errorKey(() => reopenUserRequest(wiki, 'REQ-009')), 'requests.notFound');
+
+  // 안내대로 한 줄의 번호를 지우면 다음 저장 때 새 번호를 받는다
+  writeFileSync(file, `# Requests\n\n${mine.replace('REQ-002 ', '')}\n${theirs}\n`);
+  assert.equal(close('REQ-002').text, '취소 화면 만들기');
+  assert.deepEqual(listRequests(wiki).map(r => [r.id, r.status, r.text]), [['REQ-003', 'open', '카드 단말기 붙이기'], ['REQ-002', 'done', '취소 화면 만들기']]);
+});
+
+test('같은 번호 가운데 열린 것이 하나면 그것을 닫고, 닫힌 것이 하나면 그것을 다시 연다', () => {
+  const { wiki } = setupFixtureWiki();
+  writeFileSync(requestsFile(wiki.paths), '# Requests\n\n- [x] REQ-001 끝난 일 <!-- devwiki {"at":"2026-12-22T00:00:00.000Z","closedAt":"2026-12-22T01:00:00.000Z"} -->\n- [ ] REQ-001 남은 일 <!-- devwiki {"at":"2026-12-22T00:00:00.000Z"} -->\n');
+  const now = new Date('2026-12-22T02:00:00.000Z');
+  assert.equal(reopenUserRequest(wiki, 'REQ-001', now).text, '끝난 일');
+  assert.equal(errorKey(() => closeUserRequest(wiki, 'REQ-001', { status: 'done', by: 'human' }, now)), 'requests.duplicateId');
 });

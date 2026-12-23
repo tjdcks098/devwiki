@@ -3,10 +3,12 @@ import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import type { Db } from '../db/adapter.ts';
 import { BROAD_COVER_SYMBOLS, coversPath } from '../link/links.ts';
-import { ACTIVE_STATUSES, ENDED_STATUSES, type CoverTarget, type IntentDoc } from '../intent/model.ts';
+import { ACTIVE_STATUSES, ENDED_STATUSES, NARRATIVE_TYPES_SQL, type CoverTarget, type IntentDoc } from '../intent/model.ts';
 import type { DocWarning } from '../intent/parse.ts';
 import { dirOf, stemOf } from '../code/languages/paths.ts';
 import { isIndexExcluded } from '../code/indexer.ts';
+import { enclosingSymbol, lastSegment } from '../code/usages.ts';
+import { isCodeName } from '../glossary/glossary.ts';
 
 /** 펜스 코드 블록을 빈 줄로 바꾼 본문. 예시 코드 안의 [[..]]나 경로는 링크가 아니다. */
 export function stripFences(body: string): string {
@@ -30,8 +32,11 @@ export function stripFences(body: string): string {
 const INLINE_CODE = /`([^`\n]+)`/g;
 /** [[대상]], [[대상|보이는 글자]], [[대상#절]] */
 const WIKI_LINK = /\[\[([^[\]\n|]+)(?:\|[^[\]\n]*)?\]\]/g;
-/** 앞의 '!'까지 잡아 이미지(![..](..))를 가려낸다 */
-const MD_LINK = /(!?)\[[^\]\n]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+/**
+ * 앞의 '!'까지 잡아 이미지(![..](..))를 가려낸다. 글자 칸의 '['와 주소 길이를 막지 않으면 여는 괄호마다 뒤를 끝까지 훑어,
+ * '['만 늘어놓은 300KB 문서 하나에 동기화가 끝나지 않는다
+ */
+const MD_LINK = /(!?)\[[^[\]\n]*\]\(([^)\s]{1,2000})(?:\s+"[^"]*")?\)/g;
 const PATH_LIKE = /^[\p{L}\p{N}_.\-/]+(?:#[^\s#]+)?$/u;
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
@@ -141,7 +146,7 @@ export function bodyCovers(db: Db, doc: IntentDoc, known: ReadonlySet<string> = 
     const symbolExists =
       fileExists &&
       m.fragment !== null &&
-      db.get<{ x: number }>('SELECT 1 AS x FROM symbols WHERE file = ? AND qualified_name = ? LIMIT 1', m.path, m.fragment) !== undefined;
+      db.get<{ x: number }>('SELECT 1 AS x FROM link_names WHERE file = ? AND name = ? LIMIT 1', m.path, m.fragment) !== undefined;
     // 색인에서 뺀 파일은 지워진 것이 아니다. 예전 연결 기록이 있어도 끊김으로 드러내지 않고 연결에서 뺀다
     if (!fileExists && isIndexExcluded(db, m.path)) continue;
     if (symbolKey && (symbolExists || known.has(symbolKey))) add({ kind: 'symbol', key: symbolKey });
@@ -151,25 +156,101 @@ export function bodyCovers(db: Db, doc: IntentDoc, known: ReadonlySet<string> = 
 }
 
 /**
- * 본문이 값을 인용한 상수 이름: `CAMP_RANGE`, `life::CAMP_RANGE`, `Camp::CAMP_RANGE`.
+ * 본문이 값을 인용한 상수 이름: `CAMP_RANGE`, `life::CAMP_RANGE`, `Camp::CAMP_RANGE`, `Camp.CAMP_RANGE`.
  * 밑줄이 하나 이상 있는 대문자 이름만 본다. API·GUI 같은 약어를 상수로 읽지 않기 위해서다.
  * 색인의 대문자 상수꼴(typescript.ts의 CONST_NAME)보다 좁다.
  */
-const CONST_REF = /^(?:([A-Za-z_][A-Za-z0-9_]*)::)*([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)$/;
+const CONST_REF = /^(?:([A-Za-z_][A-Za-z0-9_]*)(::|\.))*([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)$/;
+
+/**
+ * 대문자 이름이 아닌 상수: C++의 `kMaxFires`, C#·Go의 `MaxLines`·`Order.MaxLines`. 타입·함수·컴포넌트 이름과 꼴이 같으므로
+ * 숫자로 정한 상수 하나와만 맞을 때 잇고, 못 이어도 경고하지 않는다 (없는 이름은 codeNames.ts가 알린다)
+ */
+const PLAIN_CONST_REF = /^(?:([A-Za-z_][A-Za-z0-9_]*)(::|\.))*((?:k[A-Z]|[A-Z][a-z0-9])[A-Za-z0-9_]*)$/;
+
+/** 시그니처가 이 이름의 값을 숫자로 적었는가: 'const int MaxLines = 100, …', 'kArr[2] = {1, 2}', '#define kCap 256' */
+const declaresNumber = (signature: string | null, name: string) => new RegExp(`\\b${name}\\b(?:[^=({,;]*=\\s*|\\s*[({]|\\s+)[({\\s]*[-+]?\\.?\\d`).test(signature ?? '');
 
 export interface ConstMention {
   name: string;
-  /** `mod::NAME`의 바로 앞 조각. 같은 이름이 여럿일 때 고르는 단서다 */
+  /** `mod::NAME`·`Type.NAME`의 바로 앞 조각. 같은 이름이 여럿일 때 고르는 단서다 */
   scope: string | null;
+  /** 점으로 적었다. enum 값(OrderStatus.NOT_FOUND)도 이렇게 적으므로, 앞 조각에 맞는 상수가 없으면 이름만 같은 것으로 잇지 않는다 */
+  dotted?: true;
 }
 
-export function extractConstMentions(body: string): ConstMention[] {
+function constMentions(body: string, shape: RegExp): ConstMention[] {
   const out = new Map<string, ConstMention>();
   for (const m of stripFences(body).matchAll(INLINE_CODE)) {
-    const c = CONST_REF.exec(m[1]!.trim());
-    if (c) out.set(`${c[1] ?? ''}::${c[2]}`, { name: c[2]!, scope: c[1] ?? null });
+    const raw = m[1]!.trim();
+    const c = isCodeName(raw) ? shape.exec(raw) : null;
+    if (c) out.set(`${c[1] ?? ''}${c[2] ?? ''}${c[3]}`, { name: c[3]!, scope: c[1] ?? null, ...(c[2] === '.' && { dotted: true as const }) });
   }
   return [...out.values()];
+}
+
+export const extractConstMentions = (body: string): ConstMention[] => constMentions(body, CONST_REF);
+
+/**
+ * 이름이 같은 심볼('파일#이름') 가운데 적힌 앞 조각이 그 타입이나 모듈·폴더인 것. 하나도 없으면 '::'는 색인에 없는 이름 공간일 수 있어 모두 두고,
+ * 점으로 적은 것은 비운다: enum 값이나 남의 타입('int.MaxValue')이 이름만 같은 상수로 이어지지 않게
+ */
+function inScope(keys: readonly string[], { scope, dotted }: ConstMention): string[] {
+  const scoped = keys.filter(key => {
+    const [file, qn] = key.split('#') as [string, string];
+    return scope !== null && (qn.startsWith(`${scope}::`) || qn.split(/::|\./).at(-2) === scope || stemOf(file) === scope || dirOf(file).split('/').includes(scope));
+  });
+  return scoped.length || dotted ? scoped : [...keys];
+}
+
+/** 본문의 대문자 아닌 상수 이름(PLAIN_CONST_REF)이 가리키는 심볼 */
+function plainConstCovers(db: Db, doc: IntentDoc, known: ReadonlySet<string>): CoverTarget[] {
+  const mentions = constMentions(doc.body, PLAIN_CONST_REF);
+  if (!mentions.length) return [];
+  const rows = db.all<{ file: string; name: string; qualified_name: string; kind: string; signature: string | null }>(
+    'SELECT DISTINCT file, name, qualified_name, kind, signature FROM symbols WHERE name IN (SELECT value FROM json_each(?))',
+    JSON.stringify([...new Set(mentions.map(m => m.name))]),
+  );
+  const keyOf = (r: (typeof rows)[number]) => `${r.file}#${r.qualified_name}`;
+  // known에는 covers·본문 링크로 걸던 것도 있다. 사람이 뺀 연결이 값 인용으로 되살아나지 않게 가린다
+  const written = new Set(db.all<{ target: string }>("SELECT target FROM links WHERE doc_id = ? AND source <> 'value'", doc.id).map(l => l.target));
+  return mentions.flatMap(mention => {
+    const keys = new Set(inScope(rows.filter(r => r.name === mention.name).map(keyOf), mention));
+    let picked = rows.filter(r => r.name === mention.name && keys.has(keyOf(r)));
+    // 같은 이름이 나중에 더 생겨도 전에 이은 연결은 지킨다
+    if (picked.length > 1) picked = picked.filter(r => known.has(keyOf(r)));
+    const one = picked.length === 1 ? picked[0]! : undefined;
+    // 이은 뒤 숫자가 식('kBase * 2')으로 바뀐 것도 값이 바뀐 것이다. 여기서 연결을 놓으면 아무 알림 없이 사라진다
+    const kept = one !== undefined && known.has(keyOf(one)) && !written.has(keyOf(one));
+    return one?.kind === 'variable' && (kept || declaresNumber(one.signature, mention.name)) ? [{ kind: 'symbol' as const, key: keyOf(one) }] : [];
+  });
+}
+
+/** 이름 바로 앞의 숫자: '40칸(', '3초 ', '30 몸 해('. 문서 번호(DEC-081)·날짜의 숫자는 아니다 */
+const NUMBER_BEFORE = /(?<![\w-])\d[\d.,]*(?:(?:\s?[^\s\d`()|]{1,8})?\s*|(?:\s?[^\s\d`()|]{1,8}){0,2}\s*\()$/u;
+/** 이름 바로 뒤의 숫자: '(40 m)', ' = 20', '은 5' */
+const NUMBER_AFTER = /^\s*(?:(?:[(=:]|은|는|이|가)\s*)?\d/u;
+
+/**
+ * 본문이 상수 이름 바로 옆에 숫자를 적었는가. 그 상수가 바뀌면 본문의 숫자가 틀렸을 수 있다.
+ * 이름만 말한 문장("`INTENT_RULES_VERSION`을 올렸다")은 값이 바뀌어도 틀리지 않으므로 여기 들지 않는다
+ */
+export function quotesNumber(body: string, name: string): boolean {
+  return stripFences(body).split('\n').some(line =>
+    [...line.matchAll(INLINE_CODE)].some(m => (CONST_REF.exec(m[1]!.trim()) ?? PLAIN_CONST_REF.exec(m[1]!.trim()))?.at(-1) === name && (NUMBER_BEFORE.test(line.slice(0, m.index)) || NUMBER_AFTER.test(line.slice(m.index + m[0].length)))),
+  );
+}
+
+/**
+ * 값 바뀜 가운데 본문에 숫자까지 적은 것. 값이 틀렸을 수 있는 것만 현황·검토 탭·세션 시작 요약에 모아 보인다.
+ * rulesOnly: 주제·자료를 뺀다. 세션 시작 요약에는 주제의 목차만 싣는다 (DEC-041)
+ */
+export function quotedDrift(db: Db, rulesOnly = false): { docId: string; target: string }[] {
+  const rules = rulesOnly ? `AND d.type NOT IN (${NARRATIVE_TYPES_SQL})` : '';
+  return db
+    .all<{ docId: string; target: string; body: string }>(`SELECT l.doc_id AS docId, l.target, d.body FROM links l JOIN intent_docs d ON d.id = l.doc_id WHERE l.state = 'drift' ${rules} ORDER BY l.doc_id, l.target`)
+    .filter(r => quotesNumber(r.body, r.target.split(/#|::|\./).at(-1)!))
+    .map(({ docId, target }) => ({ docId, target }));
 }
 
 /** 이름이 비슷한 색인 상수 수 */
@@ -208,27 +289,24 @@ export interface ConstRefs {
 
 /**
  * 본문이 인용한 상수 이름을 색인 심볼로 푼다 (값 인용 연결). 결정·주제 등 모든 문서에 쓴다.
+ * - `Type.NAME`은 그 타입(이나 그 모듈·폴더)의 상수가 있을 때만 잇는다.
  * - 같은 이름이 여럿이면 `mod::` 단서, 문서 covers 안의 것, 전에 연결한 것(known) 순으로 고른다. 그래도 여럿이면 경고만 한다.
  * - 색인에 없으면 전에 연결한 것은 연결을 남겨 끊김으로 드러내고, 한 번도 없던 이름은 경고하며 비슷한 이름을 알린다.
  *   이름을 바꾸면 끊김, 처음부터 틀리게 적으면 경고로 갈린다.
+ * - 대문자가 아닌 상수 이름은 숫자로 정한 상수 하나와만 맞을 때 잇는다 (plainConstCovers).
  * - 연결만 필요하면 warn을 false로 준다. 비슷한 이름 찾기(심볼 이름 전체를 훑음)를 건너뛴다.
  */
 export function bodyConstRefs(db: Db, doc: IntentDoc, known: ReadonlySet<string> = new Set(), warn = true): ConstRefs {
   const covers = new Map<string, CoverTarget>();
   const warnings: DocWarning[] = [];
-  for (const { name, scope } of extractConstMentions(doc.body)) {
+  for (const c of plainConstCovers(db, doc, known)) covers.set(c.key, c);
+  for (const mention of extractConstMentions(doc.body)) {
+    const { name } = mention;
     const all = db
       .all<{ file: string; qualified_name: string }>('SELECT DISTINCT file, qualified_name FROM symbols WHERE name = ? ORDER BY file, qualified_name', name)
       .map(r => `${r.file}#${r.qualified_name}`);
-    const lastName = (key: string) => key.slice(key.indexOf('#') + 1).split('::').pop();
-    let picked = all;
-    if (scope !== null) {
-      const scoped = picked.filter(k => {
-        const [file, qn] = k.split('#') as [string, string];
-        return qn.startsWith(`${scope}::`) || stemOf(file) === scope || dirOf(file).split('/').includes(scope);
-      });
-      if (scoped.length) picked = scoped;
-    }
+    const lastName = (key: string) => key.slice(key.indexOf('#') + 1).split(/::|\./).pop();
+    let picked = inScope(all, mention);
     if (picked.length > 1) {
       const inCovers = picked.filter(k => doc.covers.some(c => coversPath(c.kind, c.key, k.split('#')[0]!)));
       if (inCovers.length) picked = inCovers;
@@ -245,7 +323,8 @@ export function bodyConstRefs(db: Db, doc: IntentDoc, known: ReadonlySet<string>
       warnings.push({ path: doc.path, key: 'intent.warn.ambiguousConst', params: { path: doc.path, name, list: picked.join(', ') } });
       continue;
     }
-    const remembered = [...known].filter(k => k.includes('#') && lastName(k) === name);
+    const before = [...known].filter(k => k.includes('#') && lastName(k) === name);
+    const remembered = mention.dotted ? inScope(before, mention) : before;
     if (remembered.length) {
       for (const k of remembered) covers.set(k, { kind: 'symbol', key: k });
       continue;
@@ -261,9 +340,22 @@ export function bodyConstRefs(db: Db, doc: IntentDoc, known: ReadonlySet<string>
   return { covers: [...covers.values()], warnings };
 }
 
-/** 코드 파일(파서가 읽은 파일) 본문에 나오는 이름. 정의는 아니어도 코드가 쓰는 이름(환경 변수, 오류 코드 문자열 등)을 가린다 */
-function namesInCode(db: Db, root: string, names: ReadonlySet<string>): Set<string> {
-  const found = new Set<string>();
+/** 이 줄이 대문자 이름의 값을 정의하는가: 'const X: T = 1', '#define X 1', 'X = 1'(Python·enum), '{ X: 1 }'(숫자만: 환경 변수를 넘기는 글자 값은 뺀다) */
+function definesConst(line: string, name: string): boolean {
+  // 시험 코드가 문자열로 적은 예시 코드
+  const before = line.slice(0, line.indexOf(name));
+  if (['"', "'", '`'].some(q => before.split(q).length % 2 === 0)) return false;
+  if (new RegExp(`(?:\\b(?:const|static|readonly|final|val|constexpr)\\s|#\\s*define\\s)(?:[^=(){}'"]*[\\s*&])?${name}\\b(?!\\s*[(.])`).test(line)) return true;
+  // 여러 줄로 나눈 이름 붙인 인자(NAME="x",)는 쉼표로 끝난다
+  return new RegExp(`^\\s*${name}\\s*(?::[^=]+)?=(?!=)(?:\\s*-?[\\d.]|.*[^,\\s]\\s*$)`).test(line) || new RegExp(`[{,\\s]${name}\\s*:\\s*-?\\d`).test(line);
+}
+
+/**
+ * 코드 파일(파서가 읽은 파일) 본문에 나오는 이름. 정의는 아니어도 코드가 쓰는 이름(환경 변수, 오류 코드 문자열 등)을 가린다.
+ * 값은 그 이름을 정의하는 첫 자리다. 정의가 없으면 null
+ */
+function namesInCode(db: Db, root: string, names: ReadonlySet<string>): Map<string, { file: string; line: number } | null> {
+  const found = new Map<string, { file: string; line: number } | null>();
   if (!names.size) return found;
   const pattern = new RegExp(`\\b(?:${[...names].join('|')})\\b`, 'g');
   for (const { path } of db.all<{ path: string }>("SELECT path FROM files WHERE parse_status IN ('ok', 'partial') ORDER BY path")) {
@@ -273,8 +365,13 @@ function namesInCode(db: Db, root: string, names: ReadonlySet<string>): Set<stri
     } catch {
       continue;
     }
-    for (const m of text.matchAll(pattern)) found.add(m[0]);
-    if (found.size === names.size) break;
+    for (const m of text.matchAll(pattern)) {
+      if (found.get(m[0])) continue;
+      const start = text.lastIndexOf('\n', m.index) + 1;
+      const end = text.indexOf('\n', m.index);
+      found.set(m[0], definesConst(text.slice(start, end < 0 ? undefined : end), m[0]) ? { file: path, line: text.slice(0, start).split('\n').length } : null);
+    }
+    if ([...names].every(n => found.get(n))) break;
   }
   return found;
 }
@@ -283,7 +380,7 @@ const UNKNOWN_CONST_KEYS: ReadonlySet<string> = new Set(['intent.warn.unknownCon
 
 /**
  * 쓰지 않는(대체·거절) 문서를 뺀 모든 문서의 값 인용 경고. 제안도 쓰는 시점에 알리기 위해 포함한다.
- * 색인에 없는 이름이라도 코드 본문에 나오면(환경 변수 이름 등) 실제로 있는 이름이라 경고하지 않는다.
+ * 색인에 없는 이름이라도 코드 본문에 나오면(환경 변수 이름 등) 실제로 있는 이름이라 경고하지 않는다. 정의가 있으면 값 알림이 오지 않는다고만 알린다.
  * 파일을 읽으므로 hook마다 도는 동기화가 아니라 현황·제안·문서 편집 때만 부른다.
  */
 /**
@@ -307,5 +404,23 @@ export function constRefWarnings(db: Db, root: string, docs: readonly IntentDoc[
   const warnings = docs.filter(d => !ENDED_STATUSES.includes(d.status)).flatMap(d => bodyConstRefs(db, d).warnings);
   const unknown = new Set(warnings.filter(w => UNKNOWN_CONST_KEYS.has(w.key)).map(w => String(w.params['name'])));
   const inCode = namesInCode(db, root, unknown);
-  return warnings.filter(w => !(UNKNOWN_CONST_KEYS.has(w.key) && inCode.has(String(w.params['name']))));
+  const byPath = new Map(docs.map(d => [d.path, d]));
+  return warnings.flatMap(w => {
+    const name = String(w.params['name']);
+    if (!UNKNOWN_CONST_KEYS.has(w.key) || !inCode.has(name)) return [w];
+    // 클래스·함수·조건 안에서 정의한 상수는 심볼이 아니라 값이 바뀌어도 알림이 오지 않는다. 감싼 심볼이나 파일을 연결했으면 stale로 온다
+    const at = inCode.get(name);
+    if (!at) return [];
+    const inside = enclosingSymbol(db, at.file)(at.line);
+    // 심볼로 담긴 상수면 알림이 온다. 문서가 말한 것은 이름만 같은 다른 것이다 (State.NOT_FOUND와 Cart.NOT_FOUND)
+    if (inside && lastSegment(inside) === name) return [];
+    const doc = byPath.get(w.path)!;
+    // 점으로 적은 것은 그 타입의 것일 때만 본다. enum 값(Status.NOT_FOUND)은 값이 아니라 이름을 말하는 것이라 뺀다
+    const isEnum = inside !== null && !!db.get("SELECT 1 AS x FROM symbols WHERE file = ? AND qualified_name = ? AND kind = 'enum'", at.file, inside);
+    const meant = extractConstMentions(doc.body).some(m => m.name === name && (!m.dotted || (!isEnum && inside !== null && lastSegment(inside) === m.scope)));
+    if (!meant) return [];
+    const target = inside ? `${at.file}#${inside}` : at.file;
+    const linked = doc.covers.some(c => (c.kind === 'symbol' ? c.key === target : c.kind !== 'structure' && coversPath(c.kind, c.key, at.file)));
+    return linked ? [] : [{ path: w.path, key: 'intent.warn.untrackedConst', params: { path: w.path, name, at: `${at.file}:${at.line}`, target } }];
+  });
 }

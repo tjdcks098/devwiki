@@ -28,3 +28,21 @@ export class DevWikiError extends Error {
     return t(this.key, params);
   }
 }
+
+/** 위키 파일의 형식이 깨졌거나, 병합 충돌 표시가 남았거나, 승인 기준점이 통째로 비어 읽지 못했다는 오류인가. 빈 검토 기록은 넣지 않는다: 오류로 멈춰 되살리라고 안내한다 (DEC-093) */
+export const isUnreadableFile = (e: unknown): e is DevWikiError => e instanceof DevWikiError && ['config.parseError', 'wiki.conflicted', 'approvals.emptyFile'].includes(e.key);
+
+/**
+ * 위키 파일을 읽지 못하면 other로 본다. 결정과 함께 보이는 부가 정보(요청 등)의 파일이 깨졌다고 결정까지 막히지 않게 하는 자리에만 쓴다.
+ * 고쳐 쓰려고 읽는 자리에 쓰면 빈 값으로 파일을 덮어쓴다
+ * @param note 읽지 못한 오류를 받는다. 조용히 넘어가지 않게 알림 목록에 적는 쪽이 준다
+ */
+export function orIfUnreadable<T, U = T>(read: () => T, other: U, note?: (e: DevWikiError) => void): T | U {
+  try {
+    return read();
+  } catch (e) {
+    if (!isUnreadableFile(e)) throw e;
+    note?.(e);
+    return other;
+  }
+}

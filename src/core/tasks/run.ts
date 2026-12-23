@@ -3,6 +3,7 @@
 import { openSync, closeSync, readFileSync, rmSync, writeSync } from 'node:fs';
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
+import { guardWikiLinks } from '../fsx.ts';
 import { renderTerms, type Glossary } from '../glossary/glossary.ts';
 import { estimateTokens } from '../render/text.ts';
 import type { Translate } from '../i18n/index.ts';
@@ -42,6 +43,7 @@ function alive(pid: number): boolean {
  * 실행은 몇 분 걸릴 수 있어 짧은 파일 잠금(updateFile)과 따로 둔다. 잠근 프로세스가 죽었으면 넘겨받는다.
  */
 export function acquireRunLock(file: string): () => void {
+  guardWikiLinks(file);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const fd = openSync(file, 'wx');

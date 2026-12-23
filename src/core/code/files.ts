@@ -1,7 +1,11 @@
 import { execFile, spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { join, posix } from 'node:path';
-import { fromTop, gitAsync, loadGitPrefix } from '../wiki/page.ts';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { offDisk } from '../fsx.ts';
+import { devwikiHome } from '../home.ts';
+import { isGitDirName } from '../paths.ts';
+import { fromTop, gitAsync, gitAt, loadGitPrefix } from '../wiki/page.ts';
+import { globMatches } from './glob.ts';
 
 /**
  * 경로가 glob과 맞으면 true. 경로는 루트 기준 '/' 표기여야 한다.
@@ -25,7 +29,7 @@ function matchesAny(candidates: Iterable<string>, pattern: string): boolean {
   // 파일마다 불리는 곳이 많아 판정 함수를 만들지 않고 바로 댄다 (candidateTest와 같은 판정)
   const prefix = literalPrefix(pattern);
   const parts = literalParts(pattern);
-  for (const c of candidates) if (c.startsWith(prefix) && parts.every(p => c.includes(p)) && posix.matchesGlob(c, pattern)) return true;
+  for (const c of candidates) if (c.startsWith(prefix) && parts.every(p => c.includes(p)) && globMatches(c, pattern)) return true;
   return false;
 }
 
@@ -35,7 +39,7 @@ function candidateTest(pattern: string): (candidate: string) => boolean {
   // (파일 1만 개에서 의도 문서 동기화가 290ms 걸리던 주원인이 이 대조였다.)
   const prefix = literalPrefix(pattern);
   const parts = literalParts(pattern);
-  return c => c.startsWith(prefix) && parts.every(p => c.includes(p)) && posix.matchesGlob(c, pattern);
+  return c => c.startsWith(prefix) && parts.every(p => c.includes(p)) && globMatches(c, pattern);
 }
 
 const candidateLists = new WeakMap<readonly { path: string }[], string[][]>();
@@ -112,7 +116,7 @@ export function globEscape(name: string): string {
 }
 
 /** globEscape를 되돌린다 */
-function globUnescape(pattern: string): string {
+export function globUnescape(pattern: string): string {
   return pattern.replace(/\[([*?[\]{}()])\]/g, '$1');
 }
 
@@ -153,7 +157,7 @@ export function excludeFilter(exclude: readonly string[]): (relPath: string) => 
     if (glob === undefined) return true;
     const name = candidate.slice(candidate.lastIndexOf('/') + 1);
     let hit = nameHits[i]!.get(name);
-    if (hit === undefined) nameHits[i]!.set(name, (hit = posix.matchesGlob(name, glob)));
+    if (hit === undefined) nameHits[i]!.set(name, (hit = globMatches(name, glob)));
     return hit;
   };
   const hits = (candidate: string) => exclude.some((pattern, i) => mayMatch(i, candidate) && matchesAny([candidate], pattern));
@@ -197,27 +201,80 @@ export function untrackedFolders(exclude: readonly string[]): string[] {
  */
 export function untrackedFolderOf(folders: readonly string[], path: string): string | undefined {
   // .git은 둘러보지 않는다: 안쪽 저장소의 config에 토큰이 든 원격 주소가 있을 수 있다
-  if (path.includes('\\') || path.split('/').some(part => part === '' || part === '.' || part === '..' || part === '.git')) return undefined;
+  if (path.includes('\\') || path.split('/').some(part => part === '' || part === '.' || part === '..' || isGitDirName(part))) return undefined;
   return folders.find(f => path === f || path.startsWith(`${f}/`));
 }
 
 /**
  * 스캔 대상 파일 목록(루트 기준 '/' 표기).
  * git 저장소면 git에게 받는다. 중첩 .gitignore와 전역 제외 규칙까지 git과 똑같이 적용하기 위해서다.
- * git이 없거나 저장소가 아니면 폴더를 직접 돌며 config의 exclude만 적용한다.
+ * git이 없거나 저장소가 아니면 폴더를 직접 돌며 config의 exclude만 적용한다. 그때 .gitignore는 listFilesAsync와 gitIgnored가 댄다.
  */
 export function listFiles(root: string, exclude: readonly string[]): string[] {
   return filterListed(root, exclude, listWithGit(root));
 }
 
+export interface FileListing {
+  files: string[];
+  /** git이 없거나 실패해 .gitignore를 적용하지 못했다 */
+  gitignoreSkipped: boolean;
+  /** git 저장소가 아닐 때만: 적용한 .gitignore들의 지문(경로·크기·시각). 적용하지 못했으면 빈 글이다 */
+  rules?: string;
+}
+
+/** 지난 전체 확인에서 .gitignore를 통과한 파일과 그때의 지문(FileListing.rules) */
+export interface PassedIgnore {
+  has(path: string): boolean;
+  rules: string | undefined;
+}
+
 /**
  * listFiles와 같은 목록을 git을 기다리지 않고 받는다. 부르는 즉시 git을 띄우므로, 색인 확인은 git이 도는 동안
- * 파일 lstat 요청을 함께 낸다 (파일 5000개에서 lstat 요청만 20ms쯤 든다)
+ * 파일 lstat 요청을 함께 낸다 (파일 5000개에서 lstat 요청만 20ms쯤 든다). git 저장소가 아니면 돌아서 만든 목록에 .gitignore를 댄다
  */
-export function listFilesAsync(root: string, exclude: readonly string[]): Promise<string[]> {
-  return new Promise<string | undefined>(done => execFile('git', ['-C', root, ...LS_FILES], LS_OPTIONS, (err, stdout) => done(err ? undefined : stdout))).then(out =>
-    filterListed(root, exclude, out === undefined ? undefined : splitListed(out)),
+export async function listFilesAsync(root: string, exclude: readonly string[], passed?: PassedIgnore): Promise<FileListing> {
+  let noGit = false;
+  const out = await new Promise<string | undefined>(done =>
+    execFile('git', [...gitAt(root), ...LS_FILES], LS_OPTIONS, (err, stdout) => {
+      noGit = err?.code === 'ENOENT';
+      done(err ? undefined : stdout);
+    }),
   );
+  if (out !== undefined) return { files: filterListed(root, exclude, splitListed(out)), gitignoreSkipped: false };
+  const all = walk(root, exclude);
+  const files = filterListed(root, exclude, all);
+  // 설정 exclude로 뺀 .gitignore도 규칙은 git 저장소일 때처럼 듣는다
+  const rules = ignoreRules(root, all);
+  const ignored = noGit ? undefined : await ignoredFiles(root, rules === '' ? [] : rules === passed?.rules ? files.filter(f => !passed.has(f)) : files);
+  if (!ignored) return { files, gitignoreSkipped: rules !== '', rules: '' };
+  return { files: files.filter(f => !ignored.has(f)), gitignoreSkipped: false, rules };
+}
+
+/** 목록에 있는 .gitignore들의 지문. 하나도 없으면 빈 글이다 */
+function ignoreRules(root: string, files: readonly string[]): string {
+  return files
+    .filter(f => f === '.gitignore' || f.endsWith('/.gitignore'))
+    .map(f => {
+      const s = statSync(join(root, f), { throwIfNoEntry: false });
+      return `${f}:${s?.size}:${s?.mtimeMs}`;
+    })
+    .join('\n');
+}
+
+/**
+ * git 저장소가 아닌 폴더에서 .gitignore가 무시한 파일. git에 묻지 못하면 undefined다.
+ * git은 물은 경로마다 stat을 하므로(Windows에서 파일 13,500개에 1초쯤) 부르는 쪽이 이미 통과한 파일을 빼고 넘긴다
+ */
+async function ignoredFiles(root: string, files: readonly string[]): Promise<Set<string> | undefined> {
+  const dirOf = (f: string) => f.slice(0, Math.max(f.lastIndexOf('/'), 0));
+  // 폴더부터 물어, 무시된 폴더(.venv 등) 안의 파일 수만 개는 넘기지 않는다
+  const dirs = new Set<string>();
+  for (const f of files) for (let d = dirOf(f); d && !dirs.has(d); d = dirOf(d)) dirs.add(d);
+  const ignoredDirs = await checkIgnore(outsideRepo(root), [...dirs]);
+  const ignored = ignoredDirs && (await checkIgnore(outsideRepo(root), files.filter(f => !ignoredDirs.has(dirOf(f)))));
+  if (!ignored) return undefined;
+  for (const f of files) if (ignoredDirs.has(dirOf(f))) ignored.add(f);
+  return ignored;
 }
 
 function filterListed(root: string, exclude: readonly string[], fromGit: string[] | undefined): string[] {
@@ -232,7 +289,7 @@ const LS_OPTIONS = { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide
 const splitListed = (out: string) => out.split('\0').filter(Boolean);
 
 function listWithGit(root: string): string[] | undefined {
-  const r = spawnSync('git', ['-C', root, ...LS_FILES], LS_OPTIONS);
+  const r = spawnSync('git', [...gitAt(root), ...LS_FILES], LS_OPTIONS);
   if (r.error || r.status !== 0) return undefined;
   return splitListed(r.stdout);
 }
@@ -264,6 +321,50 @@ function walk(root: string, exclude: readonly string[]): string[] {
   return out;
 }
 
+const gitDirs = new Map<string, string>();
+
+/**
+ * 루트를 담은 저장소의 git 폴더. 위키 루트는 저장소의 하위 폴더일 수 있고, 워크트리와 서브모듈은 .git이 폴더가 아니라 진짜 자리를 적은 파일이다.
+ * gitAt처럼 .git으로만 찾는다: 맨 저장소 모양의 폴더는 저장소로 보지 않는다. 여기서 읽은 자리는 잠금이 있는지와 그 시각만 보는 데 쓰고,
+ * 명령을 부르거나 파일을 쓰는 데 쓰지 않는다 (DEC-213)
+ */
+function gitDirOf(root: string): string | undefined {
+  const known = gitDirs.get(root);
+  if (known !== undefined) return known;
+  for (let dir = root; ; dir = dirname(dir)) {
+    const at = join(dir, '.git');
+    if (existsSync(at)) {
+      const found = statSync(at).isDirectory() ? at : resolve(dir, /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(at, 'utf8'))?.[1] ?? '.git');
+      // 받은 저장소의 .git 파일이 네트워크를 가리키면 물어보기만 해도 접속한다. 잠금이 없는 것으로 본다
+      if (offDisk(found, root)) return undefined;
+      gitDirs.set(root, found);
+      return found;
+    }
+    if (dirname(dir) === dir) return undefined;
+  }
+}
+
+/** 이보다 오래된 index.lock은 죽은 git이 남긴 것으로 보고 무시한다. 그러지 않으면 누가 지울 때까지 동기화가 멈춘다 */
+const INDEX_LOCK_STALE_MS = 60_000;
+
+/**
+ * git이 지금 작업 트리를 바꾸고 있을 수 있는가. 브랜치 이동·병합·stash는 끝날 때까지 index.lock을 쥔 채 파일을 하나씩 바꾸므로,
+ * 그동안 읽은 위키는 두 판이 섞인 모습이다. git status도 이 잠금을 몇 ms 쥔다.
+ * stash pop은 추적하는 파일을 되돌리고 잠금을 푼 뒤, 새 파일(stash -u)을 임시 색인 index.stash.<번호>로 따로 되돌린다
+ */
+export function gitWriting(root: string): boolean {
+  try {
+    const dir = gitDirOf(root);
+    if (dir === undefined) return false;
+    return ['index.lock', ...readdirSync(dir).filter(name => name.startsWith('index.stash.'))].some(name => {
+      const lock = statSync(join(dir, name), { throwIfNoEntry: false });
+      return lock !== undefined && Math.abs(Date.now() - lock.mtimeMs) < INDEX_LOCK_STALE_MS;
+    });
+  } catch {
+    return false;
+  }
+}
+
 export interface GitStatusEntry {
   /** porcelain v1 꼴의 두 글자 상태 (X: 스테이지, Y: 작업 트리, 새 파일은 '??') */
   xy: string;
@@ -287,7 +388,7 @@ const V2_FIELDS: Record<string, number> = { '1': 8, '2': 9, u: 10, '?': 1 };
  * git 저장소가 아니면 undefined다
  */
 export function gitStatusAt(root: string, paths: readonly string[] = []): GitRepoStatus | undefined {
-  const r = spawnSync('git', ['-C', root, ...statusArgs(paths)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const r = spawnSync('git', [...gitAt(root), ...statusArgs(paths)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   if (r.error || r.status !== 0) return undefined;
   return parseStatus(root, r.stdout);
 }
@@ -358,7 +459,7 @@ export function gitChangedFiles(
   const rest = [...indexed].filter(p => !out.has(p));
   if (rest.length) {
     if (tracked === undefined) {
-      const r = spawnSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+      const r = spawnSync('git', [...gitAt(root), 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
       tracked = !r.error && r.status === 0 ? new Set(r.stdout.split('\0')) : null;
     }
     if (tracked) for (const p of rest) if (!tracked.has(p)) out.add(p);
@@ -368,16 +469,53 @@ export function gitChangedFiles(
 
 /**
  * git이 무시하는 경로를 골라낸다. 경로를 지정한 증분 갱신에서 새 파일에만 쓴다.
- * git 저장소가 아니면 아무것도 무시하지 않는다.
+ * git 저장소가 아니면 전체 스캔처럼 그 폴더의 .gitignore만 대고, git이 없으면 아무것도 무시하지 않는다.
  */
-export function gitIgnored(root: string, relPaths: readonly string[]): Set<string> {
-  if (relPaths.length === 0) return new Set();
-  const r = spawnSync('git', ['-C', root, 'check-ignore', '-z', '--stdin'], {
-    input: relPaths.join('\0') + '\0',
-    encoding: 'utf8',
-    windowsHide: true,
+export async function gitIgnored(root: string, relPaths: readonly string[]): Promise<Set<string>> {
+  return (await checkIgnore(gitAt(root), relPaths)) ?? (await checkIgnore(outsideRepo(root), relPaths)) ?? new Set();
+}
+
+/** 그 파일이 저장소(하위 폴더여도) 안에 있고 아직 무시되지 않아 커밋될 수 있는가. 저장소가 아니면(종료 코드 128) false다 */
+export function committable(root: string, relPath: string): boolean {
+  return spawnSync('git', [...gitAt(root), 'check-ignore', '-q', relPath], { windowsHide: true }).status === 1;
+}
+
+/** 무시된 경로. 저장소가 아니거나 git이 없으면 undefined다 */
+function checkIgnore(where: readonly string[], relPaths: readonly string[]): Promise<Set<string> | undefined> {
+  if (relPaths.length === 0) return Promise.resolve(new Set());
+  return new Promise(done => {
+    // -v로 맞은 패턴까지 받아 되살림(!) 패턴을 직접 거른다. git 2.26 전에는 -v 없이 되살린 경로도 무시된 것으로 낸다
+    const child = execFile('git', [...where, 'check-ignore', '-v', '-z', '--stdin'], LS_OPTIONS, (err, stdout) => {
+      // 무시된 경로가 없으면 종료 코드 1을 낸다. 128은 저장소가 아닌 경우다.
+      if (err && err.code !== 1) return done(undefined);
+      // 경로마다 네 칸: 규칙 파일, 줄 번호, 패턴, 경로
+      const cells = stdout.split('\0');
+      const ignored = new Set<string>();
+      for (let i = 3; i < cells.length; i += 4) if (!cells[i - 1]!.startsWith('!')) ignored.add(cells[i]!);
+      done(ignored);
+    });
+    // 저장소가 아니거나 git이 없으면 다 쓰기 전에 닫힌다. 결과는 위에서 판단한다
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(`${relPaths.join('\0')}\0`);
   });
-  // check-ignore는 무시된 경로가 없으면 종료 코드 1을 낸다. 128은 저장소가 아닌 경우다.
-  if (r.error || (r.status !== 0 && r.status !== 1)) return new Set();
-  return new Set(r.stdout.split('\0').filter(Boolean));
+}
+
+/**
+ * git 저장소가 아닌 폴더에서 .gitignore 규칙을 묻는 git 인자. git은 저장소 밖에서 규칙을 읽지 않아 빈 git 폴더를 대신 댄다.
+ * 이 방법으로 파일 목록까지 받지는 않는다: 안쪽에 있는 다른 저장소의 파일이 빠지고, Windows에서는 폴더 링크를 따라가 같은 파일을 여러 번 낸다.
+ * 빈 폴더는 사용자 전체 폴더에 둔다. 남이 만들 수 있는 임시 폴더면 그 안의 git 설정이 실행될 수 있다.
+ * 저장소가 아니므로 사용자 전체 무시 규칙은 끄고 .gitignore만 본다. 대소문자는 git init이 그 OS에서 정하는 대로 가린다
+ */
+function outsideRepo(root: string): string[] {
+  const dir = resolve(devwikiHome(), 'empty.git');
+  try {
+    if (!existsSync(join(dir, 'HEAD'))) {
+      for (const sub of ['objects', 'refs']) mkdirSync(join(dir, sub), { recursive: true });
+      writeFileSync(join(dir, 'HEAD'), 'ref: refs/heads/main\n');
+    }
+  } catch {
+    // 만들지 못하면 git이 실패해 .gitignore 없이 간다
+  }
+  const ignoreCase = process.platform === 'win32' || process.platform === 'darwin';
+  return ['-c', 'core.excludesFile=', '-c', `core.ignoreCase=${ignoreCase}`, '-C', root, `--git-dir=${dir}`, '--work-tree=.'];
 }

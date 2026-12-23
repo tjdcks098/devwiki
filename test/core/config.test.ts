@@ -49,6 +49,9 @@ test('잘못된 값은 키와 이유를 담은 오류를 낸다', () => {
     ['llm:\n  provider: openai\n', 'llm.provider', /one of: none, claude/],
     ['llm:\n  effort: max\n', 'llm.effort', /one of: low, medium, high/],
     ['llm:\n  model: 3\n', 'llm.model', /string/],
+    ["fallback:\n  files: ['.git/config']\n", 'fallback.files', /relative to the root/],
+    ["fallback:\n  files: ['GIT~1/hooks/post-commit']\n", 'fallback.files', /relative to the root/],
+    ["fallback:\n  files: ['.git::$INDEX_ALLOCATION/config']\n", 'fallback.files', /relative to the root/],
   ];
   for (const [yaml, key, reason] of cases) {
     assert.throws(() => loadConfig(write(yaml)), (e: unknown) => {
@@ -102,4 +105,14 @@ test('writeConfigSection은 그 절의 글자만 바꿔 다른 절의 주석 정
 test('gui.port는 auto나 1~65535 정수만 받는다', () => {
   for (const ok of ['auto', 7811, 65535]) assert.deepEqual(loadConfig(write(`gui:\n  port: ${ok}\n`)).config.gui.port, ok);
   for (const bad of ['"x"', 0, 70000, 7811.5]) assert.throws(() => loadConfig(write(`gui:\n  port: ${bad}\n`)), /gui\.port/);
+});
+
+test('설정에 __proto__가 있어도 모르는 키로 알릴 뿐, 이 프로세스의 다른 객체를 바꾸지 않는다', () => {
+  const before = Object.prototype.toString;
+  try {
+    assert.deepEqual(loadConfig(write('__proto__:\n  toString: x\n')).unknownKeys, ['__proto__']);
+    assert.equal(Object.prototype.toString, before);
+  } finally {
+    Object.defineProperty(Object.prototype, 'toString', { value: before, writable: true, configurable: true, enumerable: false });
+  }
 });

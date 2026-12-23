@@ -3,12 +3,19 @@ import type { Glossary } from './glossary/glossary.ts';
 import { ENDED_STATUSES, type DocStatus } from './intent/model.ts';
 import { section } from './render/text.ts';
 
+/** 낱말을 가르는 글자. 이름 안에 쓰는 글자(`.` `:` `/` `#` `-` `+`)로는 가르지 않고, 끝에 붙은 마침표·쌍점만 뗀다 (`C++`, `.devwiki`) */
+const MARKS = '\\s()[\\]{}<>"\'`“”‘’«»「」『』,;!?…·';
+/** 폴더 이름을 감싼 괄호(`app/(auth)/page.tsx`, `app/[slug]/page.tsx`). 경로가 조각나지 않게 여기서는 가르지 않는다 */
+const FOLDER_BRACKET = '(?<=/)[([](?=[\\w.-]+[)\\]]/)|(?<=/[([][\\w.-]+)[)\\]](?=/)';
+const SEPARATORS = new RegExp(`(?:(?!${FOLDER_BRACKET})[${MARKS}])+`);
+const EDGES = new RegExp(`^[${MARKS}:]+|[${MARKS}.:]+$`, 'g');
+
 /**
- * 검색어를 낱말로 나눈다. 소문자로 맞추고 겹친 낱말은 하나로 둔다.
+ * 검색어를 낱말로 나눈다. 소문자로 맞추고 겹친 낱말은 하나로 둔다. 괄호·따옴표는 낱말이 아니다(`pushRead()` → pushread).
  * 두 글자 이상 낱말이 있으면 한 글자 낱말은 버린다: 거의 모든 문서에 들어 있어 순위를 흐린다.
  */
 export function queryWords(input: string): string[] {
-  const words = [...new Set(input.toLowerCase().split(/\s+/).filter(Boolean))];
+  const words = [...new Set(input.toLowerCase().split(SEPARATORS).map(w => w.replace(EDGES, '')).filter(Boolean))];
   const long = words.filter(w => [...w].length >= 2);
   return long.length ? long : words;
 }
@@ -23,6 +30,8 @@ export interface DocHit {
   via?: string[];
   /** 제목·본문에는 없고 검색 별칭으로만 맞은 낱말의 그 별칭. 엉뚱한 별칭을 알아보고 고치게 보인다 */
   alias?: string[];
+  /** 제목·본문에는 없고 연결(covers)한 코드 이름으로 맞은 낱말의 그 연결 대상 */
+  covers?: string[];
 }
 
 const isAsciiAlnum = (c: string | undefined) => !!c && /[A-Za-z0-9]/.test(c);
@@ -54,13 +63,20 @@ export interface TextMatch {
   count: number;
 }
 
+/** 글과 그 소문자. 낱말마다 글 전체를 다시 바꾸지 않게 한 번 만들어 돌려 쓴다 */
+interface Folded {
+  text: string;
+  lower: string;
+}
+const fold = (text: string): Folded => ({ text, lower: text.toLowerCase() });
+
 /**
  * needle(소문자)이 text에 맞는지와 그 질. 영문·숫자로 시작하거나 끝나는 쪽만 낱말 경계를 본다:
  * 한글은 붙여 쓴 말 안쪽도 찾아야 해 경계를 보지 않는다(DEC-149). 두 글자 이하 영문·숫자 낱말(`es`)은
  * 안쪽 일치가 거의 모든 글에 있어 낱말 통째로 맞을 때만 받는다.
  */
-export function matchText(text: string, needle: string, cap = 20): TextMatch {
-  const lower = text.toLowerCase();
+export function matchText(source: string | Folded, needle: string, cap = 20): TextMatch {
+  const { text, lower } = typeof source === 'string' ? fold(source) : source;
   // 소문자로 바꾸며 길이가 달라지는 글자(드묾)가 있으면 자리를 맞출 수 없어 소문자 글로 경계를 본다
   const shape = lower.length === text.length ? text : lower;
   const checkStart = isAsciiAlnum(needle[0]);
@@ -85,6 +101,89 @@ export function matchText(text: string, needle: string, cap = 20): TextMatch {
   return { strength, at, count: Math.min(count, cap) };
 }
 
+/** 한글 낱말 끝에서 떼어 볼 조사와 흔한 어미. 형태소 분석이 아니라 글자만 본다 */
+const ENDINGS = (
+  '으로부터 에서는 에서도 이라도 으로는 으로도 까지는 부터는 하려면 했더니 에서 에게 한테 으로 까지 부터 처럼 보다 마다 밖에 이나 이랑 하고 라고 이고 ' +
+  '하는 하면 하게 하지 해서 한다 하기 하나 되는 되면 된다 되나 되게 려면 으면 더니 는데 은 는 이 가 을 를 에 의 와 과 도 로 만 나 랑 들 면 다'
+).split(' ').sort((a, b) => b.length - a.length);
+
+interface QueryWord {
+  /** 맞춰 볼 꼴: 친 그대로가 처음이고, 그다음 조사·어미를 뗀 것 (두 글자 이상 남을 때만) */
+  forms: string[];
+  /** 꼴마다 띄어쓰기만 다른 것(`검토탭` ↔ "검토 탭")을 찾는 식. 세 글자 이상 한글이 아니면 없다 */
+  spaced: (RegExp | undefined)[];
+}
+
+/** 띄어쓰기만 다른 꼴 뒤에 올 수 있는 것. 다른 말의 앞 글자를 끌어오지 않게 한다 (`결정문`이 "결정 문서"에 맞음) */
+const WORD_END = `(?![가-힣])|(?=${ENDINGS.join('|')})`;
+
+function queryWord(word: string, isNoun = false): QueryWord {
+  const forms = [word, ...ENDINGS.filter(e => !isNoun && word.endsWith(e) && [...word].length - e.length >= 2).map(e => word.slice(0, -e.length))];
+  return { forms, spaced: forms.map(f => (/^[가-힣]{3,}$/.test(f) ? new RegExp(`${[...f].join('\\s?')}(?:${WORD_END})`, 'g') : undefined)) };
+}
+
+/**
+ * 끝이 조사 같아도 통째로 이름씨인 말인가: 뒤에 조사가 또 붙은 곳("재시도를")이 위키에 있다.
+ * 이런 말까지 떼면 "재시"가 제목에 든 문서(재시작)가 재시도를 다룬 문서를 이긴다. `들`·`만` 뒤에는 조사가 늘 붙으므로 뺀다
+ */
+function usedAsNoun(word: string, docs: readonly (readonly Folded[])[]): boolean {
+  if (!/^[가-힣]{3,}$/.test(word) || /[들만]$/.test(word) || !ENDINGS.some(e => word.endsWith(e))) return false;
+  const withParticle = new RegExp(`${word}[를을이가](?![가-힣])`);
+  return docs.some(texts => texts.some(x => withParticle.test(x.lower)));
+}
+
+interface WordMatch extends TextMatch {
+  /** 글에서 실제로 맞은 글자 (소문자) */
+  needle: string;
+  /** 맞은 꼴의 차례 (QueryWord.forms). 0이면 친 그대로, 안 맞았으면 -1 */
+  form: number;
+}
+
+/** 낱말이 글에 맞는지: 친 그대로 → 조사를 뗀 꼴 → 띄어쓰기만 다른 꼴 순으로 처음 맞은 것 */
+function matchWord(source: Folded, { forms, spaced }: QueryWord): WordMatch {
+  for (const [form, needle] of forms.entries()) {
+    const m = matchText(source, needle);
+    if (m.strength) return { ...m, needle, form };
+  }
+  for (const [form, pattern] of spaced.entries()) {
+    const all = pattern && source.lower.match(pattern);
+    if (all) return { strength: 3, at: source.lower.indexOf(all[0]), count: all.length, needle: all[0], form };
+  }
+  return { strength: 0, at: -1, count: 0, needle: '', form: -1 };
+}
+
+/** 낱말이 이보다 많은 긴 글에서는 붙여 쓴 말을 가르지 않는다. 하나쯤 놓쳐도 되고, 가를 자리마다 모든 문서를 봐 느리다 */
+const SPLIT_WORDS_MAX = 40;
+/** 이보다 긴 덩어리는 붙여 쓴 두 낱말이 아니라 붙여 넣은 글이다. 가를 자리와 맞춰 볼 식이 함께 길어져 천 글자면 십 초가 넘는다 */
+const SPLIT_CHARS_MAX = 16;
+
+/**
+ * 위키 어디에도 없는 붙여 쓴 한글 낱말(`설치방법`)을 둘로 가른다. 두 쪽이 함께 든 문서가 가장 많은 자리를 고른다.
+ * 두 쪽이 다 위키에 있는 자리가 없으면 빈 목록.
+ * 영문 낱말 안에서는 가르지 않는다: 위키에 없는 `webpack을`이 web과 pack으로 나뉘어 엉뚱한 문서를 찾는다.
+ */
+function splitJoined(word: string, docs: readonly (readonly Folded[])[]): string[] {
+  const chars = [...word];
+  if (chars.length < 4 || chars.length > SPLIT_CHARS_MAX || !/^[\w.가-힣-]*$/.test(word)) return [];
+  const inDocs = (part: string) => {
+    const w = queryWord(part);
+    return docs.map(texts => texts.some(x => matchWord(x, w).strength > 0));
+  };
+  let best: string[] = [];
+  let most = -1;
+  for (let i = 2; i <= chars.length - 2; i++) {
+    if (!/[가-힣][\w가-힣]|\w[가-힣]/.test(chars[i - 1]! + chars[i]!)) continue;
+    const pair = [chars.slice(0, i).join(''), chars.slice(i).join('')];
+    const left = inDocs(pair[0]!);
+    if (!left.includes(true)) continue;
+    const right = inDocs(pair[1]!);
+    if (!right.includes(true)) continue;
+    const both = left.filter((x, n) => x && right[n]).length;
+    if (both > most) [best, most] = [pair, both];
+  }
+  return best;
+}
+
 /** 이름 앞뒤가 식별자 글자가 아닌 자리. `run`이 `runTask` 안에서 맞지 않게 한다 */
 function identAt(text: string, name: string): number {
   const isIdent = (c: string | undefined) => !!c && /[A-Za-z0-9_$]/.test(c);
@@ -99,10 +198,11 @@ function identAt(text: string, name: string): number {
  * 붙여 쓴 검색어("데이터전처리기")도 용어("전처리기")를 찾게 양쪽을 본다. 두 글자 미만은 넓게 맞아 보지 않는다.
  * 영문은 matchText의 경계 규칙을 따른다(두 글자 이하는 낱말 통째로만).
  */
-function termsForWord(glossary: Glossary, word: string): { code: string; term: string }[] {
+function termsForWord(glossary: Glossary, forms: readonly string[]): { code: string; term: string }[] {
+  const word = forms[0]!;
   if ([...word].length < 2) return [];
   const out: { code: string; term: string }[] = [];
-  const hits = (n: string) => [...n].length >= 2 && (matchText(n, word).strength > 0 || matchText(word, n.toLowerCase()).strength > 0);
+  const hits = (n: string) => [...n].length >= 2 && (forms.some(f => matchText(n, f).strength > 0) || matchText(word, n.toLowerCase()).strength > 0);
   for (const [code, e] of Object.entries(glossary)) {
     if (hits(e.term)) out.push({ code, term: e.term });
     else {
@@ -173,11 +273,40 @@ interface DocRow {
 }
 
 /**
- * 낱말 하나의 점수: 일치의 질(경계)이 먼저이고 자리(제목·별칭이 본문보다 앞)가 그다음이다.
+ * 한 낱말로 찾을 때 그 낱말의 점수: 일치의 질(경계)이 먼저이고 자리(제목·별칭이 본문보다 앞)가 그다음이다.
  * 통째 제목 7, 통째 본문 6, 앞부분 제목 5, 앞부분 본문 4, 안쪽 제목 3, 안쪽 본문 2. 용어로 넓혀 맞은 것은 2.
  */
 const wordScore = (title: MatchStrength, body: MatchStrength) => Math.max(title ? title * 2 + 1 : 0, body * 2);
 const VIA_SCORE = 2;
+
+/**
+ * 여러 낱말로 찾을 때 낱말 하나가 문서에 맞은 양: 제목·별칭·연결로 맞은 몫, 본문에 나온 횟수(긴 문서일수록 줄인다), 용어로 맞은 몫의 합.
+ * 경계에 덜 맞은 영문(안쪽·앞부분)은 통째보다 훨씬 가볍다(DEC-150).
+ */
+const QUALITY = [0, 0.05, 0.15, 1] as const;
+const HEAD_AMOUNT = 4;
+const VIA_AMOUNT = 0.5;
+/** 한 낱말을 되풀이한 문서가 여러 낱말이 맞은 문서를 이기지 못하게 1 아래로 누른다 */
+const saturate = (amount: number) => amount / (amount + 1.2);
+/** 드문 정도: 거의 모든 문서에 있는 말은 0에 가깝고, 몇 문서에만 있는 말이 순위를 정한다 */
+const rarity = (docs: number, total: number) => Math.log(1 + (total - docs + 0.5) / (docs + 0.5));
+
+/**
+ * 연결 대상이 이 이름이면 결과에 보일 표기. 경로나 심볼의 뒤쪽 조각이 통째로 같을 때만 맞는다(`login` → AuthService.login).
+ * 파일 이름으로 맞으면 그 파일의 심볼 연결 여럿을 경로 하나로 모은다.
+ */
+function coverNamed(target: string, name: string): string | undefined {
+  const [path, symbol] = target.split('#') as [string, string?];
+  const ends = (whole: string, ...marks: string[]) => {
+    const lower = whole.toLowerCase();
+    return lower === name || marks.some(m => lower.endsWith(m + name));
+  };
+  if (ends(path, '/')) return path;
+  return symbol && (ends(symbol, '.', '::') || ends(target, '/')) ? target : undefined;
+}
+
+/** 끝의 번호. 숫자 앞에서만 시작해 숫자가 길게 이어진 ID에서 되짚지 않는다 */
+const END_DIGITS = /(?<!\d)\d+$/;
 
 /**
  * 검색어 전체가 문서 번호 모양이면 그 번호에 맞는 정도: 그 문서면 2, 앞부분이면 1(`DEC-18` → DEC-180…), 아니면 0.
@@ -187,66 +316,89 @@ function idMatch(phrase: string, id: string): 0 | 1 | 2 {
   const asked = /^([a-z]+)?(\d+)$/.exec(phrase.replace(/[\s-]/g, ''));
   if (!asked) return 0;
   const compact = id.toLowerCase().replace(/-/g, '');
-  if (!asked[1]) return Number(/\d+$/.exec(compact)?.[0] ?? NaN) === Number(asked[2]) ? 2 : 0;
+  if (!asked[1]) return Number(END_DIGITS.exec(compact)?.[0] ?? NaN) === Number(asked[2]) ? 2 : 0;
   // 0으로 시작해 친 것(`DEC-01`)은 번호를 치는 중이라 앞부분으로만 본다
-  const same = compact === asked[0] || (!asked[2]!.startsWith('0') && compact.replace(/\d+$/, '') === asked[1] && Number(/\d+$/.exec(compact)?.[0] ?? NaN) === Number(asked[2]));
+  const same = compact === asked[0] || (!asked[2]!.startsWith('0') && compact.replace(END_DIGITS, '') === asked[1] && Number(END_DIGITS.exec(compact)?.[0] ?? NaN) === Number(asked[2]));
   return same ? 2 : compact.startsWith(asked[0]) ? 1 : 0;
 }
 
 /**
  * 문서 검색. 낱말이 제목·검색 별칭·본문 어디에 들어 있으면(한글은 붙여 쓴 합성어 안쪽도) 맞고, 일부 낱말만 맞아도 보인다.
+ * 조사가 붙거나 띄어쓰기만 다른 낱말도 맞고(matchWord), 어디에도 없는 붙여 쓴 낱말은 둘로 갈라 찾는다(splitJoined).
  * 영문은 낱말 경계로 맞은 것을 앞에 두고, 두 글자 이하 영문은 낱말 통째로만 맞는다(matchText).
- * 낱말이 용어집의 말·다른 말이면 그 코드 이름을 쓴 문서도 맞는다.
+ * 낱말이 용어집의 말·다른 말이면 그 코드 이름을 쓴 문서도, 코드 이름이면 그 코드에 연결(covers)한 문서도 맞는다(연결은 제목처럼 친다).
  * 검색어 전체가 문서 번호면 그 번호의 문서도 맞는다(idMatch).
- * 순서: 대체·거절된 문서는 뒤로(DEC-051), 그 안에서 검색어 전체가 제목·별칭에 통째로 든 문서 → 번호가 맞은 문서(번호 순) → 맞은 낱말 수
- * → 낱말 점수 합(wordScore) → 본문에 나온 횟수.
+ * 순서: 대체·거절된 문서는 뒤로(DEC-051), 그 안에서 검색어 전체가 제목·별칭에 통째로 든 문서 → 번호가 맞은 문서(번호 순). 그다음은
+ * 위키에 있는 낱말이 하나면 낱말 점수(wordScore) → 친 그대로 맞은 것 → 본문에 나온 횟수, 둘 이상이면 낱말마다 드문 정도 × 맞은 양의 합이다.
+ * 하나일 때는 드문 정도로 가를 것이 없고, 문서 길이로 나누면 긴 주제 페이지만 뒤로 밀린다.
  * 뜻으로 찾지는 않는다(NOGO-001). 문서는 많아야 수백 개라 색인 없이 표를 읽어 비교한다.
  */
 export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary = {}): DocHit[] {
-  const words = queryWords(query);
-  if (!words.length) return [];
-  const phrase = query.trim().toLowerCase().replace(/\s+/g, ' ');
-  const expansions = new Map(words.map(w => [w, termsForWord(glossary, w)]));
-  const rows = db.all<DocRow>('SELECT id, type, status, title, body, aliases FROM intent_docs');
-  const scored = [];
-  for (const row of rows) {
+  const asked = queryWords(query);
+  if (!asked.length) return [];
+  const phrase = query.toLowerCase().replace(EDGES, '').replace(/\s+/g, ' ');
+  const docs = db.all<DocRow>('SELECT id, type, status, title, body, aliases FROM intent_docs').map(row => {
     const aliases = row.aliases ? (JSON.parse(row.aliases) as string[]) : [];
-    const heads = [row.title, ...aliases];
-    const headStrength = (needle: string) => Math.max(0, ...heads.map(h => matchText(h, needle).strength)) as MatchStrength;
-    let matched = 0, score = 0, times = 0;
-    const needles: string[] = [];
-    const via = new Set<string>();
-    const byAlias = new Set<string>();
-    for (const w of words) {
-      const head = headStrength(w);
-      const body = matchText(row.body, w);
-      if (head && !body.strength && !matchText(row.title, w).strength) {
-        const alias = aliases.find(a => matchText(a, w).strength > 0);
-        if (alias) byAlias.add(alias);
-      }
-      if (head || body.strength) {
-        matched++;
-        score += wordScore(head, body.strength);
-        times += body.count;
-        if (body.at >= 0) needles.push(w);
-        continue;
-      }
-      for (const { code, term } of expansions.get(w)!) {
-        const at = identAt(row.body, code);
-        if (at < 0 && identAt(row.title, code) < 0) continue;
-        via.add(term);
-        if (at >= 0) needles.push(code.toLowerCase());
-      }
-      if (via.size) {
-        matched++;
-        score += VIA_SCORE;
-      }
-    }
+    return { row, aliases, heads: [row.title, ...aliases].map(fold), body: fold(row.body), covers: [] as string[] };
+  });
+  const byDoc = new Map(docs.map(d => [d.row.id, d]));
+  const links = db.all<{ doc_id: string; target: string }>("SELECT doc_id, target FROM links WHERE source = 'covers' AND target_kind IN ('symbol', 'file')");
+  for (const l of links) byDoc.get(l.doc_id)?.covers.push(l.target);
+  const averageLength = docs.reduce((n, d) => n + d.row.body.length, 0) / docs.length || 1;
+
+  const texts = docs.map(d => [...d.heads, d.body]);
+  const lookUp = (word: string) => {
+    const asWord = queryWord(word, usedAsNoun(word, texts));
+    const { forms } = asWord;
+    const terms = termsForWord(glossary, forms);
+    const found = docs.map(d => {
+      const heads = d.heads.map(h => matchWord(h, asWord));
+      const head = heads.reduce((a, b) => (b.strength > a.strength ? b : a));
+      const body = matchWord(d.body, asWord);
+      const inText = head.strength > 0 || body.strength > 0;
+      const linked = forms.map(f => d.covers.flatMap(c => coverNamed(c, f.replaceAll('\\', '/')) ?? []));
+      const via = inText ? [] : terms.map(x => ({ ...x, at: identAt(d.row.body, x.code) })).filter(x => x.at >= 0 || identAt(d.row.title, x.code) >= 0);
+      const alias = head.strength && !body.strength && !heads[0]!.strength ? d.aliases[heads.indexOf(head) - 1] : undefined;
+      // 얼마나 친 그대로 맞았나: 맞은 꼴의 차례, 용어로만 맞았으면 그 뒤, 안 맞았으면 -1
+      const direct = [head.form, body.form, linked.findIndex(x => x.length > 0)].filter(form => form >= 0);
+      return { head, body, inText, covers: linked.flat(), via, alias, form: direct.length ? Math.min(...direct) : via.length ? forms.length : -1 };
+    });
+    // 그만큼 그대로 맞은 문서만 세어, 조사를 뗀 흔한 꼴이 친 그대로의 드문 낱말을 흔한 말로 만들지 않게 한다
+    const weights = Array.from({ length: forms.length + 1 }, (_, form) => rarity(found.filter(f => f.form >= 0 && f.form <= form).length, docs.length));
+    return { found, weights, any: found.some(f => f.form >= 0) };
+  };
+  const words = asked
+    .flatMap(w => {
+      const whole = lookUp(w);
+      return whole.any || asked.length > SPLIT_WORDS_MAX ? [whole] : splitJoined(w, texts).map(lookUp);
+    })
+    .filter(w => w.any);
+
+  const scored = [];
+  for (const [n, { row, heads }] of docs.entries()) {
     const byId = idMatch(phrase, row.id);
-    if (!matched && !byId) continue;
+    const found = words.map(w => ({ ...w.found[n]!, weight: w.weights[w.found[n]!.form] ?? 0 })).filter(f => f.form >= 0);
+    if (!found.length && !byId) continue;
+    let rank = [0];
+    if (words.length > 1) {
+      const length = 0.5 + (0.5 * row.body.length) / averageLength;
+      const amount = (f: (typeof found)[number]) => HEAD_AMOUNT * QUALITY[f.covers.length ? 3 : f.head.strength] + (QUALITY[f.body.strength] * f.body.count) / length + (f.via.length ? VIA_AMOUNT : 0);
+      rank = [-found.reduce((sum, f) => sum + f.weight * saturate(amount(f)), 0)];
+    } else if (found[0]) {
+      const [f] = found;
+      rank = [-(wordScore(f.covers.length ? 3 : f.head.strength, f.body.strength) || VIA_SCORE), f.form, -f.body.count];
+    }
     const ended = ENDED_STATUSES.includes(row.status as DocStatus) ? 1 : 0;
-    const whole = headStrength(phrase) === 3 ? 1 : 0;
-    scored.push({ row, key: [ended, -whole, -byId, byId ? Number(/\d+$/.exec(row.id)?.[0] ?? 0) : 0, -matched, -score, -times], byId, needles, via, byAlias });
+    const whole = heads.some(h => matchText(h, phrase).strength === 3) ? 1 : 0;
+    scored.push({
+      row,
+      key: [ended, -whole, -byId, byId ? Number(END_DIGITS.exec(row.id)?.[0] ?? 0) : 0, ...rank],
+      byId,
+      needles: found.flatMap(f => [...(f.body.at >= 0 ? [f.body.needle] : []), ...f.via.filter(v => v.at >= 0).map(v => v.code.toLowerCase())]),
+      via: new Set(found.flatMap(f => f.via.map(v => v.term))),
+      byAlias: new Set(found.flatMap(f => f.alias ?? [])),
+      byCovers: new Set(found.flatMap(f => (f.inText ? [] : f.covers))),
+    });
   }
   scored.sort((a, b) => {
     for (let i = 0; i < a.key.length; i++) if (a.key[i] !== b.key[i]) return a.key[i]! - b.key[i]!;
@@ -256,7 +408,7 @@ export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary
   // 번호로 콕 집어 찾은 문서는 대체돼서 뒤로 갔어도 개수 제한에 잘리지 않는다
   const cut = scored.slice(limit).filter(x => x.byId === 2);
   if (cut.length) shown.splice(Math.max(0, limit - cut.length), cut.length, ...cut.slice(0, limit));
-  return shown.map(({ row, needles, via, byAlias }) => ({
+  return shown.map(({ row, needles, via, byAlias, byCovers }) => ({
     id: row.id,
     type: row.type,
     status: row.status,
@@ -264,6 +416,7 @@ export function searchDocs(db: Db, query: string, limit = 10, glossary: Glossary
     snippet: snippetOf(row.body, needles),
     ...(via.size && { via: [...via] }),
     ...(byAlias.size && { alias: [...byAlias] }),
+    ...(byCovers.size && { covers: [...byCovers] }),
   }));
 }
 
@@ -331,8 +484,9 @@ const likeEscape = (s: string) => s.replace(/[\\%_]/g, c => `\\${c}`);
  * 한 글자 낱말은 거의 모든 이름과 맞아 잡음이라 버린다. 심볼이 많이 맞아도 파일이 밀려나지 않게 파일 자리를 남긴다.
  */
 export function searchCode(db: Db, query: string, limit = 8): CodeHit[] {
+  const asked = query.replace(EDGES, '');
   // 위키가 쓰는 `경로#심볼` 표기를 그대로 붙여 넣은 경우: 그 파일 안의 그 심볼만 찾는다
-  const target = /^\s*([^\s#]+)#([^\s#]+)\s*$/.exec(query);
+  const target = /^([^\s#]+)#([^\s#]+)$/.exec(asked);
   if (target) {
     return db.all<CodeHit>(
       `SELECT file AS path, qualified_name AS symbol, kind, start_line AS line, doc FROM symbols
@@ -341,7 +495,7 @@ export function searchCode(db: Db, query: string, limit = 8): CodeHit[] {
       `%${likeEscape(target[1]!)}`, `%${likeEscape(target[2]!)}%`, target[2]!, limit,
     );
   }
-  const terms = query.split(/\s+/).filter(t => t.length >= 2);
+  const terms = asked.split(SEPARATORS).filter(t => t.length >= 2);
   if (!terms.length) return [];
   const likes = terms.map(t => `%${likeEscape(t)}%`);
   const all = (col: string) => terms.map(() => `${col} LIKE ? ESCAPE '\\'`).join(' AND ');
@@ -375,7 +529,7 @@ export function searchRecords(records: readonly RecordHit[], query: string, limi
   const words = queryWords(query);
   if (!words.length) return [];
   return records
-    .map(r => ({ r, byId: idMatch(query.trim().toLowerCase(), r.id), all: words.every(w => matchText(r.title, w).strength > 0) }))
+    .map(r => ({ r, byId: idMatch(query.toLowerCase().replace(EDGES, ''), r.id), all: words.every(w => matchText(r.title, w).strength > 0) }))
     .filter(x => x.byId || x.all)
     .sort((a, b) => b.byId - a.byId || Number(b.r.status === 'open') - Number(a.r.status === 'open') || b.r.at.localeCompare(a.r.at))
     .slice(0, limit)
@@ -408,7 +562,7 @@ export function similarTargets(db: Db, target: string, limit = 3): string[] {
      WHERE (file = ? AND (name LIKE ? ESCAPE '\\' OR (length(name) >= 3 AND instr(lower(?), lower(name)) > 0)))
         OR (qualified_name = ? AND file <> ?)
      GROUP BY file, qualified_name
-     ORDER BY qualified_name = ? DESC, file = ? DESC, abs(length(qualified_name) - ?), qualified_name LIMIT ?`,
-    file, `%${likeEscape(last)}%`, last, name, file, name, file, name.length, limit,
+     ORDER BY qualified_name = ? DESC, file = ? AND name = ? DESC, file = ? DESC, abs(length(qualified_name) - ?), qualified_name LIMIT ?`,
+    file, `%${likeEscape(last)}%`, last, name, file, name, file, last, file, name.length, limit,
   ).map(r => `${r.file}#${r.qualified_name}`);
 }

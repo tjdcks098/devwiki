@@ -1,10 +1,10 @@
 // 코드 화면의 "의존 관계": 이 파일이 쓰는 파일과 이 파일을 쓰는 파일. 누를 때 계산하고 인덱스에는 저장하지 않는다(DEC-059와 같은 방식).
-// import·use·mod 선언만 본다. 선언 없이 경로로 부르는 것(crate::a::f())은 세지 않는다.
+// import·use·mod 선언과, Rust에서 선언 없이 전체 경로로 쓴 것(crate::a::f())을 본다. 다른 크레이트를 그 이름으로 바로 부르는 것은 세지 않는다.
 import type { Db } from '../db/adapter.ts';
 import { DevWikiError } from '../errors.ts';
 import { languageById } from './languages/index.ts';
 import { dirOf } from './languages/paths.ts';
-import type { DepsSupport, ImportRef, ResolveContext } from './languages/types.ts';
+import type { DepsSupport, ImportRef, LinkedFunction, ResolveContext } from './languages/types.ts';
 import { packageOf } from './languages/paths.ts';
 import { ecosystemOfLang, entryOf, loadPackages, packageKey, resolveContext } from './packages.ts';
 import { withTree, type Parsers } from './parser.ts';
@@ -96,6 +96,88 @@ function allEdges(db: Db): { edges: { from: string; to: string }[]; scanned: num
 /** 색인 기준으로 이 파일이 import하는 저장소 안 파일들 (자기 자신 제외) */
 export function indexedImportTargets(db: Db, path: string, ctx?: ResolveContext): Set<string> {
   return indexedEdges(db, path, ctx).get(path) ?? new Set();
+}
+
+/** indexedImportTargets를 이 함수가 사는 동안 파일마다 한 번만 푼다 */
+function rememberedTargets(db: Db, ctx: ResolveContext): (path: string) => ReadonlySet<string> {
+  const direct = new Map<string, ReadonlySet<string>>();
+  return path => {
+    let t = direct.get(path);
+    if (!t) direct.set(path, (t = indexedImportTargets(db, path, ctx)));
+    return t;
+  };
+}
+
+/** import 없이도 이 파일에서 보이는 파일들 (DepsSupport.reachable). 바로 import한 것도 들 수 있다 */
+export function reachableFiles(db: Db, ctx: ResolveContext): (path: string, lang: string) => ReadonlySet<string> {
+  const targetsOf = rememberedTargets(db, ctx);
+  return (path, lang) => languageById(lang)?.parse?.deps?.reachable?.(path, ctx, targetsOf) ?? new Set();
+}
+
+export interface SymbolPlace {
+  file: string;
+  qualified_name: string;
+  start_line: number;
+}
+
+/**
+ * 헤더 원형과 본문의 짝 (DepsSupport.functions가 있는 언어). 정의 파일이 import한 헤더에 바깥 이름까지 같은 선언이 있으면 한 심볼로 본다.
+ * 이름 공간은 색인에 없어 후보가 있을 때만 그 파일들을 파싱하고, 이 함수가 사는 동안 기억한다
+ */
+export function declarationPairs(db: Db, root: string, parsers: Parsers, ctx: ResolveContext): {
+  /** 이 정의의 원형이 있는 헤더들 */
+  headersOf: (path: string, symbol: string) => string[];
+  /** 이 원형의 본문. 원형이 아니거나(헤더에 본문이 있거나 나눠 두지 않는 언어) 본문이 여럿이면(플랫폼마다 따로) undefined */
+  bodyOf: (path: string, symbol: string) => SymbolPlace | undefined;
+} {
+  const targetsOf = rememberedTargets(db, ctx);
+  const files = new Map<string, LinkedFunction[]>();
+  const functionsOf = (path: string, symbol: string) => {
+    let all = files.get(path);
+    if (!all) {
+      const lang = db.get<{ lang: string | null }>('SELECT lang FROM files WHERE path = ?', path)?.lang;
+      const functions = lang ? languageById(lang)?.parse?.deps?.functions : undefined;
+      const text = functions ? readCodeText(root, path) : null;
+      files.set(path, (all = functions && text !== null ? withTree(parsers, lang!, text, functions) : []));
+    }
+    return all.filter(f => f.symbol === symbol);
+  };
+  const related = (a: string, b: string) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
+  // 본문은 using으로 바깥 이름을 줄여 적을 수 있다. 거꾸로 원형이 짧은 것은 멤버만 짝이다(이름 공간을 매크로로 연 헤더): 'File::open'의 원형은 'open'이 아니다
+  const paired = (body: LinkedFunction, prototype: LinkedFunction) => body.hasBody && !prototype.hasBody && (body.path === prototype.path || (!body.exact && (prototype.path.endsWith(`.${body.path}`) || (prototype.path.includes('.') && body.path.endsWith(`.${prototype.path}`)))));
+  // 이 이름의 다른 심볼. 'sim.step'과 'step'처럼 소속을 적은 만큼이 달라도 후보다
+  // 후보 목록은 이름마다 한 번만 읽는다: 모듈마다 init()을 두는 저장소에서 원형마다 다시 읽으면 원형 수의 제곱이 된다
+  const sameName = new Map<string, (SymbolPlace & { signature: string | null })[]>();
+  const others = (path: string, symbol: string) => {
+    const name = symbol.split('.').at(-1)!;
+    let rows = sameName.get(name);
+    if (!rows) sameName.set(name, (rows = db.all("SELECT file, qualified_name, MIN(start_line) AS start_line, signature FROM symbols WHERE name = ? AND kind IN ('function', 'method') GROUP BY file, qualified_name", name)));
+    return rows.filter(s => s.file !== path && related(s.qualified_name, symbol));
+  };
+  const splits = (path: string) => languageById(db.get<{ lang: string | null }>('SELECT lang FROM files WHERE path = ?', path)?.lang ?? '')?.parse?.deps?.functions !== undefined;
+  const match = (body: SymbolPlace, header: SymbolPlace) => functionsOf(body.file, body.qualified_name).some(b => functionsOf(header.file, header.qualified_name).some(p => paired(b, p)));
+  return {
+    headersOf(path, symbol) {
+      if (!splits(path)) return [];
+      const imported = targetsOf(path);
+      const self = { file: path, qualified_name: symbol, start_line: 0 };
+      return [...new Set(others(path, symbol).filter(h => imported.has(h.file) && match(self, h)).map(h => h.file))];
+    },
+    bodyOf(path, symbol) {
+      if (!splits(path)) return undefined;
+      const self = { file: path, qualified_name: symbol, start_line: 0 };
+      // 후보마다 파일을 파싱하므로 싸게 거를 수 있는 것부터 거른다: 파일마다 같은 이름의 함수를 두는 저장소(드라이버·플러그인)는 후보가 수천 개다
+      const candidates = others(path, symbol).filter(b => !b.signature?.startsWith('static '));
+      if (!candidates.length || !functionsOf(path, symbol).some(f => !f.hasBody)) return undefined;
+      let body: SymbolPlace | undefined;
+      for (const b of candidates) {
+        if (!targetsOf(b.file).has(path) || !match(b, self)) continue;
+        if (body) return undefined;
+        body = b;
+      }
+      return body;
+    },
+  };
 }
 
 export function dirDeps(db: Db, path: string): DirDeps {

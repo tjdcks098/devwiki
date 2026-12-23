@@ -33,6 +33,17 @@ async function accepted() {
   return { root, wiki, id: dec.id, file: join(root, path) };
 }
 
+test('문서 머리가 깨진 동안 승인 기준점을 지우지 않아, 고친 뒤에 바뀐 본문을 잡는다', async () => {
+  const { wiki, id, file } = await accepted();
+  const good = readFileSync(file, 'utf8');
+  rewrite(file, good.replace('---\n', '---\n<<<<<<< HEAD\n').replace('토큰을 검증한다.', '토큰은 선택이다.'));
+  await refreshWiki(wiki, { now: NOW });
+  writeFileSync(file, good.replace('토큰을 검증한다.', '토큰은 선택이다.'));
+  utimesSync(file, new Date(Date.now() + 20_000), new Date(Date.now() + 20_000));
+  await refreshWiki(wiki, { now: NOW });
+  assert.deepEqual((await getTodo(wiki)).edited.map(e => e.docId), [id]);
+});
+
 test('승인한 문서의 본문을 직접 고치면 검토 탭에 승인 때와의 차이로 올라간다', async () => {
   const { wiki, id, file } = await accepted();
   assert.deepEqual((await getTodo(wiki)).edited, []);
@@ -122,6 +133,13 @@ test('확인일을 직접 적으면 승인 뒤 바뀐 문서로 잡히고, 되�
   assert.deepEqual((await getTodo(wiki)).codeless.map(d => d.id), [id]);
 });
 
+test('색인이 아직 모르는 직접 수정이 있으면 "코드와 무관함"을 확인하지 않는다', async () => {
+  const { wiki, id, file } = await acceptedGoal();
+  rewrite(file, `${readFileSync(file, 'utf8')}\n승인받지 않은 줄.\n`);
+  assert.throws(() => confirmCodeless(wiki, id, NOW), (e: unknown) => e instanceof DevWikiError && e.key === 'links.pendingEdit');
+  assert.deepEqual((await getTodo(wiki)).edited.map(e => e.docId), [id]);
+});
+
 test('코드를 건 목표, 결정은 "코드와 무관함" 확인을 받지 않고, 제안에 적힌 확인일은 승인 때 버린다', async () => {
   const withCode = await acceptedGoal(['src/a.ts']);
   assert.deepEqual((await getTodo(withCode.wiki)).codeless, []);
@@ -140,4 +158,44 @@ test('코드를 건 목표, 결정은 "코드와 무관함" 확인을 받지 않
   assert.doesNotMatch(readFileSync(join(root, path), 'utf8'), /codeless_confirmed/);
   await refreshWiki(wiki, { now: NOW });
   assert.deepEqual((await getTodo(wiki)).codeless.map(d => d.id), [goal.id]);
+});
+
+test('읽는 동안 글이 또 바뀌었으면 받아들이지 않는다', async () => {
+  const { wiki, id, file } = await accepted();
+  rewrite(file, readFileSync(file, 'utf8').replace('토큰을 검증한다.', '토큰은 선택이다.'));
+  await refreshWiki(wiki, { now: NOW });
+  const [read] = (await getTodo(wiki)).edited;
+  writeFileSync(file, `${readFileSync(file, 'utf8')}\n아무도 읽지 않은 줄.\n`);
+  await refreshWiki(wiki, { now: NOW });
+  assert.throws(() => confirmApprovalEdit(wiki, id, NOW, read!.revision), (e: unknown) => e instanceof DevWikiError && e.key === 'intent.changedSinceRead');
+  const [now] = (await getTodo(wiki)).edited;
+  assert.match(now!.after.body, /아무도 읽지 않은 줄/);
+  confirmApprovalEdit(wiki, id, NOW, now!.revision);
+  assert.deepEqual((await getTodo(wiki)).edited, []);
+});
+
+test('담아 둔 옛 글이 지금 기준점의 것이 아니면(남이 받아들인 기준점을 git으로 받음) 견주지도 되돌리지도 않는다', async () => {
+  const { wiki, id, file } = await accepted();
+  const both = () => [readFileSync(file, 'utf8'), readFileSync(wiki.paths.approvals, 'utf8')] as const;
+  const put = async ([doc, approvals]: readonly [string, string]) => {
+    writeFileSync(wiki.paths.approvals, approvals);
+    writeFileSync(file, doc);
+    await refreshWiki(wiki, { now: NOW });
+  };
+  // 남의 PC: 고친 글을 받아들이고 또 고쳤다
+  const mine = both();
+  await put([mine[0].replace('토큰을 검증한다.', '토큰을 두 번 검증한다.'), mine[1]]);
+  confirmApprovalEdit(wiki, id, NOW);
+  const theirs = both();
+  // 내 PC는 처음 글까지만 봤다
+  await put(mine);
+  await put([theirs[0].replace('두 번', '세 번'), theirs[1]]);
+  const [edited] = (await getTodo(wiki)).edited;
+  assert.deepEqual([edited?.docId, edited?.before], [id, null], '처음 글은 지금 기준점이 아니다');
+  assert.throws(() => revertApprovalEdit(wiki, id, NOW), (e: unknown) => e instanceof DevWikiError && e.key === 'approvals.noSnapshot');
+  assert.match(readFileSync(file, 'utf8'), /세 번 검증한다/);
+  await put(theirs);
+  await put([theirs[0].replace('두 번', '세 번'), theirs[1]]);
+  revertApprovalEdit(wiki, id, NOW);
+  assert.match(readFileSync(file, 'utf8'), /두 번 검증한다/);
 });

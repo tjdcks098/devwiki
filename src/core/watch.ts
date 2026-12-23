@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
+import { gitWriting } from './code/files.ts';
 import type { Db } from './db/adapter.ts';
 import { docsFingerprint } from './intent/store.ts';
 import type { WikiPaths } from './paths.ts';
@@ -12,7 +13,7 @@ import { requestsFile } from './requests/requests.ts';
 const IGNORED = /^(usage\.log|sessions[\\/])|\.(lock|tmp)$/;
 
 /**
- * 화면에 보이는 위키 상태의 지문: 의도 문서·제안·검토 기록, 연결 제안, 요청 목록, 보고서, 설정, 용어집, 설명, 작업 큐, 연결 상태.
+ * 화면에 보이는 위키 상태의 지문: 의도 문서·제안·검토 기록, 연결 제안, 재확인함, 요청 목록, 보고서, 설정, 용어집, 설명, 작업 큐, 연결 상태.
  * 파일 변경 알림은 index.db처럼 내용과 상관없이 바뀌는 파일에서도 오므로, 이 값이 달라졌을 때만 알린다.
  */
 export function wikiSignature(paths: WikiPaths, db: Db): string {
@@ -22,7 +23,7 @@ export function wikiSignature(paths: WikiPaths, db: Db): string {
   const links = db.all<{ doc_id: string; target: string; state: string }>('SELECT doc_id, target, state FROM links ORDER BY doc_id, target');
   return createHash('sha1')
     .update(docsFingerprint(paths))
-    .update(`\n${stat(requestsFile(paths))}\n${stat(paths.config)}\n${stat(paths.glossary)}\n${stat(paths.explanations)}\n${stat(paths.tasks)}\n${stat(paths.approvals)}\n${stat(paths.linkProposals)}\n${reports.join('|')}\n`)
+    .update(`\n${stat(requestsFile(paths))}\n${stat(paths.config)}\n${stat(paths.glossary)}\n${stat(paths.explanations)}\n${stat(paths.tasks)}\n${stat(paths.approvals)}\n${stat(paths.linkProposals)}\n${stat(join(paths.dir, 'reconfirm.yaml'))}\n${reports.join('|')}\n`)
     .update(links.map(l => `${l.doc_id}|${l.target}|${l.state}`).join('\n'))
     .digest('hex');
 }
@@ -46,6 +47,12 @@ export function watchWiki(paths: WikiPaths, db: Db, onChange: () => void, deboun
   let last = signature();
   let timer: NodeJS.Timeout | undefined;
   const check = () => {
+    // git이 파일을 바꾸는 중에 알리면 화면은 곧바로 다시 읽어 미룬 동기화의 옛 색인을 받고, 끝난 뒤에는 알릴 변경이 없어 그대로 남는다
+    if (gitWriting(paths.root)) {
+      clearTimeout(timer);
+      timer = setTimeout(check, debounceMs);
+      return;
+    }
     try {
       const next = signature();
       if (next === last) return;

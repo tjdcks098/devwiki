@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import fs, { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 import { checkLlm, getLlmSettings, listLlmModels, setLlmModel, setLlmProvider } from '../../../src/core/api.ts';
@@ -139,6 +140,22 @@ test('환경변수에 인증 정보가 있으면 상태에 알린다', async () 
   }
 });
 
+test('보낼 주소를 환경변수가 바꿔 두었으면 상태에 알리고, 주소에 든 인증 정보는 보이지 않는다', async () => {
+  const before = process.env['ANTHROPIC_BASE_URL'];
+  const endpoint = async (url: string) => {
+    process.env['ANTHROPIC_BASE_URL'] = url;
+    return (await keyStatus('claude', { exec: fakeOs().exec, platform: 'win32' })).endpoint;
+  };
+  try {
+    assert.equal(await endpoint('https://user:secret@gateway.test:8443/v1?token=x'), 'https://gateway.test:8443');
+    assert.equal(await endpoint('https://api.anthropic.com/'), null);
+    assert.equal(await endpoint(''), null);
+  } finally {
+    if (before === undefined) delete process.env['ANTHROPIC_BASE_URL'];
+    else process.env['ANTHROPIC_BASE_URL'] = before;
+  }
+});
+
 test('실제 DPAPI로 암호화하고 되읽는다 (Windows만)', { skip: process.platform !== 'win32' }, async () => {
   const s = await saveKey('claude', KEY);
   assert.equal(s.backend, 'dpapi');
@@ -201,4 +218,36 @@ test('모델·effort는 이 프로젝트 설정에 쓰고, 빈 모델은 기본�
   assert.equal(await errKey(Promise.resolve().then(() => setLlmModel(wiki, { model: 'Bad Model' }, 'cli'))), 'llm.badModel');
   assert.equal(await errKey(Promise.resolve().then(() => setLlmModel(wiki, { effort: 'max' }, 'cli'))), 'llm.badEffort');
   assert.equal(wiki.config.llm.effort, 'high', '거절하면 바꾸지 않는다');
+});
+
+test('평문 보관: 키가 든 임시 파일부터 권한 600으로 만든다 (쓴 뒤 바꾸면 그 사이 다른 계정이 읽는다)', async () => {
+  const os = fakeOs();
+  const real = fs.writeFileSync;
+  const modes: unknown[] = [];
+  // Windows는 권한 비트를 돌려주지 않아, 만들 때 넘긴 값을 본다
+  fs.writeFileSync = ((file: fs.PathOrFileDescriptor, data: string, options?: fs.WriteFileOptions) => {
+    if (String(data).includes(KEY)) modes.push(typeof options === 'object' ? options?.mode : undefined);
+    real(file, data, options);
+  }) as typeof fs.writeFileSync;
+  syncBuiltinESMExports();
+  try {
+    await saveKey('claude', KEY, { exec: os.exec, platform: 'linux', allowPlaintext: true });
+  } finally {
+    fs.writeFileSync = real;
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(modes, [0o600]);
+  await removeKey('claude', { exec: os.exec, platform: 'linux' });
+});
+
+test('보관 파일이 깨져도 그 안의 키를 오류로 내보내지 않고, 키를 다시 넣을 수 있다', async () => {
+  const os = fakeOs();
+  const o = { exec: os.exec, platform: 'linux' as const, allowPlaintext: true };
+  const file = join(devwikiHome(), 'credentials.json');
+  writeFileSync(file, `{"claude":{"backend":"file","data":"${KEY}}}`);
+  assert.equal((await keyStatus('claude', o)).stored, false);
+  await assert.rejects(loadKey('claude', o), (e: unknown) => e instanceof DevWikiError && e.key === 'llm.key.unreadable' && !JSON.stringify(e.params).includes(KEY) && !String(e.cause).includes(KEY));
+  assert.equal((await saveKey('claude', KEY, o)).stored, true);
+  assert.equal(await loadKey('claude', o), KEY);
+  await removeKey('claude', o);
 });

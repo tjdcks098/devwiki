@@ -93,6 +93,14 @@ addRequest:
     - 요청 남기기
     - 요청 등록
     - add request
+agentSessionId:
+  term: 하위 에이전트 상태 이름
+  def: 하위 에이전트가 "이미 보여 줌"을 적는 상태 파일의 이름. 부모 세션 이름에 에이전트 번호를 붙인다.
+  aliases:
+    - 서브에이전트 상태 파일명
+    - subagent state id
+    - 에이전트 세션 ID
+    - 서브에이전트 세션 이름
 aiReconfirm:
   term: AI 재확인
   def: AI가 결정의 재확인 답(유지·영역 판단·사람에게 올림)을 기록한다.
@@ -149,6 +157,14 @@ ApprovalEdits:
     - 승인 뒤 편집
     - 승인 후 변경 검토
     - approval edits
+assertRecordsReadable:
+  term: 쓰기 전 기록 확인
+  def: 문서를 쓰기 전에 검토 기록과 승인 기준점을 읽어 본다. 못 읽으면 아무것도 쓰지 않는다.
+  aliases:
+    - 쓰기 전 검토 기록 검사
+    - 승인 기준점 읽기 확인
+    - pre-write record check
+    - 저장 전 사전 점검
 basic:
   term: 기본 지원 언어 만들기
   def: 문법 패키지의 tags.scm으로 이름과 종류만 뽑는 언어 모듈을 만든다. 보충 쿼리로 package·namespace 선언과
@@ -198,6 +214,14 @@ broadCover:
     - 광범위 연결
     - 넓은 covers
     - broad cover
+brokenFilesNotice:
+  term: 깨진 파일 알림
+  def: 읽지 못한 위키 파일을 알리는 글. hook과 MCP, CLI가 같이 쓴다.
+  aliases:
+    - 손상 파일 경고
+    - 읽기 실패 안내
+    - broken files warning
+    - 깨진파일 알림문
 brokenKeys:
   term: 끊긴 연결 목록
   def: 지금 끊긴 연결들. 갱신 전에 잡아 두어 이번 편집이 끊은 것을 가른다.
@@ -206,6 +230,15 @@ brokenKeys:
     - 끊긴 링크 목록
     - 끊긴 키
     - broken keys
+brokenWikiFiles:
+  term: 깨진 위키 파일
+  def: 읽지 못한 위키 파일의 목록. 병합 충돌이 남은 것과 비어 있는 것을 가른다.
+  aliases:
+    - 손상된 위키 문서
+    - 병합 충돌 파일
+    - 빈 위키 파일
+    - corrupted wiki files
+    - unreadable wiki files
 byRecentUse:
   term: 최근 사용순
   def: "프로젝트 목록 정렬 기준: 마지막으로 연 때, 열어 본 적 없으면 넣은 때가 늦은 것이 앞이다."
@@ -259,6 +292,14 @@ cargoPackages:
     - Cargo 워크스페이스 인식
     - Cargo.toml 읽기
     - cargo packages
+changedParts:
+  term: 바뀐 곳 이름
+  def: 사람이 마지막으로 본 판과 지금을 줄로 견줘, 연결된 파일에서 바뀐 심볼 이름을 구한다. 파싱하지 않는다.
+  aliases:
+    - 바뀐 심볼 이름
+    - 변경된 부분 찾기
+    - changed symbols
+    - 줄 비교 diff
 ChangedWhileReading:
   term: 읽는 동안 바뀜 알림
   def: 제안을 띄워 둔 사이 AI가 그 제안을 고치면, 처음 연 때와 다른 곳을 카드에 보이는 알림.
@@ -267,6 +308,14 @@ ChangedWhileReading:
     - 검토 중 수정 알림
     - changed while reading
     - 읽는중 변경 경고
+changeOf:
+  term: 편집 입력 맞추기
+  def: Claude Code의 편집 도구 넷이 보내는 입력을 글 바꾸기 목록으로 맞춘다.
+  aliases:
+    - 편집 도구 입력 정규화
+    - edit input normalize
+    - 편집 입력 변환
+    - 글 바꾸기 목록
 checkForUpdate:
   term: 업데이트 확인
   def: GitHub Release 목록에서 지금 판보다 새로운 판을 찾고, 결과를 사용자 전체 파일 update.json에 남긴다. 실패해도
@@ -373,6 +422,17 @@ codeView:
     - 코드 탭 데이터
     - 코드 화면
     - code view
+committable:
+  term: git에 올라갈 파일인지
+  def: 이 파일이 git에 무시되지 않아 커밋될 수 있는지 본다.
+COMMON_USES:
+  term: 두루 쓰는 이름 기준
+  def: 이보다 많이 나오는 이름은 결정과 이어진 것으로 치지 않는다.
+  aliases:
+    - 흔한 이름 임계값
+    - common name threshold
+    - 자주 나오는 이름 제외
+    - 범용 이름 상한
 computeLinks:
   term: 연결 계산
   def: 문서마다 covers·본문 링크·값 인용을 대상 코드와 잇고, 검토 기록과 견줘 정상·stale·끊김을 정한다.
@@ -381,6 +441,22 @@ computeLinks:
     - 연결 계산하기
     - 문서 코드 연결 계산
     - compute links
+configErrorNotice:
+  term: 설정 오류 알림
+  def: 설정 파일을 읽지 못해 마지막으로 읽은 설정으로 도는 동안, 고칠 곳을 MCP 결과 앞에 붙이는 한 줄.
+  aliases:
+    - config 오류 안내
+    - 설정 파싱 실패 경고
+    - MCP 설정 에러 메시지
+    - config error notice
+configErrorNoticeAt:
+  term: hook의 설정 오류 알림
+  def: 설정 파일을 읽지 못해 hook이 꺼졌을 때, 세션 시작에 고칠 곳을 알리는 한 줄을 만든다.
+  aliases:
+    - 세션 시작 설정 에러
+    - hook 꺼짐 안내
+    - hook config error
+    - 훅 설정 오류 경고
 confirmCodeless:
   term: 코드와 무관함 확인
   def: 사람이 GUI 버튼으로, 코드를 걸지 않은 목표·비목표에 "코드와 무관함"을 확인한 날을 문서 머리에 적는다. 승인 기준점도 옮긴다.
@@ -389,6 +465,30 @@ confirmCodeless:
     - 코드 무관 확인
     - confirm codeless
     - 코드와 무관함 확정
+contentHash:
+  term: 결정 내용의 해시
+  def: 상태, 강도, 제목, 본문으로 만든 해시. 이미 보여 준 결정인지 가른다.
+  aliases:
+    - 콘텐츠 해시
+    - content hash
+    - 내용 해시값
+    - 결정 해시
+countRepeat:
+  term: 거듭 해소 세기
+  def: AI가 같은 파일 연결을 본문을 고치지 않고 몇 번 해소했는지 센다.
+  aliases:
+    - 반복 해소 횟수
+    - 본문 미수정 해소
+    - repeat resolve count
+    - 재해소 카운트
+countTasks:
+  term: 작업 수 세기
+  def: AI 작업 큐를 파싱하지 않고 줄만 보고 갈래별 수를 센다. 세션 시작마다 도는 방향 요약이 쓴다.
+  aliases:
+    - 작업 큐 개수
+    - 작업 갯수 집계
+    - task count
+    - 대기 작업 수
 coverIssue:
   term: 연결 문제
   def: 연결 대상이 색인에 없을 때 그 이유(파일 없음, 심볼 없음, 맞는 파일 없음 등).
@@ -397,6 +497,14 @@ coverIssue:
     - 연결 이슈
     - 연결 끊김 이유
     - cover issue
+coverNamed:
+  term: 연결 이름으로 찾기
+  def: 검색 낱말이 문서가 연결한 파일이나 심볼의 이름과 통째로 같으면 그 문서를 찾는다.
+  aliases:
+    - 연결 심볼명 검색
+    - 연결 파일명 매칭
+    - 이름 완전 일치 검색
+    - linked name search
 coverScope:
   term: 연결 범위
   def: 연결 대상이 다루는 경로나 glob. 심볼은 그 파일, 구조 연결은 접두어를 뗀 경로·glob.
@@ -438,6 +546,14 @@ createDoc:
     - 문서 작성
     - 새 문서 만들기
     - create doc
+createLock:
+  term: 잠금 만들기
+  def: 잠금 파일을 새로 만든다. 그 자리에 링크가 있으면 따라가지 않는다.
+  aliases:
+    - 락 파일 생성
+    - lock file create
+    - 잠금파일 만들기
+    - 심링크 안 따라가는 잠금
 createMcpServer:
   term: MCP 서버
   def: AI 도구가 쓰는 wiki_* 도구들을 갖춘 MCP 서버를 만든다.
@@ -463,6 +579,14 @@ createUpdateApi:
     - 업데이트 요청 처리
     - 업데이트 핸들러
     - update API
+crlfTargetHash:
+  term: 옛 CRLF 해시
+  def: 줄 끝을 맞추지 않던 판이 CRLF 파일에서 적었을 해시. 그런 검토 기록을 알아보는 데만 쓴다.
+  aliases:
+    - 구 CRLF 해시
+    - legacy CRLF hash
+    - 예전 윈도우 줄바꿈 해시
+    - CRLF 대상 해시
 currentMilestones:
   term: 지금 마일스톤
   def: 승인된 마일스톤 가운데 진행 중이거나 다음 차례인 것.
@@ -503,6 +627,24 @@ decide:
     - 판단 남기기
     - push 판단 기록
     - 판단 로그
+declarationOf:
+  term: C 함수 선언 넓히기
+  def: C·C++에서 이름과 인자만 잡힌 함수를 반환 타입부터 본문 끝까지로 넓히고, 클래스 밖 정의의 소속을 정한다.
+  aliases:
+    - 함수 선언 확장
+    - 함수 범위 넓히기
+    - C++ 함수 선언
+    - declaration widening
+    - 클래스 밖 메서드 소속
+declarationPairs:
+  term: 원형과 본문 짝
+  def: 헤더의 함수 원형과 .c·.cpp의 본문을 같은 함수로 묶는다.
+  aliases:
+    - 헤더 구현 짝짓기
+    - 선언 정의 매칭
+    - prototype definition pair
+    - 함수 프로토타입 연결
+    - C/C++ 선언 짝
 declaredMates:
   term: 같은 package 파일
   def: 같은 package·namespace를 선언한 파일들(자기 포함). Java·Kotlin·C#의 쓰인 곳에서 확인된 것으로 본다.
@@ -511,6 +653,34 @@ declaredMates:
     - 같은 namespace 파일
     - 선언된 짝 파일
     - declared mates
+decoratedHash:
+  term: 꾸밈 붙인 해시
+  def: 속성이나 데코레이터를 본문과 따로 해시해 붙인 심볼 해시. 뜻이 바뀌지 않는 속성은 넣지 않는다.
+  aliases:
+    - 데코레이터 해시
+    - 속성 포함 해시
+    - decorator hash
+    - attribute hash
+    - 어노테이션 해시
+DEEPEST_CONDITION:
+  term: "#if 겹침 한도"
+  def: "이보다 깊게 겹친 #if 묶음은 괄호를 고치지 않는다"
+deferSync:
+  term: 동기화 미루기
+  def: 지금 동기화하지 않고 마지막 색인으로 답한다. 다음 동기화가 건너뛰지 않게 표시해 둔다.
+  aliases:
+    - 싱크 지연
+    - 동기화 연기
+    - defer sync
+    - 나중에 동기화
+denyOnce:
+  term: 한 번만 막기
+  def: 편집이나 명령을 한 번 막고 결정을 보인다. 보여 준 것을 적을 수 없으면 막지 않고 붙이기만 한다.
+  aliases:
+    - 1회 차단
+    - 첫 편집 거부
+    - deny once
+    - 한번만 차단
 describeProjects:
   term: 프로젝트 목록
   def: 등록된 프로젝트와 각 GUI 서버가 떠 있는지.
@@ -519,6 +689,14 @@ describeProjects:
     - 프로젝트 목록 보기
     - 등록 프로젝트 목록
     - describe projects
+directWrites:
+  term: 명령이 바로 고치는 파일들
+  def: 셸 명령이 인자로 바로 적어 고치거나 지우는 파일의 목록. 통째로 바꾸는 것인지도 가른다.
+  aliases:
+    - 셸 명령 수정 대상
+    - 명령어가 쓰는 파일
+    - direct write targets
+    - 삭제 대상 파일 목록
 dirGraph:
   term: 디렉터리 의존 그래프
   def: 색인의 import 대상으로 디렉터리 사이 의존을 모은 그래프.
@@ -644,6 +822,14 @@ editRegistry:
     - 프로젝트 목록 수정
     - edit registry
     - 레지스트리 잠금 갱신
+EditTarget:
+  term: 고칠 파일과 내용
+  def: 편집 도구나 셸 명령이 고치려는 파일 하나와 그 내용.
+  aliases:
+    - 편집 대상
+    - edit target
+    - 수정 대상 파일
+    - 고치려는 파일
 enableWal:
   term: WAL 켜기
   def: DB를 쓰기로 열 때 WAL 모드로 바꾼다. 여러 프로세스가 동시에 바꾸다 잠김으로 거절되면 5초 안에서 다시 시도한다.
@@ -896,6 +1082,14 @@ folderLinks:
     - 폴더 문서 연결
     - 추적 해제 폴더 연결
     - folder links
+forgetAskedRequests:
+  term: 알린 요청 잊기
+  def: 응답 끝에서 이미 알린 열린 요청의 기록을 지운다. 대화가 압축되면 불러 한 번 더 알리게 한다.
+  aliases:
+    - 열린 요청 알림 초기화
+    - 컴팩션 후 재알림
+    - reset asked requests
+    - 알림 기록 삭제
 FORMAT:
   term: 위키 형식 판 묶음
   def: 이 프로세스의 색인 규칙·추출기·DB 스키마 판. .devwiki/format.yaml에 적힌 값보다 하나라도 낮으면 옛 판이다.
@@ -1004,6 +1198,14 @@ gitAsync:
     - async git
     - git 병렬 실행
     - 논블로킹 git
+gitAt:
+  term: git 부르기 머리
+  def: 저장소를 찾는 git 호출 맨 앞에 두는 인자. 맨 저장소 모양의 폴더에 심어 둔 설정이 실행되지 않게 한다.
+  aliases:
+    - git 안전 인자
+    - bare repository 방어
+    - git 호출 옵션
+    - safe git args
 gitChangedFiles:
   term: git 변경 파일
   def: "셸 명령 뒤 다시 확인할 파일: git이 바뀌었다고 하는 파일과 색인에 있지만 git이 모르는 파일."
@@ -1041,6 +1243,14 @@ gitStatusAtAsync:
     - async git status
     - 비동기 상태와 HEAD
     - gitStatusAt 비동기
+gitTracked:
+  term: git이 추적하는 파일
+  def: 주어진 파일 가운데 이미 git에 올라간 것을 찾는다. 개인 경로가 든 설정이 커밋되지 않게 막는 데 쓴다.
+  aliases:
+    - 추적 중인 파일
+    - tracked files
+    - 커밋된 파일 확인
+    - 개인 경로 커밋 방지
 gitTrackedFiles:
   term: git 추적 파일
   def: git이 추적하는 파일 목록(ls-files, 루트 기준). 셸 명령으로 지운 추적 안 된 새 파일을 찾는 데 쓴다. 읽지 못하면
@@ -1051,6 +1261,14 @@ gitTrackedFiles:
     - 추적 중인 파일
     - tracked files
     - 깃 추적 파일
+gitWriting:
+  term: git이 쓰는 중인지
+  def: git이 지금 작업 폴더의 파일을 바꾸고 있는지 본다. 그동안 위키 기록을 정리하지 않는다.
+  aliases:
+    - git 작업 중 감지
+    - git 진행 중
+    - 체크아웃 중 확인
+    - git busy
 globEscape:
   term: 글자 그대로 glob
   def: 폴더 이름의 glob 특수 문자를 한 글자 묶음([x])으로 감싸 그 이름에만 맞는 glob으로 바꾼다.
@@ -1060,6 +1278,14 @@ globEscape:
     - 글롭 이스케이프
     - glob escape
     - 글자 그대로 매칭
+globMatches:
+  term: glob 맞추기
+  def: 경로가 glob에 맞는지 본다. 너무 무거운 glob은 맞지 않는 것으로 본다.
+  aliases:
+    - 글롭 매칭
+    - glob match
+    - 경로 패턴 일치
+    - 와일드카드 매칭
 Glossary:
   term: 용어집
   def: 코드 이름 → 말·정의·다른 말. .devwiki/glossary.yaml에 둔다.
@@ -1113,6 +1339,22 @@ groupReviews:
     - 리뷰 묶기
     - group reviews
     - 검토 합치기
+guardWikiLinks:
+  term: 위키 링크 지키기
+  def: 위키 파일을 쓰거나 지우기 전에, 가는 길에 밖을 가리키는 링크가 있으면 멈추는 검사.
+  aliases:
+    - 위키 쓰기 링크 검사
+    - 심볼릭 링크 차단
+    - symlink guard
+    - 저장소 밖 쓰기 방지
+guardWikiReads:
+  term: 위키 읽기 지키기
+  def: 위키를 열기 전에, 위키 폴더나 그 안의 것이 저장소 밖을 가리키는 링크면 멈추는 검사.
+  aliases:
+    - 위키 읽기 심링크 검사
+    - symlink read guard
+    - 저장소 밖 읽기 방지
+    - 읽기 전 링크 확인
 guardWikiWrite:
   term: 옛 판 쓰기 막기
   def: 위키 파일을 쓰기 전에 판을 비교해 옛 판이면 멈추고, 더 새 판이면 format.yaml에 이 판을 적는다.
@@ -1122,6 +1364,14 @@ guardWikiWrite:
     - 위키 쓰기 보호
     - 판 비교 쓰기
     - wiki write guard
+guideDecisions:
+  term: 지시 파일에 실린 결정
+  def: AI가 실제로 읽는 지시 파일(AGENTS.md 등)의 관리 구역에 제목이 그대로 있는 결정. 방향 요약이 이런 결정의 제목을 짧게 한다.
+  aliases:
+    - AGENTS.md에 있는 결정
+    - CLAUDE.md 중복 결정
+    - 지침 파일 결정
+    - 관리 블록 결정 제목
 hasDisplay:
   term: 화면 있음 판정
   def: 이 컴퓨터에 창을 띄울 화면이 있는지 본다. Linux는 DISPLAY·WAYLAND_DISPLAY가 없으면(SSH로 붙은 서버 등)
@@ -1142,6 +1392,14 @@ hookCommand:
     - 훅 실행 명령
     - Claude Code hook 명령
     - 훅 커맨드
+hooksOutdated:
+  term: 옛 hook 설정인가
+  def: 설치된 hook 설정에 지금 판이 거는 이벤트나 도구가 빠져 있는지 본다. 사람이 더한 것은 옛것으로 보지 않는다.
+  aliases:
+    - hook 버전 확인
+    - outdated hooks
+    - 훅 업데이트 필요
+    - 오래된 훅 설정
 hubAccessLogFile:
   term: 허브 접근 기록 파일
   def: 허브 서버의 접근 기록 경로. 허브는 프로젝트 밖이라 사용자 전체 폴더(~/.devwiki-hub/access.log)에 둔다.
@@ -1243,6 +1501,21 @@ indexRoot:
     - index root
     - 프로젝트 루트 구하기
     - index.db 루트
+installClaudeHooks:
+  term: Claude Code hook 설치
+  def: 프로젝트의 Claude Code 설정에 DevWiki hook을 넣는다. 다른 hook과 설정은 그대로 둔다.
+  aliases:
+    - 클로드 코드 훅 설치
+    - 클로드 훅 등록
+    - Claude hooks install
+    - settings.json 훅 추가
+installCodexHooks:
+  term: Codex hook 넣기
+  def: 저장소의 Codex 설정에 DevWiki hook만 넣는다. 있던 자리에서 바꾸고 같으면 쓰지 않는다.
+  aliases:
+    - 코덱스 훅 설치
+    - Codex hook install
+    - 코덱스 훅 등록
 installMcpConfig:
   term: MCP 설정 쓰기
   def: 프로젝트 .mcp.json에 DevWiki MCP 서버만 넣거나 바꾼다. 다른 서버는 그대로 두고, git 저장소면
@@ -1312,6 +1585,22 @@ isExcluded:
     - 제외 검사
     - 제외 규칙 확인
     - is excluded
+isGitDirName:
+  term: git 폴더 이름 판정
+  def: 이름이 git 저장소 폴더를 가리키는지 본다. 대소문자와 Windows의 짧은 이름 같은 다른 표기도 알아본다.
+  aliases:
+    - .git 폴더 판별
+    - git 디렉터리 이름 검사
+    - git dir name
+    - GIT~1
+isHeavyGlob:
+  term: 너무 무거운 glob
+  def: 펼친 수나 별표가 많아 맞춰 보는 일이 끝나지 않을 수 있는 glob인지 본다.
+  aliases:
+    - 무거운 글롭
+    - heavy glob
+    - 글롭 폭발
+    - 별표 과다 패턴
 isHubUrl:
   term: 허브 주소 검사
   def: serve --hub-url로 받을 수 있는 주소인지 본다. 루프백 이름의 http 첫 페이지만 받는다.
@@ -1329,6 +1618,14 @@ isIndexExcluded:
     - 인덱스 제외 확인
     - 색인 제외 판정
     - is index excluded
+isLinkedFile:
+  term: 이어진 지시 파일 판정
+  def: AI 지시 파일이 다른 파일로 가는 링크인지 본다. git이 글자 파일로 푼 링크도 알아본다.
+  aliases:
+    - 심볼릭 링크 지시 파일
+    - symlink 판별
+    - linked file
+    - 링크된 CLAUDE.md
 isLoggedRequest:
   term: 남길 요청 판정
   def: "터미널·access.log에 남길 요청인가: API(SSE 빼고)와 화면 열기, 그리고 어느 경로든 거절. 정적 파일은 남기지 않는다."
@@ -1381,6 +1678,9 @@ isSameOrigin:
     - same origin 검사
     - Origin 검사
     - 출처 확인
+isSwallowed:
+  term: 삼켜진 함수 판정
+  def: 문법이 괄호 짝을 잃어 앞 함수의 본문으로 읽은 함수 정의인지 보는 것
 isWikiRoot:
   term: 위키 루트 판정
   def: init이 만든 설정 파일이 있으면 DevWiki 프로젝트로 본다.
@@ -1389,6 +1689,22 @@ isWikiRoot:
     - 위키 루트인지
     - DevWiki 프로젝트 판정
     - 위키 폴더 판정
+jsonKeys:
+  term: JSON 키 뽑기
+  def: JSON 파일의 최상위 키와 그 내용의 해시를 구해, 결정을 키 하나에 걸 수 있게 한다.
+  aliases:
+    - JSON 최상위 키 추출
+    - top-level keys
+    - JSON 키 해시
+    - 키 단위 결정 연결
+keepSameContent:
+  term: 같은 내용의 해시 남기기
+  def: 규칙이 바뀌어 다시 읽을 때, 내용이 그대로인 대상의 옛 해시와 새 해시를 묶어 색인에 남긴다.
+  aliases:
+    - 옛 해시 새 해시 매핑
+    - 해시 이어주기
+    - 해시 대응 기록
+    - 동일 내용 해시 보존
 keyStatus:
   term: 키 보관 상태
   def: 보관 여부·끝 4자리·보관 방식·암호화 보관소 유무·환경변수 인증 유무.
@@ -1421,6 +1737,14 @@ lastSeenHead:
     - 마지막 HEAD
     - last seen head
     - 지난 HEAD 기준점
+lastVersions:
+  term: 지난번 내용 두기
+  def: 머리가 깨진 문서의 지난번 내용을 색인에 남겨, 그 결정이 말없이 빠지지 않게 한다.
+  aliases:
+    - 이전 버전 보존
+    - last versions
+    - 깨진 문서 이전본
+    - 직전 내용 남기기
 launchDetached:
   term: 떼어 띄우기
   def: 브라우저 같은 프로그램을 떼어 놓고 창 숨김으로 띄운다. 실행하지 못해도 허브·GUI 서버가 끝나지 않게 오류를 받아 둔다.
@@ -1446,6 +1770,14 @@ lineDiff:
     - 줄 diff
     - 라인 디프
     - line diff
+linkOutsideNotice:
+  term: 링크 멈춤 알림
+  def: 밖을 가리키는 링크 때문에 위키를 열지 못했을 때 세션 시작에 까닭을 알리는 글.
+  aliases:
+    - 외부 링크 경고
+    - 바깥 링크 알림
+    - link outside notice
+    - 위키 열기 실패 안내
 LinkProposals:
   term: 연결 제안 목록
   def: 검토 탭에서 연결 제안의 더함·뺌과 이유를 보고 승인·거절하는 영역.
@@ -1602,6 +1934,14 @@ locate:
     - 심볼 자리 찾기
     - 용어 로케이트
     - 용어 위치
+looksLikeWrite:
+  term: 쓰는 명령 알아보기
+  def: 셸 명령 글에 파일을 고치는 표시(넘겨 쓰기, 제자리 고치기, 옮기기, 되돌리는 git 명령, 쓰기 호출)가 있는지 글자로 본다.
+  aliases:
+    - 쓰기 명령 감지
+    - 파일 수정 명령 판별
+    - write detection
+    - 셸 쓰기 탐지
 lstatInsideAll:
   term: 미리 stat하기
   def: 색인 전체 확인이 git 파일 목록을 기다리는 동안 지난번 색인한 파일들의 lstat을 뒤에서 함께 구한다. 실패한 파일은 빠지고
@@ -1651,6 +1991,14 @@ markUsed:
     - 사용 시각 기록
     - 오류 삼키는 사용 기록
     - 최근 사용 표시
+maskExportMacros:
+  term: 내보내기 매크로 가리기
+  def: 클래스 이름 앞의 내보내기 매크로를 파싱할 때만 빈칸으로 바꿔, 이름과 소속을 제대로 읽게 한다.
+  aliases:
+    - export 매크로 마스킹
+    - dllexport 매크로
+    - API 매크로 지우기
+    - mask export macro
 matchesPattern:
   term: glob 맞춤
   def: 루트 기준 경로가 glob에 맞는지 본다. 제외 규칙과 covers가 같은 규칙을 쓴다.
@@ -1668,6 +2016,14 @@ matchText:
     - 글자 맞춤
     - 텍스트 매치
     - 검색 낱말 맞춤
+matchWord:
+  term: 낱말 맞추기
+  def: 검색 낱말이 글에 맞는지 본다. 친 그대로, 조사를 뗀 꼴, 띄어쓰기만 다른 꼴 순으로 처음 맞은 것을 쓴다.
+  aliases:
+    - 검색어 매칭
+    - 단어 일치
+    - word match
+    - 조사 떼고 찾기
 matrixOrder:
   term: 의존 표의 줄 순서
   def: 디렉터리 의존 표에서 폴더를 놓는 순서. 덜 쓰이는 폴더부터 위에 두어, 거꾸로 거는 의존이 대각선 아래에 나오게 한다.
@@ -1684,6 +2040,14 @@ maxSerial:
     - 최대 일련번호
     - 마지막 번호
     - 가장 큰 ID 번호
+mentionedPaths:
+  term: 명령에 적힌 경로
+  def: 셸 명령 글에서 경로 같은 낱말을, 그 앞에서 옮겨 간 폴더와 함께 뽑는다. 불러오거나 실행하기만 하는 자리는 뺀다.
+  aliases:
+    - 명령어 속 경로 추출
+    - 셸 경로 뽑기
+    - mentioned paths
+    - cd 따라가기
 mentionLinks:
   term: 글 속 번호 링크
   def: 글에 적힌 결정·요청·보고서 번호만 뽑아 링크로 늘어놓는다. 글 자체가 버튼이라 안에 링크를 넣을 수 없을 때 쓴다.
@@ -1699,6 +2063,9 @@ mergeAliases:
     - 별칭 병합
     - 별칭 더하기
     - merge aliases
+mergeOwnIndexes:
+  term: 따로 둔 색인 거두기
+  def: 따로 둔 색인에만 있는 기록을 지금 색인으로 옮기고, 이제 쓰지 않는 색인을 지운다
 MilestoneConfirm:
   term: 마일스톤 완료 확인 버튼
   def: 완료 확인을 기다리는 마일스톤을 확정하거나 이유와 함께 되돌리는 버튼 묶음. 검토 탭·마일스톤 문서 페이지·작업 탭 카드가 같이 쓴다.
@@ -1714,6 +2081,14 @@ MilestoneRequests:
     - 마일스톤에 붙은 요청
     - 마일스톤별 요청
     - milestone requests
+missingDoc:
+  term: 없는 문서의 까닭
+  def: 문서를 찾지 못했을 때, 정말 없는지 머리가 깨져 읽지 못했는지 가려 알린다.
+  aliases:
+    - 문서 없음 사유
+    - 문서 못 찾음
+    - missing doc
+    - document not found
 moduleFiles:
   term: 모듈 경로의 파일들
   def: 본문 이름 검사에서 모듈 경로(조각들)에 해당하는 코드 파일을 고른다. 판정은 isModuleFile을 쓴다.
@@ -1747,6 +2122,29 @@ mustReparse:
     - 다시 파싱 여부
     - must reparse
     - 재파싱 필요
+narrowHint:
+  term: 좁히기 안내
+  def: 거듭 그대로 해소된 파일 연결을 심볼이나 구조 연결로 바꾸라고 해소 응답에 붙이는 글.
+  aliases:
+    - 연결 좁히기 힌트
+    - narrow hint
+    - 파일 연결 좁히라는 안내
+nearDocs:
+  term: 가까운 결정 가리기
+  def: 고치려는 자리와 걸린 결정이 얼마나 가까운지 본다. 가까운 것만 본문으로 보인다.
+  aliases:
+    - 근접 결정 선별
+    - near docs
+    - 관련 결정 본문 표시
+    - 가까운 문서 고르기
+NEARNESS:
+  term: 가까운 까닭
+  def: 고치는 심볼, 파일 전체, 자리를 모름, 이름이 이어짐의 네 가지. 앞의 것이 더 가깝다.
+  aliases:
+    - 근접도 등급
+    - 가까움 순위
+    - nearness level
+    - 결정 우선순위 사유
 needsLinkApproval:
   term: 연결 승인 필요
   def: 사람이 승인한 비전·목표·비목표·결정·마일스톤인가. 그러면 연결 변경은 제안으로 담긴다.
@@ -1796,6 +2194,9 @@ nodeBelowRequired:
     - 노드 하한 검사
     - Node 버전 경고
     - engines.node 검사
+nodeEntry:
+  term: 설정에 적을 node
+  def: 판을 바꿔도 남는 자리의 node 경로. fnm이 셸마다 만드는 임시 링크만 풀어 적는다.
 noteAccessReason:
   term: 거절 이유 적기
   def: 거절 응답을 보내기 전에 부른다. 그 이유(forbidden host 등)가 접근 기록에 함께 남는다.
@@ -1821,6 +2222,14 @@ npmPackages:
     - npm 패키지 훅
     - 워크스페이스 패키지 인식
     - tsconfig 경로 별칭
+npmRunner:
+  term: npm 부르는 법
+  def: 지금 node와 함께 설치된 npm을 찾아 부른다. 없으면 PATH의 npm을 쓴다.
+  aliases:
+    - npm 실행 방법
+    - npm 경로 찾기
+    - npm 러너
+    - npm 호출
 olderVersionNotice:
   term: 옛 판 알림
   def: 더 새 판이 고친 위키면 다시 시작하라는 한 줄. MCP 결과와 hook 출력 앞에 붙는다.
@@ -1837,14 +2246,29 @@ olderVersionNoticeAt:
     - format.yaml 옛 판 알림
     - 옛 판 알림 문구 만들기
     - 구버전 알림 경로 기준
+onAgentCompacted:
+  term: 하위 에이전트 압축 처리
+  def: 하위 에이전트의 대화만 압축됐을 때 그 에이전트가 결정을 본 기록만 지운다. 누구인지 알려 주는 도구(Codex)에서 쓴다.
+  aliases:
+    - 서브에이전트 compact
+    - subagent compaction
+    - 에이전트 본 기록 초기화
 onBeforeEdit:
   term: 편집 전 push
-  def: 아직 못 본 결정이 걸린 파일의 첫 편집을 한 번 막고 결정을 보여준다.
+  def: 고치는 자리와 가까운 결정의 본문을 아직 못 봤으면 편집을 한 번 막고 보여준다. 먼 결정은 제목만 붙인다.
   aliases:
     - 편집 전 훅
     - 편집 전 결정 push
     - 편집 전 막기
     - before edit
+onBrokenFiles:
+  term: 깨진 파일 알리기
+  def: 읽지 못한 위키 파일을 세션에 한 번씩 알린다. 고쳤다가 또 깨지면 다시 알린다.
+  aliases:
+    - 손상 파일 경고
+    - broken files
+    - 읽기 실패 알림
+    - 깨진 위키 파일 통지
 onCodeScan:
   term: 코드 확인 알림 받기
   def: "서버가 코드 확인을 시작·끝낼 때 보내는 SSE(event: scan)를 화면에서 받는 구독 함수."
@@ -1909,6 +2333,9 @@ onStop:
     - 응답 끝 막음
     - stop hook
     - 회고 요청
+openIndex:
+  term: 색인 열기
+  def: 위키의 색인을 연다. 더 새 판이 스키마를 올려 읽지 못하면 이 판의 색인을 따로 만들어 연다
 openProject:
   term: 프로젝트 열기
   def: 등록된 프로젝트의 GUI 서버를 보장하고, 새 창을 고르면 앱 창을 연다.
@@ -1916,6 +2343,13 @@ openProject:
     - open project
     - GUI 서버 보장
     - 앱 창 열기
+openRequests:
+  term: 열린 요청 읽기
+  def: 열린 요청을 준다. 요청 목록이 깨졌으면 빈 목록으로 보고 계속한다.
+  aliases:
+    - 미해결 요청 조회
+    - open requests
+    - 대기 중인 요청 목록
 openWiki:
   term: 위키 열기
   def: 프로젝트 루트의 .devwiki를 열어 위키 핸들을 만든다. 색인 DB 스키마도 이때 올린다.
@@ -1923,6 +2357,45 @@ openWiki:
     - open wiki
     - 위키 핸들 만들기
     - devwiki 열기
+outOfTime:
+  term: 읽을 시간이 지났는지
+  def: 이 파일을 읽을 시간이 지났는지 본다. 트리를 오래 훑는 반복문이 한 걸음마다 묻는다.
+  aliases:
+    - 시간 초과 확인
+    - 타임아웃 검사
+    - out of time
+    - 읽기 시간 제한
+outsideLink:
+  term: 밖을 가리키는 링크 찾기
+  def: 파일까지 가는 길에서 처음 만나는, 저장소 밖을 가리키는 링크를 돌려준다.
+  aliases:
+    - 저장소 밖 링크 탐지
+    - 외부 symlink
+    - outside link
+    - 바깥 링크 찾기
+OWN_INDEX_KEEP_DAYS:
+  term: 따로 둔 색인을 남겨 두는 날수
+  def: 다른 판이 따로 둔 색인을 이만큼 아무도 쓰지 않으면 지운다
+ownFirst:
+  term: 자기 멤버 먼저
+  def: 앞에 아무것도 붙이지 않은 이름은, 자기 타입이나 그것을 품은 타입에 같은 이름이 있으면 남의 것으로 잇지 않는 규칙. Java와
+    Kotlin에 쓴다.
+  aliases:
+    - own first
+    - 자체 멤버 우선
+    - 비한정 이름 해석
+    - 동명 멤버 우선순위
+ownIndexFile:
+  term: 따로 둔 색인의 이름
+  def: 더 새 판과 함께 쓸 때 이 판이 따로 두는 색인 파일의 경로. index.db 뒤에 스키마 판을 붙인다
+PACKAGE_DIR:
+  term: DevWiki 설치 폴더
+  def: package.json이 있는 DevWiki 자신의 폴더. 소스, 빌드, 묶은 hook의 깊이가 달라 위로 올라가며 찾는다.
+  aliases:
+    - 패키지 디렉터리
+    - 설치 경로
+    - package dir
+    - DevWiki 루트
 packageGraph:
   term: 패키지 의존 그래프
   def: 패키지를 노드로, 패키지 사이 import를 선으로 하는 그래프 자료. 구조 탭 "패키지 의존"이 그린다.
@@ -1955,6 +2428,18 @@ PackageSupport:
     - 패키지 훅
     - 생태계 훅
     - isManifest
+pairSameContent:
+  term: 두 색인의 해시 잇기
+  def: 파일 내용이 같은데 판이 달라 다르게 셈한 해시를 같은 내용으로 남긴다. 옛 판의 검토 기록이 거짓으로 다시 볼 것이 되지 않게 한다
+parentWikiRoot:
+  term: 위쪽 위키 찾기
+  def: 이 폴더 위쪽, 같은 git 저장소 안에 이미 있는 위키의 루트를 찾는다. 하위 폴더에서 모르고 위키를 하나 더 만드는 일을 막는 데
+    쓴다.
+  aliases:
+    - 상위 위키 탐색
+    - 부모 위키 루트
+    - parent wiki
+    - 중첩 위키 방지
 parseCover:
   term: 연결 대상 읽기
   def: covers 항목 하나(문자열이나 심볼 객체)를 해석해 종류(파일·glob·심볼·구조 연결)와 정리한 키로 바꾼다. 경로 구분자와 앞의
@@ -1972,6 +2457,38 @@ parseFile:
     - 파일 분석
     - parse file
     - 파일 구문 분석
+parserDied:
+  term: 죽은 파서 버리기
+  def: 파서가 죽은 오류인지 보고, 그렇다면 버려서 다음에 새로 띄우게 한다.
+  aliases:
+    - 파서 크래시
+    - 파서 재시작
+    - parser crash
+    - 파서 폐기
+parseYaml:
+  term: 위키 YAML 읽기
+  def: 상태 파일을 읽는다. 맵이나 목록이 아니면 깨진 것으로 본다.
+  aliases:
+    - YAML 파싱
+    - 상태 파일 로드
+    - parse yaml
+    - yml 읽기
+patchFiles:
+  term: patch가 고치는 파일
+  def: Codex의 편집 글 머리줄에서 고칠 파일을 뽑는다. 새로 생기는 파일을 앞에 둔다.
+  aliases:
+    - 패치 대상 파일
+    - apply_patch 파일 목록
+    - patch files
+    - Codex 수정 파일 추출
+patchTargets:
+  term: patch를 편집으로 옮기기
+  def: Codex의 patch 글을 파일마다 글 바꾸기 목록으로 나눈다.
+  aliases:
+    - 패치 편집 변환
+    - apply_patch 파싱
+    - patch targets
+    - Codex 패치 분해
 pathsMatcher:
   term: glob 묶음 맞춤
   def: 경로 여럿 중 하나라도 glob에 맞는지 빠르게 묻는 함수를 만든다.
@@ -1988,6 +2505,22 @@ pickLatest:
     - 최신 버전 선택
     - pick latest
     - 새 버전 고르기
+PLACES_MAX:
+  term: 한 편집이 맞는 곳 상한
+  def: 편집 하나가 이보다 많은 곳에 맞으면 처음부터 끝까지 고치는 것으로 본다.
+  aliases:
+    - 편집 매치 수 제한
+    - 일치 위치 최대치
+    - places max
+    - 전체 수정 간주 기준
+plainConstCovers:
+  term: 대문자가 아닌 상수 잇기
+  def: C++의 k 이름이나 C#·Go의 파스칼꼴 이름으로 적은 숫자 상수를, 그 값을 적은 문서와 잇는다.
+  aliases:
+    - k접두 상수 연결
+    - PascalCase 상수
+    - 카멜 상수 문서 매칭
+    - plain const
 planCoverChange:
   term: 연결 변경 계산
   def: 지금 covers에 더하고 뺄 것을 정하고 이미 있는 것은 건너뛴다.
@@ -1996,6 +2529,14 @@ planCoverChange:
     - 연결 변경 계획
     - plan cover change
     - covers 변경 계산
+plantedSchema:
+  term: 심은 색인 알아보기
+  def: DevWiki가 만들지 않은 뷰나 트리거가 색인에 들어 있는지 본다.
+  aliases:
+    - 주입된 스키마 감지
+    - planted schema
+    - 악성 트리거 검사
+    - 외부 뷰 탐지
 portForKey:
   term: 열쇠 포트
   def: 열쇠(경로나 호스트:경로)로 정한 GUI 포트 범위 중 한 칸. 같은 열쇠는 늘 같은 포트다.
@@ -2125,13 +2666,45 @@ PushContext:
     - 푸시 컨텍스트
     - push context
 queryWords:
-  term: 검색 낱말 나누기
-  def: 검색어를 소문자 낱말로 나눈다. 겹친 낱말은 하나로, 두 글자 이상 낱말이 있으면 한 글자 낱말은 버린다.
+  term: 검색어 나누기
+  def: 검색어를 소문자 낱말로 나눈다. 띄어쓰기뿐 아니라 괄호·따옴표·쉼표에서도 가르고, 겹친 낱말은 하나로 둔다.
   aliases:
     - 검색어 나누기
     - 검색어 토큰화
     - 쿼리 낱말
     - query tokenize
+quotedDrift:
+  term: 숫자를 적은 값 바뀜
+  def: 값이 바뀐 상수 가운데 문서 본문이 이름 바로 옆에 숫자를 적은 것.
+  aliases:
+    - 문서 숫자 불일치
+    - 상수값 드리프트
+    - quoted drift
+    - 본문에 적힌 값 낡음
+quotePath:
+  term: 경로 감싸기
+  def: 셸 명령에 넣을 경로를 따옴표로 감싸, 폴더 이름에 든 글자가 명령으로 실행되지 않게 한다.
+  aliases:
+    - 경로 따옴표
+    - 경로 이스케이프
+    - path quoting
+    - 셸 인젝션 방지
+rarity:
+  term: 드문 정도
+  def: 검색 낱말이 얼마나 적은 문서에만 나오나. 드물수록 순서에 크게 친다.
+  aliases:
+    - 희귀도
+    - 희소성
+    - IDF
+    - 낱말 가중치
+reachableFiles:
+  term: 건너 보이는 파일
+  def: 바로 import하지 않았지만 헤더를 건너거나 바깥 namespace라서 쓸 수 있는 파일.
+  aliases:
+    - 간접 import 파일
+    - 전이 import
+    - 도달 가능 파일
+    - reachable files
 readDiskPath:
   term: 디스크에서 바로 보기
   def: 색인하지 않는 경로를 디스크에서 읽는다. 폴더면 바로 아래 항목(앞 1000개)과 전체 수, 링크와 .git은 뺀다.
@@ -2148,6 +2721,14 @@ readGuiAccessLog:
     - 접근 로그 읽기
     - 허브 접근 기록
     - access log
+readLimit:
+  term: 파일 읽기 시간 한도
+  def: 코드 파일 하나를 읽는 데 쓸 수 있는 CPU 시간. 크기에 따라 늘되 상한이 있다.
+  aliases:
+    - 파싱 시간 제한
+    - 파일 타임아웃
+    - CPU 시간 상한
+    - read limit
 readPackages:
   term: 패키지 읽기
   def: 생태계마다 패키지 인식 훅을 불러 패키지·별칭·읽기 오류를 모은다. 한 생태계가 실패해도 나머지는 계속한다.
@@ -2196,6 +2777,14 @@ realInside:
     - 저장소 밖 차단
     - 실경로 검사
     - real inside
+realpathLocal:
+  term: 네트워크에 안 가는 실제 경로
+  def: 실제 경로를 풀되, 네트워크 경로를 가리키는 링크를 만나면 가 보지 않고 멈춘다.
+  aliases:
+    - 로컬 realpath
+    - 심볼릭 링크 풀기
+    - UNC 링크 차단
+    - 네트워크 경로 차단
 rebaseApproval:
   term: 기준점 옮기기
   def: 사람이 승인한 연결 변경을 반영한 뒤 승인 기준점을 지금 내용으로 다시 잡는다.
@@ -2213,6 +2802,14 @@ recentPagesStatus:
     - 문서 폴더 git status
     - 최근 문서 상태
     - recent pages status
+reclaim:
+  term: 버려진 잠금 회수
+  def: 죽은 프로세스가 남긴 잠금을 하나의 프로세스만 지우게 한다.
+  aliases:
+    - stale lock 제거
+    - 죽은 잠금 풀기
+    - 고아 락 정리
+    - lock reclaim
 RefreshButton:
   term: 코드 다시 확인 버튼
   def: 상단 막대의 ↻ 버튼. 서버가 1분마다 하는 코드 확인을 지금 한 번 하게 하고, 바뀐 파일 수를 알림으로 보인다.
@@ -2273,6 +2870,20 @@ reloadIfServerRestarted:
     - 재시작 후 새로고침
     - 서버 재기동 따라가기
     - reload on restart
+REMOTE_PORT_MAX:
+  term: 원격 포트 끝
+  def: 원격 프로젝트를 내 PC에서 여는 포트 범위의 마지막 값.
+  aliases:
+    - 원격 포트 상한
+    - 원격 포트 최댓값
+    - remote port max
+REMOTE_PORT_MIN:
+  term: 원격 포트 시작
+  def: 원격 프로젝트를 내 PC에서 여는 포트 범위의 첫 값. 로컬 프로젝트의 범위와 겹치지 않는다.
+  aliases:
+    - 원격 포트 하한
+    - 원격 포트 최솟값
+    - remote port min
 removeLlmKey:
   term: API 키 지우기
   def: 보관한 API 키를 OS 보관소와 기록 파일에서 지운다.
@@ -2313,6 +2924,16 @@ renewToken:
     - 토큰 재발급
     - 토큰 새로 받기
     - renew token
+repairBranches:
+  term: 갈래 괄호 고치기
+  def: "C·C++의 #if 갈래마다 따로 연 괄호를 첫 갈래의 것만 남기고 지워 다시 읽게 하는 것"
+repairKotlin:
+  term: Kotlin 고쳐 읽기
+  def: 파서가 못 읽는 Kotlin 구문을 길이가 같은 읽히는 글로 바꿔 다시 읽는다. 오류가 난 파일만 고치고, 해시와 시그니처는 원문을 쓴다.
+  aliases:
+    - 코틀린 파싱 복구
+    - 코틀린 구문 오류 우회
+    - Kotlin repair
 replaceHash:
   term: 주소 바꾸기
   def: 방문 기록을 늘리지 않고 주소(#…)를 바꾼다.
@@ -2410,6 +3031,13 @@ resolveLang:
     - 언어 정하기 순서
     - DEVWIKI_LANG
     - resolve language
+resolveProjectPackage:
+  term: 프로젝트 패키지 찾기
+  def: Python에서 저장소 안의 다른 프로젝트 폴더에 있는 패키지를 import 이름으로 찾는다.
+  aliases:
+    - 파이썬 import 해석
+    - 모노레포 패키지 찾기
+    - resolve package
 resolveStale:
   term: stale 해소
   def: 문서의 stale 연결을 검토 완료로 처리한다. AI가 해소하면 사유를 요구하고 기록한다.
@@ -2437,6 +3065,14 @@ restoreScroll:
     - 뒤로 가기 스크롤
     - 스크롤 위치 기억
     - scroll restore
+retireServiceWorker:
+  term: 남은 워커 지우기
+  def: 이 포트를 전에 쓴 화면이 브라우저에 심어 둔 서비스 워커를, 스스로 지워지는 워커로 바꾸는 응답.
+  aliases:
+    - 서비스 워커 제거
+    - 서비스 워커 해제
+    - SW unregister
+    - kill switch 워커
 reviewAiRecord:
   term: AI 재확인 검토
   def: 사람이 AI의 재확인 기록을 받아들이거나 되돌린다. 되돌리면 그 전 사람 판단으로 돌아간다.
@@ -2473,6 +3109,14 @@ runTasks:
     - LLM 실행기 실행
     - 러너 실행
     - run tasks
+saturate:
+  term: 맞은 양
+  def: 낱말이 문서에 맞은 정도. 긴 문서일수록 줄여, 여러 번 나올수록 조금씩만 더한다.
+  aliases:
+    - BM25
+    - 빈도 포화
+    - 문서 길이 보정
+    - term frequency saturation
 saveExplainResult:
   term: 설명 결과 저장
   def: 받은 설명을 저장하고 큐를 줄인다. 빠진 심볼은 작업에 남기고, 실행기 것이면 미검토로 표시한다.
@@ -2723,6 +3367,14 @@ shortcutDirs:
     - 바탕화면 폴더
     - 시작 메뉴 폴더
     - shortcut directories
+showRules:
+  term: 못 본 결정 보이기
+  def: 고치기 전에 본문을 못 본 가까운 결정이 있으면 막고 보이고, 먼 것뿐이면 제목만 알린다.
+  aliases:
+    - 결정 미리 보여주기
+    - 수정 전 차단
+    - 안 읽은 결정 알림
+    - show rules
 similarTargets:
   term: 이동 후보
   def: 끊긴 연결이 지금 가리켜야 할 곳의 후보. 비슷한 이름이나 옮겨 간 같은 이름을 찾는다.
@@ -2732,6 +3384,30 @@ similarTargets:
     - 끊긴 연결 후보
     - 연결 복구 후보
     - similar targets
+siteReader:
+  term: 쓰인 자리 읽기
+  def: 이름이 쓰인 자리의 꼴을 읽어, 그것이 이 심볼을 가리킬 수 있는지 판정한다.
+  aliases:
+    - 사용처 판정
+    - 호출 위치 분석
+    - 참조 자리 읽기
+    - site reader
+SiteRules:
+  term: 쓰인 자리 규칙
+  def: 이름이 쓰인 자리의 문법만 보고 그 이름이 가리킬 수 없는 정의를 빼는 언어별 규칙.
+  aliases:
+    - 사용처 필터 규칙
+    - 후보 정의 제외
+    - 언어별 참조 규칙
+    - site rules
+SkippedProposal:
+  term: 번호가 겹쳐 빠진 제안
+  def: 병합 뒤 다른 문서와 번호가 같아 색인에 들어가지 못한 제안.
+  aliases:
+    - 번호 중복 제안
+    - 제안 번호 충돌
+    - 누락된 제안
+    - skipped proposal
 sleep:
   term: 동기 대기
   def: 이벤트 루프 없이 정해진 시간만큼 기다린다. 파일 잠금이나 SQLite처럼 동기 API를 다시 시도할 때 쓴다.
@@ -2765,6 +3441,14 @@ spawnDetached:
     - 분리 프로세스 띄우기
     - detached spawn
     - 백그라운드 실행
+splitJoined:
+  term: 붙여 쓴 말 가르기
+  def: 위키 어디에도 없는 한글 말을, 두 쪽이 다 위키에 있을 때만 둘로 갈라 찾는다.
+  aliases:
+    - 붙임말 분리
+    - 복합어 분해
+    - 띄어쓰기 보정
+    - split joined
 staleExplainTargets:
   term: 낡은 설명 찾기
   def: 쓴 뒤 코드가 바뀐 설명을 파일별 심볼 목록으로 모은다. 실행기가 다시 담을 때 쓴다.
@@ -2916,6 +3600,14 @@ syncIntentDocs:
     - 문서 재색인
     - 문서 리로드
     - sync intent docs
+syncOrLast:
+  term: 동기화하거나 마지막 색인
+  def: 위키 파일이 깨져 동기화하지 못하면 마지막 색인으로 답한다.
+  aliases:
+    - 동기화 실패 대비
+    - 이전 색인 사용
+    - 색인 폴백
+    - sync fallback
 systemOf:
   term: 캐시 표시한 시스템
   def: 참고 자료가 있으면 시스템을 지시와 참고 자료 두 블록으로 나누고 참고 자료에 캐시 표시를 단다.
@@ -3044,6 +3736,14 @@ TEST_PATH:
     - 테스트 경로 패턴
     - 테스트 코드 구분
     - test path
+TextEdit:
+  term: 글 바꾸기 하나
+  def: 옛 글과 새 글의 짝. 옛 글이 없으면 파일 전체를 새로 쓴다.
+  aliases:
+    - 텍스트 수정 단위
+    - 치환 쌍
+    - old new 문자열
+    - text edit
 tokenMatches:
   term: 쓰기 토큰 대조
   def: 요청의 쓰기 토큰을 서버 토큰과 일정한 시간으로 견준다. 없거나 길이가 다르면 틀린 것으로 본다.
@@ -3052,6 +3752,15 @@ tokenMatches:
     - 쓰기 토큰 확인
     - 토큰 검증
     - write token match
+toLf:
+  term: 줄 끝 맞추기
+  def: 글자 파일의 CRLF를 LF로 바꾼다. 해시와 파싱은 늘 이 내용으로 한다.
+  aliases:
+    - 개행 정규화
+    - 줄바꿈 통일
+    - CRLF to LF
+    - CRLF 변환
+    - line ending normalization
 topicsOfFiles:
   term: 파일을 설명하는 주제
   def: 파일마다 그것을 설명하는 주제·자료의 제목을 준다. 코드 탭 목록과 같은 기준을 쓴다.
@@ -3068,6 +3777,13 @@ topicTreeOf:
     - 주제 목차 트리
     - 토픽 트리
     - topic tree
+topManifests:
+  term: 맨 위 manifest
+  def: 저장소 루트에 manifest가 없을 때 대신 읽는, 가장 위 폴더의 manifest들.
+  aliases:
+    - 최상위 매니페스트
+    - 하위 폴더 manifest
+    - top manifests
 trackAccess:
   term: 접근 기록 걸기
   def: GUI 서버·허브가 요청마다 맨 먼저 부른다. 응답이 끝나면 남길 요청을 걸린 시간과 함께 한 줄로 access.log에 쓰고
@@ -3093,6 +3809,14 @@ unconfirmedCodeless:
     - 확인 안 된 코드리스
     - unconfirmed codeless
     - 코드 무관 미확인 목표
+unhandledCommits:
+  term: 아직 처리하지 않은 커밋 파일
+  def: 새 커밋의 파일 가운데 이 세션이 아직 알리지 않은 것. 이미 회고한 글 그대로면 뺀다.
+  aliases:
+    - 미처리 커밋 파일
+    - 안 알린 커밋 파일
+    - unhandled commit files
+    - 새 커밋 미처리분
 unknownCodeNameWarnings:
   term: 코드에 없는 이름 경고
   def: 대체·거절·폐기되지 않은 문서마다 본문 백틱 이름 중 지금 코드에서 찾지 못한 것을 비슷한 이름과 함께 문서 경고로 만든다.
@@ -3205,6 +3929,14 @@ usePreference:
     - 보기 방식 기억
     - 로컬스토리지 설정
     - preference hook
+userText:
+  term: 사용자가 쓴 글
+  def: 메시지에서 뒤에서 돌던 작업의 자동 알림을 빼고 사용자가 쓴 글만 남긴다.
+  aliases:
+    - 사용자 입력만 추출
+    - 자동 알림 제거
+    - 작업 알림 거르기
+    - user text
 useScrollOnce:
   term: 한 번 스크롤
   def: 준비되면 그 요소로 한 번만 스크롤해, 다시 불러와도 읽던 자리를 빼앗지 않는다.
@@ -3221,6 +3953,13 @@ useViewState:
     - 보기 상태 훅
     - 필터 정렬 복원
     - view state
+versionsIn:
+  term: 충돌한 판 기록 읽기
+  def: 병합 충돌이 남은 판 기록에서 적힌 판 가운데 가장 큰 것을 찾는다.
+  aliases:
+    - 버전 기록 충돌
+    - merge conflict 버전
+    - 최대 버전 찾기
 WAL_SIZE_LIMIT_BYTES:
   term: WAL 크기 상한
   def: 검사점 뒤 SQLite WAL 파일을 줄이는 크기(4MB)다. 큰 갱신 한 번에 커진 WAL이 계속 남지 않게 한다.
@@ -3289,6 +4028,14 @@ windowsPowerShellEnv:
     - PowerShell 5.1 환경
     - PSModulePath 제거
     - 파워셸 환경변수
+withQuotes:
+  term: 숫자로 적은 상수 붙이기
+  def: 이미 걸린 결정마다 본문이 숫자로 적은 상수를 함께 준다. 그 상수를 고치면 가까운 결정으로 본다.
+  aliases:
+    - 본문 상수 인용
+    - 숫자 상수 첨부
+    - 인용된 상수 함께 주기
+    - quoted constants
 withTree:
   term: 파싱해 쓰기
   def: 파일을 파싱한 트리로 일을 한 뒤 트리를 정리한다.
@@ -3369,6 +4116,22 @@ writeReport:
     - 리포트 저장
     - 보고서 기록
     - write report
+writesDirectly:
+  term: 바로 고치는 명령 판정
+  def: 셸 명령이 그 파일을 바로 고치거나 지우는지 본다. 스크립트가 고치는 것은 알 수 없다.
+  aliases:
+    - 파일 수정 명령 감지
+    - 파일 삭제 명령 판별
+    - 직접 쓰기 판정
+    - writes directly
+writeShims:
+  term: 실행 파일 만들기
+  def: 설치할 때 터미널에서 devwiki로 부를 수 있게 하는 작은 실행 파일(devwiki.cmd 등)을 쓴다.
+  aliases:
+    - shim 생성
+    - 래퍼 스크립트
+    - CLI 실행기 설치
+    - write shims
 writeTerm:
   term: 용어 쓰기
   def: 용어 하나를 넣거나 고친다. 넘긴 칸만 바꾸고, 틀리면 오류를 던진다.

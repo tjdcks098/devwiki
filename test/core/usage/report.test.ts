@@ -63,6 +63,9 @@ test('셸로 바뀐 결정 연결 파일은 노출되지 않은 편집으로 도
   assert.equal(s.blindEdits, 1);
   assert.equal(s.linkedEdits, 2);
   assert.equal(s.reach, 0.5, '사각지대를 세면 도달률이 정직해진다');
+  const seen = computeReport([...events, push('inject', 'after_edit', 'none', { via: 'shell', files: ['src/c.ts', 'src/d.ts'], blind: [], seen: ['src/c.ts', 'src/d.ts'] })], STATE, {}, NOW).modes.inject!;
+  assert.deepEqual([seen.linkedEdits, seen.blindEdits, seen.reach], [4, 1, 0.75], '결정을 이미 본 셸 편집은 노출된 편집이다');
+  assert.equal(computeReport([push('inject', 'before_shell', 'deny', { linked: true, exposed: 'now', files: ['src/a.ts'] })], STATE, {}, NOW).modes.inject!.denies, 1, '셸 앞에서 막은 것도 막은 횟수다');
 });
 
 test('요청 처리율, 제안 대기 일수, 연결률, 매주 사람 사용을 판정한다', () => {

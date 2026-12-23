@@ -7,11 +7,12 @@ import { localDate } from '../time.ts';
 import type { Db } from '../db/adapter.ts';
 import type { IntentDoc, MilestoneInfo, MilestoneProgress } from './model.ts';
 import { updateDocFile } from './doclog.ts';
-import { loadDocs } from './store.ts';
+import { loadDocs, missingDoc } from './store.ts';
 
 function findMilestone(paths: WikiPaths, id: string): IntentDoc & { milestone: NonNullable<IntentDoc['milestone']> } {
-  const doc = loadDocs(paths).docs.find(d => d.id === id);
-  if (!doc) throw new DevWikiError('intent.notFound', { id });
+  const loaded = loadDocs(paths);
+  const doc = loaded.docs.find(d => d.id === id);
+  if (!doc) throw missingDoc(loaded, id);
   if (doc.type !== 'milestone' || !doc.milestone) throw new DevWikiError('milestone.notMilestone', { id });
   if (doc.status !== 'accepted') throw new DevWikiError('milestone.notAccepted', { id, status: doc.status });
   return doc as IntentDoc & { milestone: NonNullable<IntentDoc['milestone']> };

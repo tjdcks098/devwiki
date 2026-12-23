@@ -1,6 +1,7 @@
 import { Document, parseDocument } from 'yaml';
 import { sha1 } from '../code/extract.ts';
 import type { MessageKey, MessageParams } from '../i18n/index.ts';
+import { withoutEndSlash } from '../paths.ts';
 import {
   ALIAS_TYPES, CODELESS_TYPES,
   cleanAliases,
@@ -42,6 +43,11 @@ export interface ParseResult {
   doc: IntentDoc | undefined;
   warnings: DocWarning[];
 }
+
+/** 문서를 색인에서 빠지게 한 경고인가 (parseIntentDoc이 doc 없이 돌려준 경우) */
+export const isUnreadable = (w: DocWarning): boolean =>
+  w.key === 'intent.warn.noFrontmatter' || w.key === 'intent.warn.badFrontmatter' ||
+  ((w.key === 'intent.warn.missingField' || w.key === 'intent.warn.badValue') && (w.params['field'] === 'id' || w.params['field'] === 'type'));
 
 /**
  * 의도 문서 하나를 읽는다. 필수 필드가 빠져도 오류가 아니라 경고다 (PLAN.md §3 "문서 템플릿").
@@ -119,7 +125,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
   if (fm['aliases'] !== undefined) {
     const raw = fm['aliases'];
     if (!ALIAS_TYPES.includes(docType)) warn('intent.warn.notForType', { field: 'aliases', type: ALIAS_TYPES.join(', ') });
-    else if (!Array.isArray(raw) || raw.some(a => typeof a !== 'string')) warn('intent.warn.badValue', { field: 'aliases', value: JSON.stringify(raw), allowed: '[별칭, …]' });
+    else if (!Array.isArray(raw) || raw.some(a => typeof a !== 'string')) warn('intent.warn.badValue', { field: 'aliases', value: JSON.stringify(raw), allowed: '[alias, …]' });
     else aliases = cleanAliases(raw);
   }
   const implRaw = onlyFor('implementation', 'decision');
@@ -145,7 +151,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
         continue;
       }
       const at = typeof r['at'] === 'string' ? r['at'] : r['at'] instanceof Date ? r['at'].toISOString().slice(0, 10) : null;
-      applicability.push({ area: r['area'].replace(/\/+$/, ''), applies: r['applies'], reason: typeof r['reason'] === 'string' ? r['reason'] : '', at });
+      applicability.push({ area: withoutEndSlash(r['area']), applies: r['applies'], reason: typeof r['reason'] === 'string' ? r['reason'] : '', at });
     }
   }
 
@@ -198,8 +204,7 @@ export function parseIntentDoc(path: string, text: string): ParseResult {
 }
 
 function firstHeading(body: string): string | null {
-  const m = /^#\s+(.+?)\s*$/m.exec(body);
-  return m?.[1] ?? null;
+  return /^#\s+(.+)$/m.exec(body)?.[1]!.trimEnd() || null;
 }
 
 /** 새 문서 본문. frontmatter 키는 사람이 읽기 좋은 순서로 쓴다. */

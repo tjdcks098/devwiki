@@ -1,49 +1,51 @@
 // 모든 인터페이스(CLI·MCP·hook·GUI)가 쓰는 단일 진입점. 인터페이스 계층에는 로직을 두지 않는다.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { ensureLine, updateFile, writeFileAtomic } from './fsx.ts';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { ensureLine, existsLocal, guardWikiLinks, guardWikiReads, leadsOutside, NetworkLinkError, offDisk, realpathLocal, updateFile, writeFileAtomic } from './fsx.ts';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { readUserSettings, writeUserSettings } from './home.ts';
-import { diskCase, indexStatus, indexUntrackedFolders, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
+import { diskCase, indexStatus, indexUntrackedFolders, rulesNewer, scanGaveUp, untouchedIndex, updateIndex, type IndexStatus, type UpdateOptions, type UpdateSummary } from './code/indexer.ts';
 import { readDiskPath, readSource, readUntrackedSource, type SourceFile } from './code/source.ts';
 import { findUsages, type UsageResult } from './code/usages.ts';
 import { findCalls, type CallResult } from './code/calls.ts';
 import { callNeighbors, type CallNeighbors } from './code/callGraph.ts';
 import { docsAt, renderCandidates, renderSymbolRefs, resolveRefTarget } from './render/symbolRefs.ts';
-import { BOOTSTRAP_PARTS, TASK_KINDS, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
-import { acceptExplanations, currentExplanationHash, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
+import { BOOTSTRAP_PARTS, TASK_KINDS, countTasks, enqueue, findTask, loadTasks, nextTask, saveTasks, type BootstrapPart, type Task, type TaskKind, type TaskSource } from './tasks/queue.ts';
+import { acceptExplanations, currentExplanationHash, explainedHashes, explanationsOfFile, isUnreviewed, loadExplanations, renderExplainTask, saveExplanations, selectExplainTargets, staleExplainTargets, type Explanations } from './tasks/explain.ts';
 import { acquireRunLock, explainRequest, requestTokens } from './tasks/run.ts';
 import { acceptAliases, DOC_KEY, mergeAliases, renderAliasTask, selectAliasTargets, TERM_KEY } from './tasks/alias.ts';
 import { effectiveModel, loadProvider, type ExplainRequest, type LlmModel, type LlmProvider, type LlmUsage } from './llm/provider.ts';
-import { newerFormat } from './format.ts';
+import { FORMAT_FILE, formatFile, hasConflictMarkers, newerFormat } from './format.ts';
 import { keyStatus, removeKey, saveKey, type KeyStatus, type KeyStoreOptions } from './llm/keystore.ts';
 import { bootstrapParts, renderBootstrapTask, topicTaskInputs } from './tasks/bootstrap.ts';
 import { cacheGlossary, loadGlossary, missingTerms, removeTerm, renderTerms, saveGlossary, setTerm, termsIn, termLocations, untermedNames, type Glossary, type TermEntry, type TermLocation } from './glossary/glossary.ts';
 import { bodyCodeNames, codeNameChecker } from './wiki/codeNames.ts';
 import { dirDeps, dirGraph, dirGraphFiles, fileDeps, packageGraph, packageList, type DirDeps, type DirGraph, type FileDeps, type PackageGraph, type PackageList, type PackageView } from './code/deps.ts';
 import { loadPackages } from './code/packages.ts';
-import { resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
+import { adoptReviewTexts, changedParts, REPEAT_RESOLVES, resolutionDiff, reviewDiff, type ReviewDiff } from './link/snapshots.ts';
 import { searchCodeText, type TextSearch, type TextSearchOptions } from './code/grep.ts';
 import { codeActivity, fileBlame, lastCodeChanges, recentInDir, symbolChangesOfTexts, symbolHistory, symbolPatch, symbolRangesOfText, workingLineChanges, workingSymbolCounts, type LineChanges, type SymbolCommit, type WorkingSymbolCounts, symbolChanges, type SymbolChanges, type CodeActivity, type FileBlame, type LastCodeChange } from './code/history.ts';
 import { fileCommitPatch, fileHistory, workingChanges, workingPatch, type FileHistory, type FilePatch, type WorkingChanges } from './code/history.ts';
-import { errorLines, loadParsers, withTree } from './code/parser.ts';
+import { errorLines, isWasmDeath, loadParsers, withTree } from './code/parser.ts';
 import { parseLangOf } from './code/lang.ts';
 import { languageById } from './code/languages/index.ts';
-import { DEFAULT_CONFIG, LLM_EFFORTS, LLM_PROVIDERS, loadConfig, renderConfigTemplate, writeConfigSection, type Config, type PushMode } from './config/index.ts';
-import { Db } from './db/adapter.ts';
-import { migrate } from './db/schema.ts';
-import { DevWikiError } from './errors.ts';
+import { DEFAULT_CONFIG, LLM_EFFORTS, LLM_PROVIDERS, loadConfig, renderConfigTemplate, writeConfigSection, type Config, type LoadedConfig, type PushMode } from './config/index.ts';
+import type { Db } from './db/adapter.ts';
+import { mergeOwnIndexes, openIndex } from './db/open.ts';
+import { DevWikiError, isUnreadableFile, orIfUnreadable } from './errors.ts';
 import { createTranslator, LANGS, resolveLang, type Lang, type LangSetting, type Translate } from './i18n/index.ts';
 import { acceptProposal, createDoc, rejectProposal, type DocInput, type WrittenDoc } from './intent/proposals.ts';
-import { aiResolutions, confirmResolutions, docWarnings, docWarningsFor, intentStatus, reopenResolutions, resolveStale, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ReviewKey, type SyncResult } from './intent/sync.ts';
-import { wikiGraph, type WikiGraph } from './wiki/graph.ts';
+import { aiResolutions, assertRecordsReadable, confirmResolutions, docWarnings, deferSync, docWarningsFor, intentStatus, isSyncDeferred, lastDocWarnings, reopenResolutions, resolveStale, resolveStaleItems, syncIntent, type AiResolution, type IntentStatus, type ResolveInput, type ResolveItem, type ResolvedItem, type ReviewKey, type SyncResult } from './intent/sync.ts';
+import { inGraph, wikiGraph, type WikiGraph } from './wiki/graph.ts';
 import { localDate } from './time.ts';
 import { toRepoRelative, wikiPaths, type WikiPaths } from './paths.ts';
-import { brokenKeys, lastSeenHead, NOTICE_ITEMS_MAX, onAfterEdit, onCommits, markSessionStarted, onBeforeEdit, onCodeNamesRemoved, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, type PushAction, type PushContext } from './push/push.ts';
-import { editsSince, pruneSessions } from './push/session.ts';
+import { brokenFilesText, brokenKeys, lastSeenHead, NOTICE_ITEMS_MAX, onAfterEdit, onBrokenFiles, onCommits, markSessionStarted, onAgentCompacted, onBeforeEdit, onBeforeShell, onCodeNamesRemoved, onDocEdited, onFilesChanged, onPrompt, onRead, onSessionStart, onStop, unhandledCommits, type BrokenFile, type EditTarget, type PushAction, type PushContext } from './push/push.ts';
+import { looksLikeWrite, mentionedPaths } from './push/shell.ts';
+import { editsSince, loadSession, pruneSessions, updateSession } from './push/session.ts';
 import { addRequest, closeRequest, loadArchived, loadRequests, reopenRequest, type Closer, type RequestItem } from './requests/requests.ts';
 import { listReports, loadReport, writeReport, type Report as WikiReport, type ReportInput, type ReportSummary } from './report/report.ts';
-import { excludeFilter, gitChangedFiles, gitStatusAtAsync, gitTrackedFiles, globEscape, isExcluded, listFiles, matchesPattern, untrackedFolderOf } from './code/files.ts';
-import { broadCover, coverIssue, coversPath, targetHash, type BroadCover, type CoverIssue } from './link/links.ts';
+import { excludeFilter, gitChangedFiles, gitStatusAtAsync, gitTrackedFiles, gitWriting, globEscape, isExcluded, listFiles, matchesPattern, untrackedFolderOf } from './code/files.ts';
+import { broadCover, coverIssue, coversPath, keepSameContent, pairSameContent, targetHash, type BroadCover, type CoverIssue } from './link/links.ts';
+import type { Change, TextEdit } from './link/near.ts';
 export {
   devwikiHome,
   findProject,
@@ -54,9 +56,12 @@ export {
   hubCli,
   byRecentUse,
   isWikiRoot,
+  parentWikiRoot,
   listProjects,
   markProjectUsed,
   portForKey,
+  REMOTE_PORT_MAX,
+  REMOTE_PORT_MIN,
   projectGuiPort,
   registerProject,
   registerRemote,
@@ -69,27 +74,30 @@ export {
 } from './registry.ts';
 export { DOC_ASSETS_DIR, DOC_IMAGE_TYPES } from './wiki/images.ts';
 export { CROWDED_SYMBOL_DOCS, describeBroadCover, describeCoverIssue, type BroadCover, type CoverIssue, type CrowdedSymbol } from './link/links.ts';
-export { windowsPowerShellEnv } from './llm/keystore.ts';
-export { activateVersion, currentVersion, installVersion, isVersion, launcherEntry, nodeBelowRequired, RELEASE_REPO, releaseAssetUrl, versionCli, versionPaths, type InstallVersionResult, type VersionPaths } from './versions.ts';
+export { envEndpoint, windowsPowerShellEnv } from './llm/keystore.ts';
+export { activateVersion, currentVersion, installVersion, isVersion, launcherEntry, nodeBelowRequired, nodeEntry, RELEASE_REPO, releaseAssetUrl, versionCli, versionPaths, type InstallVersionResult, type VersionPaths } from './versions.ts';
 export { checkForUpdate, compareVersions, installedVersions, KEEP_VERSIONS, pickLatest, pruneVersions, readUpdateState, setAutoCheck, UPDATE_CHECK_INTERVAL_MS, updateCheckDue, type ReleaseInfo, type UpdateState } from './updates.ts';
-export { ensureLine, writeFileAtomic } from './fsx.ts';
+export { ensureLine, existsLocal, insideRepo, leadsOutside, readJsonFile, writeFileAtomic } from './fsx.ts';
+export { committable } from './code/files.ts';
+export { realInside } from './code/source.ts';
 export { ACCESS_LOG_MAX_BYTES, appendAccessLog, formatAccessLine, readAccessLog, type AccessEntry, type AccessKind } from './usage/access.ts';
 import { readAccessLog } from './usage/access.ts';
-import { findProject, hubAccessLogFile, isWikiRoot, registerProject } from './registry.ts';
+import { findProject, hubAccessLogFile, isWikiRoot, parentWikiRoot, registerProject } from './registry.ts';
 import { updateDocFile } from './intent/doclog.ts';
-import { ALIAS_TYPES, cleanAliases, CODELESS_TYPES, coverScope, ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, type CoverTarget, type DocStatus, type DocType } from './intent/model.ts';
+import { ALIAS_TYPES, cleanAliases, CODELESS_TYPES, coverScope, ENDED_STATUSES, NARRATIVE_TYPES, NARRATIVE_TYPES_SQL, parseCover, STRUCTURE_PREFIX, TYPE_INFO, type CoverTarget, type DocStatus, type DocType } from './intent/model.ts';
 import { renderBrief, type Brief } from './render/brief.ts';
-import { renderFileContext, type FileContext } from './render/context.ts';
+import { renderFileContext, SHOULD_CHARS_MAX, type FileContext } from './render/context.ts';
 import { searchCode, searchDocs, searchGlossary, searchRecords, similarTargets, type CodeHit, type DocHit, type RecordHit, type TermHit } from './search.ts';
 import { INCIDENT_KINDS, logUsage, type IncidentKind, type UsageEvent } from './usage/log.ts';
 import { watchWiki as watchWikiFiles, type WikiWatch } from './watch.ts';
 import { renderWikiPage } from './render/page.ts';
 import { activityFeed, decisionLog, docTimeline, frontmatterOf, rejectionOf, type Timeline, type TimelineEvent } from './wiki/timeline.ts';
-import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, folderLinks, linksByFile, type CodeUntrackedView, docEdits, docGitStatus, docTable, git, gitAsync, pageExtras, recentPagesStatus, recentPages, topicsOfFiles, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
+import { bodyHash, codeEntryStats, codeGaps, codeView, decisionList, describes, folderLinks, linksByFile, type CodeUntrackedView, docEdits, docGitStatus, docTable, git, gitAsync, pageExtras, recentPagesStatus, recentPages, topicsOfFiles, topicTreeOf, type CodeDirView, type CodeEntryStats, type CodeFileView, type CodeGapsView, type DecisionRow, type DocRow, type PageExtras, type RecentPage } from './wiki/page.ts';
 import type { TreeNode } from './wiki/tree.ts';
+export { gitAt } from './wiki/page.ts';
 import { applyMigration, planFile, planMigration, readPlan, renderPlan, type MigratePlan, type MigrateResult } from './wiki/migrate.ts';
-import { loadDocs } from './intent/store.ts';
-import { clipText, summaryOf } from './render/text.ts';
+import { loadDocs, missingDoc } from './intent/store.ts';
+import { clipText, estimateTokens, summaryOf } from './render/text.ts';
 import {
   aiReconfirm,
   decideArea,
@@ -106,12 +114,12 @@ import {
   type LifecycleCtx,
   type QueueItem,
 } from './lifecycle/reconfirm.ts';
-import { approvalChanges, confirmApprovalChange, forgetApprovals, hasApprovalChange, rebaseApproval, revertApprovalChange, withoutLogs, type ApprovalChange } from './intent/approvals.ts';
+import { adoptApprovedTexts, approvalChanges, confirmApprovalChange, forgetApprovals, hasApprovalChange, loadApprovalsGuarded, rebaseApproval, revertApprovalChange, withoutLogs, type ApprovalChange } from './intent/approvals.ts';
 import { changeLinks, loadLinkProposals, needsLinkApproval, planAccept, takeLinkProposal, writeCovers, type LinkChangeInput, type LinkProposal } from './intent/linkProposals.ts';
-import { renderFallback, writeFallbackFile } from './render/fallback.ts';
+import { guideDecisions, isLinkedFile, renderFallback, writeFallbackFile } from './render/fallback.ts';
 import { confirmMilestone, currentMilestoneId, milestoneRows, updateMilestone, type MilestoneRow, type MilestoneUpdate } from './intent/milestones.ts';
 import type { MilestoneProgress } from './intent/model.ts';
-import type { DocWarning } from './intent/parse.ts';
+import { isUnreadable, type DocWarning } from './intent/parse.ts';
 import { computeReport, modeAt, parsePeriodBound, readUsage, THRESHOLDS, type CurrentState, type Period, type Report } from './usage/report.ts';
 
 export const INIT_MODES = ['full', 'light', 'code-only'] as const;
@@ -125,6 +133,8 @@ export interface Wiki {
   unknownConfigKeys: string[];
   /** config를 읽을 때의 설정 파일 시각·크기. 다른 프로세스가 고치면 달라져 다시 읽는다 (syncConfig) */
   configStamp?: string;
+  /** 설정 파일을 읽지 못해 마지막으로 읽은 설정으로 도는 중이면 그 이유 (configErrorNotice가 알린다) */
+  configError?: string;
   lang: Lang;
   t: Translate;
   db: Db;
@@ -133,6 +143,10 @@ export interface Wiki {
    * 경로를 받지 않은 호출에서 코드 확인을 건너뛰고 문서만 맞춘다. 파일이 많은 저장소에서 페이지마다 몇 초씩 걸렸다
    */
   deferCodeScan?: boolean;
+  /** 마지막 갱신에서 형식이 깨져 읽지 못한 상태 파일 (절대 경로). 실패하지 않고 마지막 색인으로 답한 것이라, 이 목록으로 알린다 */
+  broken?: Set<string>;
+  /** MCP 결과에 이미 알린 읽지 못한 위키 파일 (brokenFilesNotice) */
+  toldBroken?: Set<string>;
   /** 이 위키에서 마지막으로 줄 선 색인 갱신. 갱신이 중간에 양보하므로 겹쳐 돌지 않게 줄을 세운다 */
   indexQueue?: Promise<unknown>;
   close(): void;
@@ -150,22 +164,38 @@ export interface SkeletonResult {
 export interface InitResult extends SkeletonResult, RefreshResult {
   /** 관리 구역을 쓴 AI 지시 파일 (루트 기준) */
   fallback: string[];
+  /** 저장소 밖을 가리키는 링크라 쓰지 않은 AI 지시 파일 */
+  fallbackOutside: string[];
+  /** 저장소 안의 다른 파일로 가는 링크라 쓰지 않은 AI 지시 파일 */
+  fallbackLinked: string[];
 }
 
-/** .devwiki/ 골격을 만들고 첫 전체 스캔과 의도 문서 동기화를 한다. */
-export async function initWiki(root: string): Promise<InitResult> {
-  const skeleton = createWikiSkeleton(root);
+/**
+ * .devwiki/ 골격을 만들고 첫 전체 스캔과 의도 문서 동기화를 한다.
+ * 같은 저장소의 위쪽 폴더에 위키가 있으면 멈춘다: 모르고 하나 더 만들면 그 위키의 결정이 여기서 보이지 않는다.
+ * 일부러 따로 만들 때(모노레포의 패키지 등)는 nested를 준다
+ */
+export async function initWiki(root: string, options: { nested?: boolean } = {}): Promise<InitResult> {
+  guardWikiReads(root);
+  if (!options.nested && !isWikiRoot(root)) refuseNested(root);
+  // 정해진 언어를 적어 둔다. auto로 두면 커밋하는 AGENTS.md가 사람마다 다른 언어로 번갈아 바뀐다
+  const skeleton = createWikiSkeleton(root, resolveLang(DEFAULT_CONFIG.language));
   const wiki = openWiki(root);
   try {
     const refreshed = await refreshWiki(wiki);
-    return { ...skeleton, ...refreshed, fallback: syncFallbackFiles(wiki) };
+    return { ...skeleton, ...refreshed, fallback: syncFallbackFiles(wiki), fallbackOutside: outsideFallbackFiles(wiki), fallbackLinked: linkedFallbackFiles(wiki) };
   } finally {
     wiki.close();
   }
 }
 
-/** .devwiki/ 골격만 만든다. 이미 있는 파일은 건드리지 않는다. */
-export function createWikiSkeleton(root: string): SkeletonResult {
+function refuseNested(root: string): void {
+  const parent = parentWikiRoot(root);
+  if (parent) throw new DevWikiError('init.parentExists', { parent });
+}
+
+/** .devwiki/ 골격만 만든다. 이미 있는 파일은 건드리지 않는다. language는 새 설정 파일에 적을 언어다 (기본 auto) */
+export function createWikiSkeleton(root: string, language?: LangSetting): SkeletonResult {
   const paths = wikiPaths(root);
   const result: SkeletonResult = { created: [], kept: [] };
   // 설정 파일이 아직 없으므로 언어는 환경 변수나 시스템 로캘로 정한다.
@@ -180,7 +210,7 @@ export function createWikiSkeleton(root: string): SkeletonResult {
     writeFileAtomic(file, content);
     result.created.push(file);
   };
-  writeOnce(paths.config, renderConfigTemplate(t));
+  writeOnce(paths.config, renderConfigTemplate(t, language));
   writeOnce(paths.gitignore, WIKI_GITIGNORE);
 
   const hadDb = existsSync(paths.db);
@@ -195,7 +225,11 @@ export type { IndexStatus, UpdateOptions, UpdateSummary };
 /** 코드 인덱스를 갱신한다. paths가 없으면 전체 스캔이다. */
 export function updateCodeIndex(wiki: Wiki, options: UpdateOptions = {}): Promise<UpdateSummary> {
   // 갱신은 파일을 확인하는 동안 양보한다(INDEX_YIELD_MS). 그 틈에 같은 위키의 다른 갱신이 끼면 처음에 읽은 기록으로 덮어쓸 수 있어, 한 번에 하나씩 돌린다
-  const run = (wiki.indexQueue ?? Promise.resolve()).then(() => updateIndex({ root: wiki.root, db: wiki.db, exclude: indexExclude(wiki) }, options));
+  const rewriting = (write: () => void, changed: readonly string[]) => {
+    const explanations = loadExplanations(wiki.paths.explanations);
+    keepSameContent(wiki.db, write, changed, () => explainedHashes(wiki.db, explanations));
+  };
+  const run = (wiki.indexQueue ?? Promise.resolve()).then(() => updateIndex({ root: wiki.root, db: wiki.db, exclude: indexExclude(wiki) }, { rewriting, ...options }));
   wiki.indexQueue = run.catch(() => undefined);
   return run;
 }
@@ -206,13 +240,16 @@ export function updateCodeIndex(wiki: Wiki, options: UpdateOptions = {}): Promis
  */
 const indexExclude = (wiki: Wiki): string[] => [...wiki.config.exclude, ...wiki.config.fallback.files];
 
+/** 더 새 판이 index.db의 스키마를 올려 이 판이 따로 쓰는 색인 (루트 기준 경로). index.db를 쓰면 null */
+export const ownIndex = (wiki: Wiki): string | null => (wiki.db.path === wiki.paths.db ? null : toRepoRelative(wiki.root, wiki.db.path));
+
 export function getIndexStatus(wiki: Wiki): IndexStatus {
   return indexStatus(wiki.db);
 }
 
 // ── 의도 문서 ──────────────────────────────────────────────
 
-export type { DocHit, DocInput, IntentStatus, ResolveInput, SyncResult, WrittenDoc };
+export type { DocHit, DocInput, IntentStatus, ResolvedItem, ResolveInput, SyncResult, WrittenDoc };
 
 const intentCtx = (wiki: Wiki) => ({ paths: wiki.paths, db: wiki.db, t: wiki.t });
 const approvalCtx = (wiki: Wiki) => ({ paths: wiki.paths, db: wiki.db, header: wiki.t('approvals.header') });
@@ -226,16 +263,75 @@ export interface RefreshResult {
  * 코드 인덱스 갱신 → 의도 문서 동기화. stale 판정이 최신 코드 해시를 써야 하므로 이 순서를 지킨다.
  * 코드나 문서가 바뀌었을 때 인터페이스는 이 함수를 부른다.
  */
-export async function refreshWiki(wiki: Wiki, options: UpdateOptions & { scanCode?: boolean } = {}): Promise<RefreshResult> {
+export async function refreshWiki(wiki: Wiki, options: UpdateOptions & { scanCode?: boolean; fromHook?: boolean } = {}): Promise<RefreshResult> {
+  // 떠 있는 동안 받은 커밋(git pull)이 문서 폴더를 밖으로 가는 링크로 바꿀 수 있다
+  guardWikiReads(wiki.root);
   syncConfig(wiki);
   const deferred = wiki.deferCodeScan === true && options.paths === undefined && options.scanCode !== true;
-  const code = deferred ? skippedCodeScan(wiki) : await updateCodeIndex(wiki, options);
-  // 코드가 안 바뀌었으면, 의도 문서도 그대로일 때 동기화를 건너뛴다 (매 hook의 고정 비용을 줄이기 위해).
+  // 더 새 판이 만든 색인이면 읽기만 한다. 옛 규칙으로 고쳐 쓰면 새 판의 hook이 바뀌지 않은 연결까지 바뀌었다고 알린다 (DEC-114).
+  // 옛 판으로 일부러 되돌린 위키(format.yaml까지)는 전체 확인이 옛 규칙으로 다시 만든다. 따로 둔 색인은 이 판만 쓰므로 언제나 고친다
+  const readOnly = ownIndex(wiki) === null && rulesNewer(wiki.db) && (options.paths !== undefined || newerFormat(wiki.paths.dir) !== null);
+  const code = readOnly || deferred ? untouchedIndex(wiki.db) : await updateCodeIndex(wiki, options);
+  // git이 작업 트리를 바꾸는 동안의 검토 기록은 잠깐 옛것일 수 있다. 그것에 맞춰 옮기면 지금 기록의 근거를 빠뜨린다 (DEC-220)
+  if (code.full && !code.gaveUp && !gitWriting(wiki.root)) mergeOwnIndexes(wiki.db, wiki.paths.db, options.now ?? new Date(), from => adoptRecords(wiki, from));
+  // 코드가 안 바뀌었으면, 의도 문서도 그대로일 때 동기화를 건너뛴다 (매 hook의 고정 비용을 줄이기 위해)
   const codeChanged = code.changed + code.removed > 0;
-  const intent = syncIntent(intentCtx(wiki), options.now ?? new Date(), { codeChanged });
-  cacheGlossary(wiki.db, wiki.paths.glossary);
+  await waitForGit(wiki.root);
+  wiki.broken = new Set();
+  const intent = syncOrLast(wiki, () => syncIntent(intentCtx(wiki), options.now ?? new Date(), { codeChanged }), options.fromHook);
+  if (!cacheGlossary(wiki.db, wiki.paths.glossary)) wiki.broken.add(wiki.paths.glossary);
   return { code, intent };
 }
+
+/** 따로 둔 색인에만 있는 기록을 지금 색인으로 옮긴다. 하나라도 실패하면 모두 되돌리고 다음 전체 확인이 다시 한다 (mergeOwnIndexes) */
+function adoptRecords(wiki: Wiki, from: Db): void {
+  assertRecordsReadable(intentCtx(wiki));
+  // 앞서 다시 볼 것으로 판정한 연결이 그대로인 것으로 드러날 수 있다. 옮긴 것과 함께 적어, 동기화 전에 프로세스가 끝나도 다음이 다시 본다
+  deferSync(wiki.db);
+  const explanations = loadExplanations(wiki.paths.explanations);
+  pairSameContent(wiki.db, from, db => explainedHashes(db, explanations));
+  adoptReviewTexts(wiki.db, from, wiki.paths.reviews);
+  adoptApprovedTexts(approvalCtx(wiki), from);
+  // 그 판이 먼저 본 폴더다. 두면 이미 있던 폴더를 새 영역으로 묻는다
+  for (const d of from.all<{ path: string; first_seen: string }>('SELECT path, first_seen FROM dirs')) wiki.db.run('UPDATE dirs SET first_seen = ? WHERE path = ? AND first_seen > ?', d.first_seen, d.path, d.first_seen);
+}
+
+/**
+ * git status도 index.lock을 10ms쯤 쥔다. 다른 도구가 부른 git status와 겹쳤다고 바로 미루면 편집 뒤 hook이 그 편집의 stale을 놓친다.
+ * 이만큼 기다려도 남아 있으면 브랜치 이동처럼 오래 걸리는 일로 보고 syncIntent가 동기화를 미룬다
+ */
+const GIT_WAIT_MS = 100;
+
+async function waitForGit(root: string): Promise<void> {
+  for (const until = Date.now() + GIT_WAIT_MS; gitWriting(root) && Date.now() < until; ) await new Promise(done => setTimeout(done, 10));
+}
+
+/**
+ * 동기화한다. 검토 기록·승인 기준점의 형식이 깨져 있으면(병합 충돌 표시 등) 실패하지 않고 마지막 색인으로 답하며, 그 파일을 wiki.broken에 적는다.
+ * 문서 목록을 읽는 사이에 파일이 사라졌을 때도(git이 막 바꾸기 시작했다) 마지막 색인으로 답한다.
+ * 읽기 전의 갱신에만 쓴다. 문서를 쓴 뒤의 동기화(syncAfterWrite)는 색인에 반영됐는지가 결과라 그대로 실패한다
+ * @param fromHook 빈 검토 기록(다른 자리에서는 되살리라는 오류로 멈춘다, DEC-093)과 풀리지 않는 잠금(죽은 프로세스가 남긴 것 등)에도 마지막 색인으로 답한다.
+ *   hook이 실패하면 결정이 하나도 가지 않고, 오류를 보일 자리도 다시 불러 줄 쪽도 없다
+ */
+function syncOrLast(wiki: Wiki, sync: () => SyncResult, fromHook = false): SyncResult {
+  try {
+    return sync();
+  } catch (e) {
+    const hookKey = fromHook && e instanceof DevWikiError ? e.key : undefined;
+    const unreadable = isUnreadableFile(e) || hookKey === 'reviews.emptyFile';
+    if (unreadable) noteBroken(wiki, e as DevWikiError);
+    // 실패로 알리더라도 다음 동기화는 다시 계산하게 한다. 코드 색인은 이미 갱신돼, 그냥 던지면 그 코드의 stale이 끝내 뜨지 않는다
+    const deferred = deferSync(wiki.db);
+    if (!unreadable && (e as NodeJS.ErrnoException).code !== 'ENOENT' && hookKey !== 'fs.lockTimeout') throw e;
+    return deferred;
+  }
+}
+
+/** 읽지 못한 파일을 알림 목록에 적는다 */
+const noteBroken = (wiki: Wiki, e: DevWikiError): void => void (wiki.broken ??= new Set()).add(String(e.params['file']));
+
+/** 결정과 함께 보일 부가 정보를 읽는다. 파일이 깨졌으면 other로 보되, 조용히 빠지지 않게 그 파일을 알림 목록에 적는다 */
+const orIfBroken = <T, U = T>(wiki: Wiki, read: () => T, other: U): T | U => orIfUnreadable(read, other, e => noteBroken(wiki, e));
 
 /** 다시 확인할 범위 (GUI의 ↻): 코드 경로(폴더·파일, 빈 문자열은 루트) 하나나, 문서 하나가 연결한 코드 */
 export type RefreshScope = { code: string } | { doc: string };
@@ -266,27 +362,10 @@ function scopePaths(wiki: Wiki, scope: RefreshScope): string[] | undefined {
   return [...out];
 }
 
-/** 코드 확인을 건너뛴 갱신의 요약: 바뀐 것 없음으로 둔다 */
-function skippedCodeScan(wiki: Wiki): UpdateSummary {
-  return {
-    full: false,
-    scanned: 0,
-    changed: 0,
-    removed: 0,
-    changedPaths: [],
-    removedPaths: [],
-    partial: [],
-    unreadable: [],
-    manifestErrors: [],
-    symbols: wiki.db.get<{ n: number }>('SELECT count(*) AS n FROM symbols')?.n ?? 0,
-    durationMs: 0,
-  };
-}
-
 /** 의도 문서만 다시 읽어 인덱스와 연결 상태를 갱신한다. */
 export function syncIntentDocs(wiki: Wiki, now = new Date()): SyncResult {
   const result = syncIntent(intentCtx(wiki), now);
-  // 문서를 쓰는 동작(승인·대체·폐기 등)은 모두 여기를 지나므로, 지시 파일의 방향 요약도 함께 맞춘다
+  // 지시 파일의 방향 요약도 함께 맞춘다. 문서를 쓰는 동작은 못 써도 넘어가는 syncAfterWrite를 쓴다
   syncFallbackFiles(wiki);
   return result;
 }
@@ -299,11 +378,21 @@ export function syncIntentDocs(wiki: Wiki, now = new Date()): SyncResult {
  */
 function syncAfterWrite(wiki: Wiki, now: Date): boolean {
   try {
-    syncIntentDocs(wiki, now);
-    return false;
+    syncIntent(intentCtx(wiki), now);
   } catch (e) {
     if (e instanceof DevWikiError && e.key === 'fs.lockTimeout') return true;
     throw e;
+  }
+  tryFallbackFiles(wiki);
+  return false;
+}
+
+/** 지시 파일(AGENTS.md)을 맞춘다. 못 써도(읽기 전용, 편집기가 쥐고 있음) 넘어간다: 다음 쓰기나 update가 맞추고, update는 오류를 보인다 (DEC-228) */
+function tryFallbackFiles(wiki: Wiki): void {
+  try {
+    syncFallbackFiles(wiki);
+  } catch {
+    // 위 설명대로 넘어간다
   }
 }
 
@@ -314,10 +403,19 @@ function syncAfterWrite(wiki: Wiki, now: Date): boolean {
  */
 export function syncFallbackFiles(wiki: Wiki): string[] {
   const files = wiki.config.fallback.files;
-  if (!files.length) return [];
+  // 더 새 판이 고친 위키면 지시 파일도 두고 본다. 커밋할 때마다 판이 다른 두 사람의 글이 번갈아 바뀐다 (DEC-114)
+  if (!files.length || newerFormat(wiki.paths.dir)) return [];
   const section = renderFallback(wiki.db, wiki.t);
-  return files.filter(f => writeFallbackFile(join(wiki.root, f), section));
+  const skipped = [...outsideFallbackFiles(wiki), ...linkedFallbackFiles(wiki)];
+  return files.filter(f => !skipped.includes(f) && writeFallbackFile(join(wiki.root, f), section));
 }
+
+/** 저장소 밖을 가리키는 링크를 지나는 지시 파일. 밖의 파일을 고치거나 그 내용을 저장소로 옮기지 않게 쓰지 않는다 */
+export const outsideFallbackFiles = (wiki: Wiki): string[] => wiki.config.fallback.files.filter(f => leadsOutside(wiki.root, join(wiki.root, f)));
+
+/** 저장소 안의 다른 파일로 가는 링크인 지시 파일. 가리키는 파일(CLAUDE.md 등)은 사용자가 고르지 않은 자리라 대신 쓰지 않는다 */
+export const linkedFallbackFiles = (wiki: Wiki): string[] =>
+  wiki.config.fallback.files.filter(f => !leadsOutside(wiki.root, join(wiki.root, f)) && isLinkedFile(join(wiki.root, f)));
 
 // ── 연결 제안 (DEC-102) ────────────────────────────────────
 
@@ -346,6 +444,7 @@ export interface LinkChangeResult {
  * 검토 탭에서 사람이 승인할 때 반영하고, 주제 페이지·미결 결정·아직 제안인 문서 등은 바로 반영한다.
  */
 export function proposeLinkChange(wiki: Wiki, input: LinkChangeInput, now = new Date(), source = 'api'): LinkChangeResult {
+  assertRecordsReadable(intentCtx(wiki));
   const { change, proposal } = changeLinks(wiki.paths, input, now, wiki.t('links.header'));
   if (!proposal) syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'link', action: proposal ? 'propose' : 'apply', id: change.doc.id, ...(proposal && { proposal: proposal.id }), source }, now);
@@ -370,8 +469,10 @@ export interface LinkProposalView extends LinkProposal {
 }
 
 export function listLinkProposals(wiki: Wiki): LinkProposalView[] {
+  const proposals = loadLinkProposals(wiki.paths.linkProposals);
+  if (!proposals.length) return [];
   const docs = new Map(loadDocs(wiki.paths).docs.map(d => [d.id, d]));
-  return loadLinkProposals(wiki.paths.linkProposals).map(p => {
+  return proposals.map(p => {
     const doc = docs.get(p.doc);
     return {
       ...p,
@@ -387,8 +488,11 @@ export function listLinkProposals(wiki: Wiki): LinkProposalView[] {
  * 그 문서에 확인하지 않은 직접 수정이 있으면 먼저 그것을 처리하게 한다 (기준점을 옮기면 그 수정이 묻히므로).
  */
 export function acceptLinkProposal(wiki: Wiki, id: string, now = new Date(), source = 'api'): void {
+  assertRecordsReadable(intentCtx(wiki));
   const item = loadLinkProposals(wiki.paths.linkProposals).find(x => x.id === id);
   if (!item) throw new DevWikiError('links.noProposal', { id });
+  // 직접 수정이 있는지는 색인으로 본다. 동기화하지 않으면 방금 git으로 받은 수정이나 hook 없이 고친 글이 새 기준점에 묻힌다
+  syncIntent(intentCtx(wiki), now);
   if (hasApprovalChange(approvalCtx(wiki), item.doc)) throw new DevWikiError('links.pendingEdit', { id: item.doc });
   const change = planAccept(wiki.paths, item);
   if (change.add.length || change.remove.length) writeCovers(wiki.paths, change.doc, change.next);
@@ -415,6 +519,7 @@ export function writeIntentDoc(
   now = new Date(),
   source = 'api',
 ): WrittenDoc & { coverIssues: CoverIssue[]; broadCovers: BroadCover[]; warnings: DocWarning[]; syncDeferred?: true } {
+  assertRecordsReadable(intentCtx(wiki));
   const written = createDoc(wiki.paths, input, now);
   const syncDeferred = syncAfterWrite(wiki, now);
   // 제안 시각은 "제안 처리 지연"(축적 지표)을 재는 데 쓴다.
@@ -442,10 +547,11 @@ const revisionOf = (r: RevisionRow): string => bodyHash(JSON.stringify([r.title,
 export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date(), source = 'api', revision?: string): WrittenDoc {
   if (revision !== undefined) {
     // 화면을 읽는 동안 AI가 제안을 고쳤을 수 있다. 사람이 읽지 않은 글이 승인되지 않게, 읽은 글과 지금 글이 같을 때만 받는다
-    syncIntentDocs(wiki);
+    syncIntent(intentCtx(wiki), now);
     const row = wiki.db.get<RevisionRow>(`SELECT ${REVISION_COLUMNS} FROM intent_docs WHERE id = ?`, id);
     if (row && revisionOf(row) !== revision) throw new DevWikiError('intent.changedSinceRead', { id });
   }
+  assertRecordsReadable(intentCtx(wiki));
   const written = acceptProposal(wiki.paths, id, now);
   // 승인으로 내용이 바뀐 문서(비전 개정)는 기준점을 새로 잡는다 (DEC-095)
   forgetApprovals(approvalCtx(wiki), [written.id]);
@@ -455,6 +561,7 @@ export function acceptIntentDoc(wiki: Wiki, id: string, now = new Date(), source
 }
 
 export function rejectIntentDoc(wiki: Wiki, id: string, reason: string, now = new Date(), source = 'api'): void {
+  assertRecordsReadable(intentCtx(wiki));
   rejectProposal(wiki.paths, id, reason, now);
   syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'intent', action: 'reject', id, source }, now);
@@ -490,6 +597,8 @@ export interface DocDetail extends DocSummary {
   bodyHash: string;
   /** 목차·[[링크]]·역링크·같은 코드를 다루는 결정 (보여줄 때 합성, PLAN.md §13.2) */
   wiki: PageExtras;
+  /** 관계 그래프에 나오는 문서인가 */
+  inGraph: boolean;
   /** 거절된 문서의 사유와 날짜 (거절 때 필수로 받은 것). 거절된 문서가 아니면 없다 */
   rejection?: { reason: string; at: string | null };
   /** 마일스톤만: 진행 (planned·active·review·done). 완료 확인 대기(review)면 문서 페이지에서 바로 확정한다 */
@@ -586,7 +695,7 @@ export async function getIntentDoc(wiki: Wiki, id: string): Promise<DocDetail> {
     id: row.id, type: row.type, status: row.status, title: row.title, path: row.path, body: row.body,
     strength: row.strength, decidedAt: row.decided_at, lastConfirmed: row.last_confirmed, links,
     codeNames: bodySymbols(wiki, row.body, links),
-    implementation: row.implementation, bodyHash: bodyHash(row.body), wiki: pageExtras(wiki.db, row.id),
+    implementation: row.implementation, bodyHash: bodyHash(row.body), wiki: pageExtras(wiki.db, row.id), inGraph: inGraph(row),
     ...(rejection ? { rejection } : {}),
     ...(progress ? { progress } : {}),
     ...(ALIAS_TYPES.includes(row.type as DocType) && { aliases: row.aliases ? (JSON.parse(row.aliases) as string[]) : [] }),
@@ -617,6 +726,8 @@ function unconfirmedCodeless(wiki: Wiki): DocSummary[] {
  * 확인일은 승인 기준점에 들어가므로, 승인 뒤 바뀐 내용이 확인을 기다리는 문서는 그것부터 처리하게 한다
  */
 export function confirmCodeless(wiki: Wiki, id: string, now = new Date()): { id: string; confirmed: string } {
+  assertRecordsReadable(intentCtx(wiki));
+  syncIntent(intentCtx(wiki), now); // acceptLinkProposal과 같은 까닭
   const row = wiki.db.get<{ type: string; status: string; covers: string; path: string }>('SELECT type, status, covers, path FROM intent_docs WHERE id = ?', id);
   if (!row) throw new DevWikiError('intent.notFound', { id });
   if (!isCodeless(row)) throw new DevWikiError('intent.codelessNotApplicable', { id });
@@ -637,6 +748,7 @@ export function setDocAliases(wiki: Wiki, id: string, aliases: readonly unknown[
   const row = wiki.db.get<{ type: string; path: string }>('SELECT type, path FROM intent_docs WHERE id = ?', id);
   if (!row) throw new DevWikiError('intent.notFound', { id });
   if (!ALIAS_TYPES.includes(row.type as DocType)) throw new DevWikiError('intent.aliasesNotForType', { id, types: ALIAS_TYPES.join(', ') });
+  assertRecordsReadable(intentCtx(wiki));
   const list = cleanAliases(aliases);
   updateDocFile(wiki.paths.root, row.path, { aliases: list.length ? list : undefined });
   syncAfterWrite(wiki, now);
@@ -675,6 +787,8 @@ export interface Overview {
     /** 승인·미결 결정 중 코드 연결이 하나라도 있는 것 */
     decisions: { total: number; linked: number };
     lastScan: string | null;
+    /** 더 새 판과 같은 위키를 쓰느라 따로 둔 색인 (ownIndex) */
+    ownIndex: string | null;
   };
   /** 최근 문서 상태 변화와 검토 (git 제외) */
   activity: TimelineEvent[];
@@ -682,9 +796,25 @@ export interface Overview {
   reports: ReportSummary[];
 }
 
+/** 번호가 겹쳐 빠진 제안. 두 브랜치가 같은 번호를 쓰고 한쪽만 승인되면 git은 충돌 없이 합치지만, 이 제안은 목록에도 승인 자리에도 없다 */
+export interface SkippedProposal {
+  id: string;
+  title: string;
+  path: string;
+  /** 같은 번호를 쓰는 문서의 경로 */
+  other: string;
+}
+
+const skippedProposals = (warnings: readonly DocWarning[]): SkippedProposal[] =>
+  warnings
+    .filter(w => w.key === 'intent.warn.duplicateId' && w.path.startsWith('.devwiki/proposals/') && w.params['status'] === 'proposed')
+    .map(w => ({ id: String(w.params['id']), title: String(w.params['title']), path: w.path, other: String(w.params['other']) }));
+
 /** 홈 "할 일" 탭: 사람이 처리할 것을 한곳에 */
 export interface Todo {
   proposals: DocSummary[];
+  /** docs의 문서와 번호가 겹쳐 색인에서 빠진 제안. proposals에는 없다 */
+  skipped: SkippedProposal[];
   /** 사람이 확인할 AI 해소. 주요 코드(aiWatch)가 있으면 거기에 걸린 것만 (DEC-091) */
   ai: (AiResolution & { title: string })[];
   /** 주요 코드(review.watch). 비었으면 모든 AI 해소를 확인한다 */
@@ -692,6 +822,8 @@ export interface Todo {
   /** 주요 코드 밖이라 확인을 기다리지 않는 AI 해소 수 */
   aiOutside: number;
   stale: { docId: string; title: string; target: string }[];
+  /** 본문에 숫자까지 적은 상수의 값이 바뀐 것. stale 수에는 들지 않는다 */
+  drift: { docId: string; title: string; target: string }[];
   /** 왜 끊겼는지와 이름을 바꾸거나 옮긴 곳일 수 있는 후보 (CoverIssue) */
   broken: ({ docId: string; title: string; target: string } & Pick<CoverIssue, 'reason' | 'lang' | 'candidates'>)[];
   open: DocSummary[];
@@ -736,7 +868,7 @@ export async function getOverview(wiki: Wiki): Promise<Overview> {
     proposals: docs.filter(d => d.status === 'proposed'),
     stale: status.stale.map(titled),
     broken: status.broken.map(titled),
-    requests: listRequests(wiki).filter(r => r.status === 'open'),
+    requests: openRequests(wiki),
     warnings: status.warnings.length,
     topics: topicTreeOf(wiki.db),
     topicCount: docs.filter(d => d.type === 'topic' && d.status === 'accepted').length,
@@ -804,6 +936,7 @@ function healthOf(wiki: Wiki): Overview['health'] {
     links: { ok: count('ok'), stale: count('stale'), broken: count('broken') },
     decisions: { total: decisions?.total ?? 0, linked: decisions?.linked ?? 0 },
     lastScan: indexStatus(wiki.db).lastFullScan,
+    ownIndex: ownIndex(wiki),
   };
 }
 
@@ -817,10 +950,12 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
   const ai = aiResolutions(intentCtx(wiki), watch);
   return {
     proposals: docs.filter(d => d.status === 'proposed'),
+    skipped: skippedProposals(status.warnings),
     ai: ai.map(r => ({ ...r, title: titles.get(r.docId) ?? r.docId })),
     aiWatch: watch,
     aiOutside: aiResolutions(intentCtx(wiki)).length - ai.length,
     stale: status.stale.map(l => ({ ...l, title: titles.get(l.docId) ?? l.docId })),
+    drift: status.drift.map(l => ({ ...l, title: titles.get(l.docId) ?? l.docId })),
     broken: status.broken.map(l => {
       const cover = parseCover(l.target);
       // 인덱스가 갱신돼 대상이 생겼는데 아직 다시 판정하기 전이면 이유를 모른다. 후보만 준다
@@ -844,13 +979,14 @@ export async function getTodo(wiki: Wiki): Promise<Todo> {
 }
 
 /** 승인 뒤 직접 바뀐 문서를 사람이 받아들인다: 지금 내용이 새 기준점이 된다 (DEC-095) */
-export function confirmApprovalEdit(wiki: Wiki, id: string, now = new Date()): void {
-  confirmApprovalChange(approvalCtx(wiki), id, now);
+export function confirmApprovalEdit(wiki: Wiki, id: string, now = new Date(), revision?: string): void {
+  confirmApprovalChange(approvalCtx(wiki), id, now, revision);
   logUsage(wiki.paths.usageLog, { type: 'approval', action: 'confirm', id }, now);
 }
 
 /** 승인 뒤 직접 바뀐 문서를 승인 때의 제목·본문으로 되돌린다 */
 export function revertApprovalEdit(wiki: Wiki, id: string, now = new Date()): void {
+  assertRecordsReadable(intentCtx(wiki));
   revertApprovalChange(approvalCtx(wiki), id);
   syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'approval', action: 'revert', id }, now);
@@ -889,6 +1025,55 @@ export function resolveStaleLinks(wiki: Wiki, docId: string, input: ResolveInput
   const resolved = resolveStale(intentCtx(wiki), docId, now, input);
   logUsage(wiki.paths.usageLog, { type: 'resolve', doc: docId, reviewer: input.reviewer, count: resolved }, now);
   return resolved;
+}
+
+/** 문서들이 건 코드만 다시 확인한다 */
+const refreshDocs = (wiki: Wiki, ids: readonly string[], now: Date) => refreshWiki(wiki, { paths: [...new Set(ids.flatMap(doc => scopePaths(wiki, { doc }) ?? []))], now });
+
+const leftIn = (wiki: Wiki, docId: string): NonNullable<ResolvedItem['left']> =>
+  wiki.db
+    .all<{ target: string; state: string }>("SELECT target, state FROM links WHERE doc_id = ? AND state IN ('stale', 'drift') ORDER BY target", docId)
+    .map(l => ({ target: l.target, drift: l.state === 'drift' }));
+
+/** 해소한 뒤 그 문서의 코드를 다시 확인해, 아직 확인이 필요한 연결. 편집기에서 고친 뒤라 색인이 낡았을 때 "0개"로 끝나지 않게 한다 */
+export async function linksLeft(wiki: Wiki, docId: string, now = new Date()): Promise<NonNullable<ResolvedItem['left']>> {
+  await refreshDocs(wiki, [docId], now);
+  return leftIn(wiki, docId);
+}
+
+export const leftText = (left: NonNullable<ResolvedItem['left']>, t: Translate): string => left.map(l => (l.drift ? `${l.target} (${t('resolve.drift')})` : l.target)).join(', ');
+
+/**
+ * AI가 확인한 연결들을 해소한다. 색인은 해소한 뒤에 갱신한다: 먼저 갱신하면 AI가 확인한 뒤 바뀐 코드까지 검토 완료가 된다.
+ * 갱신으로 새로 드러난 것은 left로 알려 다시 확인하게 한다
+ */
+export async function resolveStaleByAi(wiki: Wiki, items: readonly Omit<ResolveItem, 'reviewer'>[], now = new Date()): Promise<ResolvedItem[]> {
+  const out = resolveStaleItems(intentCtx(wiki), items.map(i => ({ ...i, reviewer: 'ai' as const })), now);
+  for (const r of out) if (!r.error) logUsage(wiki.paths.usageLog, { type: 'resolve', doc: r.docId, reviewer: 'ai', count: r.targets.length, targets: r.targets, ...(r.repeated && { repeated: r.repeated }) }, now);
+  await refreshDocs(wiki, out.map(r => r.docId), now);
+  return out.map(r => ({ ...r, left: leftIn(wiki, r.docId) }));
+}
+
+/** 좁힐 후보로 싣는 이름 수 */
+const NARROW_NAMES = 5;
+
+/**
+ * 본문 그대로 거듭 해소된 파일 연결을 심볼로 좁히라는 안내 한 줄. 문서가 본문에 적은 이름(좁힐 후보)과 사람이 본 뒤 바뀐 이름을 함께 대어 고르게 한다.
+ * 주제 본문에 적은 경로는 wiki_propose_link로 바꿀 수 없어 본문을 고치라고 한다
+ */
+export function narrowHint(wiki: Wiki, docId: string, target: string): string {
+  const { db, t } = wiki;
+  const doc = db.get<{ body: string; source: string }>('SELECT d.body, l.source FROM links l JOIN intent_docs d ON d.id = l.doc_id WHERE l.doc_id = ? AND l.target = ?', docId, target);
+  if (!doc) return '';
+  const inFile = db.all<{ name: string }>('SELECT DISTINCT name FROM link_names WHERE file = ?', target).map(r => r.name);
+  const written = new Set(bodyCodeNames(doc.body, true));
+  const names = inFile.filter(n => written.has(n) || written.has(n.split(/::|\./).at(-1)!)).slice(0, NARROW_NAMES);
+  const changed = changedParts(db, wiki.root, wiki.paths.reviews, [{ docId, target }], [target], 1).parts[0]?.names.slice(0, NARROW_NAMES) ?? [];
+  return [
+    t(doc.source === 'body' ? 'resolve.repeatedBody' : 'resolve.repeated', { id: docId, target, count: REPEAT_RESOLVES }),
+    ...(names.length ? [t('resolve.repeatedNames', { names: names.map(n => `${target}#${n}`).join(', ') })] : []),
+    ...(changed.length ? [t('resolve.repeatedChanged', { names: changed.join(', ') })] : []),
+  ].join(' ');
 }
 
 /** 결정 섹션: 모든 결정을 최근 결정 순으로, 구현 상태·대체 관계·링크한 주제와 함께 */
@@ -939,8 +1124,9 @@ export async function getCodeView(wiki: Wiki, path: string, options: { shallow?:
     // 폴더 전체를 가리키는 연결에 더해, 지금 보는 안쪽 하위 폴더·파일을 가리키는 연결도 보인다 (REQ-119)
     const here = clean === folder ? [] : (disk.kind === 'dir' ? folderLinks(wiki.db, [clean]) : linksByFile(wiki.db, [clean])).get(clean) ?? [];
     const seen = new Set<string>();
-    const docs = [...(folderLinks(wiki.db, [folder]).get(folder) ?? []), ...here].filter(l => !seen.has(`${l.id}|${l.target}`) && !!seen.add(`${l.id}|${l.target}`));
-    return { kind: 'untracked', path: clean, folder, docs, ...(disk.kind === 'dir' && { entries: disk.entries, total: disk.total }) };
+    const whole = folderLinks(wiki.db, [folder]).get(folder) ?? [];
+    const docs = [...whole, ...here].filter(l => !seen.has(`${l.id}|${l.target}`) && !!seen.add(`${l.id}|${l.target}`));
+    return { kind: 'untracked', path: clean, folder, docs, described: whole.some(describes), ...(disk.kind === 'dir' && { entries: disk.entries, total: disk.total }) };
   }
   const view = codeView(wiki.db, path, wiki.config.describe.exclude, { ...options, untracked });
   if (!view) throw new DevWikiError('code.notFound', { path });
@@ -948,17 +1134,18 @@ export async function getCodeView(wiki: Wiki, path: string, options: { shallow?:
   if (view.kind !== 'file') return { ...view, ...(watched && { watched }) };
   const ex = explanationsOfFile(wiki.db, loadExplanations(wiki.paths.explanations), view.path);
   const parseErrors = view.parseStatus === 'partial' ? await parseErrorsOf(wiki, view.path) : undefined;
+  const parse = view.lang ? languageById(view.lang)?.parse : undefined;
   return {
     ...view,
     ...(parseErrors && { parseErrors }),
     ...(watched && { watched }),
-    ...(view.lang && languageById(view.lang)?.parse?.basic && { basicSupport: true as const }),
+    ...(parse?.basic && !parse.ratesExported && { basicSupport: true as const }),
     ...(ex.size && { symbols: view.symbols.map(s => (ex.has(s.qualifiedName) ? { ...s, explanation: ex.get(s.qualifiedName)! } : s)) }),
   };
 }
 
-/** 주요 코드로 저장하는 꼴: 디렉터리는 그 아래 전부, 파일은 경로 그대로 */
-const watchPatternOf = (kind: 'dir' | 'file', path: string) => (kind === 'dir' ? `${path}/**` : path);
+/** 주요 코드로 저장하는 꼴: 디렉터리는 그 아래 전부, 파일은 그 경로. `app/(auth)` 같은 이름의 특수 문자는 글자로 읽히게 한다 */
+const watchPatternOf = (kind: 'dir' | 'file', path: string) => (kind === 'dir' ? `${globEscape(path)}/**` : globEscape(path));
 
 /** 코드 화면의 주요 코드 표시: 스스로 골랐는지(self), 위 디렉터리가 골라졌는지(ancestor) */
 function watchStateOf(wiki: Wiki, kind: 'dir' | 'file', path: string): 'self' | 'ancestor' | undefined {
@@ -978,9 +1165,9 @@ function watchStateOf(wiki: Wiki, kind: 'dir' | 'file', path: string): 'self' | 
 function untrackedOf(wiki: Wiki): string[] {
   return indexUntrackedFolders(wiki.db).filter(f => {
     try {
-      return statSync(join(wiki.paths.root, f)).isDirectory();
-    } catch {
-      return false;
+      return statSync(realpathLocal(join(wiki.paths.root, f))).isDirectory();
+    } catch (e) {
+      return e instanceof NetworkLinkError;
     }
   });
 }
@@ -1009,8 +1196,8 @@ export function setReviewWatch(wiki: Wiki, path: string, on: boolean): string[] 
   const pattern = watchPatternOf(isFile ? 'file' : 'dir', clean);
   return updateConfig(wiki, 'review', review => {
     const next = on
-      ? [...review.watch.filter(p => isFile || !(p === clean || p.startsWith(`${clean}/`))), pattern]
-      : review.watch.filter(p => p !== pattern);
+      ? [...review.watch.filter(p => isFile || ![clean, globEscape(clean)].some(at => p === at || p.startsWith(`${at}/`))), pattern]
+      : review.watch.filter(p => p !== pattern && p !== (isFile ? clean : `${clean}/**`));
     return { ...review, watch: [...new Set(next)].sort() };
   }).watch;
 }
@@ -1031,8 +1218,15 @@ async function parseErrorsOf(wiki: Wiki, path: string): Promise<{ lines: number[
   } catch {
     return undefined;
   }
-  const lines = withTree(await loadParsers(), lang, source, errorLines);
-  return { lines: lines.slice(0, PARSE_ERROR_LINES), total: lines.length };
+  const parsers = await loadParsers();
+  try {
+    const lines = withTree(parsers, lang, source, errorLines);
+    return { lines: lines.slice(0, PARSE_ERROR_LINES), total: lines.length };
+  } catch (e) {
+    // 파서가 견디지 못하는 파일도 소스는 보인다
+    if (isWasmDeath(e)) return { lines: [], total: 0 };
+    throw e;
+  }
 }
 
 /** 코드 탭 디렉터리 화면의 의존 요약: 이 디렉터리 밖으로·밖에서 오는 연결을 상대 디렉터리별로 */
@@ -1207,7 +1401,7 @@ export async function getSymbolCalls(wiki: Wiki, path: string, symbol: string): 
 /** 코드 화면의 호출 그래프: 심볼 하나를 부르는 심볼과 그 심볼이 부르는 심볼(한 단계). 노드에 용어집 말과 걸린 결정을 붙인다 */
 export async function getCallNeighbors(wiki: Wiki, path: string, symbol: string): Promise<CallNeighbors> {
   const docs = docsAt(wiki.db);
-  const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
+  const glossary = readableGlossary(wiki);
   const terms = new Map<string, string>();
   for (const [code, locs] of termLocations(wiki.db, glossary, wiki.config.describe.exclude)) for (const l of locs) if (!terms.has(`${l.path}#${l.symbol}`)) terms.set(`${l.path}#${l.symbol}`, glossary[code]!.term);
   return callNeighbors(wiki.db, wiki.paths.root, await loadParsers(), path, symbol, { docs, term: (p, s) => terms.get(`${p}#${s}`) ?? null });
@@ -1221,7 +1415,7 @@ export async function getSymbolRefs(wiki: Wiki, input: string, options: ServeOpt
   if (options.refresh !== false) await refreshWiki(wiki);
   const hash = input.indexOf('#');
   const normalized = hash > 0 ? `${toRepoRelative(wiki.root, resolve(wiki.root, input.slice(0, hash).trim()))}#${input.slice(hash + 1).trim()}` : input;
-  const resolved = resolveRefTarget(wiki.db, normalized, loadGlossary(wiki.paths.glossary, wiki.db));
+  const resolved = resolveRefTarget(wiki.db, normalized, readableGlossary(wiki));
   if ('candidates' in resolved) return renderCandidates(wiki.t, input, resolved.candidates);
   const { path, symbol } = resolved.target;
   const parsers = await loadParsers();
@@ -1240,12 +1434,12 @@ export function getSourceFile(wiki: Wiki, path: string): SourceFile {
 
 /** 문서 검색: 용어집의 말·다른 말로 찾으면 그 코드 이름을 쓴 문서도 찾는다 */
 export function searchIntentDocs(wiki: Wiki, query: string, limit?: number): DocHit[] {
-  return searchDocs(wiki.db, query, limit, loadGlossary(wiki.paths.glossary, wiki.db));
+  return searchDocs(wiki.db, query, limit, readableGlossary(wiki));
 }
 
 /** 용어집 검색 (GUI 검색창·wiki_search) */
 export function searchGlossaryTerms(wiki: Wiki, query: string, limit?: number): TermHit[] {
-  const glossary = loadGlossary(wiki.paths.glossary, wiki.db);
+  const glossary = readableGlossary(wiki);
   const hits = searchGlossary(glossary, query, limit);
   const locs = termLocations(wiki.db, Object.fromEntries(hits.map(h => [h.code, glossary[h.code]!])), wiki.config.describe.exclude);
   return hits.map(h => {
@@ -1268,7 +1462,7 @@ export function movedTargets(wiki: Wiki, target: string): string[] {
 export function searchWorkRecords(wiki: Wiki, query: string, limit?: number): RecordHit[] {
   return searchRecords(
     [
-      ...listRequests(wiki).map(r => ({ kind: 'request' as const, id: r.id, title: r.text, status: r.status, at: r.at })),
+      ...orIfBroken(wiki, () => listRequests(wiki), []).map(r => ({ kind: 'request' as const, id: r.id, title: r.text, status: r.status, at: r.at })),
       ...listWikiReports(wiki).map(r => ({ kind: 'report' as const, id: r.id, title: r.title, at: r.createdAt })),
     ],
     query,
@@ -1276,13 +1470,92 @@ export function searchWorkRecords(wiki: Wiki, query: string, limit?: number): Re
   );
 }
 
+/** 승인 뒤 직접 바뀌어 사람의 확인을 기다리는 문서 ID */
+export const editedAfterApproval = (wiki: Wiki): string[] => orIfBroken(wiki, () => approvalChanges(approvalCtx(wiki)), []).map(c => c.docId);
+
 export function getIntentStatus(wiki: Wiki): IntentStatus {
-  const status = intentStatus(intentCtx(wiki));
-  if (!wiki.unknownConfigKeys.length) return status;
-  // 설정 키 오타는 기본값으로 조용히 돌아가 사람도 AI도 모른다. 문서 경고와 같은 자리(status·검토 탭)에 보인다
+  const found = intentStatus(intentCtx(wiki));
+  checkApprovals(wiki);
+  orIfBroken(wiki, () => loadLinkProposals(wiki.paths.linkProposals), []);
+  // 읽지 못한 상태 파일은 맨 앞에 둔다: 이것부터 풀어야 나머지가 맞고, CLI status는 경고를 앞에서부터 몇 개만 보인다
+  const broken = brokenStateFiles(wiki).map(f =>
+    f.notice === undefined
+      ? { path: f.path, key: f.conflict ? ('wiki.broken.warning' as const) : f.empty ? ('wiki.broken.emptyWarning' as const) : ('wiki.broken.syntaxWarning' as const), params: { path: f.path } }
+      : { path: f.path, key: 'wiki.configErrorNotice' as const, params: { reason: configErrorReason(wiki)! } });
+  // 설정 키 오타는 기본값으로 조용히 돌아가 사람도 AI도 모른다. 문서 경고와 같은 자리(status·검토 탭)에, 묻히지 않게 문서 경고보다 앞에 보인다
   const file = relative(wiki.root, wiki.paths.config).replaceAll('\\', '/');
   const config = wiki.unknownConfigKeys.map(key => ({ path: file, key: 'config.unknownKey' as const, params: { key, file } }));
-  return { ...status, warnings: [...status.warnings, ...config] };
+  return { ...found, warnings: [...broken, ...config, ...found.warnings] };
+}
+
+/**
+ * 승인 기준점은 문서나 코드가 바뀐 동기화만 읽는다. 상태 조회와 brief에서는 여기서 읽어 보고, 깨졌거나 비었으면 알림 목록에 적는다.
+ * 그때는 다음 동기화가 건너뛰지 않게 한다: 건너뛰면 고친 것으로 보여 같은 알림이 되풀이된다
+ */
+function checkApprovals(wiki: Wiki): void {
+  if (!orIfBroken(wiki, () => loadApprovalsGuarded(approvalCtx(wiki)), null)) deferSync(wiki.db);
+}
+
+/** 결정과 함께 보일 용어집. 용어는 부르는 말이지 결정이 아니라서, 파일이 깨졌으면 빈 용어집으로 본다. 고치는 자리와 용어집 화면은 loadGlossary를 쓴다 */
+const readableGlossary = (wiki: Wiki): Glossary => orIfBroken(wiki, () => loadGlossary(wiki.paths.glossary, wiki.db), {});
+
+const readText = (file: string): string => {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+/** YAML은 머리 주석만 남은 것도 빈 파일이다 */
+const brokenFile = (path: string, text: string): BrokenFile => ({ path, conflict: hasConflictMarkers(text), ...(!(path.endsWith('.yaml') ? text.replace(/^#.*$/gm, '') : text).trim() && { empty: true }) });
+
+/**
+ * 읽지 못한 상태 파일: .devwiki 바로 아래의 YAML과 요청 목록 가운데 병합 충돌 표시가 남았거나, 글이 아니거나(UTF-16·0), 마지막 갱신이 읽지 못한 것.
+ * 판 기록(format.yaml)은 충돌해도 읽고 다음 쓰기가 정리하므로 뺀다. 고치라고 하면 낮은 판을 골라 옛 판 막기가 풀릴 수 있다 (DEC-114)
+ */
+function brokenStateFiles(wiki: Wiki): BrokenFile[] {
+  const configNotice = configErrorNotice(wiki);
+  return readdirSync(wiki.paths.dir)
+    .filter(name => (name.endsWith('.yaml') && name !== FORMAT_FILE) || name === 'requests.md')
+    .map(name => join(wiki.paths.dir, name))
+    .flatMap(file => {
+      const path = toRepoRelative(wiki.root, file);
+      // 설정은 글을 보지 않고 읽은 결과로만 정한다: 값이 틀린 것도 읽지 못한 것이고, 그 알림 글이 따로 있다
+      if (file === wiki.paths.config) return configNotice === null ? [] : [{ ...brokenFile(path, readText(file)), notice: configNotice }];
+      const text = readText(file);
+      return hasConflictMarkers(text) || text.includes('\0') || wiki.broken?.has(file) ? [brokenFile(path, text)] : [];
+    });
+}
+
+// 번호 없는 이름은 비전뿐이다. goal.md·spec.md 같은 이름은 사람이 둔 글일 수 있다
+const DOC_FILE_NAME = new RegExp(`^(?:${TYPE_INFO.vision.prefix}|(?:${Object.values(TYPE_INFO).map(i => i.prefix).join('|')})-\\d+)\\.md$`, 'i');
+
+/**
+ * 마지막 동기화가 읽지 못한 의도 문서의 경고. 머리 블록을 해석하지 못했거나, 파일 이름이 문서 ID 꼴이거나, 지난번 내용이 색인에 있는 것만이다:
+ * 문서 폴더에 둔 README처럼 머리가 없는 파일은 결정이 아니라서, 알리면 모든 답에 헛알림이 붙는다
+ */
+const unreadableDocs = (wiki: Wiki): DocWarning[] =>
+  lastDocWarnings(wiki.db).filter(w =>
+    isUnreadable(w) && (w.key === 'intent.warn.badFrontmatter' || DOC_FILE_NAME.test(basename(w.path)) || wiki.db.get('SELECT 1 FROM intent_docs WHERE path = ?', w.path) !== undefined));
+
+/** 읽지 못한 위키 파일: 충돌 표시가 남은 상태 파일과 색인에서 빠진 문서 */
+export function brokenWikiFiles(wiki: Wiki): BrokenFile[] {
+  const docs = [...new Set(unreadableDocs(wiki).map(w => w.path))];
+  return [...brokenStateFiles(wiki), ...docs.map(path => brokenFile(path, readText(join(wiki.root, path))))];
+}
+
+/**
+ * MCP 결과에 붙이는, 읽지 못한 위키 파일 알림. MCP는 세션을 모르므로 이 서버가 떠 있는 동안 파일마다 한 번만 알린다.
+ * 설정 파일은 뺀다: configErrorNotice가 고칠 때까지 결과마다 알리므로, 여기에도 넣으면 한 결과에 두 번 나온다
+ */
+export function brokenFilesNotice(wiki: Wiki): string | null {
+  const files = brokenWikiFiles(wiki).filter(f => f.notice === undefined);
+  const told = wiki.toldBroken ?? new Set();
+  const fresh = files.filter(f => !told.has(f.path));
+  // 고친 파일은 빠지므로, 또 깨지면 다시 알린다
+  wiki.toldBroken = new Set(files.map(f => f.path));
+  return fresh.length ? brokenFilesText(wiki.t, fresh) : null;
 }
 
 // ── AI에게 주는 텍스트 ──────────────────────────────────────
@@ -1298,7 +1571,7 @@ export interface ServeOptions {
 
 /** 용어집의 코드 이름 중 지금 코드에서 찾지 못한 것. 색인에 없어도 필드·enum 값·모듈 경로로 코드에 있으면 뺀다 */
 function termsNotInCode(wiki: Wiki): string[] {
-  const missing = missingTerms(wiki.db, loadGlossary(wiki.paths.glossary, wiki.db));
+  const missing = missingTerms(wiki.db, readableGlossary(wiki));
   if (!missing.length) return [];
   const checker = codeNameChecker(wiki.db, wiki.root);
   return missing.filter(code => !checker.exists(code));
@@ -1323,15 +1596,27 @@ export function indexedDescribeExcludes(wiki: Wiki): { pattern: string; n: numbe
 
 /** brief 렌더링. MCP·CLI와 세션 시작 hook이 같은 내용을 보도록 한 곳에서 만든다. */
 function renderBriefFor(wiki: Wiki): Brief {
-  return renderBrief(wiki.db, wiki.t, {
+  checkApprovals(wiki);
+  const tasks = taskBriefLine(wiki);
+  // 큰 저장소의 첫 세션은 색인을 다 만들지 못할 수 있다. 그러면 코드에 있는지 알 수 없어, 멀쩡한 용어를 지우라거나 결정이 끊겼다고 하지 않는다
+  const unindexed = !indexStatus(wiki.db).lastFullScan;
+  const brief = renderBrief(wiki.db, wiki.t, {
     tokens: wiki.config.brief.tokens,
     staleTop: wiki.config.brief.staleTop,
-    openRequests: loadRequests(wiki.paths).filter(r => r.status === 'open'),
-    reconfirm: reconfirmBriefLines(reconfirmStatus(lifeCtx(wiki)), wiki.t, wiki.config.brief.reconfirmTop),
-    missingTerms: termsNotInCode(wiki),
+    openRequests: openRequests(wiki),
+    inGuide: guideDecisions(wiki.root, wiki.config.fallback.files),
+    reconfirm: orIfBroken(wiki, () => reconfirmBriefLines(reconfirmStatus(lifeCtx(wiki)), wiki.t, wiki.config.brief.reconfirmTop), []),
+    unindexed,
+    missingTerms: unindexed ? [] : termsNotInCode(wiki),
     notices: indexedDescribeExcludes(wiki).map(x => wiki.t('brief.untrackHint', x)),
-    ...(taskBriefLine(wiki) && { tasks: taskBriefLine(wiki)! }),
+    ...(tasks && { tasks }),
   });
+  // 본문 예산 때문에 잘리지 않게 앞에 붙인다. 번호 겹침은 병합 뒤에만 생겨 보통은 없다
+  const skipped = skippedProposals(lastDocWarnings(wiki.db));
+  if (!skipped.length) return brief;
+  const items = skipped.slice(0, NOTICE_ITEMS_MAX).map(p => `- ${p.id} "${p.title}" [${p.path}] ↔ ${p.other}`);
+  const text = `${wiki.t('brief.skippedProposals', { items: items.join('\n') })}\n\n${brief.text}`;
+  return { ...brief, text, tokens: estimateTokens(text) };
 }
 
 // ── AI 작업 큐 (DEC-087) ───────────────────────────────────
@@ -1385,10 +1670,9 @@ function saveQueue(wiki: Wiki, tasks: readonly Task[]): void {
 }
 
 function taskBriefLine(wiki: Wiki): string | null {
-  const tasks = loadTasks(wiki.paths.tasks);
-  if (!tasks.length) return null;
-  const n = (k: TaskKind) => tasks.filter(x => x.kind === k).length;
-  return wiki.t('brief.tasksLine', { n: tasks.length, bootstrap: n('bootstrap'), explain: n('explain'), alias: n('alias') });
+  const { bootstrap, explain, alias } = orIfBroken(wiki, () => countTasks(wiki.paths.tasks), { bootstrap: 0, explain: 0, alias: 0 });
+  const n = bootstrap + explain + alias;
+  return n ? wiki.t('brief.tasksLine', { n, bootstrap, explain, alias }) : null;
 }
 
 export interface AddTasksInput {
@@ -1545,6 +1829,7 @@ function currentAliases(wiki: Wiki, key: string): string[] {
  * 말이 늘어난 대상 수를 돌려준다
  */
 function applyAliases(wiki: Wiki, entries: ReadonlyMap<string, readonly string[]>, now: Date): number {
+  if ([...entries.keys()].some(key => key.startsWith(DOC_KEY))) assertRecordsReadable(intentCtx(wiki));
   let changed = 0;
   const terms = [...entries].filter(([key, added]) => key.startsWith(TERM_KEY) && added.length);
   if (terms.length) {
@@ -1817,10 +2102,11 @@ export function olderVersionNotice(wiki: Wiki): string | null {
 }
 
 /**
- * 위키를 열지 못했거나 처리 중 실패했을 때의 옛 판 알림. 더 새 판이 색인을 올렸거나(db.tooNew) 문서를 고쳤으면(wiki.olderVersion)
- * 옛 판 hook은 실패로 끝나는데, 그때도 AI가 다시 시작을 안내하도록 알린다 (DEC-114). 언어는 시스템 언어를 쓴다
+ * 위키를 열지 못했거나 처리 중 실패했을 때의 옛 판 알림. 더 새 판이 문서를 고친 위키에서(wiki.olderVersion 등) 옛 판 hook이 실패로 끝나도
+ * AI가 다시 시작을 안내하도록 알린다 (DEC-114). 색인만 새것이면 이 판의 색인을 따로 두고 도므로(db/open.ts) 여기로 오지 않는다. 언어는 시스템 언어를 쓴다
  */
 export function olderVersionNoticeAt(root: string): string | null {
+  if (leadsOutside(root, formatFile(wikiPaths(root).dir))) return null;
   const newer = newerFormat(wikiPaths(root).dir);
   return newer ? createTranslator(resolveLang('auto'))('wiki.olderVersionNotice', newer) : null;
 }
@@ -1923,7 +2209,7 @@ export interface AddedLocalProject {
 }
 
 /**
- * 이 PC의 폴더를 사용자 전체 목록에 넣는다 (허브의 "로컬 프로젝트 추가"). DevWiki 프로젝트가 아니면 `hub.notWiki`를 던지고,
+ * 이 PC의 폴더를 사용자 전체 목록에 넣는다 (허브의 "로컬 프로젝트 추가"). DevWiki 프로젝트가 아니면 `hub.notWiki`(위쪽 폴더에 위키가 있으면 `init.parentExists`)를 던지고,
  * init을 주면 CLI의 `devwiki init`(기본 full)과 같게 위키를 만들고 초기 적재 작업을 담은 뒤 넣는다.
  * 절대 경로만 받는다: 상대 경로는 허브를 띄운 폴더 기준이라 사람이 짐작하기 어렵다.
  */
@@ -1940,11 +2226,14 @@ export async function addLocalProject(path: string, options: { init?: boolean } 
   if (!folder) throw new DevWikiError('hub.pathNotFolder', { path: root });
   let initialized = false;
   if (!isWikiRoot(root)) {
+    // CLI init처럼 위쪽에 위키가 있으면 멈춘다. 만들지 묻기 전에 알린다: 묻고 나서 거절하면 창에 만들기 단추만 남는다
+    refuseNested(root);
     if (!options.init) throw new DevWikiError('hub.notWiki', { path: root });
     await initWiki(root);
     const wiki = openWiki(root);
     try {
-      await queueInitTasks(wiki, 'full');
+      // 문서가 이미 든 위키를 받은 폴더면 담지 않는다 (CLI init과 같다, DEC-209)
+      if (!wiki.db.get('SELECT 1 FROM intent_docs LIMIT 1')) await queueInitTasks(wiki, 'full');
     } finally {
       wiki.close();
     }
@@ -2012,8 +2301,7 @@ export function listUnreviewedExplanations(wiki: Wiki): UnreviewedExplanation[] 
       const cut = key.indexOf('#');
       const path = key.slice(0, cut);
       const symbol = key.slice(cut + 1);
-      const now = currentExplanationHash(wiki.db, path, symbol);
-      return { key, path, symbol, text: e.text, stale: now !== undefined && now !== e.hash };
+      return { key, path, symbol, text: e.text, stale: explanationsOfFile(wiki.db, { [key]: e }, path).get(symbol)?.stale === true };
     });
 }
 
@@ -2179,7 +2467,9 @@ export function setTermAliases(wiki: Wiki, code: string, aliases: readonly unkno
 
 /** 문서 본문의 코드 이름 중 색인에 있는데 용어가 없는 것 (wiki_propose가 AI에게 등록을 권한다) */
 export function untermedCodeNames(wiki: Wiki, body: string): string[] {
-  return untermedNames(wiki.db, loadGlossary(wiki.paths.glossary, wiki.db), body);
+  // 용어집을 읽지 못했으면 권하지 않는다: 빈 것으로 보면 이미 등록한 이름까지 등록하라고 한다
+  const glossary = orIfBroken(wiki, () => loadGlossary(wiki.paths.glossary, wiki.db), null);
+  return glossary ? untermedNames(wiki.db, glossary, body) : [];
 }
 
 /** 세션 시작 brief. 갱신 → 렌더링 → 사용 기록. */
@@ -2190,22 +2480,63 @@ export async function getBrief(wiki: Wiki, options: ServeOptions): Promise<Brief
   return brief;
 }
 
-/** 파일들에 걸린 결정. 그 파일들만 갱신한 뒤 렌더링한다. paths는 루트 기준이거나 절대 경로다. */
+/**
+ * 이 파일들의 심볼에 걸렸지만 그 심볼을 찾지 못해 본문이 실리지 않는 결정. 말하지 않으면 AI가 걸린 결정이 이것뿐인 줄 알고 고친다.
+ * 값 인용 연결은 뺀다: 파일을 물을 때 싣지 않는 연결이다 (DEC-081)
+ * @param rendered 다른 연결로 이미 본문이 실린 결정
+ */
+function brokenRulesNote(wiki: Wiki, paths: readonly string[], rendered: readonly string[]): string | null {
+  const rows = wiki.db
+    .all<{ id: string; target: string; title: string; strength: string | null }>(
+      `SELECT l.doc_id AS id, l.target, d.title, d.strength FROM links l JOIN intent_docs d ON d.id = l.doc_id
+       WHERE l.state = 'broken' AND l.target_kind = 'symbol' AND l.source != 'value' AND d.type NOT IN (${NARRATIVE_TYPES_SQL}) ORDER BY l.doc_id, l.target`,
+    )
+    .filter(r => !rendered.includes(r.id) && paths.some(p => coversPath('symbol', r.target, p)));
+  return rows.length ? wiki.t('context.broken', { items: rows.map(r => `- ${r.id} [${r.strength ?? 'should'}] ${r.title} → ${r.target}`).join('\n') }) : null;
+}
+
+/**
+ * 파일들에 걸린 결정. 그 파일들만 갱신한 뒤 렌더링한다. paths는 루트 기준이거나 절대 경로다.
+ * covers 표기(`경로#이름`)나 줄(`경로:12`)이 붙어 있으면 그 파일로 본다. 폴더는 안의 파일에 걸린 결정을 제목만 보인다.
+ * 색인에 없는 경로는 따로 알린다: 틀린 경로에 "걸린 결정이 없다"고 답하면 AI가 그대로 믿고 고친다
+ */
 export async function getFileContext(wiki: Wiki, paths: readonly string[], options: ServeOptions): Promise<FileContext> {
-  const rel = paths.map(p => toRepoRelative(wiki.root, resolve(wiki.root, p)));
+  const indexed = (path: string) => wiki.db.get('SELECT 1 FROM files WHERE path = ?', path) !== undefined;
+  const rel = [...new Set(paths.map(p => {
+    const at = (path: string) => storedCase(wiki, toRepoRelative(wiki.root, resolve(wiki.root, path)));
+    const plain = at(p);
+    return indexed(plain) ? plain : at(p.replace(/#.*$|:\d+(?::\d+)?$/, ''));
+  }))];
   if (options.refresh !== false) await refreshWiki(wiki, { paths: rel });
-  const context = renderFileContext(wiki.db, wiki.t, rel, { reconfirmDays: wiki.config.lifecycle.reconfirmDays, glossary: loadGlossary(wiki.paths.glossary, wiki.db) });
+  const context = renderFileContext(wiki.db, wiki.t, rel, { reconfirmDays: wiki.config.lifecycle.reconfirmDays, glossary: readableGlossary(wiki), budget: SHOULD_CHARS_MAX });
   logUsage(wiki.paths.usageLog, { type: 'context', source: options.source, files: rel, docs: context.docIds });
+  const notes: string[] = [];
+  const unknown: string[] = [];
+  for (const path of rel) {
+    if (indexed(path) || untrackedFolderOf(indexUntrackedFolders(wiki.db), path) !== undefined) continue;
+    const inside = wiki.db.all<{ path: string }>('SELECT path FROM files').map(f => f.path).filter(f => f.startsWith(`${path}/`));
+    const titles = inside.length ? renderFileContext(wiki.db, wiki.t, inside, { titlesOnly: true }).text : null;
+    if (inside.length) notes.push(`${wiki.t('context.folder', { path })}${titles ? `\n\n${titles}` : ''}`);
+    else unknown.push(path);
+  }
+  if (unknown.length) {
+    const similar = [...new Set(unknown.flatMap(p => similarTargets(wiki.db, p)))].slice(0, 3);
+    notes.unshift(wiki.t('context.notFound', { paths: unknown.join(', '), hint: similar.length ? ` (${similar.join(', ')}?)` : '' }));
+  }
   // 편집 전 주입(push)에는 넣지 않는다: 편집마다 토큰을 쓰고, 패키지 경계는 결정처럼 지킬 규칙이 아니다
   const pkg = packageContext(wiki, rel);
-  return pkg ? { ...context, text: context.text ? `${context.text}\n\n${pkg}` : pkg } : context;
+  const text = [...notes, context.text, brokenRulesNote(wiki, rel, context.docIds), pkg].filter(Boolean).join('\n\n');
+  return text ? { ...context, text } : context;
 }
 
 /** 위키 페이지 전문(서술 + 합성한 자동 부분). AI용 wiki_page 도구가 쓴다 */
 export async function getWikiPage(wiki: Wiki, id: string, options: ServeOptions): Promise<string> {
   if (options.refresh !== false) await refreshWiki(wiki);
   const text = renderWikiPage(wiki.db, wiki.t, id);
-  if (text === null) throw new DevWikiError('intent.notFound', { id });
+  if (text === null) {
+    const warnings = unreadableDocs(wiki);
+    throw missingDoc({ warnings, lost: warnings.map(w => w.path) }, id);
+  }
   logUsage(wiki.paths.usageLog, { type: 'page', source: options.source, id });
   return text;
 }
@@ -2236,7 +2567,7 @@ export async function getReport(wiki: Wiki, period: Period = {}, now = new Date(
     proposals: wiki.db.all<{ id: string }>("SELECT id FROM intent_docs WHERE status = 'proposed' ORDER BY id").map(r => r.id),
     // 측정 지표는 결정 쪽 stale만 센다 (주제 페이지 stale이 섞이면 검증 기간 전후 비교가 어긋난다).
     stale: count(`SELECT count(*) AS n FROM links l JOIN intent_docs d ON d.id = l.doc_id WHERE l.state = 'stale' AND d.type NOT IN (${NARRATIVE_TYPES_SQL})`),
-    openRequests: listRequests(wiki).filter(r => r.status === 'open').length,
+    openRequests: openRequests(wiki).length,
   };
   return computeReport(readUsage(wiki.paths.usageLog), current, period, now);
 }
@@ -2260,20 +2591,24 @@ export function recordIncident(wiki: Wiki, kind: string, note: string, options: 
   const mode = options.mode ?? (options.at ? modeAt(readUsage(wiki.paths.usageLog), at) : undefined) ?? wiki.config.push.mode;
   const event = { ts: at.toISOString(), type: 'incident', kind, note: note.trim(), mode, ...(options.ref ? { ref: options.ref } : {}) };
   // 기록 실패를 삼키는 logUsage와 달리, 사람이 직접 남긴 기록이 조용히 사라지면 안 되므로 쓰기 오류를 그대로 알린다.
+  guardWikiLinks(wiki.paths.usageLog);
   appendFileSync(wiki.paths.usageLog, JSON.stringify(event) + '\n', 'utf8');
   return { mode };
 }
 
 // ── push (AI 도구 hook이 부른다) ─────────────────────────────
 
-export type { PushAction };
+export type { Change, EditTarget, PushAction, TextEdit };
 
-const pushCtx = (wiki: Wiki, sessionId: string, now: Date): PushContext => ({
+/** hook을 부른 곳. 하위 에이전트 안이면 그 번호를 함께 준다 (DEC-193) */
+export type PushSession = string | { id: string; agent?: string | undefined };
+
+const pushCtx = (wiki: Wiki, session: PushSession, now: Date): PushContext => ({
   paths: wiki.paths,
   db: wiki.db,
   t: wiki.t,
   mode: wiki.config.push.mode,
-  sessionId,
+  ...(typeof session === 'string' ? { sessionId: session } : { sessionId: session.id, ...(session.agent ? { agent: session.agent } : {}) }),
   now,
   reconfirmDays: wiki.config.lifecycle.reconfirmDays,
 });
@@ -2305,16 +2640,40 @@ function storedCase(wiki: Wiki, rel: string): string {
   return hits.length === 1 ? hits[0]!.path : diskCase(wiki.root, rel);
 }
 
-export async function pushSessionStart(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
+/** 읽지 못한 위키 파일 알림을 판단 앞에 붙인다. 보일 글이 있을 때만 받는 자리(편집 전·셸 앞 막기, 응답 끝)는 onlyWithText로 부르고, 못 붙인 알림은 다음 hook이 한다 */
+function withBrokenFiles(wiki: Wiki, ctx: PushContext, action: PushAction, onlyWithText = false, again = false): PushAction {
+  if (onlyWithText && !action.text) return action;
+  // onlyWithText인 자리는 갱신하지 않아, 형식만 깨진 파일을 모른다
+  const notice = onBrokenFiles(ctx, brokenWikiFiles(wiki), { again, complete: !onlyWithText });
+  if (notice.kind === 'none') return action;
+  const text = [notice.text, action.text].filter(Boolean).join('\n\n');
+  return { kind: action.kind === 'none' ? notice.kind : action.kind, ...(text && { text }) };
+}
+
+/** 승인된 문서가 하나도 없는데 제안이 기다리면 그 수. 승인된 것이 있으면 0이다: 세션마다 승인을 재촉하지 않는다 */
+function proposalsBeforeFirstAccept(wiki: Wiki): number {
+  const count = (status: DocStatus) => wiki.db.get<{ n: number }>('SELECT count(*) AS n FROM intent_docs WHERE status = ?', status)?.n ?? 0;
+  return count('accepted') ? 0 : count('proposed');
+}
+
+/** source: AI 도구가 알려 준 시작 까닭. 'compact'면 대화 압축 뒤다 */
+export async function pushSessionStart(wiki: Wiki, sessionId: PushSession, now = new Date(), source?: string): Promise<PushAction> {
   // 커밋 알림의 기준점: 세션을 시작할 때의 HEAD (첫 셸 명령의 커밋도 잡게). 색인 확인과 함께 띄워 git을 따로 기다리지 않는다
   const head = gitAsync(wiki.root, ['rev-parse', 'HEAD']).then(out => out?.trim() || undefined);
   pruneSessions(wiki.paths, now);
   const ctx = pushCtx(wiki, sessionId, now);
-  markSessionStarted(ctx);
-  await refreshWiki(wiki, { now });
+  markSessionStarted(ctx, source === 'compact');
+  const { code } = await refreshWiki(wiki, { now, giveUpAt: Date.now() + SESSION_SCAN_MS, fromHook: true });
   onCommits(ctx, await head, () => []);
-  return onSessionStart(ctx, renderBriefFor(wiki));
+  const action = withBrokenFiles(wiki, ctx, onSessionStart(ctx, renderBriefFor(wiki), proposalsBeforeFirstAccept(wiki)), false, true);
+  return code.gaveUp && action.text ? { ...action, text: `${wiki.t('push.indexTooSlow', { seconds: SESSION_SCAN_MS / 1000 })}\n\n${action.text}` } : action;
 }
+
+/**
+ * hook이 코드 전체를 확인하는 데 쓰는 시간. 넘으면 있는 색인으로 답한다: 판이 올라 전체를 다시 읽는 큰 저장소에서 hook이 제한 시간(15초)에 끊기면
+ * 방향 요약이 통째로 빠지고, 읽은 것도 저장되지 않아 다음 세션도 처음부터 되풀이한다. 남은 시간은 색인 쓰기와 동기화의 몫이다
+ */
+const SESSION_SCAN_MS = 8000;
 
 /** from 이후(그 커밋 제외), since 시각 이후에 만든 커밋. 브랜치만 옮긴 경우는 예전 커밋이라 빠진다 */
 function commitsSince(wiki: Wiki, from: string, since: string): string[] {
@@ -2339,39 +2698,90 @@ function combineNotices(a: PushAction, b: PushAction): PushAction {
 }
 
 /** 사용자가 메시지를 보낼 때 요청 기록 지시를 주입한다. 보고서를 요청하는 말이면 그 세션에 표시해 둔다 (DEC-048). */
-export function pushPrompt(wiki: Wiki, sessionId: string, prompt = '', now = new Date()): PushAction {
+export function pushPrompt(wiki: Wiki, sessionId: PushSession, prompt = '', now = new Date()): PushAction {
   return onPrompt(pushCtx(wiki, sessionId, now), prompt);
 }
 
-export async function pushRead(wiki: Wiki, sessionId: string, path: string, now = new Date()): Promise<PushAction> {
+export async function pushRead(wiki: Wiki, sessionId: PushSession, path: string, now = new Date()): Promise<PushAction> {
   const file = projectFile(wiki, path);
   if (!file) return { kind: 'none' };
   // 사람이 밖에서 고친 파일일 수 있으니 그 파일만 갱신하고 판단한다.
-  await refreshWiki(wiki, { paths: [file], now });
-  return onRead(pushCtx(wiki, sessionId, now), file);
+  await refreshWiki(wiki, { paths: [file], now, fromHook: true });
+  const ctx = pushCtx(wiki, sessionId, now);
+  return withBrokenFiles(wiki, ctx, onRead(ctx, file));
 }
 
 /** 편집 직전에는 갱신하지 않는다. 내용은 아직 그대로이고, 연결은 인덱스로 충분하다. */
-export function pushBeforeEdit(wiki: Wiki, sessionId: string, path: string, now = new Date()): PushAction {
-  const file = projectFile(wiki, path);
-  return file ? onBeforeEdit(pushCtx(wiki, sessionId, now), file) : { kind: 'none' };
+export function pushBeforeEdit(wiki: Wiki, sessionId: PushSession, target: string | readonly EditTarget[], now = new Date()): PushAction {
+  const targets = (typeof target === 'string' ? [{ path: target }] : target).flatMap(t => {
+    const path = projectFile(wiki, t.path);
+    return path ? [{ ...t, path }] : [];
+  });
+  if (!targets.length) return { kind: 'none' };
+  const ctx = pushCtx(wiki, sessionId, now);
+  return withBrokenFiles(wiki, ctx, onBeforeEdit(ctx, targets), true);
 }
 
-export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string, now = new Date()): Promise<PushAction> {
-  const file = projectFile(wiki, path);
-  if (!file) {
-    // 의도 문서(.devwiki/docs)를 고친 경우 등: 코드 인덱스 대상은 아니지만 문서 동기화는 필요하다.
-    // 위키 폴더 밖(프로젝트 밖의 임시 파일, dist/ 같은 제외 경로)은 문서와 관계없어 동기화하지 않는다
-    const rel = toRepoRelative(wiki.root, resolve(wiki.root, path));
-    if (!rel.toLowerCase().startsWith('.devwiki/')) return { kind: 'none' };
-    syncIntentDocs(wiki, now);
-    return docEditNotices(wiki, pushCtx(wiki, sessionId, now), [rel]);
+/** 하위 에이전트의 대화가 압축된 뒤 (Codex의 PostCompact). 본 대화의 압축은 pushSessionStart가 받는다 */
+export function pushAgentCompacted(wiki: Wiki, sessionId: PushSession, now = new Date()): void {
+  onAgentCompacted(pushCtx(wiki, sessionId, now));
+}
+
+/** 이 세션에 처음 보내는 알림인가. 보낸 것으로 적는다. 대화 압축·이어하기도 같은 세션이다 */
+export function firstInSession(wiki: Wiki, sessionId: string, key: string): boolean {
+  return updateSession(wiki.paths, sessionId, state => {
+    const first = !state.notified[key];
+    state.notified[key] = 'sent';
+    return first;
+  });
+}
+
+/** 셸 명령 직전. cwd: 명령이 도는 폴더 (상대 경로를 푼다). 갱신하지 않는다: 연결은 인덱스로 충분하다 */
+export function pushBeforeShell(wiki: Wiki, sessionId: PushSession, command: string, cwd = wiki.root, now = new Date()): PushAction {
+  if (!looksLikeWrite(command)) return { kind: 'none' };
+  const indexed = (rel: string) => wiki.db.get('SELECT 1 FROM files WHERE path = ?', rel) !== undefined;
+  // 아직 없는 파일은 그 자리에 미리 건 결정이 기다릴 때만 본다
+  const awaiting = wiki.db.all<{ kind: CoverTarget['kind']; target: string }>("SELECT target_kind AS kind, target FROM links WHERE state = 'broken' AND target_kind != 'symbol'");
+  const known = (rel: string) => indexed(rel) || awaiting.some(l => coversPath(l.kind, l.target, rel));
+  // Git Bash의 /d/work/… 표기
+  const native = (path: string) => (process.platform === 'win32' ? path.replace(/^\/([A-Za-z])(?=\/|$)/, '$1:') : path);
+  // 옮겨 간 폴더의 상대 경로는 거기서만 푼다: 임시 폴더에 새로 만드는 package.json은 아직 디스크에 없어, 루트에서도 찾으면 프로젝트의 것이 된다
+  const outside = /^(?:\.\.(?:\/|$)|\/|[A-Za-z]:)/.test(toRepoRelative(wiki.root, resolve(cwd)));
+  const files = new Set<string>();
+  for (const { path, dir } of mentionedPaths(command)) {
+    for (const base of dir || outside ? [resolve(cwd, native(dir))] : new Set([cwd, wiki.root])) {
+      const at = resolve(base, native(path));
+      const file = projectFile(wiki, at);
+      if (file && known(file)) {
+        files.add(file);
+        break;
+      }
+      // 그 폴더에 정말 있는 다른 파일이다 (프로젝트 밖 사본 등). 이 hook은 사용자가 명령을 승인하기 전에 돌므로, 명령에 적힌 네트워크 경로는 묻지 않는다
+      if (offDisk(at, wiki.root) || existsLocal(at)) break;
+    }
   }
-  const brokenBefore = brokenKeys(wiki.db);
-  const namesBefore = symbolNames(wiki, [file]);
-  await refreshWiki(wiki, { paths: [file], now });
   const ctx = pushCtx(wiki, sessionId, now);
-  return combineNotices(onAfterEdit(ctx, file, brokenBefore), removedNameNotices(wiki, ctx, namesBefore, [file]));
+  return withBrokenFiles(wiki, ctx, onBeforeShell(ctx, [...files], command), true);
+}
+
+/** path: 고친 파일. 한 편집이 함께 고친 것(Codex의 patch)이면 모두 준다: 파일마다 부르면 갱신과 같은 안내문이 파일 수만큼 되풀이된다 */
+export async function pushAfterEdit(wiki: Wiki, sessionId: PushSession, path: string | readonly string[], now = new Date()): Promise<PushAction> {
+  const paths = typeof path === 'string' ? [path] : path;
+  const files = [...new Set(paths.flatMap(p => projectFile(wiki, p) ?? []))];
+  // 의도 문서(.devwiki/docs)를 고친 경우 등: 코드 인덱스 대상은 아니지만 문서 동기화는 필요하다.
+  // 위키 폴더 밖(프로젝트 밖의 임시 파일, dist/ 같은 제외 경로)은 문서와 관계없어 동기화하지 않는다
+  const docs = paths.filter(p => !projectFile(wiki, p)).map(p => toRepoRelative(wiki.root, resolve(wiki.root, p))).filter(rel => rel.toLowerCase().startsWith('.devwiki/'));
+  if (!files.length && !docs.length) return { kind: 'none' };
+  const brokenBefore = brokenKeys(wiki.db);
+  const namesBefore = symbolNames(wiki, files);
+  const created = files.length ? (await refreshWiki(wiki, { paths: files, now, fromHook: true })).code.createdPaths : [];
+  if (docs.length) {
+    syncOrLast(wiki, () => syncIntent(intentCtx(wiki), now), true);
+    tryFallbackFiles(wiki);
+  }
+  const ctx = pushCtx(wiki, sessionId, now);
+  const changed = files.length ? combineNotices(onAfterEdit(ctx, files, brokenBefore, created), removedNameNotices(wiki, ctx, namesBefore, files)) : ({ kind: 'none' } as const);
+  return withBrokenFiles(wiki, ctx, combineNotices(changed, docEditNotices(wiki, ctx, docs)));
 }
 
 /**
@@ -2379,7 +2789,7 @@ export async function pushAfterEdit(wiki: Wiki, sessionId: string, path: string,
  * git이 바뀌었다고 하는 파일만 인덱스와 비교한다(전체 스캔보다 훨씬 싸다). git 저장소가 아니면 전체 증분 스캔을 한다.
  * 셸 명령 사이에 사람이 편집기로 고친 파일도 함께 잡히는 근사다.
  */
-export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Date()): Promise<PushAction> {
+export async function pushAfterShell(wiki: Wiki, sessionId: PushSession, now = new Date()): Promise<PushAction> {
   const ctx = pushCtx(wiki, sessionId, now);
   // 같은 셸 명령 안에서 고치고 커밋한 파일은 status에 없다. 지난번 본 HEAD 이후 새 커밋이 바꾼 파일도 바뀐 파일로 친다.
   // 색인 비교에 맡기지 않는 이유: post-commit hook의 update가 먼저 색인을 갱신하면 바뀐 것으로 잡히지 않는다
@@ -2390,16 +2800,19 @@ export async function pushAfterShell(wiki: Wiki, sessionId: string, now = new Da
   const seen = lastSeenHead(ctx);
   const committed = head && seen && seen.head !== head ? committedFilesSince(wiki, seen.head, seen.at).flatMap(p => projectFile(wiki, p) ?? []) : [];
   const status = repo && gitChangedFiles(wiki.root, wiki.db.all<{ path: string }>('SELECT path FROM files').map(r => r.path), repo.entries, tracked);
-  const candidates = status ? [...new Set([...status, ...committed])] : undefined;
+  // 고쳤다가 되돌린 파일(git checkout·stash)은 status에 없다. 이번 차례에 바꾼 것은 다시 봐야 회고가 이미 되돌린 코드를 stale이라고 하지 않는다
+  const candidates = status ? [...new Set([...status, ...committed, ...loadSession(wiki.paths, ctx.sessionId).changed])] : undefined;
   const brokenBefore = brokenKeys(wiki.db);
   // 스크립트·sed로 고친 의도 문서도 Edit로 고친 것과 같이 알린다. 문서는 코드 색인 밖이라 색인의 문서 해시로 바뀐 것을 찾는다
   const docsBefore = docHashes(wiki);
   const namesBefore = symbolNames(wiki, candidates);
-  const { code } = await refreshWiki(wiki, candidates ? { paths: candidates, gitNames: true, now } : { now });
-  const changed = onFilesChanged(ctx, [...new Set([...code.changedPaths, ...code.removedPaths, ...committed])], 'shell', brokenBefore);
+  // git 저장소가 아니면 전체를 본다. 세션 시작이 시간 안에 다 읽지 못한 저장소면 셸 명령마다 되풀이하지 않고 그 색인으로 답한다
+  const giveUpAt = Date.now() + (scanGaveUp(wiki.db) ? 0 : SESSION_SCAN_MS);
+  const { code } = await refreshWiki(wiki, { ...(candidates ? { paths: candidates, gitNames: true } : { giveUpAt }), now, fromHook: true });
+  const changed = onFilesChanged(ctx, [...new Set([...code.changedPaths, ...code.removedPaths, ...unhandledCommits(ctx, committed)])], 'shell', brokenBefore, code.createdPaths);
   const docs = docEditNotices(wiki, ctx, [...docHashes(wiki)].filter(([path, hash]) => docsBefore.get(path) !== hash).map(([path]) => path));
   const names = removedNameNotices(wiki, ctx, namesBefore, candidates);
-  return [names, docs, onCommits(ctx, head, (from, since) => commitsSince(wiki, from, since))].reduce(combineNotices, changed);
+  return withBrokenFiles(wiki, ctx, [names, docs, onCommits(ctx, head, (from, since) => commitsSince(wiki, from, since))].reduce(combineNotices, changed));
 }
 
 /** 파일들(없으면 전체)의 심볼 이름과 한정 이름. 코드 갱신 전후를 비교해 사라진 이름을 찾는다 */
@@ -2453,8 +2866,11 @@ function docEditNotices(wiki: Wiki, ctx: PushContext, docPaths: readonly string[
   }, { kind: 'none' });
 }
 
-export function pushStop(wiki: Wiki, sessionId: string, stopActive: boolean, now = new Date()): PushAction {
-  return onStop(pushCtx(wiki, sessionId, now), stopActive);
+export function pushStop(wiki: Wiki, sessionId: PushSession, stopActive: boolean, now = new Date()): PushAction {
+  const ctx = pushCtx(wiki, sessionId, now);
+  // 편집 뒤의 동기화를 미뤘으면(그때 git이나 다른 프로세스가 잠금을 쥐고 있었다) 그 편집의 stale을 알릴 마지막 자리가 여기다
+  if (isSyncDeferred(wiki.db)) syncOrLast(wiki, () => syncIntent(intentCtx(wiki), now, { codeChanged: false }), true);
+  return withBrokenFiles(wiki, ctx, onStop(ctx, stopActive), true);
 }
 
 // ── 보고서 (DEC-048) ───────────────────────────────────────
@@ -2580,6 +2996,7 @@ export async function getWork(wiki: Wiki): Promise<WorkView> {
 
 /** AI가 마일스톤 진행을 기록한다. done이면 완료를 제안한다(사람이 확정) */
 export function recordMilestoneProgress(wiki: Wiki, id: string, input: MilestoneUpdate, now = new Date()): MilestoneProgress {
+  assertRecordsReadable(intentCtx(wiki));
   const progress = updateMilestone(wiki.paths, id, input, wiki.t, now);
   syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'milestone', action: input.done ? 'proposeDone' : 'progress', id }, now);
@@ -2588,6 +3005,7 @@ export function recordMilestoneProgress(wiki: Wiki, id: string, input: Milestone
 
 /** 사람이 완료 제안을 확정(accept)하거나 되돌린다 */
 export function confirmWikiMilestone(wiki: Wiki, id: string, accept: boolean, reason?: string, now = new Date()): MilestoneProgress {
+  assertRecordsReadable(intentCtx(wiki));
   const progress = confirmMilestone(wiki.paths, id, accept, wiki.t, now, reason);
   syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'milestone', action: accept ? 'confirm' : 'reopen', id }, now);
@@ -2635,6 +3053,7 @@ export function getReconfirm(wiki: Wiki, now = new Date()): ReconfirmView {
 
 /** AI의 재확인 기록 (wiki_reconfirm) */
 export function recordReconfirm(wiki: Wiki, id: string, action: 'keep' | 'raise' | AiAction, note: string, area?: string, now = new Date()): void {
+  assertRecordsReadable(intentCtx(wiki));
   aiReconfirm(lifeCtx(wiki, now), id, action, note, area);
   syncAfterWrite(wiki, now);
   logUsage(wiki.paths.usageLog, { type: 'reconfirm', source: 'ai', action, id }, now);
@@ -2661,6 +3080,7 @@ export type HumanReconfirm =
 
 /** 사람의 재확인 판단 (검토 탭). 폐기와 수정 요청은 사람만 한다 */
 export function humanReconfirm(wiki: Wiki, id: string, input: HumanReconfirm, now = new Date()): void {
+  assertRecordsReadable(intentCtx(wiki));
   const ctx = lifeCtx(wiki, now);
   switch (input.action) {
     case 'keep': keepDecision(ctx, id, input.note); break;
@@ -2683,6 +3103,9 @@ export function listRequests(wiki: Wiki): RequestItem[] {
   return loadRequests(wiki.paths);
 }
 
+/** 열린 요청. 요청 파일에 충돌 표시가 남았으면 비어 있다 (그 파일은 상태 경고와 brokenWikiFiles가 알린다) */
+export const openRequests = (wiki: Wiki): RequestItem[] => orIfBroken(wiki, () => listRequests(wiki), []).filter(r => r.status === 'open');
+
 /** milestone: 이 요청이 속한 마일스톤(승인·제안된 것). 장기 계획의 진행률을 보이는 데 쓴다 */
 export function addUserRequest(wiki: Wiki, text: string, now = new Date(), milestone?: string): RequestItem {
   if (milestone !== undefined && !milestoneRows(wiki.db).some(m => m.id === milestone)) throw new DevWikiError('requests.badMilestone', { id: milestone });
@@ -2702,7 +3125,7 @@ export interface CloseRequestInput {
  * 파일 변경 없이 완료하면 그 사실이 기록에 남아 사람이 눈여겨볼 수 있다.
  */
 export function closeUserRequest(wiki: Wiki, id: string, input: CloseRequestInput, now = new Date()): RequestItem {
-  const item = loadRequests(wiki.paths).find(r => r.id === id);
+  const item = loadRequests(wiki.paths).find(r => r.id === id && r.status === 'open');
   const files = input.status === 'done' && item ? editsSince(wiki.paths, item.at) : [];
   const closed = closeRequest(wiki.paths, id, { ...input, files }, wiki.t, now);
   logUsage(wiki.paths.usageLog, { type: 'request', action: input.status, id, by: input.by, files: files.length }, now);
@@ -2749,16 +3172,85 @@ function configStampOf(file: string): string {
  */
 export function syncConfig(wiki: Wiki): void {
   const stamp = configStampOf(wiki.paths.config);
-  if (stamp === wiki.configStamp) return;
+  if (stamp === wiki.configStamp) {
+    // 깨졌던 파일을 백업으로 되돌리면(mv) 수정 시각까지 읽어 둔 판과 같다
+    delete wiki.configError;
+    return;
+  }
   try {
-    const { config, unknownKeys } = loadConfig(wiki.paths.config);
+    const { config, unknownKeys, text } = loadConfig(wiki.paths.config);
     wiki.config = config;
     wiki.unknownConfigKeys = unknownKeys;
     wiki.configStamp = stamp;
-  } catch {
+    delete wiki.configError;
+    rememberConfig(wiki.db, text);
+  } catch (e) {
     // 다음 갱신 때 다시 읽는다
+    if (e instanceof DevWikiError) wiki.configError = e.format(wiki.t);
   }
 }
+
+const LAST_CONFIG = 'last_config';
+const lastConfig = (db: Db) => db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', LAST_CONFIG)?.value;
+
+/**
+ * 제대로 읽은 설정 글을 색인에 남긴다. 설정 파일이 깨졌을 때 새로 뜬 MCP 서버와 hook이 이것으로 돈다.
+ * 해석한 값이 아니라 글을 남긴다: 판이 올라 새 설정이 생겨도 다시 읽으면 기본값이 채워진다
+ */
+function rememberConfig(db: Db, text: string): void {
+  try {
+    if (lastConfig(db) !== text) db.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', LAST_CONFIG, text);
+  } catch {
+    // 남기지 못해도(다른 프로세스의 쓰기 잠금 등) 위키는 그대로 쓴다
+  }
+}
+
+/** 설정 파일을 지금 읽지 못하면 그 이유 (고칠 줄이나 설정 이름) */
+function configErrorReason(wiki: Wiki): string | null {
+  syncConfig(wiki);
+  return wiki.configError ? configReason(wiki.paths.config, wiki.configError, wiki.t) : null;
+}
+
+/** 설정 파일을 읽지 못해 마지막으로 읽은 설정으로 도는 중이면 고칠 곳을 알리는 한 줄. MCP는 결과마다, hook은 세션에 한 번 붙인다 (brokenWikiFiles) */
+export function configErrorNotice(wiki: Wiki): string | null {
+  const reason = configErrorReason(wiki);
+  return reason === null ? null : wiki.t('wiki.configErrorNotice', { reason });
+}
+
+/**
+ * 설정 파일을 읽지 못해 hook이 실패했을 때의 알림. 이 세션에는 결정이 전혀 보이지 않는데, 말하지 않으면 AI는 결정이 없는 줄 안다.
+ * 언어 설정도 읽지 못했으므로 시스템 언어를 쓴다. 색인을 열지 못한 것(남이 만든 색인, 더 새 판의 색인 곁에 따로 만들지 못함)도 알린다
+ */
+export function configErrorNoticeAt(root: string, error?: unknown): string | null {
+  const t = createTranslator(resolveLang('auto'));
+  if (error instanceof DevWikiError && ['db.planted', 'db.ownBlocked', 'db.tooNew'].includes(error.key)) return t('push.planted', { reason: error.format(t) });
+  try {
+    guardWikiReads(root);
+    loadConfig(wikiPaths(root).config);
+    return null;
+  } catch (e) {
+    // 밖을 가리키는 링크는 linkOutsideNotice가 알린다
+    if (!(e instanceof DevWikiError) || e.key === 'wiki.linkOutside') return null;
+    return t('push.configError', { reason: configReason(wikiPaths(root).config, e.format(t), t) });
+  }
+}
+
+/**
+ * 밖을 가리키는 링크 때문에(guardWikiLinks) hook이 실패했을 때의 알림. 위키 폴더가 그런 링크면 usage.log에도 적지 못해,
+ * 말하지 않으면 사람은 AI가 위키 없이 일하는 줄 모른다. 다른 실패면 null이다
+ */
+export function linkOutsideNotice(error: unknown, lang: Lang = resolveLang('auto')): string | null {
+  if (!(error instanceof DevWikiError) || error.key !== 'wiki.linkOutside') return null;
+  const t = createTranslator(lang);
+  return t('push.linkOutside', { reason: error.format(t) });
+}
+
+/**
+ * 설정 오류의 한 줄 이유. YAML 오류는 둘째 줄부터 그 자리의 글을 그려 주므로 줄·칸이 적힌 첫 줄만 쓴다.
+ * 병합 충돌 표시가 남았으면 그렇게 덧붙인다: YAML 오류 글만 보면 오타로 안다
+ */
+const configReason = (file: string, error: string, t: Translate): string =>
+  `${error.split('\n')[0]!.replace(/:$/, '')}${hasConflictMarkers(readText(file)) ? ` (${t('wiki.broken.conflict')})` : ''}`;
 
 /**
  * 설정 한 절을 고친다. 잠금 안에서 파일을 다시 읽고 그 절의 지금 값에 change를 대므로, 그 사이 다른 프로세스가 고친 줄이 사라지지 않는다
@@ -2772,29 +3264,69 @@ function updateConfig<K extends keyof Config>(wiki: Wiki, section: K, change: (c
     wiki.config[section] = next;
     writeConfigSection(wiki.paths.config, section, next, wiki.t);
     wiki.configStamp = configStampOf(wiki.paths.config);
+    // 남겨 두면 다음 syncConfig가 바뀐 것이 없다고 보고 지나가, 고친 설정을 계속 깨졌다고 알린다
+    delete wiki.configError;
+    rememberConfig(wiki.db, readFileSync(wiki.paths.config, 'utf8'));
     return next;
   });
 }
 
-export function openWiki(root: string): Wiki {
-  const paths = wikiPaths(root);
-  if (!existsSync(paths.dir)) throw new DevWikiError('wiki.notInitialized', { root });
+export interface OpenWikiOptions {
+  /**
+   * 설정 파일을 읽지 못하면 마지막으로 읽은 설정으로 연다. 실패하면 결정이 AI에게 하나도 가지 않는 자리가 켠다: MCP 서버는 오타 하나로
+   * 뜨지 않으면 도구가 통째로 사라지고, hook은 빈 출력으로 끝난다.
+   * 전에 읽은 설정이 없으면 그대로 실패한다 (기본값으로 돌면 제외한 폴더까지 색인하고, 꺼 둔 push를 켠다).
+   * 'unparsable'은 형식이 깨졌을 때(병합 충돌 등)만이다. hook이 쓴다: 값이 틀린 설정은 실패로 남기고 세션 시작에 알린다 (configErrorNoticeAt)
+   */
+  keepLastConfig?: boolean | 'unparsable';
+}
 
-  const { config, unknownKeys } = loadConfig(paths.config);
-  const lang = resolveLang(config.language);
-  const db = new Db(paths.db);
+/** 위키가 있는 폴더가 아니면 던진다. 위쪽 폴더에 위키가 있으면 거기서 실행하라고 알린다 */
+export function requireWiki(root: string): void {
+  if (existsLocal(wikiPaths(root).dir)) return;
+  const parent = parentWikiRoot(root);
+  throw parent ? new DevWikiError('wiki.inParent', { root, parent }) : new DevWikiError('wiki.notInitialized', { root });
+}
+
+export function openWiki(root: string, options: OpenWikiOptions = {}): Wiki {
+  guardWikiReads(root);
+  requireWiki(root);
+  const paths = wikiPaths(root);
+
+  // 뒤에서 도는 git status·diff(GUI의 주기 확인, 셸 명령 뒤 hook)가 index.lock을 쥐면, 그 순간 사용자나 AI가 부른 git 명령이 "다른 git이 도는 중"이라며 실패한다
+  process.env['GIT_OPTIONAL_LOCKS'] ??= '0';
+  // post-commit이 부르면 git이 커밋한 자리를 환경 변수로 물려준다. 작업트리(worktree)에서 커밋한 것이면 그 작업트리의 색인을 읽고,
+  // 하위 폴더 위키는 그 폴더를 저장소 맨 위로 잘못 봐 위쪽 .gitignore를 놓친다. 저장소는 늘 이 위키의 자리에서 .git으로 찾는다 (gitAt)
+  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete process.env[name];
+
+  let loaded: LoadedConfig | undefined;
+  let configError: DevWikiError | undefined;
   try {
-    migrate(db);
+    loaded = loadConfig(paths.config);
+  } catch (e) {
+    if (!options.keepLastConfig || !(e instanceof DevWikiError) || (options.keepLastConfig === 'unparsable' && !isUnreadableFile(e))) throw e;
+    configError = e;
+  }
+  const db = openIndex(paths.db);
+  try {
+    if (loaded) rememberConfig(db, loaded.text);
+    else {
+      const last = lastConfig(db);
+      if (last === undefined) throw configError;
+      loaded = loadConfig(paths.config, last);
+    }
   } catch (e) {
     db.close();
     throw e;
   }
+  const { config, unknownKeys } = loaded;
+  const lang = resolveLang(config.language);
   return {
     root,
     paths,
     config,
     unknownConfigKeys: unknownKeys,
-    configStamp: configStampOf(paths.config),
+    ...(configError ? { configError: configError.format(createTranslator(lang)) } : { configStamp: configStampOf(paths.config) }),
     lang,
     t: createTranslator(lang),
     db,

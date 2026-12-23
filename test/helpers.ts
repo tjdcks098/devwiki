@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +41,19 @@ export function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'devwiki-test-'));
   after(() => rmSync(dir, RM));
   return dir;
+}
+
+/** 폴더에 새 파일을 만들지 못하게 막는다. 테스트가 끝나면 되돌린다. 막을 수 없는 계정(root)이면 false */
+export function denyCreate(dir: string): boolean {
+  if (process.platform === 'win32') {
+    const icacls = (...args: string[]) => spawnSync('icacls', [dir, ...args], { windowsHide: true }).status === 0;
+    after(() => icacls('/remove:d', '*S-1-1-0'));
+    return icacls('/deny', '*S-1-1-0:(WD,AD)');
+  }
+  if (process.getuid?.() === 0) return false;
+  chmodSync(dir, 0o555);
+  after(() => chmodSync(dir, 0o755));
+  return true;
 }
 
 export interface CliResult {
