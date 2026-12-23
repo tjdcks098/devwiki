@@ -185,7 +185,8 @@ test('여러 hook이 함께 처음 열어도 색인 하나를 만들고 모두 �
 test('이 판이 index.db를 다시 쓰면 따로 둔 색인을 지우고, 다른 판의 것은 30일 동안 안 쓰였을 때만 지운다', async () => {
   const { root, dir } = await seeded();
   const put = (name: string, days: number) => {
-    writeFileSync(join(dir, name), 'x');
+    // 1바이트면 POSIX의 SQLite가 빈 파일로 보고 곁의 -wal을 지운다
+    writeFileSync(join(dir, name), 'not a database');
     utimesSync(join(dir, name), NOW, new Date(NOW.getTime() - days * DAY));
   };
   put(OWN, 0);

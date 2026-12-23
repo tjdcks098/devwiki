@@ -17,6 +17,14 @@ process.on('exit', () => rmSync(HOME, RM));
 // 런처가 띄운 서버를 dev 감시로 돌리지 않는다. 감시는 서버를 꺼도 고칠 때까지 남는다
 process.env['DEVWIKI_DEVWATCH'] = '0';
 
+/** denyCreate로 막은 폴더를 되돌리는 일. after는 건 순서대로 돌아 따로 걸면 폴더를 지운 뒤에 되돌리게 되고, POSIX에서는 막힌 폴더를 지우지 못한다 */
+const denied: (() => void)[] = [];
+
+function removeDir(dir: string): void {
+  for (const undo of denied.splice(0)) undo();
+  rmSync(dir, RM);
+}
+
 const CLI = fileURLToPath(new URL('../src/cli/main.ts', import.meta.url));
 const FIXTURE = fileURLToPath(new URL('./fixtures/sample-ts/', import.meta.url));
 
@@ -31,7 +39,7 @@ export function setupFixtureWiki(): { root: string; wiki: Wiki } {
   const wiki = openWiki(root);
   after(() => {
     wiki.close();
-    rmSync(root, RM);
+    removeDir(root);
   });
   return { root, wiki };
 }
@@ -39,20 +47,20 @@ export function setupFixtureWiki(): { root: string; wiki: Wiki } {
 /** 테스트가 끝나면 지워지는 임시 폴더 */
 export function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'devwiki-test-'));
-  after(() => rmSync(dir, RM));
+  after(() => removeDir(dir));
   return dir;
 }
 
-/** 폴더에 새 파일을 만들지 못하게 막는다. 테스트가 끝나면 되돌린다. 막을 수 없는 계정(root)이면 false */
+/** 임시 폴더(tempDir, setupFixtureWiki)나 그 안의 폴더에 새 파일을 만들지 못하게 막는다. 테스트가 끝나면 되돌린다. 막을 수 없는 계정(root)이면 false */
 export function denyCreate(dir: string): boolean {
   if (process.platform === 'win32') {
     const icacls = (...args: string[]) => spawnSync('icacls', [dir, ...args], { windowsHide: true }).status === 0;
-    after(() => icacls('/remove:d', '*S-1-1-0'));
+    denied.push(() => icacls('/remove:d', '*S-1-1-0'));
     return icacls('/deny', '*S-1-1-0:(WD,AD)');
   }
   if (process.getuid?.() === 0) return false;
   chmodSync(dir, 0o555);
-  after(() => chmodSync(dir, 0o755));
+  denied.push(() => chmodSync(dir, 0o755));
   return true;
 }
 

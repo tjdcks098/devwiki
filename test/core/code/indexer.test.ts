@@ -281,11 +281,11 @@ test('git 저장소가 아닌 폴더에서도 .gitignore를 따르고, 안쪽 �
   put('data/raw.csv', 'a\n');
   await updateCodeIndex(wiki);
   assert.deepEqual(paths().filter(p => p.startsWith('data/')), ['data/keep.csv']);
-  put('case/.gitignore', 'BUILD/\n');
-  put('case/build/out.py', 'x = 1\n');
+  put('case/.gitignore', 'OUTPUT/\n');
+  put('case/output/gen.py', 'x = 1\n');
   wiki.config.exclude.push('case/.gitignore');
   await updateCodeIndex(wiki);
-  assert.equal(paths().includes('case/build/out.py'), process.platform === 'linux');
+  assert.equal(paths().includes('case/output/gen.py'), process.platform === 'linux');
 
   // git 저장소였을 때 강제로 커밋한 파일은 .gitignore를 통과한 것이 아니다. 저장소가 아니게 되면 다시 대본다
   spawnSync('git', ['init', '-q'], { cwd: root });
